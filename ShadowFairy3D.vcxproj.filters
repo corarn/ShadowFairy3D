@@ -93,6 +93,9 @@
     <ClCompile Include="src\render\HudRenderer.cpp">
       <Filter>src\render</Filter>
     </ClCompile>
+    <ClCompile Include="src\render\ImageLoader.cpp">
+      <Filter>src\render</Filter>
+    </ClCompile>
     <ClCompile Include="src\render\Mesh.cpp">
       <Filter>src\render</Filter>
     </ClCompile>
@@ -130,6 +133,9 @@
       <Filter>src\scene</Filter>
     </ClCompile>
     <ClCompile Include="src\scene\GameView.cpp">
+      <Filter>src\scene</Filter>
+    </ClCompile>
+    <ClCompile Include="src\scene\HudImages.cpp">
       <Filter>src\scene</Filter>
     </ClCompile>
     <ClCompile Include="src\scene\MaterialTestScene.cpp">
@@ -213,6 +219,9 @@
     <ClInclude Include="src\render\HudRenderer.h">
       <Filter>src\render</Filter>
     </ClInclude>
+    <ClInclude Include="src\render\ImageLoader.h">
+      <Filter>src\render</Filter>
+    </ClInclude>
     <ClInclude Include="src\render\Mesh.h">
       <Filter>src\render</Filter>
     </ClInclude>
@@ -250,6 +259,9 @@
       <Filter>src\scene</Filter>
     </ClInclude>
     <ClInclude Include="src\scene\GameView.h">
+      <Filter>src\scene</Filter>
+    </ClInclude>
+    <ClInclude Include="src\scene\HudImages.h">
       <Filter>src\scene</Filter>
     </ClInclude>
     <ClInclude Include="src\scene\MaterialTestScene.h">

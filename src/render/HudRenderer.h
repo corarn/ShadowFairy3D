@@ -6,6 +6,7 @@
 #include <DirectXMath.h>
 #include <wrl/client.h>
 #include "render/ConstantBuffer.h"
+#include "render/ImageLoader.h"
 #include "render/ShaderLibrary.h"
 #include "render/TextRenderer.h"
 
@@ -30,6 +31,9 @@ public:
 	// x は、Left なら左端、Center なら真ん中、Right なら右端の位置。y は上端
 	void AddText(const std::wstring& text, float x, float y, int fontHeightPx, const DirectX::XMFLOAT4& color, TextAlign align = TextAlign::Left);
 
+	// 色つきの画像（文字の画像など）を描く。tint は画像の色に掛ける色（白ならそのまま）。a は濃さ
+	void AddImage(const ImageTexture& image, float x, float y, float width, float height, const DirectX::XMFLOAT4& tint);
+
 	// ためたものを target に描いて、ためたものを空にする
 	void Render(ID3D11DeviceContext* context, ID3D11RenderTargetView* target, uint32_t screenWidth, uint32_t screenHeight);
 
@@ -42,11 +46,20 @@ private:
 		DirectX::XMFLOAT4 params;
 	};
 
+	// 四角形の塗り方。Hud.hlsl の番号と合わせること
+	enum class QuadKind
+	{
+		RoundedRect = 0,	// 角の丸い、1色の四角形
+		Glyphs = 1,			// 文字の画像（塗る濃さだけを持つ）。色は color で決める
+		Image = 2,			// 色つきの画像。color を掛けて描く
+	};
+
 	struct Quad
 	{
 		DirectX::XMFLOAT4 rect;
 		DirectX::XMFLOAT4 color;
 		float cornerRadius;
+		QuadKind kind;
 		ID3D11ShaderResourceView* texture;
 	};
 

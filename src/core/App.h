@@ -18,6 +18,7 @@
 #include "render/TextureBaker.h"
 #include "scene/ArenaScene.h"
 #include "scene/GameView.h"
+#include "scene/HudImages.h"
 #include "scene/MaterialTestScene.h"
 
 // アプリ全体の流れ。起動の引数によって3つの動かし方に分かれる。
@@ -55,6 +56,7 @@ private:
 	TextureBaker m_textureBaker;
 	SceneRenderer m_renderer;
 	HudRenderer m_hud;
+	HudImages m_hudImages;
 	MaterialTestScene m_materialTestScene;
 	ArenaScene m_arenaScene;
 	GameView m_gameView;

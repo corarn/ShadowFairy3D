@@ -78,7 +78,7 @@ bool App::Initialize(const CommandLine& commandLine)
 	m_renderer.SetShadowBounds(DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f), ARENA_SHADOW_RADIUS);
 
 	const std::wstring modelDirectory = root + L"/assets/models";
-	if (!m_hud.Initialize(device, &m_shaders)
+	if (!m_hud.Initialize(device, &m_shaders) || !m_hudImages.Initialize(device, context, root + L"/assets/text")
 		|| !m_materialTestScene.Initialize(device) || !m_arenaScene.Initialize(device, modelDirectory) || !m_gameView.Initialize(device, modelDirectory))
 	{
 		return false;
@@ -275,11 +275,11 @@ void App::RenderGameFrame()
 
 	if (m_screen == AppScreen::Title)
 	{
-		GameHud::BuildTitle(m_hud, m_width, m_height, m_screenElapsedSec);
+		GameHud::BuildTitle(m_hudImages, m_hud, m_width, m_height, m_screenElapsedSec);
 	}
 	else
 	{
-		GameHud::Build(m_game, (m_screen == AppScreen::Tutorial) ? &m_tutorial : nullptr, m_camera, m_hud, m_width, m_height);
+		GameHud::Build(m_game, (m_screen == AppScreen::Tutorial) ? &m_tutorial : nullptr, m_camera, m_hudImages, m_hud, m_width, m_height);
 	}
 
 	// 画面を切り替えた直後は、黒い幕をかぶせてからすっと消す（急に絵が変わると目が疲れるため）

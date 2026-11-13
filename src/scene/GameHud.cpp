@@ -32,7 +32,8 @@ namespace
 	};
 }
 
-void GameHud::Build(const Game& game, const Tutorial* tutorial, const Camera& camera, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight)
+void GameHud::Build(const Game& game, const Tutorial* tutorial, const Camera& camera, const HudImages& images, HudRenderer& hud,
+	uint32_t screenWidth, uint32_t screenHeight)
 {
 	const float width = static_cast<float>(screenWidth);
 	const float height = static_cast<float>(screenHeight);
@@ -51,28 +52,28 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const Camera& ca
 	// 練習中は HP が減らないので、HP・ステージ・スコアは出さず、同じ場所に練習の説明を出す
 	if (isTutorial)
 	{
-		AddTutorial(*tutorial, hud, width, height, scale);
+		AddTutorial(*tutorial, images, hud, width, height, scale);
 		return;
 	}
-	AddStatus(game, hud, width, scale);
+	AddStatus(game, images, hud, width, scale);
 
 	switch (game.GetState())
 	{
 	case GameState::UpgradeChoice:
-		AddUpgradeChoice(game, hud, width, height, scale);
+		AddUpgradeChoice(game, images, hud, width, height, scale);
 		break;
 	case GameState::Cleared:
-		AddResult(game, hud, width, height, scale, true);
+		AddResult(game, images, hud, width, height, scale, true);
 		break;
 	case GameState::GameOver:
-		AddResult(game, hud, width, height, scale, false);
+		AddResult(game, images, hud, width, height, scale, false);
 		break;
 	default:
 		break;
 	}
 }
 
-void GameHud::BuildTitle(HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight, float timeSec)
+void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight, float timeSec)
 {
 	const float width = static_cast<float>(screenWidth);
 	const float height = static_cast<float>(screenHeight);
@@ -83,7 +84,7 @@ void GameHud::BuildTitle(HudRenderer& hud, uint32_t screenWidth, uint32_t screen
 	hud.AddRect(0.0f, 0.0f, width, height * 0.50f, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.38f));
 	hud.AddRect(0.0f, height * 0.50f, width, height * 0.06f, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.19f));
 
-	hud.AddText(L"SHADOW FAIRY", centerX, height * 0.07f, ToPixels(104.0f, scale), GOLD, TextAlign::Center);
+	images.AddWord(hud, images.GetTitle(), centerX, height * 0.045f, 150.0f * scale, WHITE, TextAlign::Center);
 	hud.AddText(L"ふたりの妖精猫を同時にあやつり、往復するリングで敵をたおす", centerX, height * 0.26f, ToPixels(24.0f, scale), WHITE, TextAlign::Center);
 
 	// 「押してね」の行は、ゆっくり明るくなったり暗くなったりさせて目を引く
@@ -99,7 +100,7 @@ void GameHud::BuildTitle(HudRenderer& hud, uint32_t screenWidth, uint32_t screen
 		centerX, height - bandHeight + 10.0f * scale, ToPixels(18.0f, scale), SOFT_WHITE, TextAlign::Center);
 }
 
-void GameHud::AddTutorial(const Tutorial& tutorial, HudRenderer& hud, float width, float height, float scale)
+void GameHud::AddTutorial(const Tutorial& tutorial, const HudImages& images, HudRenderer& hud, float width, float height, float scale)
 {
 	// 手順ごとの説明。並び順は TutorialStep と同じにすること
 	struct StepText
@@ -127,10 +128,16 @@ void GameHud::AddTutorial(const Tutorial& tutorial, HudRenderer& hud, float widt
 
 	if (!tutorial.IsFinished())
 	{
-		const std::wstring counter = L"チュートリアル  " + std::to_wstring(stepIndex + 1) + L" / " + std::to_wstring(Tutorial::STEP_COUNT);
-		hud.AddText(counter, centerX, top + 8.0f * scale, ToPixels(17.0f, scale), GOLD, TextAlign::Center);
+		images.AddLine(hud, &images.GetTutorial(), stepIndex + 1, Tutorial::STEP_COUNT, centerX, top + 4.0f * scale, 28.0f * scale, WHITE, TextAlign::Center);
 	}
-	hud.AddText(stepText.instruction, centerX, top + 32.0f * scale, ToPixels(30.0f, scale), WHITE, TextAlign::Center);
+	if (tutorial.IsFinished())
+	{
+		images.AddWord(hud, images.GetReady(), centerX, top + 6.0f * scale, 70.0f * scale, WHITE, TextAlign::Center);
+	}
+	else
+	{
+		hud.AddText(stepText.instruction, centerX, top + 32.0f * scale, ToPixels(30.0f, scale), WHITE, TextAlign::Center);
+	}
 	hud.AddText(stepText.hint, centerX, top + 76.0f * scale, ToPixels(18.0f, scale), SOFT_WHITE, TextAlign::Center);
 
 	// 進み具合のゲージ。できたら緑にして「できた！」と出す
@@ -145,14 +152,14 @@ void GameHud::AddTutorial(const Tutorial& tutorial, HudRenderer& hud, float widt
 		hud.AddRect(barLeft, barTop, barWidth * tutorial.GetProgress(), barHeight, tutorial.IsShowingCleared() ? doneColor : GOLD, 5.0f * scale);
 		if (tutorial.IsShowingCleared())
 		{
-			hud.AddText(L"できた！", centerX, height * 0.36f, ToPixels(72.0f, scale), doneColor, TextAlign::Center);
+			images.AddWord(hud, images.GetGood(), centerX, height * 0.33f, 150.0f * scale, WHITE, TextAlign::Center);
 		}
 	}
 
 	hud.AddText(L"Esc：タイトルへ", width - MARGIN * scale, height - 40.0f * scale, ToPixels(17.0f, scale), SOFT_WHITE, TextAlign::Right);
 }
 
-void GameHud::AddStatus(const Game& game, HudRenderer& hud, float width, float scale)
+void GameHud::AddStatus(const Game& game, const HudImages& images, HudRenderer& hud, float width, float scale)
 {
 	const float margin = MARGIN * scale;
 	const float segmentWidth = HP_SEGMENT_WIDTH * scale;
@@ -165,7 +172,7 @@ void GameHud::AddStatus(const Game& game, HudRenderer& hud, float width, float s
 	const float labelWidth = 52.0f * scale;
 	const float panelWidth = labelWidth + static_cast<float>(maxHp) * (segmentWidth + segmentGap) + 20.0f * scale;
 	hud.AddRect(margin, margin, panelWidth, 40.0f * scale, PANEL, 10.0f * scale);
-	hud.AddText(L"HP", margin + 12.0f * scale, margin + 7.0f * scale, ToPixels(20.0f, scale), WHITE);
+	images.AddWord(hud, images.GetHp(), margin + 8.0f * scale, margin + 3.0f * scale, 34.0f * scale, WHITE, TextAlign::Left);
 
 	constexpr int LOW_HP_THRESHOLD = 3;
 	const XMFLOAT4& filled = (hp <= LOW_HP_THRESHOLD) ? RED : GOLD;
@@ -175,12 +182,22 @@ void GameHud::AddStatus(const Game& game, HudRenderer& hud, float width, float s
 		hud.AddRect(x, margin + 12.0f * scale, segmentWidth, segmentHeight, (i < hp) ? filled : EMPTY_SEGMENT, 4.0f * scale);
 	}
 
+	// 明るい床の上でも文字が沈まないよう、ステージとスコアの後ろにも HP と同じ暗い板を敷く
+	const float statusHeight = STATUS_TEXT_HEIGHT * scale;
+	const float statusTop = margin - 2.0f * scale;
+	const float platePadding = 14.0f * scale;
+	const float plateHeight = 40.0f * scale;
+
 	// 真ん中上：ステージ
-	const std::wstring stageText = L"STAGE " + std::to_wstring(std::min(game.GetStage(), Game::CLEAR_STAGE)) + L" / " + std::to_wstring(Game::CLEAR_STAGE);
-	hud.AddText(stageText, width / 2.0f, margin + 2.0f * scale, ToPixels(26.0f, scale), WHITE, TextAlign::Center);
+	const int stage = std::min(game.GetStage(), Game::CLEAR_STAGE);
+	const float stageWidth = images.MeasureLine(&images.GetStage(), stage, Game::CLEAR_STAGE, statusHeight);
+	hud.AddRect((width - stageWidth) / 2.0f - platePadding, margin, stageWidth + platePadding * 2.0f, plateHeight, PANEL, 10.0f * scale);
+	images.AddLine(hud, &images.GetStage(), stage, Game::CLEAR_STAGE, width / 2.0f, statusTop, statusHeight, WHITE, TextAlign::Center);
 
 	// 右上：スコア
-	hud.AddText(L"SCORE " + std::to_wstring(game.GetScore()), width - margin, margin + 2.0f * scale, ToPixels(26.0f, scale), WHITE, TextAlign::Right);
+	const float scoreWidth = images.MeasureLine(&images.GetScore(), game.GetScore(), NO_NUMBER, statusHeight);
+	hud.AddRect(width - margin - scoreWidth - platePadding, margin, scoreWidth + platePadding * 2.0f, plateHeight, PANEL, 10.0f * scale);
+	images.AddLine(hud, &images.GetScore(), game.GetScore(), NO_NUMBER, width - margin, statusTop, statusHeight, WHITE, TextAlign::Right);
 }
 
 void GameHud::AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer& hud, float width, float height, float scale)
@@ -234,13 +251,13 @@ void GameHud::AddControlsHint(const Game& game, HudRenderer& hud, float width, f
 		width / 2.0f, top + 40.0f * scale, ToPixels(18.0f, scale), WithAlpha(GOLD, alpha), TextAlign::Center);
 }
 
-void GameHud::AddUpgradeChoice(const Game& game, HudRenderer& hud, float width, float height, float scale)
+void GameHud::AddUpgradeChoice(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale)
 {
 	// 幕がすっと下りるように、少しずつ暗くする
 	const float fade = std::min(game.GetStateElapsedSec() / 0.3f, 1.0f);
 	hud.AddRect(0.0f, 0.0f, width, height, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.55f * fade));
 
-	hud.AddText(L"STAGE CLEAR", width / 2.0f, height * 0.20f, ToPixels(54.0f, scale), WithAlpha(GOLD, fade), TextAlign::Center);
+	images.AddWord(hud, images.GetStageClear(), width / 2.0f, height * 0.14f, 110.0f * scale, WithAlpha(WHITE, fade), TextAlign::Center);
 	hud.AddText(L"強化を1つ選ぶ（1 / 2 / 3 キー　または　□ / △ / ○）", width / 2.0f, height * 0.32f, ToPixels(24.0f, scale), WithAlpha(WHITE, fade), TextAlign::Center);
 
 	const float cardWidth = 300.0f * scale;
@@ -254,21 +271,24 @@ void GameHud::AddUpgradeChoice(const Game& game, HudRenderer& hud, float width, 
 		const float centerX = left + cardWidth / 2.0f;
 		hud.AddRect(left - 2.0f, top - 2.0f, cardWidth + 4.0f, cardHeight + 4.0f, WithAlpha(GOLD, 0.55f * fade), 16.0f * scale);
 		hud.AddRect(left, top, cardWidth, cardHeight, XMFLOAT4(0.02f, 0.025f, 0.04f, 0.94f * fade), 14.0f * scale);
-		hud.AddText(std::to_wstring(i + 1), centerX, top + 12.0f * scale, ToPixels(46.0f, scale), WithAlpha(GOLD, fade), TextAlign::Center);
+		images.AddLine(hud, nullptr, i + 1, NO_NUMBER, centerX, top + 12.0f * scale, 50.0f * scale, WithAlpha(WHITE, fade), TextAlign::Center);
 		hud.AddText(UPGRADE_LABELS[i].name, centerX, top + 78.0f * scale, ToPixels(28.0f, scale), WithAlpha(WHITE, fade), TextAlign::Center);
 		hud.AddText(UPGRADE_LABELS[i].description, centerX, top + 124.0f * scale, ToPixels(17.0f, scale), WithAlpha(SOFT_WHITE, fade), TextAlign::Center);
 	}
 }
 
-void GameHud::AddResult(const Game& game, HudRenderer& hud, float width, float height, float scale, bool isCleared)
+void GameHud::AddResult(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale, bool isCleared)
 {
 	const float elapsedSec = game.GetStateElapsedSec();
 	const float fade = std::min(elapsedSec / RESULT_FADE_SEC, 1.0f);
 	hud.AddRect(0.0f, 0.0f, width, height, XMFLOAT4(0.0f, 0.0f, 0.01f, (isCleared ? 0.45f : 0.68f) * fade));
 
-	hud.AddText(isCleared ? L"CLEAR!" : L"GAME OVER", width / 2.0f, height * 0.30f, ToPixels(92.0f, scale),
-		WithAlpha(isCleared ? GOLD : RED, fade), TextAlign::Center);
-	hud.AddText(L"SCORE " + std::to_wstring(game.GetScore()), width / 2.0f, height * 0.50f, ToPixels(36.0f, scale), WithAlpha(WHITE, fade), TextAlign::Center);
+	// 画像は金色なので、ゲームオーバーのときだけ赤い色を掛ける。
+	// 金色は緑の成分も強いので、緑と青をかなり絞らないと赤ではなくオレンジに見える
+	const XMFLOAT4 gameOverTint(1.0f, 0.13f, 0.10f, 1.0f);
+	images.AddWord(hud, isCleared ? images.GetClear() : images.GetGameOver(), width / 2.0f, height * 0.18f, 160.0f * scale,
+		WithAlpha(isCleared ? WHITE : gameOverTint, fade), TextAlign::Center);
+	images.AddLine(hud, &images.GetScore(), game.GetScore(), NO_NUMBER, width / 2.0f, height * 0.48f, 58.0f * scale, WithAlpha(WHITE, fade), TextAlign::Center);
 
 	// 演出が落ち着いてから、操作の案内を出す（ルールの側も、この時間までは受け付けない）
 	if (elapsedSec >= RETRY_HINT_DELAY_SEC)

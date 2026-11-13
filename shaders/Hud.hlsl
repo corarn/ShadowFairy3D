@@ -7,7 +7,7 @@ cbuffer HudConstants : register(b0)
 {
 	float4 g_rect;		// xy = 左上の位置, zw = 大きさ（どちらもピクセル）
 	float4 g_color;		// rgb = 色, a = 濃さ
-	float4 g_params;	// x = 角の丸みの半径（ピクセル）, y = 1 なら文字の画像を使う, zw = 画面の大きさ
+	float4 g_params;	// x = 角の丸みの半径（ピクセル）, y = 塗り方（0 = 四角形, 1 = 文字, 2 = 色つきの画像）, zw = 画面の大きさ
 };
 
 Texture2D g_texture : register(t0);
@@ -32,6 +32,12 @@ HudOutput VSMain(uint vertexId : SV_VertexID)
 
 float4 PSMain(HudOutput input) : SV_Target
 {
+	if (g_params.y > 1.5f)
+	{
+		// 色つきの画像。画像の色に C++ から渡された色を掛ける（白ならそのまま、赤なら赤みがかる）
+		const float4 texel = g_texture.Sample(g_sampler, input.uv);
+		return float4(texel.rgb * g_color.rgb, texel.a * g_color.a);
+	}
 	if (g_params.y > 0.5f)
 	{
 		// 文字の画像は「どれだけ塗るか」だけを持っている。色は C++ から渡されたものを使う

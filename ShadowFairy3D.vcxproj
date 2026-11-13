@@ -93,6 +93,7 @@
     <ClCompile Include="src\render\DepthTexture.cpp" />
     <ClCompile Include="src\render\GraphicsDevice.cpp" />
     <ClCompile Include="src\render\HudRenderer.cpp" />
+    <ClCompile Include="src\render\ImageLoader.cpp" />
     <ClCompile Include="src\render\Mesh.cpp" />
     <ClCompile Include="src\render\MeshFactory.cpp" />
     <ClCompile Include="src\render\ModelLoader.cpp" />
@@ -106,6 +107,7 @@
     <ClCompile Include="src\scene\ArenaScene.cpp" />
     <ClCompile Include="src\scene\GameHud.cpp" />
     <ClCompile Include="src\scene\GameView.cpp" />
+    <ClCompile Include="src\scene\HudImages.cpp" />
     <ClCompile Include="src\scene\MaterialTestScene.cpp" />
     <ClCompile Include="src\scene\ModelTestScene.cpp" />
     <ClCompile Include="src\scene\ParticleSystem.cpp" />
@@ -133,6 +135,7 @@
     <ClInclude Include="src\render\DepthTexture.h" />
     <ClInclude Include="src\render\GraphicsDevice.h" />
     <ClInclude Include="src\render\HudRenderer.h" />
+    <ClInclude Include="src\render\ImageLoader.h" />
     <ClInclude Include="src\render\Mesh.h" />
     <ClInclude Include="src\render\MeshFactory.h" />
     <ClInclude Include="src\render\ModelLoader.h" />
@@ -146,6 +149,7 @@
     <ClInclude Include="src\scene\ArenaScene.h" />
     <ClInclude Include="src\scene\GameHud.h" />
     <ClInclude Include="src\scene\GameView.h" />
+    <ClInclude Include="src\scene\HudImages.h" />
     <ClInclude Include="src\scene\MaterialTestScene.h" />
     <ClInclude Include="src\scene\ModelTestScene.h" />
     <ClInclude Include="src\scene\ParticleSystem.h" />

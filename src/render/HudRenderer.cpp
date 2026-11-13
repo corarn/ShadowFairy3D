@@ -60,7 +60,7 @@ bool HudRenderer::Initialize(ID3D11Device* device, ShaderLibrary* shaders)
 
 void HudRenderer::AddRect(float x, float y, float width, float height, const XMFLOAT4& color, float cornerRadius)
 {
-	m_quads.push_back({ XMFLOAT4(x, y, width, height), color, cornerRadius, nullptr });
+	m_quads.push_back({ XMFLOAT4(x, y, width, height), color, cornerRadius, QuadKind::RoundedRect, nullptr });
 }
 
 void HudRenderer::AddText(const std::wstring& text, float x, float y, int fontHeightPx, const XMFLOAT4& color, TextAlign align)
@@ -82,8 +82,17 @@ void HudRenderer::AddText(const std::wstring& text, float x, float y, int fontHe
 	const float top = std::floor(y);
 
 	m_quads.push_back({ XMFLOAT4(left + TEXT_SHADOW_OFFSET_PX, top + TEXT_SHADOW_OFFSET_PX, width, height),
-		XMFLOAT4(0.0f, 0.0f, 0.0f, color.w * TEXT_SHADOW_ALPHA), 0.0f, image->view.Get() });
-	m_quads.push_back({ XMFLOAT4(left, top, width, height), color, 0.0f, image->view.Get() });
+		XMFLOAT4(0.0f, 0.0f, 0.0f, color.w * TEXT_SHADOW_ALPHA), 0.0f, QuadKind::Glyphs, image->view.Get() });
+	m_quads.push_back({ XMFLOAT4(left, top, width, height), color, 0.0f, QuadKind::Glyphs, image->view.Get() });
+}
+
+void HudRenderer::AddImage(const ImageTexture& image, float x, float y, float width, float height, const XMFLOAT4& tint)
+{
+	if (image.view == nullptr)
+	{
+		return;
+	}
+	m_quads.push_back({ XMFLOAT4(x, y, width, height), tint, 0.0f, QuadKind::Image, image.view.Get() });
 }
 
 void HudRenderer::Render(ID3D11DeviceContext* context, ID3D11RenderTargetView* target, uint32_t screenWidth, uint32_t screenHeight)
@@ -115,7 +124,7 @@ void HudRenderer::Render(ID3D11DeviceContext* context, ID3D11RenderTargetView* t
 		HudConstants constants{};
 		constants.rect = quad.rect;
 		constants.color = quad.color;
-		constants.params = XMFLOAT4(quad.cornerRadius, (quad.texture != nullptr) ? 1.0f : 0.0f,
+		constants.params = XMFLOAT4(quad.cornerRadius, static_cast<float>(quad.kind),
 			static_cast<float>(screenWidth), static_cast<float>(screenHeight));
 		m_constantBuffer.Update(context, &constants, sizeof(constants));
 		context->PSSetShaderResources(0, 1, &quad.texture);

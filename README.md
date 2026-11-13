@@ -62,6 +62,20 @@ python tools\check_audio.py captures\audio                    # 書き出した 
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_models.py
 ```
 
+## 文字の画像を作り直す
+
+タイトルや「Good !」「STAGE」「SCORE」などの英字と数字は、[Cool Text](https://ja.cooltext.com/) の「Fantasy」スタイルで作った画像。
+日本語の説明文だけは、Cool Text の書体に日本語が無いので、パソコンに入っている書体で描いている。
+
+1. Cool Text で文字を作り、PNG を `assets/text_source/` に保存する（ファイル名は今あるものに合わせる）
+2. ゲームで読める形（`.sft`）に変換する
+
+```powershell
+python tools\convert_text_images.py
+```
+
+`digits.png`（`0123456789/` を1枚に並べたもの）は、変換のときに1文字ずつに切り分けられる。
+
 ## フォルダ
 
 | 場所 | 中身 |
@@ -73,4 +87,6 @@ python tools\check_audio.py captures\audio                    # 書き出した 
 | `src/core` | 起動・ウィンドウ・キーボード・撮影モード |
 | `shaders` | HLSL（起動時に読み込む。模様と空もここで計算して焼き込む） |
 | `assets/models` | Blender で作ったモデル（独自の `.sfm` 形式） |
-| `tools` | モデルを作るスクリプト、音の検査、計測 |
+| `assets/text_source` | Cool Text で作った文字の画像（PNG。元データ） |
+| `assets/text` | 上を変換したもの（独自の `.sft` 形式。ゲームが読むのはこちら） |
+| `tools` | モデルを作るスクリプト、文字の画像の変換、音の検査、計測 |
