@@ -344,6 +344,9 @@ void Boss::BeginAttack(BossAttack attack, const Vec2 playerPositions[PLAYER_COUN
 	// ため咆哮だけは、段階が進んでも短くしない（リングを当てる時間が足りなくなるため）
 	const float castSec = GetCastSec(attack) * ((attack == BossAttack::BigRoar) ? 1.0f : GetSpeedScale() * m_castScale);
 
+	// ここから下で足した予告に、後で「どの攻撃のものか」を書き込むため、今の数を覚えておく
+	const size_t firstNewZone = m_zones.size();
+
 	switch (attack)
 	{
 	case BossAttack::Punch:
@@ -508,6 +511,11 @@ void Boss::BeginAttack(BossAttack attack, const Vec2 playerPositions[PLAYER_COUN
 		break;
 	}
 
+	for (size_t i = firstNewZone; i < m_zones.size(); i++)
+	{
+		m_zones[i].attack = attack;
+	}
+
 	ChangeState(BossState::Casting, castSec);
 	AddEvent(GameEventKind::BossCastStarted, m_position);
 }
@@ -527,7 +535,7 @@ void Boss::FinishCast(const Vec2 playerPositions[PLAYER_COUNT], Random& random)
 
 	case BossAttack::BigRoar:
 		// ここまで来たということは、リングで止められなかった。舞台のどこにいても当たる
-		m_hits.push_back({ BIG_ROAR_DAMAGE, Vec2::Lerp(playerPositions[0], playerPositions[1], 0.5f) });
+		m_hits.push_back({ BIG_ROAR_DAMAGE, Vec2::Lerp(playerPositions[0], playerPositions[1], 0.5f), BossAttack::BigRoar });
 		AddEvent(GameEventKind::BossStruck, m_position, WHOLE_ARENA_RADIUS);
 		m_barrierRemaining = 0;
 		m_phase = std::min(m_phase + 1, PHASE_COUNT - 1);
@@ -593,7 +601,7 @@ void Boss::ResolveZone(BossZone& zone, const Vec2 playerPositions[PLAYER_COUNT])
 			if (IsInside(zone, playerPositions[i]))
 			{
 				zone.wasAvoided = false;
-				m_hits.push_back({ zone.damage, playerPositions[i] });
+				m_hits.push_back({ zone.damage, playerPositions[i], zone.attack });
 				break;
 			}
 		}
@@ -613,7 +621,7 @@ void Boss::ResolveZone(BossZone& zone, const Vec2 playerPositions[PLAYER_COUNT])
 		zone.wasAvoided = IsInside(zone, playerPositions[1 - zone.ownerPlayer]);
 		if (!zone.wasAvoided)
 		{
-			m_hits.push_back({ zone.damage, playerPositions[zone.ownerPlayer] });
+			m_hits.push_back({ zone.damage, playerPositions[zone.ownerPlayer], zone.attack });
 		}
 		AddEvent(zone.wasAvoided ? GameEventKind::BossGimmickCleared : GameEventKind::BossStruck, zone.center, zone.radius);
 		break;
@@ -625,7 +633,7 @@ void Boss::ResolveZone(BossZone& zone, const Vec2 playerPositions[PLAYER_COUNT])
 		{
 			if (!zone.wasAvoided)
 			{
-				m_hits.push_back({ zone.damage, playerPositions[0] });
+				m_hits.push_back({ zone.damage, playerPositions[0], zone.attack });
 			}
 			AddEvent(zone.wasAvoided ? GameEventKind::BossGimmickCleared : GameEventKind::BossStruck, zone.center, zone.radius);
 		}
@@ -635,7 +643,7 @@ void Boss::ResolveZone(BossZone& zone, const Vec2 playerPositions[PLAYER_COUNT])
 		zone.wasAvoided = IsInside(zone, playerPositions[zone.ownerPlayer]);
 		if (!zone.wasAvoided)
 		{
-			m_hits.push_back({ zone.damage, playerPositions[zone.ownerPlayer] });
+			m_hits.push_back({ zone.damage, playerPositions[zone.ownerPlayer], zone.attack });
 		}
 		AddEvent(zone.wasAvoided ? GameEventKind::BossGimmickCleared : GameEventKind::BossStruck, zone.center, zone.radius);
 		break;
@@ -674,6 +682,7 @@ void Boss::AddCheeseRain(const Vec2 playerPositions[PLAYER_COUNT], Random& rando
 		zone.durationSec = CHEESE_FALL_SEC;
 		zone.damage = LIGHT_DAMAGE;
 		zone.hasFallingCheese = true;
+		zone.attack = BossAttack::CheeseRain;
 
 		// 少しずつ時間をずらして落とす
 		zone.elapsedSec = -CHEESE_INTERVAL_SEC * static_cast<float>(i);

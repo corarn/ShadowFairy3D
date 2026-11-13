@@ -28,6 +28,7 @@ void CommandLine::Parse(int argc, char** argv)
 		else if (option == "--pad-test") { m_padTestSec = static_cast<float>(std::atof(value.c_str())); }
 		else if (option == "--start") { m_startScene = value; }
 		else if (option == "--difficulty") { m_difficultyName = value; }
+		else if (option == "--bot-test") { m_botTestGames = static_cast<uint32_t>(std::atoi(value.c_str())); }
 	}
 }
 
@@ -94,6 +95,11 @@ float CommandLine::GetPadTestSec() const
 const std::string& CommandLine::GetDifficultyName() const
 {
 	return m_difficultyName;
+}
+
+uint32_t CommandLine::GetBotTestGames() const
+{
+	return m_botTestGames;
 }
 
 bool CommandLine::StartsAtBoss() const

@@ -1,6 +1,7 @@
 #include "core/App.h"
 #include <iostream>
 #include "audio/AudioDump.h"
+#include "core/BotTest.h"
 #include <Windows.h>
 #include <wrl/client.h>
 #include "core/FrameTimer.h"
@@ -15,6 +16,12 @@ int App::Run(const CommandLine& commandLine)
 	if (!commandLine.GetAudioDumpFolder().empty())
 	{
 		return AudioDump::WriteAll(commandLine.GetAudioDumpFolder()) ? EXIT_OK : EXIT_INITIALIZE_FAILED;
+	}
+
+	// ボットの通しプレイは、ルールだけを動かす。絵も音も使わないので、ここで済ませて終わる
+	if (commandLine.GetBotTestGames() > 0)
+	{
+		return BotTest::Run(commandLine.GetBotTestGames()) ? EXIT_OK : EXIT_INITIALIZE_FAILED;
 	}
 
 	if (!Initialize(commandLine))

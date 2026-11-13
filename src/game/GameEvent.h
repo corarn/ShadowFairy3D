@@ -41,6 +41,15 @@ enum class GameEventKind
 	BossDefeated,		// ボスを倒した
 };
 
+// 猫がダメージを受けた原因。PlayerHurt の出来事の detail に、この数が入る。
+// ボスの攻撃のときは、BOSS_ATTACK_BASE に BossAttack の番号を足した数が入る（どの攻撃で食らったかまで分かるように）
+struct HurtDetail
+{
+	static constexpr int ENEMY_BULLET = 0;
+	static constexpr int ENEMY_AOE = 1;
+	static constexpr int BOSS_ATTACK_BASE = 100;
+};
+
 struct GameEvent
 {
 	GameEventKind kind;
@@ -51,4 +60,8 @@ struct GameEvent
 
 	// 出来事ごとに意味の変わる数。命中＝与えたダメージ、倒した＝入った得点、食らった＝受けたダメージ、出現＝敵の種類。それ以外は 0
 	int value = 0;
+
+	// もう1つの数。食らった＝原因（HurtDetail）。それ以外は 0。
+	// 遊びの記録を取る道具（ボットでの通しプレイ）が、「何で食らったか」を数えるのに使う
+	int detail = 0;
 };

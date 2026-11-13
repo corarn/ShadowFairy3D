@@ -67,6 +67,9 @@ struct Bullet
 
 	// 当たったときに与えるダメージ
 	int damage = 0;
+
+	// 撃たれてからの秒数（ボットが「出てから気づくまでの遅れ」をまねるのに使う）
+	float ageSec = 0.0f;
 };
 
 // ボスが動けなくなったときに落とす「合体のかけら」1つ。猫が触れると拾える。しばらくすると消える
@@ -137,6 +140,9 @@ public:
 	const PlayerState& GetPlayer(int index) const;
 	Vec2 GetRingPosition() const;
 
+	// 猫が今、全速で動いたときの速さ（m/秒）。強化と合体で変わる
+	float GetPlayerMoveSpeed() const;
+
 	// リングの今の半径。強化で大きくなる
 	float GetRingRadius() const;
 
@@ -195,6 +201,9 @@ public:
 	static constexpr float PLAYER_RADIUS = 0.50f;
 	static constexpr float RING_RADIUS = 0.42f;
 	static constexpr float BULLET_RADIUS = 0.22f;
+
+	// 弾の速さ（m/秒）。猫の弾も敵の弾も同じ
+	static constexpr float BULLET_SPEED = 11.5f;
 
 	// 合体に必要なかけらの数・合体していられる秒数・かけらが消えるまでの秒数
 	static constexpr int   FUSION_SHARD_COST = 5;
@@ -305,9 +314,10 @@ private:
 	void RollUpgradeOffers();
 	void ApplyUpgrade(UpgradeKind kind);
 	void EmitShockwave(int playerIndex);
-	void DamageParty(int amount, const Vec2& position);
+	// hurtDetail は、食らった原因（HurtDetail）
+	void DamageParty(int amount, const Vec2& position, int hurtDetail);
 	void OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage);
-	void AddEvent(GameEventKind kind, const Vec2& position, float radius = 0.0f, int value = 0);
+	void AddEvent(GameEventKind kind, const Vec2& position, float radius = 0.0f, int value = 0, int detail = 0);
 	void ChangeState(GameState state);
 	const Vec2& FindNearestPlayerPosition(const Vec2& from) const;
 
@@ -340,7 +350,6 @@ private:
 	// 「撃ちっぱなし」のほうが強くなってしまうため、リング（25）よりずっと弱くして、あくまで補助にする
 	static constexpr int   PLAYER_BULLET_DAMAGE = 8;
 	static constexpr int   ENEMY_BULLET_DAMAGE = 1;
-	static constexpr float BULLET_SPEED = 11.5f;
 	static constexpr float BULLET_FIRE_COOLDOWN_SEC = 0.3f;
 	static constexpr float BULLET_SPAWN_OFFSET = 0.7f;
 

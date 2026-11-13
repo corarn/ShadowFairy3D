@@ -312,7 +312,6 @@ void Game::UpdatePlayers(const GameInput& input, float deltaSec)
 	// 2体は同じ場所から同じ動きをするので、ずっと重なったまま1体として動く
 	const bool isFused = IsFused();
 	const Vec2 fusedMove = input.players[0].move + input.players[1].move;
-	const float speedScale = isFused ? FUSION_SPEED_SCALE : 1.0f;
 
 	for (int i = 0; i < PLAYER_COUNT; i++)
 	{
@@ -325,7 +324,7 @@ void Game::UpdatePlayers(const GameInput& input, float deltaSec)
 		const Vec2 move = isFused ? fusedMove : input.players[i].move;
 		const Vec2 direction = move.Normalized();
 		const float strength = std::min(move.Length(), 1.0f);
-		player.velocity = direction * (PLAYER_MOVE_SPEED * m_moveSpeedMultiplier * speedScale * strength);
+		player.velocity = direction * (GetPlayerMoveSpeed() * strength);
 
 		// ほんの少しの入力では向きを変えない（スティックを戻す途中で、猫が逆を向いてしまうのを防ぐ）
 		if (strength > FACING_INPUT_THRESHOLD)
@@ -636,6 +635,7 @@ void Game::UpdateBullets(float deltaSec)
 	{
 		Bullet& bullet = m_bullets[i];
 		bullet.position += bullet.direction * BULLET_SPEED * deltaSec;
+		bullet.ageSec += deltaSec;
 		bool isSpent = IsOutsideArena(bullet.position);
 
 		if (!isSpent && bullet.isEnemyBullet)
@@ -645,7 +645,7 @@ void Game::UpdateBullets(float deltaSec)
 			{
 				if (AreCirclesTouching(bullet.position, BULLET_RADIUS, player.position, PLAYER_RADIUS))
 				{
-					DamageParty(ENEMY_BULLET_DAMAGE, player.position);
+					DamageParty(ENEMY_BULLET_DAMAGE, player.position, HurtDetail::ENEMY_BULLET);
 					isSpent = true;
 					break;
 				}
@@ -706,7 +706,7 @@ void Game::UpdateAoeWarnings(float deltaSec)
 		AddEvent(GameEventKind::AoeExploded, warning.center, warning.radius);
 		if (inside != nullptr)
 		{
-			DamageParty(AOE_DAMAGE, inside->position);
+			DamageParty(AOE_DAMAGE, inside->position, HurtDetail::ENEMY_AOE);
 		}
 		else if (warning.hadPlayerInside)
 		{
@@ -739,7 +739,7 @@ void Game::UpdateBoss(float deltaSec)
 	}
 	for (const BossHit& hit : m_boss.GetHits())
 	{
-		DamageParty(hit.damage, hit.position);
+		DamageParty(hit.damage, hit.position, HurtDetail::BOSS_ATTACK_BASE + static_cast<int>(hit.attack));
 	}
 }
 
@@ -1051,7 +1051,7 @@ void Game::ApplyUpgrade(UpgradeKind kind)
 	}
 }
 
-void Game::DamageParty(int amount, const Vec2& position)
+void Game::DamageParty(int amount, const Vec2& position, int hurtDetail)
 {
 	// 合体している間と、食らった直後は、食らわない。
 	// （食らった直後：同じ瞬間に重なった攻撃（チーズが2つ落ちてきた、など）で何度も減るのを防ぐ）
@@ -1085,7 +1085,7 @@ void Game::DamageParty(int amount, const Vec2& position)
 			player.hurtElapsedSec = 0.0f;
 		}
 	}
-	AddEvent(GameEventKind::PlayerHurt, position, 0.0f, amount);
+	AddEvent(GameEventKind::PlayerHurt, position, 0.0f, amount, hurtDetail);
 }
 
 void Game::OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage)
@@ -1108,9 +1108,9 @@ void Game::OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage)
 	AddEvent(GameEventKind::EnemyKilled, enemy.GetPosition(), enemy.GetSpec().radius, SCORE_PER_KILL);
 }
 
-void Game::AddEvent(GameEventKind kind, const Vec2& position, float radius, int value)
+void Game::AddEvent(GameEventKind kind, const Vec2& position, float radius, int value, int detail)
 {
-	m_events.push_back({ kind, position, radius, value });
+	m_events.push_back({ kind, position, radius, value, detail });
 }
 
 void Game::ChangeState(GameState state)
@@ -1168,6 +1168,11 @@ Vec2 Game::ClampInsideArena(const Vec2& position, float margin)
 bool Game::IsOutsideArena(const Vec2& position)
 {
 	return position.LengthSquared() > ARENA_RADIUS * ARENA_RADIUS;
+}
+
+float Game::GetPlayerMoveSpeed() const
+{
+	return PLAYER_MOVE_SPEED * m_moveSpeedMultiplier * (IsFused() ? FUSION_SPEED_SCALE : 1.0f);
 }
 
 GameState Game::GetState() const

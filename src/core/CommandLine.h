@@ -16,6 +16,8 @@
 //   --pad-test <秒>     見えないウィンドウで、PS5 のコントローラーから届いたデータを指定の秒数だけログに出す
 //   --start boss        ステージを飛ばして、ボス戦から始める（ボスだけ練習したいとき）
 //   --difficulty <名前>  難しさ（easy / normal / hard）。タイトル画面でも左右で選べる
+//   --bot-test <回数>   ウィンドウも音も出さずに、ボットに最初から最後まで遊ばせて、難しさごとのクリア率などをログに出す。
+//                       回数は「難しさ × 腕前」の組み合わせ1つあたりの、遊ばせる回数
 class CommandLine
 {
 public:
@@ -35,6 +37,7 @@ public:
 	float GetPadTestSec() const;
 	bool StartsAtBoss() const;
 	const std::string& GetDifficultyName() const;
+	uint32_t GetBotTestGames() const;
 	const std::string& GetAudioDumpFolder() const;
 
 private:
@@ -51,6 +54,7 @@ private:
 	std::string m_audioDumpFolder;
 	std::string m_startScene;
 	std::string m_difficultyName = "normal";
+	uint32_t m_botTestGames = 0;
 
 	static constexpr uint32_t DEFAULT_WIDTH = 1280;
 	static constexpr uint32_t DEFAULT_HEIGHT = 720;

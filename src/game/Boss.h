@@ -83,6 +83,9 @@ struct BossZone
 	// 予告が出ている間に、1度でも猫が中にいたら true（中にいたのに逃げきったら「よけた」ごほうびを出すため）
 	bool hadPlayerInside = false;
 
+	// どの攻撃の予告か（食らったときに、原因として記録する）
+	BossAttack attack = BossAttack::None;
+
 	static constexpr int NO_OWNER = -1;
 };
 
@@ -91,6 +94,9 @@ struct BossHit
 {
 	int damage;
 	Vec2 position;
+
+	// どの攻撃で当たったか
+	BossAttack attack;
 };
 
 // ボス（おおネズミ）の頭脳。攻撃の順番・予備動作・地面の予告・ギミックの判定を受け持つ。
