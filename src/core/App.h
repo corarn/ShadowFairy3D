@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include "audio/AudioPlayer.h"
 #include "core/CommandLine.h"
 #include "game/DemoPilot.h"
 #include "game/Game.h"
@@ -44,6 +45,7 @@ private:
 	GameView m_gameView;
 	Game m_game;
 	DemoPilot m_demoPilot;
+	AudioPlayer m_audio;
 	RenderWorld m_world;
 	Camera m_camera;
 	uint32_t m_width = 0;
@@ -53,6 +55,9 @@ private:
 
 	// ゲームを1回進める（ルール → 演出の順）
 	void StepGame(const GameInput& input, uint64_t deltaUs);
+
+	// このフレームに起きた出来事に合わせて、効果音を鳴らす（音を用意していないときは何もしない）
+	void PlayEventSounds();
 
 	// 今のゲームの状態から、描くものの一覧を作る
 	void BuildGameFrame();
@@ -70,7 +75,7 @@ private:
 	int RunBenchmark(const CommandLine& commandLine);
 
 	// smokeFrameCount が 0 ならふつうに遊ぶ。1 以上なら、見えないウィンドウで自動操縦のままその回数だけ動かして終了する
-	int RunWindowed(uint32_t smokeFrameCount);
+	int RunWindowed(uint32_t smokeFrameCount, float volume);
 
 	float GetAspectRatio() const;
 

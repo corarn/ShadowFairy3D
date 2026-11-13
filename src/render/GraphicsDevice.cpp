@@ -20,8 +20,14 @@ bool GraphicsDevice::Initialize()
 	{
 		DXGI_ADAPTER_DESC1 description{};
 		adapter->GetDesc1(&description);
-		std::wstring wideName = description.Description;
-		std::cout << "[gfx] adapter: " << std::string(wideName.begin(), wideName.end()) << std::endl;
+		// GPU の名前は英数字なので、1文字ずつそのまま写せばログに出せる形になる（英数字以外は ? にする）
+		std::string name;
+		for (const wchar_t* character = description.Description; *character != L'\0'; character++)
+		{
+			constexpr wchar_t ASCII_END = 128;
+			name.push_back((*character < ASCII_END) ? static_cast<char>(*character) : '?');
+		}
+		std::cout << "[gfx] adapter: " << name << std::endl;
 	}
 
 	UINT flags = 0;

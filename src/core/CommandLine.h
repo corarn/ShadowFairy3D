@@ -11,6 +11,8 @@
 //   --benchmark <回数>  ウィンドウを出さずに指定の回数だけ描き、1フレームの時間をログに出す
 //   --smoke <回数>      見えないウィンドウを作って、遊ぶときと同じ経路で指定の回数だけ動かして終了する
 //                       （ウィンドウに映す部分にエラーが無いかを、画面に何も出さずに確かめる用）
+//   --volume <0～1>     全体の音量。0 にすると音をまったく鳴らさない（既定は 0.8）
+//   --dump-audio <フォルダ>  計算で作った効果音と BGM を wav に書き出して終了する（音は鳴らさない）
 class CommandLine
 {
 public:
@@ -26,6 +28,8 @@ public:
 	float GetSimulateSec() const;
 	uint32_t GetBenchmarkFrames() const;
 	uint32_t GetSmokeFrames() const;
+	float GetVolume() const;
+	const std::string& GetAudioDumpFolder() const;
 
 private:
 	std::string m_captureScene;
@@ -36,7 +40,10 @@ private:
 	float m_simulateSec = 0.0f;
 	uint32_t m_benchmarkFrames = 0;
 	uint32_t m_smokeFrames = 0;
+	float m_volume = DEFAULT_VOLUME;
+	std::string m_audioDumpFolder;
 
 	static constexpr uint32_t DEFAULT_WIDTH = 1280;
 	static constexpr uint32_t DEFAULT_HEIGHT = 720;
+	static constexpr float DEFAULT_VOLUME = 0.8f;
 };

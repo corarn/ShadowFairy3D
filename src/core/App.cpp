@@ -1,5 +1,6 @@
 #include "core/App.h"
 #include <iostream>
+#include "audio/AudioDump.h"
 #include <Windows.h>
 #include <wrl/client.h>
 #include "core/FrameTimer.h"
@@ -10,6 +11,12 @@
 
 int App::Run(const CommandLine& commandLine)
 {
+	// 音の書き出しは絵を使わないので、描画の準備をする前に済ませて終わる
+	if (!commandLine.GetAudioDumpFolder().empty())
+	{
+		return AudioDump::WriteAll(commandLine.GetAudioDumpFolder()) ? EXIT_OK : EXIT_INITIALIZE_FAILED;
+	}
+
 	if (!Initialize(commandLine))
 	{
 		m_graphics.ReportDebugMessages();
@@ -25,7 +32,7 @@ int App::Run(const CommandLine& commandLine)
 	{
 		return RunCapture(commandLine);
 	}
-	return RunWindowed(commandLine.GetSmokeFrames());
+	return RunWindowed(commandLine.GetSmokeFrames(), commandLine.GetVolume());
 }
 
 bool App::Initialize(const CommandLine& commandLine)
@@ -84,8 +91,34 @@ void App::StepGame(const GameInput& input, uint64_t deltaUs)
 {
 	const float deltaSec = static_cast<float>(deltaUs) / US_PER_SEC;
 	m_game.Update(input, deltaUs);
+	PlayEventSounds();
 	m_gameView.Update(m_game, deltaSec);
 	m_arenaScene.Update(deltaSec);
+}
+
+void App::PlayEventSounds()
+{
+	// 予告円は敵の数だけ次々に出るので、ほかの音より控えめに鳴らす
+	constexpr float AOE_VOLUME = 0.6f;
+
+	for (const GameEvent& event : m_game.GetEvents())
+	{
+		switch (event.kind)
+		{
+		case GameEventKind::RingHit:		m_audio.Play(SoundId::RingHit); break;
+		case GameEventKind::BulletHit:		m_audio.Play(SoundId::BulletHit); break;
+		case GameEventKind::EnemyKilled:	m_audio.Play(SoundId::EnemyKilled); break;
+		case GameEventKind::PlayerHurt:		m_audio.Play(SoundId::PlayerHurt); break;
+		case GameEventKind::PlayerShot:		m_audio.Play(SoundId::PlayerShot); break;
+		case GameEventKind::EnemyShot:		m_audio.Play(SoundId::EnemyShot); break;
+		case GameEventKind::AoeStarted:		m_audio.Play(SoundId::AoeStarted, AOE_VOLUME); break;
+		case GameEventKind::AoeExploded:	m_audio.Play(SoundId::AoeExploded, AOE_VOLUME); break;
+		case GameEventKind::StageCleared:	m_audio.Play(SoundId::StageCleared); break;
+		case GameEventKind::UpgradeChosen:	m_audio.Play(SoundId::UpgradeChosen); break;
+		case GameEventKind::GameOver:		m_audio.Play(SoundId::GameOver); break;
+		case GameEventKind::GameCleared:	m_audio.Play(SoundId::GameCleared); break;
+		}
+	}
 }
 
 void App::BuildGameFrame()
@@ -251,9 +284,21 @@ int App::RunBenchmark(const CommandLine& commandLine)
 	return (messageCount > 0) ? EXIT_GRAPHICS_ERRORS : EXIT_OK;
 }
 
-int App::RunWindowed(uint32_t smokeFrameCount)
+int App::RunWindowed(uint32_t smokeFrameCount, float volume)
 {
 	const bool isSmokeTest = (smokeFrameCount > 0);
+
+	// 確認モードでは、音量を 0 にしたうえで音の仕組みも動かす（鳴らす経路にエラーが無いかを、音を出さずに確かめる）。
+	// ふつうに遊ぶときに音量 0 が指定されたら、音の準備そのものをしない
+	const float masterVolume = isSmokeTest ? 0.0f : volume;
+	if (isSmokeTest || masterVolume > 0.0f)
+	{
+		m_audio.SetMasterVolume(masterVolume);
+		if (m_audio.Initialize())
+		{
+			m_audio.StartMusic();
+		}
+	}
 	Window window;
 	if (!window.Create(L"ShadowFairy 3D", m_width, m_height, !isSmokeTest) || !m_graphics.CreateSwapChain(window.GetHandle(), m_width, m_height))
 	{
@@ -290,6 +335,8 @@ int App::RunWindowed(uint32_t smokeFrameCount)
 			break;
 		}
 	}
+
+	m_audio.Shutdown();
 
 	if (isSmokeTest)
 	{

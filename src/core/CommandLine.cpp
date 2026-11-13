@@ -23,6 +23,8 @@ void CommandLine::Parse(int argc, char** argv)
 		else if (option == "--time") { m_simulateSec = static_cast<float>(std::atof(value.c_str())); }
 		else if (option == "--benchmark") { m_benchmarkFrames = static_cast<uint32_t>(std::atoi(value.c_str())); }
 		else if (option == "--smoke") { m_smokeFrames = static_cast<uint32_t>(std::atoi(value.c_str())); }
+		else if (option == "--volume") { m_volume = static_cast<float>(std::atof(value.c_str())); }
+		else if (option == "--dump-audio") { m_audioDumpFolder = value; }
 	}
 }
 
@@ -74,4 +76,14 @@ uint32_t CommandLine::GetBenchmarkFrames() const
 uint32_t CommandLine::GetSmokeFrames() const
 {
 	return m_smokeFrames;
+}
+
+float CommandLine::GetVolume() const
+{
+	return m_volume;
+}
+
+const std::string& CommandLine::GetAudioDumpFolder() const
+{
+	return m_audioDumpFolder;
 }
