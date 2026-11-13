@@ -48,6 +48,10 @@ bool App::Initialize(const CommandLine& commandLine)
 	if (commandLine.GetDifficultyName() == "hard") { m_difficulty = Difficulty::Hard; }
 	m_game.SetDifficulty(m_difficulty);
 
+	// 難しさは「次に始めたとき」から効く。Game は作られた時点で、もう「ふつう」で始まっているので、ここで始め直す。
+	// （始め直さないと、撮影モードや計測で、最大 HP と最初の敵の数だけ「ふつう」のままになる）
+	m_game.Reset();
+
 	const std::wstring root = FindProjectRoot();
 	if (root.empty())
 	{

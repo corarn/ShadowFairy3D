@@ -549,12 +549,6 @@ void Boss::UpdateZones(float deltaSec, const Vec2 playerPositions[PLAYER_COUNT])
 		const bool wasWaiting = (zone.elapsedSec < 0.0f);
 		zone.elapsedSec += deltaSec;
 
-		// 危ない所に、1度でも猫が入っていたかを覚えておく
-		if (zone.rule == ZoneRule::Danger && zone.elapsedSec >= 0.0f && !zone.hadPlayerInside)
-		{
-			zone.hadPlayerInside = IsInside(zone, playerPositions[0]) || IsInside(zone, playerPositions[1]);
-		}
-
 		// 持ち主のいる予告は、猫に付いて動く。
 		// ・集合と散開：埋まるまでずっと付いていく
 		// ・チーズ（Danger で持ち主あり）：出てきた瞬間の居場所に落ちる。その後は動かない
@@ -566,6 +560,13 @@ void Boss::UpdateZones(float deltaSec, const Vec2 playerPositions[PLAYER_COUNT])
 			{
 				zone.center = playerPositions[zone.ownerPlayer];
 			}
+		}
+
+		// 危ない所に、1度でも猫が入っていたかを覚えておく。
+		// 場所を動かした「後」で調べること（猫を狙うチーズは、出てきた瞬間に猫の足元へ動く。動かす前に調べると、入っていたことを見落とす）
+		if (zone.rule == ZoneRule::Danger && zone.elapsedSec >= 0.0f && !zone.hadPlayerInside)
+		{
+			zone.hadPlayerInside = IsInside(zone, playerPositions[0]) || IsInside(zone, playerPositions[1]);
 		}
 
 		if (zone.elapsedSec < zone.durationSec)

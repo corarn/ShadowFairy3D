@@ -50,15 +50,20 @@ void ParticleSystem::Update(float deltaSec)
 		particle.position.z += particle.velocity.z * deltaSec;
 
 		// 地面で小さく跳ね返る
-		if (particle.position.y < 0.03f)
+		if (m_hasGround && particle.position.y < GROUND_HEIGHT)
 		{
-			particle.position.y = 0.03f;
-			particle.velocity.y *= -0.35f;
+			particle.position.y = GROUND_HEIGHT;
+			particle.velocity.y *= -BOUNCE_RATIO;
 		}
 	}
 
 	m_particles.erase(std::remove_if(m_particles.begin(), m_particles.end(),
 		[](const Particle& particle) { return particle.ageSec >= particle.lifeSec; }), m_particles.end());
+}
+
+void ParticleSystem::SetHasGround(bool hasGround)
+{
+	m_hasGround = hasGround;
 }
 
 void ParticleSystem::AddToWorld(RenderWorld& world) const

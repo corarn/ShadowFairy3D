@@ -87,6 +87,9 @@ bool ArenaScene::Initialize(ID3D11Device* device, const std::wstring& modelDirec
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/lobby_crystal.sfm", m_crystal);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/lobby_banner.sfm", m_banner);
 
+	// ただよう光の粒は、広場より低い庭や島からも出す。地面（高さ 0）で跳ね返らせない
+	m_motes.SetHasGround(false);
+
 	PlaceProps();
 	return isCreated;
 }
