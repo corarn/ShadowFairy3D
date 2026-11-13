@@ -25,6 +25,7 @@
 //   game             … 自動操縦で --time 秒だけ遊ばせた後のゲーム画面
 //   game_upgrade     … 自動操縦でステージ1を終わらせた直後（強化の選択画面）
 //   game_over        … 何も操作せずに HP が尽きた後（ゲームオーバー画面）
+//   game_close       … game と同じだが、カメラをぐっと近づける（猫の見た目の確認用）
 //   arena / arena_low … 舞台だけ（ゲームと同じ見下ろし / 地面に近い高さ）
 //   materials        … 球を並べた、光と材質の確認画面
 //   floorA / floorB / wallA / wallB … 起動時に焼き込んだ模様そのもの

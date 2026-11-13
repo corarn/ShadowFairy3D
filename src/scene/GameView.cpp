@@ -9,9 +9,34 @@ using namespace DirectX;
 namespace
 {
 	// 1P は黒猫に紫の羽、2P は白猫に水色の羽。離れていても、どちらがどちらか分かるようにする
-	const XMFLOAT3 FUR_COLORS[Game::PLAYER_COUNT] = { XMFLOAT3(0.035f, 0.030f, 0.045f), XMFLOAT3(0.80f, 0.76f, 0.70f) };
-	const XMFLOAT3 WING_COLORS[Game::PLAYER_COUNT] = { XMFLOAT3(2.6f, 0.9f, 5.2f), XMFLOAT3(0.7f, 3.2f, 5.0f) };
-	const XMFLOAT3 EYE_COLORS[Game::PLAYER_COUNT] = { XMFLOAT3(6.0f, 4.2f, 0.6f), XMFLOAT3(0.6f, 3.0f, 6.0f) };
+	struct CatPalette
+	{
+		XMFLOAT3 fur;		// 毛の色
+		XMFLOAT3 accent;	// 羽・宝石・胸の飾り・目の色
+		XMFLOAT3 glow;		// 上の色で光らせるときの色（明るさ 1 のとき）
+		XMFLOAT3 light;		// 足元の地面を照らす光の色
+	};
+	const CatPalette CAT_PALETTES[Game::PLAYER_COUNT] =
+	{
+		{ XMFLOAT3(0.035f, 0.030f, 0.045f), XMFLOAT3(0.36f, 0.08f, 0.85f), XMFLOAT3(0.38f, 0.11f, 0.84f), XMFLOAT3(2.6f, 0.9f, 5.2f) },
+		{ XMFLOAT3(0.80f, 0.76f, 0.70f), XMFLOAT3(0.06f, 0.46f, 0.92f), XMFLOAT3(0.09f, 0.46f, 0.80f), XMFLOAT3(0.7f, 3.2f, 5.0f) },
+	};
+	const XMFLOAT3 GOLD_COLOR(1.00f, 0.72f, 0.28f);
+	const XMFLOAT3 GOLD_GLOW(0.16f, 0.10f, 0.02f);
+
+	// 光らせる強さ。強くしすぎると白く飛んで、紫・水色に見えなくなる
+	constexpr float EYE_GLOW = 4.0f;
+	constexpr float GEM_GLOW = 1.75f;
+	constexpr float RUFF_GLOW = 0.75f;
+	constexpr float WING_GLOW = 1.5f;
+
+	// 羽の付け根の位置（体のモデルの座標）。肩の少し後ろ、背骨のすぐ横
+	const XMFLOAT3 WING_ROOT(0.040f, 0.137f, 0.031f);
+
+	// 羽の角度（ラジアン）。0 で水平、大きいほど先が上がる。この角度を中心に上下へ羽ばたく
+	constexpr float WING_REST_ANGLE = 0.42f;
+	constexpr float WING_FLAP_ANGLE = 0.30f;
+	constexpr float WING_FLAP_SPEED = 16.0f;
 
 	const XMFLOAT3 RING_COLOR(9.0f, 5.4f, 1.3f);
 	const XMFLOAT3 PLAYER_BULLET_COLOR(1.6f, 5.5f, 9.0f);
@@ -36,6 +61,14 @@ bool GameView::Initialize(ID3D11Device* device, const std::wstring& modelDirecto
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_body.sfm", m_catBody);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_eyes.sfm", m_catEyes);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/slime.sfm", m_slime);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_skin.sfm", m_catSkin);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_gold.sfm", m_catGold);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_gems.sfm", m_catGems);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_ruff.sfm", m_catRuff);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing.sfm", m_catWing[0]);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing_left.sfm", m_catWing[1]);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing_trim.sfm", m_catWingTrim[0]);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing_trim_left.sfm", m_catWingTrim[1]);
 	isCreated &= MeshFactory::CreatePlane(device, m_quad, 1.0f, 1.0f);
 	isCreated &= MeshFactory::CreateSphere(device, m_sphere, 1.0f, 40, 20);
 	isCreated &= MeshFactory::CreateTorus(device, m_ringMesh, Game::RING_RADIUS, 0.07f, 48, 14);
@@ -142,6 +175,11 @@ void GameView::AddFlash(const Vec2& position, float height, const XMFLOAT3& colo
 	m_flashes.push_back({ ToWorld(position, height), color, radius, 0.0f, lifeSec });
 }
 
+void GameView::SetCloseUp(bool isCloseUp)
+{
+	m_isCloseUp = isCloseUp;
+}
+
 void GameView::SetupCamera(Camera& camera, float aspectRatio) const
 {
 	XMFLOAT3 target = ToWorld(m_cameraTarget, 0.4f);
@@ -154,11 +192,13 @@ void GameView::SetupCamera(Camera& camera, float aspectRatio) const
 		target.z += std::sin(m_timeSec * 53.0f + 1.3f) * strength;
 	}
 
+	const float distance = m_isCloseUp ? CAMERA_CLOSE_UP_DISTANCE : m_cameraDistance;
+
 	// 注視点から手前へ下がり、そこから上へ持ち上げた所にカメラを置く
 	const XMFLOAT3 position(
 		target.x,
-		target.y + m_cameraDistance * std::sin(CAMERA_PITCH_RAD),
-		target.z - m_cameraDistance * std::cos(CAMERA_PITCH_RAD));
+		target.y + distance * std::sin(CAMERA_PITCH_RAD),
+		target.z - distance * std::cos(CAMERA_PITCH_RAD));
 	camera.SetLookAt(position, target);
 	camera.SetPerspective(CAMERA_FOV_Y_RAD, aspectRatio, 0.5f, 300.0f);
 }
@@ -184,50 +224,71 @@ void GameView::AddPlayer(const PlayerState& player, int index, RenderWorld& worl
 	// ふわふわ浮いて、進む向きへ少し前のめりになる
 	const float bob = std::sin(m_timeSec * 3.2f + phase) * 0.07f;
 	const float speedRatio = std::min(player.velocity.Length() / 5.0f, 1.0f);
-	const XMMATRIX body = XMMatrixRotationX(speedRatio * 0.28f)
+	const XMMATRIX body = XMMatrixScaling(CAT_SCALE, CAT_SCALE, CAT_SCALE)
+		* XMMatrixRotationX(speedRatio * 0.28f)
 		* XMMatrixRotationY(YawFromDirection(player.facing))
 		* XMMatrixTranslation(player.position.x, CAT_HOVER_HEIGHT + bob, player.position.y);
 
+	const CatPalette& palette = CAT_PALETTES[index];
+
 	Material fur;
 	fur.kind = MaterialKind::Fur;
-	fur.baseColor = FUR_COLORS[index];
+	fur.baseColor = palette.fur;
 	fur.roughness = 0.62f;
-
 	world.AddMesh(&m_catBody, body, fur);
 
-	// 光る目
+	// 耳の内側・鼻・肉球。ピンクはモデルの頂点の色に入っているので、材質は白のまま
+	Material skin;
+	skin.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+	skin.roughness = 0.55f;
+	world.AddMesh(&m_catSkin, body, skin, false);
+
+	// 目。虹彩だけが光り、ひとみは黒いまま残る（モデルの頂点の色で塗り分けてある）
 	Material eye;
-	eye.baseColor = XMFLOAT3(0.02f, 0.02f, 0.02f);
-	eye.roughness = 0.1f;
-	eye.emissive = EYE_COLORS[index];
+	eye.baseColor = palette.accent;
+	eye.roughness = 0.08f;
+	eye.emissive = Scale(palette.glow, EYE_GLOW);
 	world.AddMesh(&m_catEyes, body, eye, false);
 
-	// 羽は左右に、大きい上の羽と小さい下の羽の2枚ずつ。細かく羽ばたく
-	const float flap = std::sin(m_timeSec * 16.0f + phase);
-	const XMFLOAT3& wingColor = WING_COLORS[index];
-	for (float side = -1.0f; side <= 1.0f; side += 2.0f)
+	// 額の冠と首飾りの金属部分
+	Material gold;
+	gold.baseColor = GOLD_COLOR;
+	gold.metallic = 1.0f;
+	gold.roughness = 0.30f;
+	gold.emissive = GOLD_GLOW;
+	world.AddMesh(&m_catGold, body, gold);
+
+	Material gem;
+	gem.baseColor = palette.accent;
+	gem.roughness = 0.08f;
+	gem.emissive = Scale(palette.glow, GEM_GLOW);
+	world.AddMesh(&m_catGems, body, gem, false);
+
+	// 胸に広がる葉のような飾り
+	Material ruff;
+	ruff.baseColor = palette.accent;
+	ruff.roughness = 0.45f;
+	ruff.emissive = Scale(palette.glow, RUFF_GLOW);
+	world.AddMesh(&m_catRuff, body, ruff);
+
+	// 羽。付け根を中心に Z 軸まわりへ回すと、先が上下する。左の羽は逆向きに回す
+	Material wing;
+	wing.baseColor = palette.accent;
+	wing.roughness = 0.40f;
+	wing.emissive = Scale(palette.glow, WING_GLOW);
+	const float wingAngle = WING_REST_ANGLE + std::sin(m_timeSec * WING_FLAP_SPEED + phase) * WING_FLAP_ANGLE;
+	for (int side = 0; side < WING_COUNT; side++)
 	{
-		AddWing(world, body, side, 0.95f, 0.55f, 0.20f, 0.55f + flap * 0.45f, wingColor, phase);
-		AddWing(world, body, side, 0.62f, 0.38f, 0.06f, -0.10f + flap * 0.35f, Scale(wingColor, 0.75f), phase + 1.0f);
+		const float sign = (side == 0) ? 1.0f : -1.0f;
+		const XMMATRIX wingMatrix = XMMatrixRotationZ(sign * wingAngle)
+			* XMMatrixTranslation(sign * WING_ROOT.x, WING_ROOT.y, WING_ROOT.z)
+			* body;
+		world.AddMesh(&m_catWing[side], wingMatrix, wing);
+		world.AddMesh(&m_catWingTrim[side], wingMatrix, gold);
 	}
 
 	// 羽の光が、足元の地面をほんのり照らす
-	world.AddPointLight(XMFLOAT3(player.position.x, CAT_HOVER_HEIGHT + 0.25f, player.position.y - 0.1f), 3.4f, Scale(wingColor, 0.9f));
-}
-
-void GameView::AddWing(RenderWorld& world, const XMMATRIX& body, float side, float span, float chord, float lift, float flapAngle,
-	const XMFLOAT3& color, float phase) const
-{
-	// 板の左端（uv.x = 0）が根元。根元を原点に合わせてから、Z 軸まわりに回して先を持ち上げる。
-	// 左の羽は、右の羽を左右反転して作る（side = -1 で X を裏返す）
-	const XMMATRIX wing = XMMatrixTranslation(0.5f, 0.0f, 0.0f)
-		* XMMatrixScaling(span, 1.0f, chord)
-		* XMMatrixRotationY(0.35f)
-		* XMMatrixRotationZ(flapAngle)
-		* XMMatrixScaling(side, 1.0f, 1.0f)
-		* XMMatrixTranslation(side * 0.08f, 0.14f + lift, -0.05f)
-		* body;
-	world.AddGlow(&m_quad, wing, color, MaterialKind::GlowWing, 0.0f, phase);
+	world.AddPointLight(XMFLOAT3(player.position.x, CAT_HOVER_HEIGHT + 0.25f, player.position.y - 0.1f), 3.4f, Scale(palette.light, 0.9f));
 }
 
 void GameView::AddRing(const Game& game, RenderWorld& world, const Camera& camera) const

@@ -24,9 +24,14 @@ public:
 
 	// 2体が両方映るようにカメラを置く。AddToWorld の前に呼ぶ（光る板をカメラへ向けるのに、カメラの向きが要るため）
 	void SetupCamera(Camera& camera, float aspectRatio) const;
+
+	// true にすると、カメラをぐっと近づける。猫の見た目を撮影モードで確かめる用（遊ぶときは使わない）
+	void SetCloseUp(bool isCloseUp);
 	void AddToWorld(const Game& game, RenderWorld& world, const Camera& camera) const;
 
 private:
+	static constexpr int WING_COUNT = 2;
+
 	// 爆発や命中の瞬間に、まわりを一瞬照らす光
 	struct Flash
 	{
@@ -45,6 +50,17 @@ private:
 	Mesh m_catBody;
 	Mesh m_catEyes;
 	Mesh m_slime;
+
+	// 猫の部品。色を変える所（毛・羽・宝石）と変えない所（金・ピンク）でモデルを分けてあるので、
+	// 1P と 2P は同じモデルを、材質の色だけ変えて使い回せる
+	Mesh m_catSkin;
+	Mesh m_catGold;
+	Mesh m_catGems;
+	Mesh m_catRuff;
+
+	// 羽と、その金の縁取り。[0] が右、[1] が左。付け根がモデルの原点になっているので、回すだけで羽ばたく
+	Mesh m_catWing[WING_COUNT];
+	Mesh m_catWingTrim[WING_COUNT];
 	ParticleSystem m_particles;
 	std::vector<Flash> m_flashes;
 	Random m_random;
@@ -53,6 +69,7 @@ private:
 	Vec2 m_cameraTarget;
 	float m_cameraDistance = CAMERA_MIN_DISTANCE;
 	bool m_isCameraSnapped = false;
+	bool m_isCloseUp = false;
 	float m_shakeRemainingSec = 0.0f;
 	float m_timeSec = 0.0f;
 
@@ -62,8 +79,6 @@ private:
 	void AddFlash(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float radius, float lifeSec);
 
 	void AddPlayer(const PlayerState& player, int index, RenderWorld& world) const;
-	void AddWing(RenderWorld& world, const DirectX::XMMATRIX& body, float side, float span, float chord, float lift, float flapAngle,
-		const DirectX::XMFLOAT3& color, float phase) const;
 	void AddRing(const Game& game, RenderWorld& world, const Camera& camera) const;
 	void AddEnemies(const Game& game, RenderWorld& world) const;
 	void AddBullets(const Game& game, RenderWorld& world, const Camera& camera) const;
@@ -80,6 +95,7 @@ private:
 	static constexpr float CAMERA_FOV_Y_RAD = 0.70f;	// 約 40 度
 	static constexpr float CAMERA_MIN_DISTANCE = 15.0f;
 	static constexpr float CAMERA_MAX_DISTANCE = 30.0f;
+	static constexpr float CAMERA_CLOSE_UP_DISTANCE = 5.5f;
 
 	// 2体のまわりに、最低これだけの余白（m）を映す
 	static constexpr float CAMERA_MARGIN_X = 9.0f;
@@ -89,7 +105,10 @@ private:
 	static constexpr float SHAKE_AMPLITUDE = 0.22f;
 
 	// --- 見た目 ---
-	static constexpr float CAT_HOVER_HEIGHT = 0.78f;
+	static constexpr float CAT_HOVER_HEIGHT = 0.90f;
+
+	// モデルは全長 約 0.76m。当たり判定の円（直径 1m）とだいたい同じ大きさに見えるよう、少し大きく描く
+	static constexpr float CAT_SCALE = 1.35f;
 
 	// スライムの体の横幅（半径）を、当たり判定の半径の何倍で見せるか。少し大きめにすると、触れたときに納得しやすい
 	static constexpr float SLIME_WIDTH_RATIO = 1.18f;

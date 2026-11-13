@@ -196,6 +196,8 @@ int App::RunCapture(const CommandLine& commandLine)
 	}
 	else if (IsGameScene(scene))
 	{
+		m_gameView.SetCloseUp(scene == "game_close");
+
 		// 自動操縦で、指定された秒数だけ遊ばせてから撮る
 		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
 		for (uint64_t step = 0; step <= stepCount; step++)
@@ -378,5 +380,5 @@ std::wstring App::FindProjectRoot()
 
 bool App::IsGameScene(const std::string& sceneName)
 {
-	return sceneName.empty() || sceneName == "game" || sceneName == "game_upgrade" || sceneName == "game_over";
+	return sceneName.empty() || sceneName == "game" || sceneName == "game_upgrade" || sceneName == "game_over" || sceneName == "game_close";
 }
