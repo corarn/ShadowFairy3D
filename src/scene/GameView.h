@@ -9,6 +9,7 @@
 #include "render/Mesh.h"
 #include "render/RenderWorld.h"
 #include "scene/BossView.h"
+#include "scene/ImpactEffects.h"
 #include "scene/ParticleSystem.h"
 
 // カメラの置き方
@@ -45,8 +46,25 @@ public:
 	Vec2 GetScreenForward() const;
 	void AddToWorld(const Game& game, RenderWorld& world, const Camera& camera) const;
 
+	// true の間、App はゲームのルールを進めない（命中の瞬間のヒットストップと、新しい敵を見せている間）。
+	// 止めるかどうかは見た目の都合なので、ルール（Game）ではなく、ここが決める
+	bool IsFreezingGame() const;
+
+	// 命中の演出（数字・赤い光）。画面の上に重ねる表示（GameHud）が使う
+	const ImpactEffects& GetImpact() const;
+
+	// 敵の登場をカメラが見せている度合い（0 = ふだんのカメラ、1 = 敵に寄りきった）。上下の黒い帯の太さに使う
+	float GetCutsceneAmount() const;
+
+	// 今、名前を紹介している敵の種類（EnemyKind を int にしたもの）。紹介していなければ NO_CAPTION
+	int GetCutsceneCaptionKind() const;
+	static constexpr int NO_CAPTION = -1;
+
 private:
 	static constexpr int WING_COUNT = 2;
+
+	// カメラを寄せて紹介する敵の種類の数（Basic・Tank・Ranged・Turret。ボスは別の見せ方をする）
+	static constexpr int INTRODUCED_KIND_COUNT = 4;
 
 	// 爆発や命中の瞬間に、まわりを一瞬照らす光
 	struct Flash
@@ -79,6 +97,24 @@ private:
 		float shapePhase;
 	};
 
+	// 敵の登場を見せるカメラの動き。ふだんのカメラから敵へ寄って、少し止めて、また戻る
+	struct Cutscene
+	{
+		bool isActive = false;
+
+		// true なら、寄りきっている間だけゲームを止める（新しい敵の紹介）。false なら止めない（ボスの登場）
+		bool pausesGame = false;
+
+		// true なら、ボスの今いる場所を見続ける
+		bool followsBoss = false;
+		Vec2 focus;
+		float focusHeight = 0.0f;
+		float distance = 0.0f;
+		float elapsedSec = 0.0f;
+		float durationSec = 0.0f;
+		int captionKind = NO_CAPTION;
+	};
+
 	Mesh m_quad;
 	Mesh m_sphere;
 	Mesh m_ringMesh;
@@ -103,6 +139,16 @@ private:
 
 	// ボス（おおネズミ）の見た目は量が多いので、別のクラスに分けてある
 	BossView m_bossView;
+
+	// 命中の手ごたえ（ヒットストップ・揺れ・火花・数字）
+	ImpactEffects m_impact;
+	Cutscene m_cutscene;
+
+	// もう紹介した敵の種類。同じ種類は、その回の遊びで1回しか紹介しない。並び順は EnemyKind と同じ
+	bool m_isKindIntroduced[INTRODUCED_KIND_COUNT] = {};
+
+	// 前のフレームの、ゲームの経過時間。巻き戻っていたら「最初からやり直した」と分かる
+	float m_lastGameElapsedSec = 0.0f;
 	std::vector<Flash> m_flashes;
 	std::vector<Blast> m_blasts;
 	std::vector<Bolt> m_bolts;
@@ -117,13 +163,14 @@ private:
 	float m_cameraYawVelocity = 0.0f;
 	bool m_isCameraSnapped = false;
 	CameraMode m_cameraMode = CameraMode::Follow;
-	float m_shakeRemainingSec = 0.0f;
 	float m_timeSec = 0.0f;
 
 	void UpdateCamera(const Game& game, float deltaSec);
 	void UpdateCameraYaw(const Vec2& fromPlayer1ToPlayer2, float deltaSec);
 	void HandleEvents(const Game& game);
 	void EmitRingTrail(const Game& game);
+	void UpdateCutscene(const Game& game, float deltaSec);
+	void StartEnemyIntroduction(EnemyKind kind, const Vec2& position, float radius);
 	void AddFlash(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float radius, float lifeSec);
 
 	// 範囲の中のあちこちから、上へ昇る火の粉を出す（「この範囲全部が攻撃された」と見て分かるように）
@@ -179,11 +226,42 @@ private:
 
 	// フレームが大きく飛んだときに、ばねが暴れないようにする上限
 	static constexpr float YAW_MAX_STEP_SEC = 1.0f / 30.0f;
-	static constexpr float SHAKE_DURATION_SEC = 0.35f;
 	static constexpr float SHAKE_AMPLITUDE = 0.22f;
 
 	// ボスの攻撃のうち、この半径より大きいものが出たときは画面を揺らす
 	static constexpr float SHAKE_BLAST_RADIUS = 5.0f;
+
+	// --- 敵の登場を見せるカメラ ---
+	// 寄るのにかける秒数・寄りきって止める秒数・戻るのにかける秒数
+	static constexpr float CUTSCENE_IN_SEC = 0.5f;
+	static constexpr float CUTSCENE_HOLD_SEC = 0.9f;
+	static constexpr float CUTSCENE_OUT_SEC = 0.55f;
+
+	// 寄ったときの見下ろす角度（ふだんの約 51 度より低くして、敵を横から見上げ気味に映す）と、敵までの距離
+	static constexpr float CUTSCENE_PITCH_RAD = 0.52f;
+	static constexpr float CUTSCENE_ENEMY_DISTANCE = 6.0f;
+	static constexpr float CUTSCENE_BOSS_DISTANCE = 13.0f;
+	static constexpr float CUTSCENE_BOSS_HEIGHT = 2.6f;
+
+	// 落ちてくるボスを見上げるとき、これより高い所は追わない（真上を向きすぎて、地面が見えなくなるのを防ぐ）
+	static constexpr float CUTSCENE_MAX_LOOK_UP_HEIGHT = 14.0f;
+
+	// --- 猫が攻撃を食らったときの動き ---
+	// 跳ね上がって、のけぞりながら1回転するのにかける秒数
+	static constexpr float HURT_MOTION_SEC = 0.5f;
+	static constexpr float HURT_HOP_HEIGHT = 0.6f;
+	static constexpr float HURT_LEAN_RAD = 0.9f;
+
+	// 食らった後、次を食らわない間は点滅させる。その1回ぶんの長さ
+	static constexpr float HURT_BLINK_SEC = 0.12f;
+
+	// 敵が出てきたとき・倒されたときに地面を走る輪の明るさ（その敵の色に掛ける）。
+	// 強すぎると輪の中が真っ白になって、火花や数字が見えなくなる
+	static constexpr float SPAWN_BLAST_BRIGHTNESS = 1.6f;
+	static constexpr float KILL_BLAST_BRIGHTNESS = 1.8f;
+
+	// 敵に当てたとき、体がぷるんと横に広がる割合
+	static constexpr float HIT_WOBBLE = 0.18f;
 
 	// --- 見た目 ---
 	static constexpr float CAT_HOVER_HEIGHT = 0.90f;

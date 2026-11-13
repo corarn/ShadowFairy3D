@@ -124,6 +124,18 @@ void BossView::Update(const Game& game, float deltaSec, ParticleSystem& particle
 	}
 }
 
+float BossView::GetIntroFallHeight(const Boss& boss)
+{
+	if (boss.GetState() != BossState::Intro || boss.GetStateProgress() >= Boss::INTRO_LANDING_RATIO)
+	{
+		return 0.0f;
+	}
+
+	// だんだん速くなる（残りの高さ = 全体 ×（1 − 進み具合の2乗））
+	const float fall = boss.GetStateProgress() / Boss::INTRO_LANDING_RATIO;
+	return INTRO_FALL_HEIGHT * (1.0f - fall * fall);
+}
+
 BossView::Pose BossView::MakePose(const Boss& boss, const Enemy& body) const
 {
 	Pose pose;
@@ -142,9 +154,8 @@ BossView::Pose BossView::MakePose(const Boss& boss, const Enemy& body) const
 	case BossState::Intro:
 		if (progress < Boss::INTRO_LANDING_RATIO)
 		{
-			// 落ちてくる。だんだん速くなる（残りの高さ = 全体 ×（1 − 進み具合の2乗））
-			const float fall = progress / Boss::INTRO_LANDING_RATIO;
-			pose.height = INTRO_FALL_HEIGHT * (1.0f - fall * fall);
+			// 落ちてくる
+			pose.height = GetIntroFallHeight(boss);
 			pose.armPitch[0] = -2.8f;
 			pose.armPitch[1] = -2.8f;
 			pose.armSpread[0] = 0.6f;

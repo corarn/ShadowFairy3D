@@ -6,6 +6,7 @@
 #include "game/Tutorial.h"
 #include "render/Camera.h"
 #include "render/HudRenderer.h"
+#include "scene/GameView.h"
 #include "scene/HudImages.h"
 
 // ゲームの状態を見て、画面の上に重ねる表示を HudRenderer にためる。
@@ -19,7 +20,8 @@ public:
 	GameHud() = delete;
 
 	// tutorial は、チュートリアル中だけ渡す（ふだんは nullptr）。渡すと、HP・ステージ・スコアの代わりに練習の説明を出す
-	static void Build(const Game& game, const Tutorial* tutorial, const Camera& camera, const HudImages& images, HudRenderer& hud,
+	// view は、命中の数字・食らったときの赤い光・敵の紹介の帯を出すのに使う
+	static void Build(const Game& game, const Tutorial* tutorial, const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud,
 		uint32_t screenWidth, uint32_t screenHeight);
 
 	// 強化の選択画面で使う文字の画像を、先に作っておく（起動時に1回呼ぶ）。
@@ -30,7 +32,10 @@ public:
 	static void BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight, float timeSec);
 
 private:
-	static void AddStatus(const Game& game, const HudImages& images, HudRenderer& hud, float width, float scale);
+	static void AddStatus(const Game& game, const HudImages& images, HudRenderer& hud, float width, float scale, float hurtFlash);
+	static void AddCutscene(const GameView& view, HudRenderer& hud, float width, float height, float scale);
+	static void AddHitPopups(const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
+	static void AddHurtFlash(const GameView& view, HudRenderer& hud, float width, float height);
 	static void AddTutorial(const Tutorial& tutorial, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
 	static void AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer& hud, float width, float height, float scale);
 	static void AddBossStatus(const Game& game, HudRenderer& hud, float width, float height, float scale);
@@ -60,6 +65,13 @@ private:
 	static constexpr float BOSS_BAR_WIDTH = 520.0f;
 	static constexpr float BOSS_CAST_BAR_WIDTH = 340.0f;
 	static constexpr float BOSS_HINT_PLATE_WIDTH = 640.0f;
+
+	// 敵の紹介のときに上下へ出す黒い帯の太さ（画面の高さに対する割合）
+	static constexpr float CUTSCENE_BAR_RATIO = 0.085f;
+
+	// 命中の数字の高さ（ピクセル。倍率 1 のとき）と、出た瞬間に大きく見せる秒数
+	static constexpr float POPUP_TEXT_HEIGHT = 34.0f;
+	static constexpr float POPUP_POP_SEC = 0.10f;
 	static constexpr float CONTROLS_HINT_SEC = 9.0f;
 	// 強化の選択で、カーソルが合っているカードを持ち上げる高さ
 	static constexpr float UPGRADE_SELECTED_LIFT = 14.0f;

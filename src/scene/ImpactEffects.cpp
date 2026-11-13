@@ -1,0 +1,183 @@
+#include "scene/ImpactEffects.h"
+#include <algorithm>
+
+using namespace DirectX;
+
+namespace
+{
+	// 火花の色（明るさ込み）
+	const XMFLOAT3 RING_SPARK_COLOR(9.0f, 6.0f, 1.6f);
+	const XMFLOAT3 BULLET_SPARK_COLOR(1.8f, 5.0f, 8.0f);
+	const XMFLOAT3 LIGHTNING_SPARK_COLOR(5.0f, 7.5f, 12.0f);
+	const XMFLOAT3 KILL_SPARK_COLOR(10.0f, 9.5f, 8.0f);
+	const XMFLOAT3 HURT_SPARK_COLOR(10.0f, 1.2f, 0.8f);
+
+	// 数字に掛ける色。数字の画像は金色なので、白を掛けるとそのまま金色、ほかの色を掛けるとその色みになる
+	const XMFLOAT3 RING_POPUP_TINT(1.0f, 1.0f, 1.0f);
+	const XMFLOAT3 LIGHTNING_POPUP_TINT(0.55f, 0.90f, 1.0f);
+	const XMFLOAT3 SHOCKWAVE_POPUP_TINT(1.0f, 0.70f, 0.45f);
+	const XMFLOAT3 SCORE_POPUP_TINT(1.0f, 1.0f, 0.75f);
+
+	// 敵の頭の少し上（数字と火花を出す高さ）
+	constexpr float HIT_HEIGHT = 0.8f;
+	constexpr float POPUP_HEIGHT = 1.5f;
+}
+
+void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
+{
+	// 進行中の演出を進める。ゲームが止まっている間も、演出は本当の時間で進める（止まったまま固まって見えないように）
+	m_hitStopRemainingSec = std::max(m_hitStopRemainingSec - deltaSec, 0.0f);
+	m_shakeRemainingSec = std::max(m_shakeRemainingSec - deltaSec, 0.0f);
+	m_hurtFlashRemainingSec = std::max(m_hurtFlashRemainingSec - deltaSec, 0.0f);
+
+	for (Spark& spark : m_sparks)
+	{
+		spark.ageSec += deltaSec;
+	}
+	m_sparks.erase(std::remove_if(m_sparks.begin(), m_sparks.end(),
+		[](const Spark& spark) { return spark.ageSec >= spark.lifeSec; }), m_sparks.end());
+
+	for (HitPopup& popup : m_popups)
+	{
+		popup.ageSec += deltaSec;
+		popup.position.y += POPUP_RISE_SPEED * deltaSec;
+	}
+	m_popups.erase(std::remove_if(m_popups.begin(), m_popups.end(),
+		[](const HitPopup& popup) { return popup.ageSec >= popup.lifeSec; }), m_popups.end());
+
+	// このフレームの出来事から、新しい演出を始める
+	for (const GameEvent& event : game.GetEvents())
+	{
+		switch (event.kind)
+		{
+		case GameEventKind::RingHit:
+			HitStop(HIT_STOP_RING_SEC);
+			Shake(SHAKE_RING);
+			AddSpark(event.position, HIT_HEIGHT, RING_SPARK_COLOR, 3.6f, random);
+			AddPopup(event.position, POPUP_HEIGHT, event.value, RING_POPUP_TINT, 1.0f, random);
+			break;
+
+		case GameEventKind::BulletHit:
+			// 弾と衝撃波で共通の出来事。小さいダメージ（弾）は火花だけ、大きいダメージ（衝撃波）は数字も出す
+			AddSpark(event.position, HIT_HEIGHT, BULLET_SPARK_COLOR, 1.3f, random);
+			if (event.value >= POPUP_MIN_DAMAGE)
+			{
+				AddPopup(event.position, POPUP_HEIGHT, event.value, SHOCKWAVE_POPUP_TINT, 0.85f, random);
+			}
+			break;
+
+		case GameEventKind::LightningStruck:
+			Shake(SHAKE_RING);
+			AddSpark(event.position, HIT_HEIGHT, LIGHTNING_SPARK_COLOR, 3.6f, random);
+			AddPopup(event.position, POPUP_HEIGHT, event.value, LIGHTNING_POPUP_TINT, 1.0f, random);
+			break;
+
+		case GameEventKind::EnemyKilled:
+			// 倒した瞬間は、長めに止めて大きな星を出し、得点を飛び出させる
+			HitStop(HIT_STOP_KILL_SEC);
+			Shake(SHAKE_KILL);
+			AddSpark(event.position, HIT_HEIGHT, KILL_SPARK_COLOR, 5.6f, random);
+			AddPopup(event.position, POPUP_HEIGHT + 0.5f, event.value, SCORE_POPUP_TINT, 1.35f, random);
+			break;
+
+		case GameEventKind::PlayerHurt:
+			HitStop(HIT_STOP_HURT_SEC);
+			Shake(SHAKE_HURT);
+			AddSpark(event.position, 1.0f, HURT_SPARK_COLOR, 4.4f, random);
+			m_hurtFlashRemainingSec = HURT_FLASH_SEC;
+			break;
+
+		case GameEventKind::BossBroken:
+			HitStop(HIT_STOP_BREAK_SEC);
+			AddSpark(event.position, 2.4f, RING_SPARK_COLOR, 8.0f, random);
+			break;
+
+		case GameEventKind::BossDefeated:
+			HitStop(HIT_STOP_BOSS_DEFEAT_SEC);
+			AddSpark(event.position, 2.4f, KILL_SPARK_COLOR, 11.0f, random);
+			AddPopup(event.position, 4.0f, event.value, SCORE_POPUP_TINT, 2.0f, random);
+			break;
+
+		default:
+			break;
+		}
+	}
+}
+
+void ImpactEffects::AddToWorld(RenderWorld& world, const Mesh* quad, const Camera& camera) const
+{
+	for (const Spark& spark : m_sparks)
+	{
+		// 出た瞬間は小さく強く、広がりながら消える
+		const float progress = spark.ageSec / spark.lifeSec;
+		const float size = spark.size * (0.55f + 0.75f * progress);
+		const float remaining = 1.0f - progress;
+
+		// 板は「面に垂直な軸」（板の Y 軸）で回してから、カメラへ向ける。同じ向きの星ばかりにならないようにするため
+		const XMMATRIX matrix = XMMatrixRotationY(spark.rotationRad) * camera.MakeBillboard(spark.position, size, size);
+		world.AddGlow(quad, matrix, spark.color, MaterialKind::GlowStar, remaining * remaining);
+	}
+}
+
+void ImpactEffects::Shake(float amplitude)
+{
+	// 揺れている最中に小さい揺れが来ても、弱めない
+	const float current = GetShakeAmplitude();
+	if (amplitude >= current)
+	{
+		m_shakeAmplitude = amplitude;
+		m_shakeRemainingSec = SHAKE_SEC;
+	}
+}
+
+bool ImpactEffects::IsFreezingGame() const
+{
+	return m_hitStopRemainingSec > 0.0f;
+}
+
+float ImpactEffects::GetShakeAmplitude() const
+{
+	return m_shakeAmplitude * (m_shakeRemainingSec / SHAKE_SEC);
+}
+
+float ImpactEffects::GetHurtFlash() const
+{
+	return m_hurtFlashRemainingSec / HURT_FLASH_SEC;
+}
+
+const std::vector<HitPopup>& ImpactEffects::GetPopups() const
+{
+	return m_popups;
+}
+
+void ImpactEffects::HitStop(float durationSec)
+{
+	// 重ねて起きても足し合わせない（長いほうだけを使う）。足すと、敵をまとめて倒したときに長く止まりすぎる
+	m_hitStopRemainingSec = std::max(m_hitStopRemainingSec, durationSec);
+}
+
+void ImpactEffects::AddSpark(const Vec2& position, float height, const XMFLOAT3& color, float size, Random& random)
+{
+	if (m_sparks.size() >= MAX_SPARK_COUNT)
+	{
+		m_sparks.erase(m_sparks.begin());
+	}
+	m_sparks.push_back({ XMFLOAT3(position.x, height, position.y), color, size, random.NextRange(0.0f, XM_PIDIV2), 0.0f, SPARK_LIFE_SEC });
+}
+
+void ImpactEffects::AddPopup(const Vec2& position, float height, int value, const XMFLOAT3& tint, float sizeScale, Random& random)
+{
+	if (value <= 0)
+	{
+		return;
+	}
+	if (m_popups.size() >= MAX_POPUP_COUNT)
+	{
+		m_popups.erase(m_popups.begin());
+	}
+
+	// 同じ敵に続けて当てても数字が重ならないよう、出す場所を少しずつずらす
+	constexpr float SCATTER = 0.45f;
+	const XMFLOAT3 start(position.x + random.NextRange(-SCATTER, SCATTER), height + random.NextRange(0.0f, 0.3f), position.y + random.NextRange(-SCATTER, SCATTER));
+	m_popups.push_back({ start, value, tint, sizeScale, 0.0f, POPUP_LIFE_SEC });
+}

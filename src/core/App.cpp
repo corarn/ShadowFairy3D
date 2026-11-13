@@ -236,7 +236,10 @@ void App::StepScreen(const GameInput& input, uint64_t deltaUs)
 void App::StepGame(const GameInput& input, uint64_t deltaUs)
 {
 	const float deltaSec = static_cast<float>(deltaUs) / US_PER_SEC;
-	m_game.Update(input, deltaUs);
+
+	// 命中の瞬間のヒットストップと、新しい敵を見せている間は、ルールの時間を進めない（0 を渡すと Game は何もしない）。
+	// 演出のほうは、その間も本当の時間で進める
+	m_game.Update(input, m_gameView.IsFreezingGame() ? 0 : deltaUs);
 	PlayEventSounds();
 	m_gameView.Update(m_game, deltaSec);
 	m_arenaScene.Update(deltaSec);
@@ -267,6 +270,7 @@ void App::PlayEventSounds()
 		case GameEventKind::UpgradeChosen:	m_audio.Play(SoundId::UpgradeChosen); break;
 		case GameEventKind::LightningStruck:	m_audio.Play(SoundId::Lightning); break;
 		case GameEventKind::ShockwaveBurst:	m_audio.Play(SoundId::Shockwave); break;
+		case GameEventKind::EnemySpawned:	break;
 		case GameEventKind::BossAppeared:	break;
 		case GameEventKind::BossLanded:		m_audio.Play(SoundId::BossSlam); break;
 		case GameEventKind::BossRoared:		m_audio.Play(SoundId::BossRoar); break;
@@ -307,7 +311,7 @@ void App::RenderGameFrame()
 	}
 	else
 	{
-		GameHud::Build(m_game, (m_screen == AppScreen::Tutorial) ? &m_tutorial : nullptr, m_camera, m_hudImages, m_hud, m_width, m_height);
+		GameHud::Build(m_game, (m_screen == AppScreen::Tutorial) ? &m_tutorial : nullptr, m_gameView, m_camera, m_hudImages, m_hud, m_width, m_height);
 	}
 
 	// 画面を切り替えた直後は、黒い幕をかぶせてからすっと消す（急に絵が変わると目が疲れるため）
@@ -339,6 +343,10 @@ void App::LogShortLivedEvents(float timeSec) const
 		if (event.kind == GameEventKind::AoeExploded) { name = "aoe exploded"; }
 		if (event.kind == GameEventKind::LightningStruck) { name = "lightning"; }
 		if (event.kind == GameEventKind::ShockwaveBurst) { name = "shockwave"; }
+		if (event.kind == GameEventKind::RingHit) { name = "ring hit"; }
+		if (event.kind == GameEventKind::EnemyKilled) { name = "enemy killed"; }
+		if (event.kind == GameEventKind::EnemySpawned) { name = "enemy spawned"; }
+		if (event.kind == GameEventKind::PlayerHurt) { name = "player hurt"; }
 		if (event.kind == GameEventKind::BossLanded) { name = "boss landed"; }
 		if (event.kind == GameEventKind::BossStruck) { name = "boss struck"; }
 		if (event.kind == GameEventKind::BossGimmickCleared) { name = "boss gimmick cleared"; }

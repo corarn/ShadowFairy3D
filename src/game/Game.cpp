@@ -44,6 +44,7 @@ void Game::Reset()
 	m_score = 0;
 	m_moveSpeedMultiplier = 1.0f;
 	m_ringSpeedMultiplier = 1.0f;
+	m_invincibleRemainingSec = 0.0f;
 	for (int& level : m_upgradeLevels)
 	{
 		level = 0;
@@ -105,11 +106,24 @@ void Game::StartBossFight(bool isInvincible)
 	m_isInvincible = isInvincible;
 	m_stage = BOSS_STAGE;
 	BuildSpawnQueue();
+	m_isBossAppearancePending = true;
 }
 
 void Game::Update(const GameInput& input, uint64_t deltaUs)
 {
 	m_events.clear();
+	if (m_isBossAppearancePending)
+	{
+		m_isBossAppearancePending = false;
+		AddEvent(GameEventKind::BossAppeared, m_boss.GetPosition());
+	}
+
+	// 時間が進まないフレームでは、何もしない（ヒットストップや、敵の紹介で一瞬止めるときに、App が 0 を渡してくる）。
+	// 出来事だけは消しておく。残したままだと、止まっている間じゅう同じ音と演出がくり返されてしまう
+	if (deltaUs == 0)
+	{
+		return;
+	}
 	const float deltaSec = std::min(static_cast<float>(deltaUs) / US_PER_SEC, MAX_STEP_SEC);
 	m_stateElapsedSec += deltaSec;
 
@@ -189,6 +203,7 @@ void Game::UpdateUpgradeChoice(const GameInput& input)
 void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 {
 	m_elapsedSec += deltaSec;
+	m_invincibleRemainingSec = std::max(m_invincibleRemainingSec - deltaSec, 0.0f);
 	UpdatePlayers(input, deltaSec);
 	UpdateRing(deltaSec);
 	UpdateSpawning(deltaSec);
@@ -227,6 +242,8 @@ void Game::UpdatePlayers(const GameInput& input, float deltaSec)
 	for (int i = 0; i < PLAYER_COUNT; i++)
 	{
 		PlayerState& player = m_players[i];
+
+		player.hurtElapsedSec += deltaSec;
 
 		// 向きと強さに分ける。強さは 1 までに抑える（キーを斜めに押しても速くならないように）。
 		// スティックを少しだけ倒したときは、そのぶんゆっくり動く
@@ -330,7 +347,7 @@ void Game::UpdateRingHits()
 	const Vec2 ringPosition = GetRingPosition();
 	for (Enemy& enemy : m_enemies)
 	{
-		const bool isTouching = AreCirclesTouching(ringPosition, GetRingRadius(), enemy.GetPosition(), enemy.GetSpec().radius);
+		const bool isTouching = IsTargetable(enemy) && AreCirclesTouching(ringPosition, GetRingRadius(), enemy.GetPosition(), enemy.GetSpec().radius);
 		if (enemy.NotifyRingTouch(isTouching, RING_DAMAGE))
 		{
 			// ボスの「ため咆哮」は、リングを当てた回数で止める
@@ -338,7 +355,7 @@ void Game::UpdateRingHits()
 			{
 				m_boss.NotifyRingHit();
 			}
-			OnEnemyDamaged(enemy, GameEventKind::RingHit);
+			OnEnemyDamaged(enemy, GameEventKind::RingHit, RING_DAMAGE);
 		}
 	}
 }
@@ -438,7 +455,7 @@ void Game::UpdateLightning(float deltaSec)
 	std::vector<Candidate> candidates;
 	for (Enemy& enemy : m_enemies)
 	{
-		if (enemy.IsDying())
+		if (!IsTargetable(enemy))
 		{
 			continue;
 		}
@@ -462,7 +479,7 @@ void Game::UpdateLightning(float deltaSec)
 	for (size_t i = 0; i < strikeCount; i++)
 	{
 		candidates[i].enemy->TakeDamage(LIGHTNING_DAMAGE);
-		OnEnemyDamaged(*candidates[i].enemy, GameEventKind::LightningStruck);
+		OnEnemyDamaged(*candidates[i].enemy, GameEventKind::LightningStruck, LIGHTNING_DAMAGE);
 	}
 	m_lightningRemainingSec = LIGHTNING_INTERVAL_SEC;
 }
@@ -481,10 +498,10 @@ void Game::EmitShockwave(int playerIndex)
 	bool hasHit = false;
 	for (Enemy& enemy : m_enemies)
 	{
-		if (!enemy.IsDying() && AreCirclesTouching(center, radius, enemy.GetPosition(), enemy.GetSpec().radius))
+		if (IsTargetable(enemy) && AreCirclesTouching(center, radius, enemy.GetPosition(), enemy.GetSpec().radius))
 		{
 			enemy.TakeDamage(SHOCKWAVE_DAMAGE);
-			OnEnemyDamaged(enemy, GameEventKind::BulletHit);
+			OnEnemyDamaged(enemy, GameEventKind::BulletHit, SHOCKWAVE_DAMAGE);
 			hasHit = true;
 		}
 	}
@@ -523,10 +540,10 @@ void Game::UpdateBullets(float deltaSec)
 			// 貫通しない。1体に当たったら消える
 			for (Enemy& enemy : m_enemies)
 			{
-				if (!enemy.IsDying() && AreCirclesTouching(bullet.position, BULLET_RADIUS, enemy.GetPosition(), enemy.GetSpec().radius))
+				if (IsTargetable(enemy) && AreCirclesTouching(bullet.position, BULLET_RADIUS, enemy.GetPosition(), enemy.GetSpec().radius))
 				{
 					enemy.TakeDamage(PLAYER_BULLET_DAMAGE);
-					OnEnemyDamaged(enemy, GameEventKind::BulletHit);
+					OnEnemyDamaged(enemy, GameEventKind::BulletHit, PLAYER_BULLET_DAMAGE);
 					isSpent = true;
 					break;
 				}
@@ -725,6 +742,8 @@ void Game::SpawnEnemy(EnemyKind kind)
 
 	// 壁ぎわに埋まると弾が届かなくなるので、少し内側に出す
 	m_enemies.emplace_back(kind, ClampInsideArena(center + offset, ENEMY_SPAWN_WALL_MARGIN));
+	const Enemy& spawned = m_enemies.back();
+	AddEvent(GameEventKind::EnemySpawned, spawned.GetPosition(), spawned.GetSpec().radius, static_cast<int>(kind));
 }
 
 void Game::RollUpgradeOffers()
@@ -772,17 +791,43 @@ void Game::ApplyUpgrade(UpgradeKind kind)
 
 void Game::DamageParty(int amount, const Vec2& position)
 {
+	// 食らった直後は、次を食らわない。同じ瞬間に重なった攻撃（チーズが2つ落ちてきた、など）で何度も減るのを防ぐ
+	if (m_invincibleRemainingSec > 0.0f)
+	{
+		return;
+	}
+	m_invincibleRemainingSec = INVINCIBLE_SEC;
+
 	// 練習中は HP を減らさない。ただし「当たった」ことは伝える（音と画面の揺れで、失敗したと分かるように）
 	if (!m_isTutorial && !m_isInvincible)
 	{
 		m_partyHp = std::max(m_partyHp - amount, 0);
 	}
-	AddEvent(GameEventKind::PlayerHurt, position);
+
+	// どちらの猫が食らったかを覚える（その猫だけ、のけぞらせる）。当たった場所がその猫の体の中なら、その猫。
+	// どちらの体の中でもなければ、舞台ぜんたいへの攻撃なので、2体とも
+	bool isAnyoneHit = false;
+	for (PlayerState& player : m_players)
+	{
+		if (Vec2::Distance(player.position, position) <= PLAYER_RADIUS)
+		{
+			player.hurtElapsedSec = 0.0f;
+			isAnyoneHit = true;
+		}
+	}
+	if (!isAnyoneHit)
+	{
+		for (PlayerState& player : m_players)
+		{
+			player.hurtElapsedSec = 0.0f;
+		}
+	}
+	AddEvent(GameEventKind::PlayerHurt, position, 0.0f, amount);
 }
 
-void Game::OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind)
+void Game::OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage)
 {
-	AddEvent(hitKind, enemy.GetPosition());
+	AddEvent(hitKind, enemy.GetPosition(), 0.0f, damage);
 	if (!enemy.IsDying())
 	{
 		return;
@@ -793,16 +838,16 @@ void Game::OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind)
 		// 出ている予告をすぐ消す（倒した後に、残っていた攻撃でやられるのを防ぐ）
 		m_score += SCORE_PER_BOSS;
 		m_boss.NotifyDefeated();
-		AddEvent(GameEventKind::BossDefeated, enemy.GetPosition());
+		AddEvent(GameEventKind::BossDefeated, enemy.GetPosition(), 0.0f, SCORE_PER_BOSS);
 		return;
 	}
 	m_score += SCORE_PER_KILL;
-	AddEvent(GameEventKind::EnemyKilled, enemy.GetPosition());
+	AddEvent(GameEventKind::EnemyKilled, enemy.GetPosition(), enemy.GetSpec().radius, SCORE_PER_KILL);
 }
 
-void Game::AddEvent(GameEventKind kind, const Vec2& position, float radius)
+void Game::AddEvent(GameEventKind kind, const Vec2& position, float radius, int value)
 {
-	m_events.push_back({ kind, position, radius });
+	m_events.push_back({ kind, position, radius, value });
 }
 
 void Game::ChangeState(GameState state)
@@ -824,7 +869,7 @@ Enemy* Game::FindNearestEnemy(const Vec2& from, float maxDistance)
 	float nearestDistanceSq = maxDistance * maxDistance;
 	for (Enemy& enemy : m_enemies)
 	{
-		if (enemy.IsDying())
+		if (!IsTargetable(enemy))
 		{
 			continue;
 		}
@@ -836,6 +881,12 @@ Enemy* Game::FindNearestEnemy(const Vec2& from, float maxDistance)
 		}
 	}
 	return nearest;
+}
+
+bool Game::IsTargetable(const Enemy& enemy) const
+{
+	const bool isAirborneBoss = (enemy.GetKind() == EnemyKind::Boss && m_boss.IsAirborne());
+	return !enemy.IsDying() && !isAirborneBoss;
 }
 
 int Game::CountAliveEnemies() const

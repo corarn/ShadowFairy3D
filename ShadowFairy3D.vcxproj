@@ -110,6 +110,7 @@
     <ClCompile Include="src\scene\GameHud.cpp" />
     <ClCompile Include="src\scene\GameView.cpp" />
     <ClCompile Include="src\scene\HudImages.cpp" />
+    <ClCompile Include="src\scene\ImpactEffects.cpp" />
     <ClCompile Include="src\scene\MaterialTestScene.cpp" />
     <ClCompile Include="src\scene\ModelTestScene.cpp" />
     <ClCompile Include="src\scene\ParticleSystem.cpp" />
@@ -155,6 +156,7 @@
     <ClInclude Include="src\scene\GameHud.h" />
     <ClInclude Include="src\scene\GameView.h" />
     <ClInclude Include="src\scene\HudImages.h" />
+    <ClInclude Include="src\scene\ImpactEffects.h" />
     <ClInclude Include="src\scene\MaterialTestScene.h" />
     <ClInclude Include="src\scene\ModelTestScene.h" />
     <ClInclude Include="src\scene\ParticleSystem.h" />

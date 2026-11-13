@@ -46,6 +46,22 @@ namespace
 	constexpr float UPGRADE_DESCRIPTION_SIZE = 17.0f;
 	constexpr float UPGRADE_CURSOR_SIZE = 26.0f;
 
+	// --- 敵の紹介（初めて出てくる種類に、カメラが寄ったときに出す）。並び順は EnemyKind と同じにすること ---
+	struct EnemyCaption
+	{
+		const wchar_t* name;
+		const wchar_t* description;
+	};
+	const EnemyCaption ENEMY_CAPTIONS[] =
+	{
+		{ L"スライム", L"近づいてきて、足元に赤い円を出す" },
+		{ L"タンクスライム", L"大きくてかたい。赤い円も広い" },
+		{ L"シュータースライム", L"はなれた所から弾を撃ってくる" },
+		{ L"タレットスライム", L"動かずに、猫の足元をねらう" },
+	};
+	constexpr float CAPTION_NAME_SIZE = 36.0f;
+	constexpr float CAPTION_DESCRIPTION_SIZE = 22.0f;
+
 	// --- ボス戦 ---
 	const wchar_t* const BOSS_NAME_TEXT = L"おおネズミ王";
 	const wchar_t* const BOSS_INTRO_TEXT = L"おおネズミ王が あらわれた！";
@@ -91,13 +107,17 @@ namespace
 	}
 }
 
-void GameHud::Build(const Game& game, const Tutorial* tutorial, const Camera& camera, const HudImages& images, HudRenderer& hud,
+void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud,
 	uint32_t screenWidth, uint32_t screenHeight)
 {
 	const float width = static_cast<float>(screenWidth);
 	const float height = static_cast<float>(screenHeight);
 	const float scale = height / REFERENCE_HEIGHT;
 	const bool isTutorial = (tutorial != nullptr);
+
+	// 敵の紹介の帯と、命中の数字は、ほかの表示の下に敷く（HP などを隠さないように、先に描く）
+	AddCutscene(view, hud, width, height, scale);
+	AddHitPopups(view, camera, images, hud, width, height, scale);
 
 	// 強化を選んでいる間や演出中は、敵の HP バーを出さない（選択肢の文字と重なって読みにくいため）
 	if (game.GetState() == GameState::Playing)
@@ -112,9 +132,10 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const Camera& ca
 	if (isTutorial)
 	{
 		AddTutorial(*tutorial, images, hud, width, height, scale);
+		AddHurtFlash(view, hud, width, height);
 		return;
 	}
-	AddStatus(game, images, hud, width, scale);
+	AddStatus(game, images, hud, width, scale, view.GetImpact().GetHurtFlash());
 	if (game.GetState() == GameState::Playing)
 	{
 		AddBossStatus(game, hud, width, height, scale);
@@ -134,6 +155,76 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const Camera& ca
 	default:
 		break;
 	}
+	AddHurtFlash(view, hud, width, height);
+}
+
+// 敵の紹介：映画のように上下へ黒い帯を出し、下に敵の名前と特徴を出す
+void GameHud::AddCutscene(const GameView& view, HudRenderer& hud, float width, float height, float scale)
+{
+	const float amount = view.GetCutsceneAmount();
+	if (amount <= 0.0f)
+	{
+		return;
+	}
+	const float barHeight = height * CUTSCENE_BAR_RATIO * amount;
+	const XMFLOAT4 black(0.0f, 0.0f, 0.0f, 1.0f);
+	hud.AddRect(0.0f, 0.0f, width, barHeight, black);
+	hud.AddRect(0.0f, height - barHeight, width, barHeight, black);
+
+	// 名前は、カメラが半分以上寄ってから出す（寄っている途中で出すと、何の名前か分からない）
+	const int kind = view.GetCutsceneCaptionKind();
+	constexpr int CAPTION_COUNT = static_cast<int>(sizeof(ENEMY_CAPTIONS) / sizeof(ENEMY_CAPTIONS[0]));
+	constexpr float CAPTION_START_AMOUNT = 0.5f;
+	if (kind < 0 || kind >= CAPTION_COUNT || amount <= CAPTION_START_AMOUNT)
+	{
+		return;
+	}
+	const float alpha = (amount - CAPTION_START_AMOUNT) / (1.0f - CAPTION_START_AMOUNT);
+	const float centerX = width / 2.0f;
+	const float top = height * 0.70f;
+	const float plateWidth = 620.0f * scale;
+	hud.AddRect(centerX - plateWidth / 2.0f, top - 10.0f * scale, plateWidth, 100.0f * scale, WithAlpha(PANEL, alpha), 14.0f * scale);
+	hud.AddText(ENEMY_CAPTIONS[kind].name, centerX, top, ToPixels(CAPTION_NAME_SIZE, scale), WithAlpha(GOLD, alpha), TextAlign::Center);
+	hud.AddText(ENEMY_CAPTIONS[kind].description, centerX, top + 52.0f * scale, ToPixels(CAPTION_DESCRIPTION_SIZE, scale), WithAlpha(WHITE, alpha), TextAlign::Center);
+}
+
+// 命中の数字：当てた敵の頭の上に、与えたダメージ（倒したときは得点）を飛び出させる
+void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud, float width, float height, float scale)
+{
+	for (const HitPopup& popup : view.GetImpact().GetPopups())
+	{
+		XMFLOAT2 screen;
+		if (!ProjectToScreen(camera, popup.position, width, height, screen))
+		{
+			continue;
+		}
+
+		// 出た瞬間だけ大きくして「ぽん」と弾ませ、最後の 4 割の時間で消す
+		const float pop = 1.0f + 0.7f * std::max(1.0f - popup.ageSec / POPUP_POP_SEC, 0.0f);
+		const float progress = popup.ageSec / popup.lifeSec;
+		constexpr float FADE_START = 0.6f;
+		const float alpha = (progress < FADE_START) ? 1.0f : 1.0f - (progress - FADE_START) / (1.0f - FADE_START);
+		const float textHeight = POPUP_TEXT_HEIGHT * scale * popup.sizeScale * pop;
+		const float top = screen.y - textHeight / 2.0f;
+
+		// 明るい床の上でも読めるように、少しずらした黒い影を先に描く
+		const float shadowOffset = 2.5f * scale;
+		images.AddLine(hud, nullptr, popup.value, NO_NUMBER, screen.x + shadowOffset, top + shadowOffset, textHeight,
+			XMFLOAT4(0.0f, 0.0f, 0.0f, 0.75f * alpha), TextAlign::Center);
+		images.AddLine(hud, nullptr, popup.value, NO_NUMBER, screen.x, top, textHeight,
+			XMFLOAT4(popup.tint.x, popup.tint.y, popup.tint.z, alpha), TextAlign::Center);
+	}
+}
+
+// 攻撃を食らった瞬間に、画面ぜんたいを一瞬赤くする（どこを見ていても「食らった」と分かるように）
+void GameHud::AddHurtFlash(const GameView& view, HudRenderer& hud, float width, float height)
+{
+	const float flash = view.GetImpact().GetHurtFlash();
+	if (flash > 0.0f)
+	{
+		constexpr float MAX_ALPHA = 0.30f;
+		hud.AddRect(0.0f, 0.0f, width, height, XMFLOAT4(0.9f, 0.04f, 0.02f, MAX_ALPHA * flash * flash));
+	}
 }
 
 void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
@@ -147,6 +238,12 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 	{
 		hud.PrepareText(label.name, ToPixels(UPGRADE_NAME_SIZE, scale));
 		hud.PrepareText(label.description, ToPixels(UPGRADE_DESCRIPTION_SIZE, scale));
+	}
+
+	for (const EnemyCaption& caption : ENEMY_CAPTIONS)
+	{
+		hud.PrepareText(caption.name, ToPixels(CAPTION_NAME_SIZE, scale));
+		hud.PrepareText(caption.description, ToPixels(CAPTION_DESCRIPTION_SIZE, scale));
 	}
 
 	// ボス戦の文字。攻撃の名前は、予備動作が始まった瞬間に出すので、作るのが遅れると最初の1フレームが遅くなる
@@ -260,7 +357,7 @@ void GameHud::AddTutorial(const Tutorial& tutorial, const HudImages& images, Hud
 	hud.AddText(L"Esc：タイトルへ", width - MARGIN * scale, height - 40.0f * scale, ToPixels(17.0f, scale), SOFT_WHITE, TextAlign::Right);
 }
 
-void GameHud::AddStatus(const Game& game, const HudImages& images, HudRenderer& hud, float width, float scale)
+void GameHud::AddStatus(const Game& game, const HudImages& images, HudRenderer& hud, float width, float scale, float hurtFlash)
 {
 	const float margin = MARGIN * scale;
 	const float segmentWidth = HP_SEGMENT_WIDTH * scale;
@@ -272,14 +369,22 @@ void GameHud::AddStatus(const Game& game, const HudImages& images, HudRenderer& 
 	const int hp = game.GetPartyHp();
 	const float labelWidth = 52.0f * scale;
 	const float panelWidth = labelWidth + static_cast<float>(maxHp) * (segmentWidth + segmentGap) + 20.0f * scale;
-	hud.AddRect(margin, margin, panelWidth, 40.0f * scale, PANEL, 10.0f * scale);
-	images.AddWord(hud, images.GetHp(), margin + 8.0f * scale, margin + 3.0f * scale, 34.0f * scale, WHITE, TextAlign::Left);
+
+	// 食らった瞬間は、HP の板を横にゆらして、赤いふちを光らせる（減ったことに目が行くように）
+	const float hpLeft = margin + std::sin(hurtFlash * 28.0f) * 8.0f * scale * hurtFlash;
+	if (hurtFlash > 0.0f)
+	{
+		const float border = 4.0f * scale;
+		hud.AddRect(hpLeft - border, margin - border, panelWidth + border * 2.0f, 40.0f * scale + border * 2.0f, WithAlpha(RED, hurtFlash), 13.0f * scale);
+	}
+	hud.AddRect(hpLeft, margin, panelWidth, 40.0f * scale, PANEL, 10.0f * scale);
+	images.AddWord(hud, images.GetHp(), hpLeft + 8.0f * scale, margin + 3.0f * scale, 34.0f * scale, WHITE, TextAlign::Left);
 
 	constexpr int LOW_HP_THRESHOLD = 3;
 	const XMFLOAT4& filled = (hp <= LOW_HP_THRESHOLD) ? RED : GOLD;
 	for (int i = 0; i < maxHp; i++)
 	{
-		const float x = margin + labelWidth + static_cast<float>(i) * (segmentWidth + segmentGap);
+		const float x = hpLeft + labelWidth + static_cast<float>(i) * (segmentWidth + segmentGap);
 		hud.AddRect(x, margin + 12.0f * scale, segmentWidth, segmentHeight, (i < hp) ? filled : EMPTY_SEGMENT, 4.0f * scale);
 	}
 

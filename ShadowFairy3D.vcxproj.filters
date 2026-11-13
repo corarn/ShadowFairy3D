@@ -144,6 +144,9 @@
     <ClCompile Include="src\scene\HudImages.cpp">
       <Filter>src\scene</Filter>
     </ClCompile>
+    <ClCompile Include="src\scene\ImpactEffects.cpp">
+      <Filter>src\scene</Filter>
+    </ClCompile>
     <ClCompile Include="src\scene\MaterialTestScene.cpp">
       <Filter>src\scene</Filter>
     </ClCompile>
@@ -277,6 +280,9 @@
       <Filter>src\scene</Filter>
     </ClInclude>
     <ClInclude Include="src\scene\HudImages.h">
+      <Filter>src\scene</Filter>
+    </ClInclude>
+    <ClInclude Include="src\scene\ImpactEffects.h">
       <Filter>src\scene</Filter>
     </ClInclude>
     <ClInclude Include="src\scene\MaterialTestScene.h">

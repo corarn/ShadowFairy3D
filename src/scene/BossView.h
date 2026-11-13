@@ -26,6 +26,9 @@ public:
 
 	void AddToWorld(const Game& game, RenderWorld& world, const Camera& camera) const;
 
+	// 登場で落ちてくる途中の、地面からの高さ（m）。着地した後は 0。カメラが落ちてくるボスを見上げるのに使う
+	static float GetIntroFallHeight(const Boss& boss);
+
 private:
 	// ネズミの姿勢。角度はラジアン、長さは m
 	struct Pose

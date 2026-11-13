@@ -110,6 +110,9 @@ public:
 	// ため咆哮を止めるのに必要な、リングを当てる回数
 	static constexpr int BARRIER_HIT_COUNT = 4;
 
+	// 登場（落ちてきて、ほえ終わるまで）の秒数。この間、カメラはボスに寄る
+	static constexpr float INTRO_SEC = 3.0f;
+
 	// 登場のうち、この割合まで来たら着地（そこから先はほえている）
 	static constexpr float INTRO_LANDING_RATIO = 0.5f;
 
@@ -208,7 +211,6 @@ private:
 	float GetSpeedScale() const;
 
 	// --- 登場 ---
-	static constexpr float INTRO_SEC = 3.0f;
 
 	// --- 攻撃の間 ---
 	static constexpr float RECOVER_SEC = 0.9f;

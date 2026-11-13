@@ -28,6 +28,7 @@ enum class MaterialKind
 	GlowSector = 19,	// 扇形。animationPhase に、開きの半分の角度（ラジアン）を入れる
 	GlowDonut = 20,	// 輪。animationPhase に、内側の穴の半径（板の半分を 1 とした割合）を入れる
 	GlowRect = 21,	// 直線（長方形）。板そのものが形になる
+	GlowStar = 22,	// 命中の瞬間の、十字にとがった星形の光。effectParam（1～0）は残りの強さ
 };
 
 struct Material

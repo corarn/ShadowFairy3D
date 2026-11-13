@@ -42,6 +42,11 @@ struct PlayerState
 	// 今の速度。体を進む向きへ傾ける演出に使う
 	Vec2 velocity;
 	float fireCooldownSec = 0.0f;
+
+	// 最後に攻撃を食らってからの秒数。食らった動き（のけぞり・点滅）に使う。まだ食らっていなければ大きな値
+	float hurtElapsedSec = NEVER_HURT_SEC;
+
+	static constexpr float NEVER_HURT_SEC = 1000.0f;
 };
 
 struct Bullet
@@ -140,12 +145,20 @@ public:
 	static constexpr float BULLET_RADIUS = 0.22f;
 	static constexpr float AOE_WARNING_SEC = 1.0f;
 
+	// 攻撃を食らった後、この秒数は次の攻撃を食らわない（重なった攻撃で、一瞬に何度も HP が減るのを防ぐ）。
+	// 見た目では、この間ずっと猫が点滅する
+	static constexpr float INVINCIBLE_SEC = 0.8f;
+
 private:
 	GameState m_state = GameState::Playing;
 	bool m_isTutorial = false;
 
 	// true の間は HP が減らない（撮影モードのボス戦用）
 	bool m_isInvincible = false;
+
+	// true なら、次の Update で「ボスが現れた」を知らせる。
+	// StartBossFight は Update の外から呼ばれるので、その場で知らせても、次の Update の頭で消されてしまうため
+	bool m_isBossAppearancePending = false;
 	Boss m_boss;
 	PlayerState m_players[PLAYER_COUNT];
 	std::vector<Enemy> m_enemies;
@@ -161,6 +174,9 @@ private:
 	int m_score = 0;
 	float m_moveSpeedMultiplier = 1.0f;
 	float m_ringSpeedMultiplier = 1.0f;
+
+	// 食らった直後の、次を食らわない残り時間
+	float m_invincibleRemainingSec = 0.0f;
 
 	// 強化ごとに、今まで選んだ回数。並び順は UpgradeKind と同じ
 	int m_upgradeLevels[UPGRADE_KIND_COUNT] = {};
@@ -210,14 +226,17 @@ private:
 	void ApplyUpgrade(UpgradeKind kind);
 	void EmitShockwave(int playerIndex);
 	void DamageParty(int amount, const Vec2& position);
-	void OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind);
-	void AddEvent(GameEventKind kind, const Vec2& position, float radius = 0.0f);
+	void OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage);
+	void AddEvent(GameEventKind kind, const Vec2& position, float radius = 0.0f, int value = 0);
 	void ChangeState(GameState state);
 	const Vec2& FindNearestPlayerPosition(const Vec2& from) const;
 
 	// from にいちばん近い、生きている敵。maxDistance より遠い敵は数えない。いなければ nullptr
 	Enemy* FindNearestEnemy(const Vec2& from, float maxDistance);
 	int CountAliveEnemies() const;
+
+	// 攻撃を当てられる敵か。倒れかけの敵と、空中にいるボス（まだ落ちてきていない・跳んでいる）には当たらない
+	bool IsTargetable(const Enemy& enemy) const;
 
 	static Vec2 ClampInsideArena(const Vec2& position, float margin);
 	static bool IsOutsideArena(const Vec2& position);

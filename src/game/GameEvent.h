@@ -20,6 +20,7 @@ enum class GameEventKind
 	ShockwaveBurst,
 	GameOver,
 	GameCleared,
+	EnemySpawned,		// 敵が出てきた（value に、敵の種類の番号が入る）
 
 	// --- ボス戦 ---
 	BossAppeared,		// ボス戦が始まった（空から落ちてくる所）
@@ -39,4 +40,7 @@ struct GameEvent
 
 	// 広がりのある出来事（爆発・衝撃波）の半径。それ以外は 0
 	float radius = 0.0f;
+
+	// 出来事ごとに意味の変わる数。命中＝与えたダメージ、倒した＝入った得点、食らった＝受けたダメージ、出現＝敵の種類。それ以外は 0
+	int value = 0;
 };

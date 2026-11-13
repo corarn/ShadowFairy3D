@@ -1,0 +1,104 @@
+#pragma once
+#include <vector>
+#include <DirectXMath.h>
+#include "game/Game.h"
+#include "game/Random.h"
+#include "render/Camera.h"
+#include "render/Mesh.h"
+#include "render/RenderWorld.h"
+
+// 敵の頭の上に飛び出す数字1つ（与えたダメージ・倒したときの得点）
+struct HitPopup
+{
+	// 出た場所（3D 空間）。画面のどこに描くかは、描くときにカメラから計算する
+	DirectX::XMFLOAT3 position;
+	int value;
+
+	// 数字に掛ける色（1 が元の色）と、大きさの倍率
+	DirectX::XMFLOAT3 tint;
+	float sizeScale;
+	float ageSec;
+	float lifeSec;
+};
+
+// 「当てた」「食らった」瞬間の手ごたえを作る演出をまとめたもの。
+//   ・ヒットストップ … 当たった瞬間に、ゲームをほんの一瞬だけ止める。止まることで「重いものに当たった」と感じる
+//   ・画面の揺れ     … 強さを出来事ごとに変える（リングが当たった＝小さく、食らった＝大きく）
+//   ・火花           … 当たった場所に、十字に光る星を一瞬出す
+//   ・数字           … 与えたダメージが敵の頭の上に飛び出す
+//   ・赤い光         … 食らったとき、画面ぜんたいを一瞬赤くする
+// どれも見た目だけで、ルール（HP・当たり判定）には関わらない。
+class ImpactEffects
+{
+public:
+	// このフレームの出来事を見て演出を始め、進行中の演出を進める。deltaSec は、ゲームが止まっている間も流れる本当の時間
+	void Update(const Game& game, float deltaSec, Random& random);
+
+	// 火花を描くものの一覧に足す。quad は 1×1 の板
+	void AddToWorld(RenderWorld& world, const Mesh* quad, const Camera& camera) const;
+
+	// 外から揺れを足す（着地・咆哮など、ここで扱わない出来事用）。amplitude は揺れ幅（m）
+	void Shake(float amplitude);
+
+	// ヒットストップ中なら true。この間、App はゲームのルールを進めない
+	bool IsFreezingGame() const;
+
+	// 今の揺れ幅（m）。時間とともに 0 へ戻る
+	float GetShakeAmplitude() const;
+
+	// 食らった直後の、画面を赤くする強さ（1 = 食らった瞬間、0 = 消えた）
+	float GetHurtFlash() const;
+
+	const std::vector<HitPopup>& GetPopups() const;
+
+private:
+	// 当たった場所に一瞬出る、十字の星形の光
+	struct Spark
+	{
+		DirectX::XMFLOAT3 position;
+		DirectX::XMFLOAT3 color;
+		float size;
+		float rotationRad;
+		float ageSec;
+		float lifeSec;
+	};
+
+	std::vector<Spark> m_sparks;
+	std::vector<HitPopup> m_popups;
+	float m_hitStopRemainingSec = 0.0f;
+	float m_shakeAmplitude = 0.0f;
+	float m_shakeRemainingSec = 0.0f;
+	float m_hurtFlashRemainingSec = 0.0f;
+
+	void HitStop(float durationSec);
+	void AddSpark(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float size, Random& random);
+	void AddPopup(const Vec2& position, float height, int value, const DirectX::XMFLOAT3& tint, float sizeScale, Random& random);
+
+	// --- ヒットストップの長さ（秒）。60fps の 1 フレームが約 0.017 秒 ---
+	// 何度も続けて起きるものほど短く、めったに起きない大きな出来事ほど長くしてある。
+	// 長くしすぎると操作が引っかかって感じるので、ふだんの命中は 2～3 フレームに抑える
+	static constexpr float HIT_STOP_RING_SEC = 0.04f;
+	static constexpr float HIT_STOP_KILL_SEC = 0.07f;
+	static constexpr float HIT_STOP_HURT_SEC = 0.10f;
+	static constexpr float HIT_STOP_BREAK_SEC = 0.16f;
+	static constexpr float HIT_STOP_BOSS_DEFEAT_SEC = 0.30f;
+
+	// --- 揺れ ---
+	static constexpr float SHAKE_SEC = 0.3f;
+	static constexpr float SHAKE_RING = 0.06f;
+	static constexpr float SHAKE_KILL = 0.12f;
+	static constexpr float SHAKE_HURT = 0.30f;
+
+	// --- 火花・数字・赤い光 ---
+	static constexpr float SPARK_LIFE_SEC = 0.20f;
+	static constexpr float POPUP_LIFE_SEC = 0.75f;
+	static constexpr float POPUP_RISE_SPEED = 1.6f;
+	static constexpr float HURT_FLASH_SEC = 0.35f;
+
+	// 弾のように小さいダメージが続くものは、数字を出すと画面が数字だらけになる。これ以上のダメージだけ数字にする
+	static constexpr int POPUP_MIN_DAMAGE = 12;
+
+	// 数が多すぎると重くなり、読めもしないので、これ以上は古いものから捨てる
+	static constexpr size_t MAX_POPUP_COUNT = 24;
+	static constexpr size_t MAX_SPARK_COUNT = 32;
+};

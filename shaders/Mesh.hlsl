@@ -23,6 +23,7 @@
 #define GLOW_SECTOR 19
 #define GLOW_DONUT 20
 #define GLOW_RECT 21
+#define GLOW_STAR 22
 
 // 舞台の半分の大きさ（m）。Game.h の ARENA_HALF_WIDTH・ARENA_HALF_DEPTH と同じ値にすること。
 // ボスの予告は舞台より大きく描くことがあるので、壁の外にはみ出したぶんをここで切り落とす
@@ -404,8 +405,18 @@ float4 PSGlow(VSOutput input) : SV_Target
 		intensity = ZoneIntensity(1.0f, min(toEdge.x, toEdge.y), step(1.0f - input.uv.y, param), time);
 	}
 
+	else if (kind == GLOW_STAR)
+	{
+		// 命中の瞬間の火花。十字に伸びる細い光と、真ん中の丸い光。param は残りの強さ（1 = 出た瞬間、0 = 消える瞬間）。
+		// 「縦と横を、それぞれ 1 より小さい数で累乗して足したもの」が小さい所だけを光らせると、四方へとがった星形になる。
+		// 累乗の数が小さいほど、とがった腕が細くなる（0.5 だと細すぎて見えず、0.72 だと太すぎて白い菱形になった）
+		const float star = saturate(1.0f - (pow(abs(centered.x), 0.64f) + pow(abs(centered.y), 0.64f)));
+		const float core = saturate(1.0f - radius * 1.8f);
+		intensity = (pow(star, 1.2f) * 2.6f + core * core * 0.9f) * param;
+	}
+
 	// 舞台より大きい予告は、壁の外を描かない
-	if (kind >= GLOW_SECTOR)
+	if (kind >= GLOW_SECTOR && kind <= GLOW_RECT)
 	{
 		intensity *= step(abs(input.worldPosition.x), ARENA_HALF_WIDTH) * step(abs(input.worldPosition.z), ARENA_HALF_DEPTH);
 	}

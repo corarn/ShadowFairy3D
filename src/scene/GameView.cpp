@@ -54,6 +54,18 @@ namespace
 	{
 		return std::atan2(direction.x, direction.y);
 	}
+
+	// 0→1 へ、最初と最後がゆるやかな S 字で進むカーブ
+	float Ease(float t)
+	{
+		const float clamped = std::clamp(t, 0.0f, 1.0f);
+		return clamped * clamped * (3.0f - 2.0f * clamped);
+	}
+
+	XMFLOAT3 LerpPoint(const XMFLOAT3& from, const XMFLOAT3& to, float t)
+	{
+		return XMFLOAT3(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t);
+	}
 }
 
 bool GameView::Initialize(ID3D11Device* device, const std::wstring& modelDirectory)
@@ -81,7 +93,21 @@ bool GameView::Initialize(ID3D11Device* device, const std::wstring& modelDirecto
 void GameView::Update(const Game& game, float deltaSec)
 {
 	m_timeSec += deltaSec;
+
+	// ゲームの時間が巻き戻っていたら、最初からやり直したということ。敵の紹介も、また最初からにする
+	if (game.GetElapsedSec() < m_lastGameElapsedSec)
+	{
+		for (bool& isIntroduced : m_isKindIntroduced)
+		{
+			isIntroduced = false;
+		}
+		m_cutscene.isActive = false;
+	}
+	m_lastGameElapsedSec = game.GetElapsedSec();
+
 	HandleEvents(game);
+	m_impact.Update(game, deltaSec, m_random);
+	UpdateCutscene(game, deltaSec);
 	if (game.GetState() == GameState::Playing && deltaSec > 0.0f)
 	{
 		EmitRingTrail(game);
@@ -89,7 +115,6 @@ void GameView::Update(const Game& game, float deltaSec)
 	UpdateCamera(game, deltaSec);
 	m_bossView.Update(game, deltaSec, m_particles, m_random);
 	m_particles.Update(deltaSec);
-	m_shakeRemainingSec = std::max(m_shakeRemainingSec - deltaSec, 0.0f);
 
 	for (Flash& flash : m_flashes)
 	{
@@ -205,6 +230,91 @@ void GameView::UpdateCameraYaw(const Vec2& fromPlayer1ToPlayer2, float deltaSec)
 	m_cameraYawRad += m_cameraYawVelocity * stepSec;
 }
 
+void GameView::StartEnemyIntroduction(EnemyKind kind, const Vec2& position, float radius)
+{
+	const int kindIndex = static_cast<int>(kind);
+	if (kindIndex < 0 || kindIndex >= INTRODUCED_KIND_COUNT || m_isKindIntroduced[kindIndex] || m_cutscene.isActive)
+	{
+		return;
+	}
+	m_isKindIntroduced[kindIndex] = true;
+
+	m_cutscene = Cutscene();
+	m_cutscene.isActive = true;
+	m_cutscene.pausesGame = true;
+	m_cutscene.focus = position;
+	m_cutscene.focusHeight = radius;
+	m_cutscene.distance = CUTSCENE_ENEMY_DISTANCE;
+	m_cutscene.durationSec = CUTSCENE_IN_SEC + CUTSCENE_HOLD_SEC + CUTSCENE_OUT_SEC;
+	m_cutscene.captionKind = kindIndex;
+}
+
+void GameView::UpdateCutscene(const Game& game, float deltaSec)
+{
+	if (!m_cutscene.isActive)
+	{
+		return;
+	}
+
+	// ゲームが止まっている間も、カメラは本当の時間で動かす
+	m_cutscene.elapsedSec += deltaSec;
+	if (m_cutscene.followsBoss)
+	{
+		const Enemy* bossEnemy = game.GetBossEnemy();
+		if (bossEnemy != nullptr)
+		{
+			m_cutscene.focus = bossEnemy->GetPosition();
+		}
+
+		// 落ちてくる間は、見る高さをボスの高さの半分くらいまで上げて、空から来るのが画面に入るようにする。
+		// 着地に合わせて、見る高さも地面近くまで下りてくる
+		const float fallHeight = std::min(BossView::GetIntroFallHeight(game.GetBoss()), CUTSCENE_MAX_LOOK_UP_HEIGHT);
+		m_cutscene.focusHeight = CUTSCENE_BOSS_HEIGHT + fallHeight * 0.5f;
+	}
+
+	// 終わったら片づける。遊んでいる最中でなくなったとき（ゲームオーバーなど）も、そこでやめる
+	if (m_cutscene.elapsedSec >= m_cutscene.durationSec || game.GetState() != GameState::Playing)
+	{
+		m_cutscene.isActive = false;
+	}
+}
+
+bool GameView::IsFreezingGame() const
+{
+	if (m_impact.IsFreezingGame())
+	{
+		return true;
+	}
+
+	// 敵の紹介は、カメラが寄りきっている間だけ止める。
+	// 寄っていく間は止めない（止めると、敵が地面からふくらんで出てくる動きまで止まって、何もいない所を映してしまう）
+	const bool isHolding = (m_cutscene.elapsedSec >= CUTSCENE_IN_SEC && m_cutscene.elapsedSec < m_cutscene.durationSec - CUTSCENE_OUT_SEC);
+	return m_cutscene.isActive && m_cutscene.pausesGame && isHolding;
+}
+
+const ImpactEffects& GameView::GetImpact() const
+{
+	return m_impact;
+}
+
+float GameView::GetCutsceneAmount() const
+{
+	if (!m_cutscene.isActive)
+	{
+		return 0.0f;
+	}
+
+	// 寄っていく（0→1）と、戻っていく（1→0）を掛け合わせる。どちらもなめらかなカーブにして、急に動いて酔わないようにする
+	const float goingIn = Ease(m_cutscene.elapsedSec / CUTSCENE_IN_SEC);
+	const float goingOut = 1.0f - Ease((m_cutscene.elapsedSec - (m_cutscene.durationSec - CUTSCENE_OUT_SEC)) / CUTSCENE_OUT_SEC);
+	return goingIn * goingOut;
+}
+
+int GameView::GetCutsceneCaptionKind() const
+{
+	return m_cutscene.isActive ? m_cutscene.captionKind : NO_CAPTION;
+}
+
 void GameView::SnapCamera()
 {
 	m_isCameraSnapped = false;
@@ -234,12 +344,53 @@ void GameView::HandleEvents(const Game& game)
 			m_particles.EmitBurst(ToWorld(event.position, 0.7f), Scale(PLAYER_BULLET_COLOR, 0.8f), 8, 4.5f, 0.35f, 0.12f, m_random);
 			break;
 		case GameEventKind::EnemyKilled:
-			m_particles.EmitBurst(ToWorld(event.position, 0.5f), XMFLOAT3(6.0f, 6.0f, 5.0f), 36, 8.0f, 0.8f, 0.2f, m_random);
+		{
+			// はじけた体のしぶきを、その敵の色で飛ばす（何を倒したかが色で分かる）。白い粒と、地面を走る輪も足す
+			XMFLOAT3 bodyColor(0.10f, 0.70f, 0.14f);
+			for (const Enemy& enemy : game.GetEnemies())
+			{
+				if (enemy.IsDying() && Vec2::Distance(enemy.GetPosition(), event.position) < 0.01f)
+				{
+					bodyColor = EnemyColor(enemy.GetKind());
+				}
+			}
+			m_particles.EmitBurst(ToWorld(event.position, 0.5f), Scale(bodyColor, 9.0f), 34, 9.5f, 0.9f, 0.26f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, 0.5f), XMFLOAT3(6.0f, 6.0f, 5.0f), 24, 6.0f, 0.6f, 0.16f, m_random);
+			m_blasts.push_back({ event.position, event.radius * 4.0f, Scale(bodyColor, KILL_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC * 0.7f });
 			AddFlash(event.position, 0.9f, XMFLOAT3(14.0f, 12.0f, 9.0f), 7.0f, 0.3f);
 			break;
+		}
 		case GameEventKind::PlayerHurt:
-			m_particles.EmitBurst(ToWorld(event.position, 0.8f), XMFLOAT3(9.0f, 0.8f, 0.5f), 20, 6.0f, 0.5f, 0.16f, m_random);
-			m_shakeRemainingSec = SHAKE_DURATION_SEC;
+			// 食らった猫のまわりに、赤い粒と、赤い輪と、赤い光
+			m_particles.EmitBurst(ToWorld(event.position, 0.8f), XMFLOAT3(9.0f, 0.8f, 0.5f), 30, 7.5f, 0.6f, 0.18f, m_random);
+			m_blasts.push_back({ event.position, 1.9f, XMFLOAT3(3.2f, 0.35f, 0.2f), 0.0f, BLAST_LIFE_SEC * 0.7f });
+			AddFlash(event.position, 1.0f, XMFLOAT3(16.0f, 2.0f, 1.2f), 6.0f, 0.3f);
+			break;
+		case GameEventKind::EnemySpawned:
+		{
+			// 出てくる場所に、その敵の色の輪と、立ち昇る粒を出す
+			const EnemyKind kind = static_cast<EnemyKind>(event.value);
+			const XMFLOAT3 bodyColor = EnemyColor(kind);
+			m_blasts.push_back({ event.position, event.radius * 3.2f, Scale(bodyColor, SPAWN_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC });
+			EmitRisingSparks(event.position, event.radius * 1.6f, Scale(bodyColor, 7.0f), 14);
+			AddFlash(event.position, 0.6f, Scale(bodyColor, 12.0f), 4.5f, 0.35f);
+
+			// 初めて出てくる種類なら、カメラを寄せて紹介する（練習中は、説明の邪魔になるのでやらない）
+			if (!game.IsTutorial())
+			{
+				StartEnemyIntroduction(kind, event.position, event.radius);
+			}
+			break;
+		}
+		case GameEventKind::BossAppeared:
+			// ボスの登場は、ゲームを止めずに、落ちてきてほえ終わるまでカメラを寄せ続ける
+			m_cutscene = Cutscene();
+			m_cutscene.isActive = true;
+			m_cutscene.followsBoss = true;
+			m_cutscene.focus = event.position;
+			m_cutscene.focusHeight = CUTSCENE_BOSS_HEIGHT;
+			m_cutscene.distance = CUTSCENE_BOSS_DISTANCE;
+			m_cutscene.durationSec = Boss::INTRO_SEC;
 			break;
 		case GameEventKind::AoeExploded:
 			// 予告円が埋まった瞬間。「円の中ぜんぶが攻撃された」と分かるよう、範囲いっぱいに光と火の粉を出す
@@ -257,16 +408,16 @@ void GameView::HandleEvents(const Game& game)
 			// 着地の衝撃。土ぼこりの色の輪を広げて、画面を揺らす
 			m_blasts.push_back({ event.position, event.radius, XMFLOAT3(1.6f, 1.3f, 0.9f), 0.0f, BLAST_LIFE_SEC });
 			m_particles.EmitBurst(ToWorld(event.position, 0.3f), XMFLOAT3(3.0f, 2.4f, 1.6f), 40, 9.0f, 0.7f, 0.22f, m_random);
-			m_shakeRemainingSec = SHAKE_DURATION_SEC;
+			m_impact.Shake(SHAKE_AMPLITUDE);
 			break;
 		case GameEventKind::BossRoared:
-			m_shakeRemainingSec = SHAKE_DURATION_SEC;
+			m_impact.Shake(SHAKE_AMPLITUDE);
 			break;
 		case GameEventKind::BossStruck:
 			// 大きな攻撃ほど、当たっていなくても画面を揺らして重さを伝える
 			if (event.radius >= SHAKE_BLAST_RADIUS)
 			{
-				m_shakeRemainingSec = SHAKE_DURATION_SEC;
+				m_impact.Shake(SHAKE_AMPLITUDE);
 			}
 			AddFlash(event.position, 1.0f, Scale(AOE_COLOR, 2.4f), std::min(event.radius * 2.0f, 14.0f), 0.3f);
 			break;
@@ -277,12 +428,12 @@ void GameView::HandleEvents(const Game& game)
 			// ため咆哮を止めた。金色の粒を大きく散らす
 			m_particles.EmitBurst(ToWorld(event.position, 2.2f), Scale(RING_COLOR, 1.2f), 70, 12.0f, 1.0f, 0.24f, m_random);
 			AddFlash(event.position, 2.5f, Scale(RING_COLOR, 2.0f), 16.0f, 0.5f);
-			m_shakeRemainingSec = SHAKE_DURATION_SEC;
+			m_impact.Shake(SHAKE_AMPLITUDE);
 			break;
 		case GameEventKind::BossDefeated:
 			m_particles.EmitBurst(ToWorld(event.position, 2.0f), XMFLOAT3(9.0f, 8.0f, 6.0f), 90, 13.0f, 1.4f, 0.26f, m_random);
 			AddFlash(event.position, 2.5f, XMFLOAT3(16.0f, 14.0f, 10.0f), 18.0f, 0.7f);
-			m_shakeRemainingSec = SHAKE_DURATION_SEC;
+			m_impact.Shake(SHAKE_AMPLITUDE);
 			break;
 		case GameEventKind::ShockwaveBurst:
 			m_blasts.push_back({ event.position, event.radius, Scale(RING_COLOR, SHOCKWAVE_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC });
@@ -348,12 +499,12 @@ void GameView::SetupCamera(Camera& camera, float aspectRatio) const
 
 	XMFLOAT3 target = ToWorld(m_cameraTarget, 0.4f);
 
-	// ダメージを受けたときの揺れ。だんだん弱くなる
-	if (m_shakeRemainingSec > 0.0f)
+	// 揺れ。強さは出来事ごとに違い（リングが当たった＝小さく、食らった＝大きく）、だんだん弱くなる
+	const float shake = m_impact.GetShakeAmplitude();
+	if (shake > 0.0f)
 	{
-		const float strength = SHAKE_AMPLITUDE * (m_shakeRemainingSec / SHAKE_DURATION_SEC);
-		target.x += std::sin(m_timeSec * 71.0f) * strength;
-		target.z += std::sin(m_timeSec * 53.0f + 1.3f) * strength;
+		target.x += std::sin(m_timeSec * 71.0f) * shake;
+		target.z += std::sin(m_timeSec * 53.0f + 1.3f) * shake;
 	}
 
 	const float distance = (m_cameraMode == CameraMode::CloseUp) ? CAMERA_CLOSE_UP_DISTANCE : m_cameraDistance;
@@ -362,10 +513,25 @@ void GameView::SetupCamera(Camera& camera, float aspectRatio) const
 	// 「画面の奥」の反対側へ下がるので、カメラが回り込むと、下がる向きも一緒に回る
 	const Vec2 forward = GetScreenForward();
 	const float flat = distance * std::cos(CAMERA_PITCH_RAD);
-	const XMFLOAT3 position(
+	XMFLOAT3 position(
 		target.x - forward.x * flat,
 		target.y + distance * std::sin(CAMERA_PITCH_RAD),
 		target.z - forward.y * flat);
+
+	// 敵の登場を見せている間は、「敵に寄ったカメラ」とふだんのカメラの間を、なめらかに行き来する。
+	// 寄ったカメラも、回り込みの角度はふだんと同じにしてある（操作の「画面の右」が、途中で変わらないように）
+	const float cutsceneAmount = GetCutsceneAmount();
+	if (cutsceneAmount > 0.0f)
+	{
+		const XMFLOAT3 closeTarget = ToWorld(m_cutscene.focus, m_cutscene.focusHeight);
+		const float closeFlat = m_cutscene.distance * std::cos(CUTSCENE_PITCH_RAD);
+		const XMFLOAT3 closePosition(
+			closeTarget.x - forward.x * closeFlat,
+			closeTarget.y + m_cutscene.distance * std::sin(CUTSCENE_PITCH_RAD),
+			closeTarget.z - forward.y * closeFlat);
+		position = LerpPoint(position, closePosition, cutsceneAmount);
+		target = LerpPoint(target, closeTarget, cutsceneAmount);
+	}
 	camera.SetLookAt(position, target);
 	camera.SetPerspective(CAMERA_FOV_Y_RAD, aspectRatio, 0.5f, 300.0f);
 }
@@ -391,6 +557,7 @@ void GameView::AddToWorld(const Game& game, RenderWorld& world, const Camera& ca
 	AddBolts(world, camera);
 	AddFlashes(world);
 	m_particles.AddToWorld(world, &m_quad, camera);
+	m_impact.AddToWorld(world, &m_quad, camera);
 }
 
 void GameView::AddPlayer(const PlayerState& player, int index, RenderWorld& world) const
@@ -400,10 +567,20 @@ void GameView::AddPlayer(const PlayerState& player, int index, RenderWorld& worl
 	// ふわふわ浮いて、進む向きへ少し前のめりになる
 	const float bob = std::sin(m_timeSec * 3.2f + phase) * 0.07f;
 	const float speedRatio = std::min(player.velocity.Length() / 5.0f, 1.0f);
-	const XMMATRIX body = XMMatrixScaling(CAT_SCALE, CAT_SCALE, CAT_SCALE)
-		* XMMatrixRotationX(speedRatio * 0.28f)
-		* XMMatrixRotationY(YawFromDirection(player.facing))
-		* XMMatrixTranslation(player.position.x, CAT_HOVER_HEIGHT + bob, player.position.y);
+
+	// 攻撃を食らった直後：ぽんと跳ね上がって、のけぞりながら横に1回転して、元の姿勢に戻る。
+	//   hurtArc … 0→1→0 と山なりに変わる値（跳ねる高さ・のけぞり・つぶれに使う）
+	//   hurtSpin … 最初は速く、だんだんゆっくり回って、ちょうど1回転で止まる
+	const float hurtProgress = std::min(player.hurtElapsedSec / HURT_MOTION_SEC, 1.0f);
+	const float hurtArc = std::sin(hurtProgress * XM_PI);
+	const float hurtRemaining = 1.0f - hurtProgress;
+	const float hurtSpin = (1.0f - hurtRemaining * hurtRemaining * hurtRemaining) * XM_2PI;
+	const float wide = CAT_SCALE * (1.0f + 0.14f * hurtArc);
+	const float tall = CAT_SCALE * (1.0f - 0.20f * hurtArc);
+	const XMMATRIX body = XMMatrixScaling(wide, tall, wide)
+		* XMMatrixRotationX(speedRatio * 0.28f - HURT_LEAN_RAD * hurtArc)
+		* XMMatrixRotationY(YawFromDirection(player.facing) + hurtSpin)
+		* XMMatrixTranslation(player.position.x, CAT_HOVER_HEIGHT + bob + HURT_HOP_HEIGHT * hurtArc, player.position.y);
 
 	const CatPalette& palette = CAT_PALETTES[index];
 
@@ -411,6 +588,15 @@ void GameView::AddPlayer(const PlayerState& player, int index, RenderWorld& worl
 	fur.kind = MaterialKind::Fur;
 	fur.baseColor = palette.fur;
 	fur.roughness = 0.62f;
+
+	// 食らった瞬間は体を赤く光らせる。その後、次を食らわない間は白く点滅させる（今は当たらない、と見て分かるように）
+	fur.emissive = XMFLOAT3(2.4f * hurtRemaining * hurtRemaining, 0.12f * hurtRemaining, 0.08f * hurtRemaining);
+	const bool isInvincible = (player.hurtElapsedSec < Game::INVINCIBLE_SEC);
+	const bool isBlinkOn = (std::fmod(player.hurtElapsedSec, HURT_BLINK_SEC) < HURT_BLINK_SEC / 2.0f);
+	if (isInvincible && isBlinkOn)
+	{
+		fur.effectParam = 0.16f;
+	}
 	world.AddMesh(&m_catBody, body, fur);
 
 	// 耳の内側・鼻・肉球。ピンクはモデルの頂点の色に入っているので、材質は白のまま
@@ -598,11 +784,14 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		const float hurtRemaining = 1.0f - enemy.GetHurtProgress();
 		slime.effectParam = hurtRemaining * hurtRemaining * hurtRemaining * HURT_FLASH_STRENGTH;
 
+		// 当たった瞬間に、横へぷるんと広がって縦につぶれ、ゆり戻して元に戻る（やわらかい物をたたいた手ごたえ）
+		const float wobble = std::sin(enemy.GetHurtProgress() * XM_2PI) * hurtRemaining * HIT_WOBBLE;
+
 		// 球の下 3 割くらいを地面に沈めて、どっしりした半球にする
 		const Vec2 position = enemy.GetPosition();
 		// モデルは半径 1・高さ 1.3 で、原点が接地面の中心。大きさを掛けて、そのまま地面に置く
 		const float bodyRadius = size * SLIME_WIDTH_RATIO;
-		world.AddMesh(&m_slime, XMMatrixScaling(bodyRadius, bodyRadius * squash, bodyRadius)
+		world.AddMesh(&m_slime, XMMatrixScaling(bodyRadius * (1.0f + wobble), bodyRadius * squash * (1.0f - wobble), bodyRadius * (1.0f + wobble))
 			* XMMatrixTranslation(position.x, 0.0f, position.y), slime);
 
 		// 目は、近いほうのプレイヤーを見る。どちらを狙っているのかが、見た目で分かるようにするため
