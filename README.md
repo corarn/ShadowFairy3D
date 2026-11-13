@@ -24,7 +24,17 @@ C++17 と DirectX11 だけで作ってあります（外部ライブラリは Di
 .\build.ps1 Release    # Release（遊ぶ・速さを測るとき）
 ```
 
-Visual Studio で開くときは `ShadowFairy3D.vcxproj` を開きます。
+## Visual Studio で開く
+
+**`ShadowFairy3D.slnx`** をダブルクリックします。上のボタンが `Debug` / `x64` になっているのを確かめて、
+「ビルド → ソリューションのビルド」（Ctrl + Shift + B）、「デバッグ → デバッグの開始」（F5）で遊べます。
+F5 で起動すると音が鳴ります。
+
+ファイルを足したり消したりしたら、次を実行して Visual Studio 側の一覧を作り直します（Visual Studio は閉じておく）。
+
+```powershell
+python tools\update_project.py
+```
 
 ## 確かめる（ウィンドウを出さない）
 
