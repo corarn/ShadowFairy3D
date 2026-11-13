@@ -60,6 +60,9 @@ public:
 	// 0 = 倒された瞬間、1 = 消える瞬間。しぼませるのに使う
 	float GetDeathProgress() const;
 
+	// 0 = 出てきた瞬間、1 = 出てくる演出が終わった。地面からふくらんで出てくるように見せるのに使う
+	float GetSpawnProgress() const;
+
 	// 同じ形の敵が同じ動きにならないよう、個体ごとに違う値
 	float GetAnimationPhase() const;
 
@@ -75,8 +78,10 @@ private:
 	bool m_isDying = false;
 	float m_deathElapsedSec = 0.0f;
 	float m_animationPhase = 0.0f;
+	float m_ageSec = 0.0f;
 
 	static constexpr float HURT_DURATION_SEC = 0.35f;
 	static constexpr float DEATH_DURATION_SEC = 0.6f;
+	static constexpr float SPAWN_DURATION_SEC = 0.45f;
 	static constexpr float DISTANCE_TOLERANCE = 0.35f;
 };

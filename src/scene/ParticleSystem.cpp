@@ -22,8 +22,18 @@ void ParticleSystem::EmitBurst(const XMFLOAT3& position, const XMFLOAT3& color, 
 		particle.ageSec = 0.0f;
 		particle.lifeSec = lifeSec * random.NextRange(0.6f, 1.0f);
 		particle.size = size * random.NextRange(0.6f, 1.2f);
+		particle.gravityScale = 1.0f;
 		m_particles.push_back(particle);
 	}
+}
+
+void ParticleSystem::EmitOne(const XMFLOAT3& position, const XMFLOAT3& velocity, const XMFLOAT3& color, float lifeSec, float size, float gravityScale)
+{
+	if (m_particles.size() >= MAX_PARTICLE_COUNT)
+	{
+		return;
+	}
+	m_particles.push_back({ position, velocity, color, 0.0f, lifeSec, size, gravityScale });
 }
 
 void ParticleSystem::Update(float deltaSec)
@@ -34,7 +44,7 @@ void ParticleSystem::Update(float deltaSec)
 		particle.ageSec += deltaSec;
 		particle.velocity.x *= keep;
 		particle.velocity.z *= keep;
-		particle.velocity.y = particle.velocity.y * keep - GRAVITY * deltaSec;
+		particle.velocity.y = particle.velocity.y * keep - GRAVITY * particle.gravityScale * deltaSec;
 		particle.position.x += particle.velocity.x * deltaSec;
 		particle.position.y += particle.velocity.y * deltaSec;
 		particle.position.z += particle.velocity.z * deltaSec;

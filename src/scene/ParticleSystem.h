@@ -13,6 +13,8 @@ class ParticleSystem
 public:
 	// position から四方へ count 個散らす。speed は飛び出す速さ（m/秒）、size は粒の大きさ（m）
 	void EmitBurst(const DirectX::XMFLOAT3& position, const DirectX::XMFLOAT3& color, int count, float speed, float lifeSec, float size, Random& random);
+	// 1粒だけ出す。gravityScale は落ちる強さ（1 = ふつうに落ちる、0 = 落ちない、負 = 上へ昇る）
+	void EmitOne(const DirectX::XMFLOAT3& position, const DirectX::XMFLOAT3& velocity, const DirectX::XMFLOAT3& color, float lifeSec, float size, float gravityScale);
 	void Update(float deltaSec);
 
 	// quad は 1×1 の板。粒はいつもカメラのほうを向くように置く
@@ -27,6 +29,7 @@ private:
 		float ageSec;
 		float lifeSec;
 		float size;
+		float gravityScale;
 	};
 
 	std::vector<Particle> m_particles;

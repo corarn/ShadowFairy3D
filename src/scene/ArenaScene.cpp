@@ -29,6 +29,31 @@ bool ArenaScene::Initialize(ID3D11Device* device)
 	return isCreated;
 }
 
+void ArenaScene::Update(float deltaSec)
+{
+	m_embers.Update(deltaSec);
+
+	// 一定の間隔で、どれか1つのかがり火から火の粉を1つ出す
+	m_emberTimerSec += deltaSec;
+	while (m_emberTimerSec >= EMBER_INTERVAL_SEC && !m_pillars.empty())
+	{
+		m_emberTimerSec -= EMBER_INTERVAL_SEC;
+		const Pillar& pillar = m_pillars[m_random.NextIndex(static_cast<uint32_t>(m_pillars.size()))];
+		if (!pillar.hasBrazier)
+		{
+			continue;
+		}
+
+		// 熱で上へ昇りながら、風に流されて消える（重さを負にして、落ちる代わりに昇らせる）
+		const XMFLOAT3 position(
+			pillar.position.x + m_random.NextRange(-0.25f, 0.25f),
+			PILLAR_HEIGHT + 0.5f,
+			pillar.position.z + m_random.NextRange(-0.25f, 0.25f));
+		const XMFLOAT3 velocity(m_random.NextRange(-0.5f, 0.9f), m_random.NextRange(1.2f, 2.6f), m_random.NextRange(-0.6f, 0.2f));
+		m_embers.EmitOne(position, velocity, XMFLOAT3(7.0f, 2.4f, 0.4f), m_random.NextRange(0.9f, 1.8f), 0.07f, -0.12f);
+	}
+}
+
 void ArenaScene::AddToWorld(RenderWorld& world, const Camera& camera, float timeSec) const
 {
 	// 太陽は低く、奥の左から差す。手前へ長い影が伸びて、ぬれた石畳が光る
@@ -48,6 +73,7 @@ void ArenaScene::AddToWorld(RenderWorld& world, const Camera& camera, float time
 
 	AddWalls(world);
 	AddPillars(world, camera, timeSec);
+	m_embers.AddToWorld(world, &m_quad, camera);
 }
 
 void ArenaScene::AddWalls(RenderWorld& world) const

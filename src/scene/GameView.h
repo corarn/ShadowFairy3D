@@ -51,6 +51,7 @@ private:
 
 	void UpdateCamera(const Game& game, float deltaSec);
 	void HandleEvents(const Game& game);
+	void EmitRingTrail(const Game& game);
 	void AddFlash(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float radius, float lifeSec);
 
 	void AddPlayer(const PlayerState& player, int index, RenderWorld& world) const;

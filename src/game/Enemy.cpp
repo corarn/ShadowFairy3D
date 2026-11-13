@@ -29,6 +29,7 @@ Enemy::Enemy(EnemyKind kind, const Vec2& position)
 void Enemy::Update(float deltaSec, const Vec2& target, float targetRadius)
 {
 	m_hurtElapsedSec += deltaSec;
+	m_ageSec += deltaSec;
 	if (m_isDying)
 	{
 		m_deathElapsedSec += deltaSec;
@@ -140,6 +141,11 @@ float Enemy::GetHurtProgress() const
 float Enemy::GetDeathProgress() const
 {
 	return m_isDying ? std::min(m_deathElapsedSec / DEATH_DURATION_SEC, 1.0f) : 0.0f;
+}
+
+float Enemy::GetSpawnProgress() const
+{
+	return std::min(m_ageSec / SPAWN_DURATION_SEC, 1.0f);
 }
 
 float Enemy::GetAnimationPhase() const

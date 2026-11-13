@@ -42,6 +42,10 @@ void GameView::Update(const Game& game, float deltaSec)
 {
 	m_timeSec += deltaSec;
 	HandleEvents(game);
+	if (game.GetState() == GameState::Playing && deltaSec > 0.0f)
+	{
+		EmitRingTrail(game);
+	}
 	UpdateCamera(game, deltaSec);
 	m_particles.Update(deltaSec);
 	m_shakeRemainingSec = std::max(m_shakeRemainingSec - deltaSec, 0.0f);
@@ -115,6 +119,18 @@ void GameView::HandleEvents(const Game& game)
 			break;
 		}
 	}
+}
+
+// リングが通った後に、ゆっくり落ちる光の粒を残す。リングの動きの速さと向きが、目で追いやすくなる
+void GameView::EmitRingTrail(const Game& game)
+{
+	const Vec2 ringPosition = game.GetRingPosition();
+	const XMFLOAT3 position(
+		ringPosition.x + m_random.NextRange(-0.25f, 0.25f),
+		RING_HEIGHT + m_random.NextRange(-0.3f, 0.3f),
+		ringPosition.y + m_random.NextRange(-0.25f, 0.25f));
+	const XMFLOAT3 velocity(m_random.NextRange(-0.4f, 0.4f), m_random.NextRange(0.0f, 0.6f), m_random.NextRange(-0.4f, 0.4f));
+	m_particles.EmitOne(position, velocity, Scale(RING_COLOR, 0.55f), m_random.NextRange(0.35f, 0.6f), 0.13f, 0.25f);
 }
 
 void GameView::AddFlash(const Vec2& position, float height, const XMFLOAT3& color, float radius, float lifeSec)
@@ -272,9 +288,14 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 	{
 		const float radius = enemy.GetSpec().radius;
 
+		// 出てくるときは、地面からふくらんで、少し行き過ぎてから元の大きさに戻る（ぽん、と出た感じになる）
+		const float spawn = enemy.GetSpawnProgress();
+		const float overshoot = 1.0f + std::sin(spawn * XM_PI) * 0.25f;
+		const float spawnScale = spawn * overshoot;
+
 		// 倒されたら、つぶれながら小さくなって消える
 		const float death = enemy.GetDeathProgress();
-		const float size = radius * (1.0f - death);
+		const float size = radius * (1.0f - death) * spawnScale;
 		const float squash = 1.0f - death * 0.6f;
 
 		Material slime;
@@ -288,8 +309,28 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 
 		// 球の下 3 割くらいを地面に沈めて、どっしりした半球にする
 		const Vec2 position = enemy.GetPosition();
+		const float centerHeight = size * 0.55f * squash;
 		world.AddMesh(&m_sphere, XMMatrixScaling(size * 1.18f, size * 0.95f * squash, size * 1.18f)
-			* XMMatrixTranslation(position.x, size * 0.55f * squash, position.y), slime);
+			* XMMatrixTranslation(position.x, centerHeight, position.y), slime);
+
+		// 目は、近いほうのプレイヤーを見る。どちらを狙っているのかが、見た目で分かるようにするため
+		const Vec2 toPlayer1 = game.GetPlayer(0).position - position;
+		const Vec2 toPlayer2 = game.GetPlayer(1).position - position;
+		const Vec2 look = ((toPlayer1.LengthSquared() <= toPlayer2.LengthSquared()) ? toPlayer1 : toPlayer2).Normalized();
+		const Vec2 side(look.y, -look.x);
+
+		Material eye;
+		eye.baseColor = XMFLOAT3(0.01f, 0.01f, 0.012f);
+		eye.roughness = 0.06f;
+		const float eyeSize = size * 0.15f;
+		const float eyeHeight = centerHeight + size * 0.24f * squash;
+		for (float sign = -1.0f; sign <= 1.0f; sign += 2.0f)
+		{
+			// 体の表面より少しだけ外に置く（埋まって見えなくならないように）
+			const Vec2 eyePosition = position + look * (size * 1.09f) + side * (sign * size * 0.36f);
+			world.AddMesh(&m_sphere, XMMatrixScaling(eyeSize, eyeSize * 1.25f, eyeSize)
+				* XMMatrixTranslation(eyePosition.x, eyeHeight, eyePosition.y), eye, false);
+		}
 	}
 }
 

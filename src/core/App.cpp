@@ -82,8 +82,10 @@ bool App::Initialize(const CommandLine& commandLine)
 
 void App::StepGame(const GameInput& input, uint64_t deltaUs)
 {
+	const float deltaSec = static_cast<float>(deltaUs) / US_PER_SEC;
 	m_game.Update(input, deltaUs);
-	m_gameView.Update(m_game, static_cast<float>(deltaUs) / US_PER_SEC);
+	m_gameView.Update(m_game, deltaSec);
+	m_arenaScene.Update(deltaSec);
 }
 
 void App::BuildGameFrame()
