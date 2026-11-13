@@ -13,11 +13,25 @@ enum class ModelTestView
 	Cats,		// 猫とスライムに寄る
 	Stones,		// 瓦礫・倒れた柱・壁の笠石に寄る
 	Brazier,	// 柱の上のかがり火の器に寄る
+	CatFront,	// 猫2体を正面から
+	CatSide,	// 猫2体を真横から
+	CatGame,	// 猫2体を、ゲームと同じ斜め上（約 51 度）から
+};
+
+// 猫1体ぶんの色。部品の形は 1P・2P で同じで、違うのはここだけ
+struct CatPalette
+{
+	DirectX::XMFLOAT3 fur;		// 毛の色
+	DirectX::XMFLOAT3 accent;	// 羽・宝石・胸の葉の飾り・目の色（光が当たったときの色）
+	DirectX::XMFLOAT3 glow;		// 同じ部品が自分で光る色。部品ごとに強さを掛けて使う
 };
 
 // モデルの確認用の画面。Blender で作ったモデル（assets/models/*.sfm）を、床の上に材質付きで全部並べる。
 // 形が裏返っていないか・大きさや原点が合っているか・影が落ちるかを、ゲームに組み込む前にこれで確かめる。
 // 読めなかったモデルは、ログに理由を出して、その1つだけ描かずに続ける。
+//
+// 猫は部品ごとにファイルが分かれている（エンジンは1つのメッシュに1つの材質しか付けられないため）。
+// AddCat が「どの部品に、どの材質を付けて、どこに置くか」の見本になっている。
 class ModelTestScene
 {
 public:
@@ -29,7 +43,15 @@ private:
 	Mesh m_floor;
 	Mesh m_box;
 	Mesh m_catBody;
+	Mesh m_catSkin;
 	Mesh m_catEyes;
+	Mesh m_catGold;
+	Mesh m_catGems;
+	Mesh m_catRuff;
+	Mesh m_catWing;
+	Mesh m_catWingTrim;
+	Mesh m_catWingLeft;
+	Mesh m_catWingTrimLeft;
 	Mesh m_slime;
 	Mesh m_pillar;
 	Mesh m_brazier;
@@ -43,7 +65,7 @@ private:
 	// 読めたモデルだけを world に足す
 	static void AddModel(RenderWorld& world, const Mesh& mesh, const DirectX::XMMATRIX& transform, const Material& material, bool castsShadow = true);
 
-	void AddCat(RenderWorld& world, const DirectX::XMFLOAT3& position, float yawRad, const DirectX::XMFLOAT3& furColor, const DirectX::XMFLOAT3& eyeColor) const;
+	void AddCat(RenderWorld& world, const DirectX::XMFLOAT3& position, float yawRad, const CatPalette& palette, float timeSec) const;
 	void AddSlime(RenderWorld& world, const DirectX::XMFLOAT3& position, float radius, const DirectX::XMFLOAT3& color, float animationPhase) const;
 	void AddPillarWithBrazier(RenderWorld& world, const DirectX::XMFLOAT3& position) const;
 	void AddWallWithCaps(RenderWorld& world, const DirectX::XMFLOAT3& position) const;
@@ -56,6 +78,26 @@ private:
 
 	// ゲームと同じ、猫が浮いている高さ
 	static constexpr float CAT_HOVER_HEIGHT = 0.78f;
+
+	// 羽の付け根を置く場所（猫の体の座標。左の羽は X の符号を逆にする）。make_models.py がログに出す値
+	static constexpr float WING_ROOT_X = 0.040f;
+	static constexpr float WING_ROOT_Y = 0.137f;
+	static constexpr float WING_ROOT_Z = 0.031f;
+
+	// 羽の角度。水平から少し持ち上げた所を中心に、上下に羽ばたく
+	static constexpr float WING_REST_ANGLE_RAD = 0.42f;
+	static constexpr float WING_FLAP_ANGLE_RAD = 0.30f;
+	static constexpr float WING_FLAP_SPEED = 16.0f;
+
+	// 部品ごとの光の強さ（CatPalette::glow に掛ける）
+	static constexpr float EYE_GLOW_SCALE = 0.8f;
+	static constexpr float GEM_GLOW_SCALE = 0.35f;
+	static constexpr float WING_GLOW_SCALE = 0.30f;
+	static constexpr float RUFF_GLOW_SCALE = 0.15f;
+
+	// CatGame のカメラ。角度は GameView の CAMERA_PITCH_RAD と同じ
+	static constexpr float CAT_GAME_VIEW_PITCH_RAD = 0.89f;
+	static constexpr float CAT_GAME_VIEW_DISTANCE = 4.4f;
 
 	// モデルの大きさ（make_models.py で決めた値）。部品を積むときの高さに使う
 	static constexpr float PILLAR_HEIGHT = 2.6f;
