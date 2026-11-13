@@ -13,7 +13,7 @@
 // カメラの置き方
 enum class CameraMode
 {
-	Follow,		// 遊ぶとき。2体が両方映るように、斜め上から追いかける
+	Follow,		// 遊ぶとき。2体が両方映るように斜め上から追いかけ、1P が左・2P が右に見える側へ回り込む
 	CloseUp,	// Follow と同じ向きで、ぐっと近づく（猫の見た目を撮影モードで確かめる用）
 	Title,		// タイトル画面。猫の正面へ回り込み、低い位置からゆっくり左右に振る
 };
@@ -34,6 +34,14 @@ public:
 	void SetupCamera(Camera& camera, float aspectRatio) const;
 
 	void SetCameraMode(CameraMode mode);
+
+	// 次の Update で、カメラを追いかけさせずにその場へ置き直す（画面を切り替えた直後に、遠くから回ってくるのを防ぐ）
+	void SnapCamera();
+
+	// 画面の右と奥が、地面の上でどの向きか（長さ1）。操作を「画面基準」にするのに使う。
+	// カメラが回り込んでも、スティックを上に倒せば画面の上へ進むようにするため
+	Vec2 GetScreenRight() const;
+	Vec2 GetScreenForward() const;
 	void AddToWorld(const Game& game, RenderWorld& world, const Camera& camera) const;
 
 private:
@@ -76,12 +84,17 @@ private:
 	// カメラが見ている地面の点と、そこまでの距離。急に動くと酔うので、なめらかに追いかけさせる
 	Vec2 m_cameraTarget;
 	float m_cameraDistance = CAMERA_MIN_DISTANCE;
+
+	// カメラが回り込んでいる角度（ラジアン）。0 のとき手前（-Z）から奥を見る。ばねで目標へ近づけるので、速さも持ち越す
+	float m_cameraYawRad = 0.0f;
+	float m_cameraYawVelocity = 0.0f;
 	bool m_isCameraSnapped = false;
 	CameraMode m_cameraMode = CameraMode::Follow;
 	float m_shakeRemainingSec = 0.0f;
 	float m_timeSec = 0.0f;
 
 	void UpdateCamera(const Game& game, float deltaSec);
+	void UpdateCameraYaw(const Vec2& fromPlayer1ToPlayer2, float deltaSec);
 	void HandleEvents(const Game& game);
 	void EmitRingTrail(const Game& game);
 	void AddFlash(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float radius, float lifeSec);
@@ -118,6 +131,21 @@ private:
 	static constexpr float CAMERA_MARGIN_X = 9.0f;
 	static constexpr float CAMERA_MARGIN_Z = 7.0f;
 	static constexpr float CAMERA_FOLLOW_SPEED = 4.0f;
+
+	// --- 回り込み ---
+	// ばねの硬さ。大きいほど早く回り込む。行き過ぎずに最速で着く減衰（臨界減衰）と組にして使う
+	static constexpr float YAW_SPRING = 36.0f;
+
+	// 2体がこれより近いと、線の向きが決まらないので回さない
+	static constexpr float YAW_MIN_SEPARATION = 0.05f;
+
+	// 2体がこの距離より近いときは、近いほどゆっくり回す。
+	// すれ違う瞬間は目標の角度が一気に反転するので、そのまま追うと画面が急に回って酔う
+	static constexpr float YAW_FULL_SPEED_SEPARATION = 4.0f;
+	static constexpr float YAW_MIN_SPEED_RATIO = 0.06f;
+
+	// フレームが大きく飛んだときに、ばねが暴れないようにする上限
+	static constexpr float YAW_MAX_STEP_SEC = 1.0f / 30.0f;
 	static constexpr float SHAKE_DURATION_SEC = 0.35f;
 	static constexpr float SHAKE_AMPLITUDE = 0.22f;
 

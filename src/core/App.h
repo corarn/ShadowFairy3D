@@ -3,6 +3,7 @@
 #include <string>
 #include "audio/AudioPlayer.h"
 #include "core/CommandLine.h"
+#include "core/GamepadInput.h"
 #include "core/KeyboardInput.h"
 #include "core/Window.h"
 #include "game/DemoPilot.h"
@@ -71,12 +72,20 @@ private:
 	float m_fadeRemainingSec = 0.0f;
 	float m_screenElapsedSec = 0.0f;
 	AudioPlayer m_audio;
+	GamepadInput m_gamepad;
 	RenderWorld m_world;
 	Camera m_camera;
 	uint32_t m_width = 0;
 	uint32_t m_height = 0;
 
 	bool Initialize(const CommandLine& commandLine);
+
+	// キーボードとコントローラーの操作を合わせて、「画面の上下左右」から「地面の上の向き」に直す。
+	// カメラが回り込むので、直さないと「上に倒したのに右へ進む」ことになる
+	GameInput ReadPlayerInput() const;
+
+	// 見えないウィンドウで、コントローラーから届いたデータをログに出す（--pad-test）
+	int RunPadTest(float durationSec);
 
 	// --- 画面の切り替え ---
 	void ShowTitle();

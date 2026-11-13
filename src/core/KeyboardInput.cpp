@@ -38,6 +38,7 @@ MenuInput KeyboardInput::ReadMenu()
 	input.isConfirmDown = IsKeyDown(VK_RETURN) || IsKeyDown(VK_SPACE);
 	input.isTutorialDown = IsKeyDown('T');
 	input.isBackDown = IsKeyDown(VK_ESCAPE);
+	input.isQuitDown = IsKeyDown(VK_ESCAPE);
 	return input;
 }
 

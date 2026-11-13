@@ -1,4 +1,5 @@
 #include "core/Window.h"
+#include "core/GamepadInput.h"
 
 namespace
 {
@@ -33,6 +34,10 @@ bool Window::Create(const wchar_t* title, uint32_t width, uint32_t height, bool 
 	{
 		return false;
 	}
+	// ウィンドウへの知らせを受け取る関数（HandleMessage）は、どの Window のものかを知らない。
+	// ウィンドウに自分の場所を覚えさせておき、知らせが来たらそこから取り出す
+	SetWindowLongPtrW(m_handle, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+
 	if (isVisible)
 	{
 		ShowWindow(m_handle, SW_SHOW);
@@ -55,6 +60,11 @@ bool Window::PumpMessages()
 	return true;
 }
 
+void Window::SetGamepad(GamepadInput* gamepad)
+{
+	m_gamepad = gamepad;
+}
+
 void Window::Close()
 {
 	if (m_handle != nullptr)
@@ -75,6 +85,15 @@ LRESULT CALLBACK Window::HandleMessage(HWND window, UINT message, WPARAM wParam,
 	{
 		PostQuitMessage(0);
 		return 0;
+	}
+	if (message == WM_INPUT)
+	{
+		const Window* self = reinterpret_cast<const Window*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+		if (self != nullptr && self->m_gamepad != nullptr)
+		{
+			self->m_gamepad->HandleRawInput(reinterpret_cast<HRAWINPUT>(lParam));
+		}
+		// この後も Windows の標準の処理へ渡す（受け取ったデータの片付けをしてもらうため）
 	}
 	return DefWindowProcW(window, message, wParam, lParam);
 }

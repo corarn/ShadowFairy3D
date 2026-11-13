@@ -45,6 +45,9 @@
     <ClCompile Include="src\core\FrameTimer.cpp">
       <Filter>src\core</Filter>
     </ClCompile>
+    <ClCompile Include="src\core\GamepadInput.cpp">
+      <Filter>src\core</Filter>
+    </ClCompile>
     <ClCompile Include="src\core\KeyboardInput.cpp">
       <Filter>src\core</Filter>
     </ClCompile>
@@ -160,6 +163,9 @@
       <Filter>src\core</Filter>
     </ClInclude>
     <ClInclude Include="src\core\FrameTimer.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\GamepadInput.h">
       <Filter>src\core</Filter>
     </ClInclude>
     <ClInclude Include="src\core\KeyboardInput.h">

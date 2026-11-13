@@ -13,6 +13,7 @@
 //                       （ウィンドウに映す部分にエラーが無いかを、画面に何も出さずに確かめる用）
 //   --volume <0～1>     全体の音量。0 にすると音をまったく鳴らさない（既定は 0.8）
 //   --dump-audio <フォルダ>  計算で作った効果音と BGM を wav に書き出して終了する（音は鳴らさない）
+//   --pad-test <秒>     見えないウィンドウで、PS5 のコントローラーから届いたデータを指定の秒数だけログに出す
 class CommandLine
 {
 public:
@@ -29,6 +30,7 @@ public:
 	uint32_t GetBenchmarkFrames() const;
 	uint32_t GetSmokeFrames() const;
 	float GetVolume() const;
+	float GetPadTestSec() const;
 	const std::string& GetAudioDumpFolder() const;
 
 private:
@@ -41,6 +43,7 @@ private:
 	uint32_t m_benchmarkFrames = 0;
 	uint32_t m_smokeFrames = 0;
 	float m_volume = DEFAULT_VOLUME;
+	float m_padTestSec = 0.0f;
 	std::string m_audioDumpFolder;
 
 	static constexpr uint32_t DEFAULT_WIDTH = 1280;

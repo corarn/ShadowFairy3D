@@ -8,14 +8,17 @@ C++17 と DirectX11 だけで作ってあります（外部ライブラリは Di
 フォルダの中の **`遊ぶ.bat`** をダブルクリックします（音を出したくないときは **`遊ぶ（音なし）.bat`**）。
 実行ファイルがまだ無いときは、自動でビルドしてから起動します。
 
-| 操作 | キー |
-|---|---|
-| 1P（黒猫）の移動・弾 | W A S D ・ 左 Shift |
-| 2P（白猫）の移動・弾 | 矢印キー ・ 右 Shift |
-| タイトル：あそぶ／チュートリアル／おわる | Enter ／ T ／ Esc |
-| 強化を選ぶ | 1 ／ 2 ／ 3 |
-| もう一度 | R か Enter |
-| タイトルへ戻る | Esc |
+| 操作 | キーボード | PS5 コントローラー |
+|---|---|---|
+| 1P（黒猫）の移動・弾 | W A S D ・ 左 Shift | 左スティック ・ L1 か L2 |
+| 2P（白猫）の移動・弾 | 矢印キー ・ 右 Shift | 右スティック ・ R1 か R2 |
+| あそぶ・決定・もう一度 | Enter（もう一度は R でも） | × |
+| チュートリアル（タイトルで） | T | △ |
+| タイトルへ戻る（タイトルでは終了） | Esc | OPTIONS（終了はキーボードの Esc） |
+| 強化を選ぶ | 1 ／ 2 ／ 3 | □ ／ △ ／ ○ |
+
+- 移動は「画面基準」です。カメラは、黒猫が左・白猫が右に見えるように回り込みますが、上に倒せばいつも画面の上へ進みます。
+- PS5 コントローラーは USB でも Bluetooth でも使えます。つないであれば、そのまま使えます。
 
 ## ビルドする（PowerShell）
 
@@ -47,6 +50,7 @@ python tools\update_project.py
 .\bin\Release\ShadowFairy3D.exe --benchmark 600 --time 20    # 1フレームの時間を測る（60fps の予算は 16667 us）
 .\bin\Debug\ShadowFairy3D.exe --smoke 1500                   # 見えないウィンドウで タイトル → チュートリアル → 本番 を通す
 .\bin\Debug\ShadowFairy3D.exe --dump-audio captures\audio    # 効果音と BGM を wav に書き出す（鳴らさない）
+.\bin\Debug\ShadowFairy3D.exe --pad-test 5                    # PS5 コントローラーから届いたデータを 5 秒間ログに出す
 python tools\check_audio.py captures\audio                    # 書き出した wav を数値で検査する
 ```
 

@@ -174,6 +174,7 @@ private:
 	static constexpr int   START_MAX_HP = 10;
 	static constexpr float PLAYER_MOVE_SPEED = 5.0f;
 	static constexpr float PLAYER_SPAWN_OFFSET_X = 1.7f;
+	static constexpr float FACING_INPUT_THRESHOLD = 0.3f;
 
 	// --- リング ---
 	static constexpr int   RING_DAMAGE = 25;

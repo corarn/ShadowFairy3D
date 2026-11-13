@@ -24,6 +24,10 @@ int App::Run(const CommandLine& commandLine)
 		return EXIT_INITIALIZE_FAILED;
 	}
 
+	if (commandLine.GetPadTestSec() > 0.0f)
+	{
+		return RunPadTest(commandLine.GetPadTestSec());
+	}
 	if (commandLine.IsBenchmarkMode())
 	{
 		return RunBenchmark(commandLine);
@@ -88,12 +92,73 @@ bool App::Initialize(const CommandLine& commandLine)
 	return !m_shaders.HasErrors();
 }
 
+GameInput App::ReadPlayerInput() const
+{
+	GameInput input = KeyboardInput::Read();
+	m_gamepad.AddTo(input);
+
+	// 「右へ」は画面の右、「上へ」は画面の奥。それぞれが地面の上でどの向きかを GameView に聞いて、足し合わせる
+	const Vec2 screenRight = m_gameView.GetScreenRight();
+	const Vec2 screenForward = m_gameView.GetScreenForward();
+	for (PlayerInput& player : input.players)
+	{
+		player.move = screenRight * player.move.x + screenForward * player.move.y;
+	}
+	return input;
+}
+
+int App::RunPadTest(float durationSec)
+{
+	Window window;
+	if (!window.Create(L"ShadowFairy 3D pad test", m_width, m_height, false) || !m_gamepad.Register(window.GetHandle()))
+	{
+		std::cout << "[pad] could not start listening" << std::endl;
+		return EXIT_INITIALIZE_FAILED;
+	}
+	window.SetGamepad(&m_gamepad);
+
+	const uint64_t startUs = FrameTimer::GetNowUs();
+	const uint64_t durationUs = static_cast<uint64_t>(durationSec * US_PER_SEC);
+	constexpr uint64_t LOG_INTERVAL_US = 500000;
+	uint64_t nextLogUs = 0;
+	bool wasEverConnected = false;
+	while (window.PumpMessages() && FrameTimer::GetNowUs() - startUs < durationUs)
+	{
+		const uint64_t elapsedUs = FrameTimer::GetNowUs() - startUs;
+		if (elapsedUs >= nextLogUs)
+		{
+			nextLogUs += LOG_INTERVAL_US;
+			const GamepadState& state = m_gamepad.GetState();
+			wasEverConnected = wasEverConnected || m_gamepad.IsConnected();
+			std::cout << "[pad] connected " << (m_gamepad.IsConnected() ? "yes" : "no")
+				<< "  report id " << m_gamepad.GetLastReportId() << " size " << m_gamepad.GetLastReportSize()
+				<< "  L(" << state.leftStick.x << ", " << state.leftStick.y << ")"
+				<< "  R(" << state.rightStick.x << ", " << state.rightStick.y << ")"
+				<< "  buttons"
+				<< (state.isCrossDown ? " cross" : "") << (state.isCircleDown ? " circle" : "")
+				<< (state.isSquareDown ? " square" : "") << (state.isTriangleDown ? " triangle" : "")
+				<< (state.isL1Down ? " L1" : "") << (state.isL2Down ? " L2" : "")
+				<< (state.isR1Down ? " R1" : "") << (state.isR2Down ? " R2" : "")
+				<< (state.isOptionsDown ? " options" : "") << "  raw";
+			for (uint32_t i = 0; i < GamepadInput::RAW_PREVIEW_SIZE; i++)
+			{
+				std::cout << " " << static_cast<int>(m_gamepad.GetLastReportBytes()[i]);
+			}
+			std::cout << std::endl;
+		}
+		Sleep(1);
+	}
+	std::cout << "[pad] " << (wasEverConnected ? "controller data was received" : "no controller data was received") << std::endl;
+	return wasEverConnected ? EXIT_OK : EXIT_INITIALIZE_FAILED;
+}
+
 void App::ShowTitle()
 {
 	// タイトルの後ろでは、練習用の状態（敵が出ない）のゲームを動かして、猫とリングを見せておく
 	m_screen = AppScreen::Title;
 	m_game.StartTutorial();
 	m_gameView.SetCameraMode(CameraMode::Title);
+	m_gameView.SnapCamera();
 	m_fadeRemainingSec = FADE_SEC;
 	m_screenElapsedSec = 0.0f;
 }
@@ -103,6 +168,7 @@ void App::StartTutorial()
 	m_screen = AppScreen::Tutorial;
 	m_tutorial.Start(m_game);
 	m_gameView.SetCameraMode(CameraMode::Follow);
+	m_gameView.SnapCamera();
 	m_fadeRemainingSec = FADE_SEC;
 	m_screenElapsedSec = 0.0f;
 }
@@ -112,6 +178,7 @@ void App::StartGame()
 	m_screen = AppScreen::Game;
 	m_game.Reset();
 	m_gameView.SetCameraMode(CameraMode::Follow);
+	m_gameView.SnapCamera();
 	m_fadeRemainingSec = FADE_SEC;
 	m_screenElapsedSec = 0.0f;
 }
@@ -122,6 +189,7 @@ void App::HandleMenu(const MenuInput& menu, Window& window)
 	const bool isConfirmPressed = menu.isConfirmDown && !m_previousMenu.isConfirmDown;
 	const bool isTutorialPressed = menu.isTutorialDown && !m_previousMenu.isTutorialDown;
 	const bool isBackPressed = menu.isBackDown && !m_previousMenu.isBackDown;
+	const bool isQuitPressed = menu.isQuitDown && !m_previousMenu.isQuitDown;
 	m_previousMenu = menu;
 
 	switch (m_screen)
@@ -129,7 +197,7 @@ void App::HandleMenu(const MenuInput& menu, Window& window)
 	case AppScreen::Title:
 		if (isConfirmPressed) { StartGame(); }
 		else if (isTutorialPressed) { StartTutorial(); }
-		else if (isBackPressed) { window.Close(); }
+		else if (isQuitPressed) { window.Close(); }
 		break;
 	case AppScreen::Tutorial:
 		if (isBackPressed) { ShowTitle(); }
@@ -427,6 +495,10 @@ int App::RunWindowed(uint32_t smokeFrameCount, float volume)
 		return EXIT_INITIALIZE_FAILED;
 	}
 
+	// コントローラーが無くても遊べるので、登録に失敗しても先へ進む
+	m_gamepad.Register(window.GetHandle());
+	window.SetGamepad(&m_gamepad);
+
 	ShowTitle();
 
 	FrameTimer timer;
@@ -454,14 +526,20 @@ int App::RunWindowed(uint32_t smokeFrameCount, float volume)
 		{
 			// 他のウィンドウを触っている間は、キーを拾わない（別のアプリへの入力で猫が動かないように）
 			const bool isFocused = (GetForegroundWindow() == window.GetHandle());
-			HandleMenu(isFocused ? KeyboardInput::ReadMenu() : MenuInput(), window);
+			MenuInput menu;
+			if (isFocused)
+			{
+				menu = KeyboardInput::ReadMenu();
+				m_gamepad.AddTo(menu);
+			}
+			HandleMenu(menu, window);
 
 			// タイトルで Esc が押されてウィンドウを閉じた。もう映す先が無いので、このフレームは描かずに終わる
 			if (window.GetHandle() == nullptr)
 			{
 				continue;
 			}
-			StepScreen(isFocused ? KeyboardInput::Read() : GameInput(), deltaUs);
+			StepScreen(isFocused ? ReadPlayerInput() : GameInput(), deltaUs);
 		}
 		RenderGameFrame();
 

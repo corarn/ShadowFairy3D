@@ -25,6 +25,7 @@ void CommandLine::Parse(int argc, char** argv)
 		else if (option == "--smoke") { m_smokeFrames = static_cast<uint32_t>(std::atoi(value.c_str())); }
 		else if (option == "--volume") { m_volume = static_cast<float>(std::atof(value.c_str())); }
 		else if (option == "--dump-audio") { m_audioDumpFolder = value; }
+		else if (option == "--pad-test") { m_padTestSec = static_cast<float>(std::atof(value.c_str())); }
 	}
 }
 
@@ -81,6 +82,11 @@ uint32_t CommandLine::GetSmokeFrames() const
 float CommandLine::GetVolume() const
 {
 	return m_volume;
+}
+
+float CommandLine::GetPadTestSec() const
+{
+	return m_padTestSec;
 }
 
 const std::string& CommandLine::GetAudioDumpFolder() const

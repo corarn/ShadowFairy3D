@@ -101,22 +101,36 @@ void GameView::UpdateCamera(const Game& game, float deltaSec)
 	const Vec2 position1 = game.GetPlayer(0).position;
 	const Vec2 position2 = game.GetPlayer(1).position;
 	const Vec2 middle = Vec2::Lerp(position1, position2, 0.5f);
+	const Vec2 fromPlayer1ToPlayer2 = position2 - position1;
 
-	// 2体の左右の開きと前後の開きの、どちらも画面に入る距離を求める。
+	if (!m_isCameraSnapped)
+	{
+		// 最初の1回は、追いかけずにその場へ置く（遠くから飛んでくるように見えるのを防ぐ）。回り込みも目標の角度にいきなり合わせる
+		m_cameraTarget = middle;
+		m_cameraYawVelocity = 0.0f;
+		if (fromPlayer1ToPlayer2.Length() >= YAW_MIN_SEPARATION)
+		{
+			m_cameraYawRad = std::atan2(-fromPlayer1ToPlayer2.y, fromPlayer1ToPlayer2.x);
+		}
+	}
+	else
+	{
+		UpdateCameraYaw(fromPlayer1ToPlayer2, deltaSec);
+	}
+
+	// 2体の開きを「画面の横」と「画面の奥」に分けて、どちらも画面に入る距離を求める。
 	// 画面に映る横幅 = 距離 × tan(画角の半分) × 2 なので、必要な幅から距離を逆算する。
-	// 前後の開きは、斜めから見ているぶん縮んで映る（sin を掛ける）
+	// 奥行きは、斜めから見ているぶん縮んで映る（sin を掛ける）
 	constexpr float ASPECT_RATIO = 16.0f / 9.0f;
 	const float halfTan = std::tan(CAMERA_FOV_Y_RAD / 2.0f);
-	const float neededWidth = std::abs(position2.x - position1.x) + CAMERA_MARGIN_X;
-	const float neededHeight = std::abs(position2.y - position1.y) * std::sin(CAMERA_PITCH_RAD) + CAMERA_MARGIN_Z;
+	const float neededWidth = std::abs(fromPlayer1ToPlayer2.Dot(GetScreenRight())) + CAMERA_MARGIN_X;
+	const float neededHeight = std::abs(fromPlayer1ToPlayer2.Dot(GetScreenForward())) * std::sin(CAMERA_PITCH_RAD) + CAMERA_MARGIN_Z;
 	const float distanceForWidth = neededWidth / (2.0f * halfTan * ASPECT_RATIO);
 	const float distanceForHeight = neededHeight / (2.0f * halfTan);
 	const float goalDistance = std::clamp(std::max(distanceForWidth, distanceForHeight), CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE);
 
 	if (!m_isCameraSnapped)
 	{
-		// 最初の1回は、追いかけずにその場へ置く（遠くから飛んでくるように見えるのを防ぐ）
-		m_cameraTarget = middle;
 		m_cameraDistance = goalDistance;
 		m_isCameraSnapped = true;
 		return;
@@ -126,6 +140,55 @@ void GameView::UpdateCamera(const Game& game, float deltaSec)
 	const float blend = 1.0f - std::exp(-CAMERA_FOLLOW_SPEED * deltaSec);
 	m_cameraTarget = Vec2::Lerp(m_cameraTarget, middle, blend);
 	m_cameraDistance += (goalDistance - m_cameraDistance) * blend;
+}
+
+// 1P が画面の左、2P が画面の右に見える側へ、カメラをばねで回り込ませる。
+// 左右が入れ替わると「左手の猫が右にいる」状態になって操作しにくいので、いつも同じ並びに見えるようにする。
+// 考え方は就職作品の FollowCamera と同じ（2体を結ぶ線から目標の角度を出し、臨界減衰のばねで追う）
+void GameView::UpdateCameraYaw(const Vec2& fromPlayer1ToPlayer2, float deltaSec)
+{
+	// 重なっていると線の向きが決まらず、角度が飛ぶ。今の角度を保つ
+	const float separation = fromPlayer1ToPlayer2.Length();
+	if (separation < YAW_MIN_SEPARATION)
+	{
+		m_cameraYawVelocity = 0.0f;
+		return;
+	}
+
+	// 目標の角度：2体を結ぶ線が「画面の右」になる角度
+	const float targetYaw = std::atan2(-fromPlayer1ToPlayer2.y, fromPlayer1ToPlayer2.x);
+
+	// 角度は1周でつながっているので、差を -180～180 度に畳んで「近いほうの回り方」を選ぶ
+	float difference = targetYaw - m_cameraYawRad;
+	while (difference > XM_PI) { difference -= XM_2PI; }
+	while (difference < -XM_PI) { difference += XM_2PI; }
+
+	// 2体が近いほど、ばねを弱くしてゆっくり回す
+	const float closeness = std::clamp(separation / YAW_FULL_SPEED_SEPARATION, 0.0f, 1.0f);
+	const float spring = YAW_SPRING * std::max(closeness * closeness, YAW_MIN_SPEED_RATIO);
+
+	// 離れているほど強く引かれ、速く回っているほど強く止められる。減衰を 2√(ばね) にすると、行き過ぎずに最速で着く
+	const float damping = 2.0f * std::sqrt(spring);
+	const float acceleration = spring * difference - damping * m_cameraYawVelocity;
+
+	const float stepSec = std::min(deltaSec, YAW_MAX_STEP_SEC);
+	m_cameraYawVelocity += acceleration * stepSec;
+	m_cameraYawRad += m_cameraYawVelocity * stepSec;
+}
+
+void GameView::SnapCamera()
+{
+	m_isCameraSnapped = false;
+}
+
+Vec2 GameView::GetScreenRight() const
+{
+	return Vec2(std::cos(m_cameraYawRad), -std::sin(m_cameraYawRad));
+}
+
+Vec2 GameView::GetScreenForward() const
+{
+	return Vec2(std::sin(m_cameraYawRad), std::cos(m_cameraYawRad));
 }
 
 void GameView::HandleEvents(const Game& game)
@@ -211,10 +274,13 @@ void GameView::SetupCamera(Camera& camera, float aspectRatio) const
 	const float distance = (m_cameraMode == CameraMode::CloseUp) ? CAMERA_CLOSE_UP_DISTANCE : m_cameraDistance;
 
 	// 注視点から手前へ下がり、そこから上へ持ち上げた所にカメラを置く
+	// 「画面の奥」の反対側へ下がるので、カメラが回り込むと、下がる向きも一緒に回る
+	const Vec2 forward = GetScreenForward();
+	const float flat = distance * std::cos(CAMERA_PITCH_RAD);
 	const XMFLOAT3 position(
-		target.x,
+		target.x - forward.x * flat,
 		target.y + distance * std::sin(CAMERA_PITCH_RAD),
-		target.z - distance * std::cos(CAMERA_PITCH_RAD));
+		target.z - forward.y * flat);
 	camera.SetLookAt(position, target);
 	camera.SetPerspective(CAMERA_FOV_Y_RAD, aspectRatio, 0.5f, 300.0f);
 }

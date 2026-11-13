@@ -2,6 +2,8 @@
 #include <cstdint>
 #include <Windows.h>
 
+class GamepadInput;
+
 // ゲームを映すウィンドウ。撮影モードでは作らない。
 class Window
 {
@@ -12,6 +14,9 @@ public:
 	// たまっている操作（閉じる・キー入力など）を処理する。閉じられたら false
 	bool PumpMessages();
 
+	// コントローラーのデータが届いたら、ここで渡した相手に知らせる（持ち主は App。ここは借りるだけ）
+	void SetGamepad(GamepadInput* gamepad);
+
 	// ウィンドウを閉じる（次の PumpMessages が false を返して、アプリが終わる）
 	void Close();
 
@@ -19,6 +24,7 @@ public:
 
 private:
 	HWND m_handle = nullptr;
+	GamepadInput* m_gamepad = nullptr;
 
 	static LRESULT CALLBACK HandleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
 };

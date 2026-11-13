@@ -88,14 +88,14 @@ void GameHud::BuildTitle(HudRenderer& hud, uint32_t screenWidth, uint32_t screen
 
 	// 「押してね」の行は、ゆっくり明るくなったり暗くなったりさせて目を引く
 	const float pulse = 0.70f + 0.30f * std::sin(timeSec * 3.0f);
-	hud.AddText(L"Enter：あそぶ", centerX, height * 0.345f, ToPixels(34.0f, scale), WithAlpha(WHITE, pulse), TextAlign::Center);
-	hud.AddText(L"T：チュートリアル（はじめての人はこちら）", centerX, height * 0.415f, ToPixels(24.0f, scale), GOLD, TextAlign::Center);
+	hud.AddText(L"Enter ／ ×：あそぶ", centerX, height * 0.345f, ToPixels(34.0f, scale), WithAlpha(WHITE, pulse), TextAlign::Center);
+	hud.AddText(L"T ／ △：チュートリアル（はじめての人はこちら）", centerX, height * 0.415f, ToPixels(24.0f, scale), GOLD, TextAlign::Center);
 	hud.AddText(L"Esc：おわる", centerX, height * 0.465f, ToPixels(18.0f, scale), SOFT_WHITE, TextAlign::Center);
 
 	// 下の帯：操作の早見表
 	const float bandHeight = 44.0f * scale;
 	hud.AddRect(0.0f, height - bandHeight, width, bandHeight, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.55f));
-	hud.AddText(L"1P（黒猫）：W A S D ＋ 左 Shift　　　2P（白猫）：矢印キー ＋ 右 Shift",
+	hud.AddText(L"1P（黒猫）：W A S D＋左 Shift ／ 左スティック＋L1　　　2P（白猫）：矢印キー＋右 Shift ／ 右スティック＋R1",
 		centerX, height - bandHeight + 10.0f * scale, ToPixels(18.0f, scale), SOFT_WHITE, TextAlign::Center);
 }
 
@@ -109,12 +109,12 @@ void GameHud::AddTutorial(const Tutorial& tutorial, HudRenderer& hud, float widt
 	};
 	static const StepText STEP_TEXTS[] =
 	{
-		{ L"1P（黒猫）を W A S D で動かそう", L"まずは左手だけ。ゲージがいっぱいになるまで動かしてみよう" },
-		{ L"2P（白猫）を 矢印キー で動かそう", L"こんどは右手だけ" },
+		{ L"1P（黒猫）を W A S D か 左スティック で動かそう", L"まずは左手だけ。ゲージがいっぱいになるまで動かしてみよう" },
+		{ L"2P（白猫）を 矢印キー か 右スティック で動かそう", L"こんどは右手だけ。カメラは、黒猫が左・白猫が右に見えるように回り込む" },
 		{ L"2体で敵をはさんで、リングを当てよう", L"リングは、2体の間をいつも往復している。4回当てると倒せる" },
 		{ L"赤い円は攻撃の予告。埋まる前に外へ逃げよう", L"逃げながら、リングを当てて倒そう（練習中は HP が減らない）" },
-		{ L"遠い敵には弾。左 Shift（1P）・右 Shift（2P）", L"弾は、猫が向いているほうへ飛ぶ。リングでも倒せる" },
-		{ L"準備完了！", L"Enter：本番をはじめる　　　Esc：タイトルへもどる" },
+		{ L"遠い敵には弾。左 Shift / L1（1P）・右 Shift / R1（2P）", L"弾は、猫が向いているほうへ飛ぶ。リングでも倒せる" },
+		{ L"準備完了！", L"Enter ／ ×：本番をはじめる　　　Esc ／ OPTIONS：タイトルへもどる" },
 	};
 	const int stepIndex = static_cast<int>(tutorial.GetStep());
 	const StepText& stepText = STEP_TEXTS[stepIndex];
@@ -224,11 +224,11 @@ void GameHud::AddControlsHint(const Game& game, HudRenderer& hud, float width, f
 	}
 	const float alpha = std::min((CONTROLS_HINT_SEC - elapsedSec) / 2.0f, 1.0f);
 
-	const float panelWidth = 760.0f * scale;
+	const float panelWidth = 1010.0f * scale;
 	const float panelHeight = 76.0f * scale;
 	const float top = height - panelHeight - MARGIN * scale;
 	hud.AddRect((width - panelWidth) / 2.0f, top, panelWidth, panelHeight, WithAlpha(PANEL, alpha), 12.0f * scale);
-	hud.AddText(L"1P（黒猫）：W A S D で移動・左 Shift で弾　　2P（白猫）：矢印キーで移動・右 Shift で弾",
+	hud.AddText(L"1P（黒猫）：W A S D / 左スティック・弾は左 Shift / L1　　2P（白猫）：矢印 / 右スティック・弾は右 Shift / R1",
 		width / 2.0f, top + 10.0f * scale, ToPixels(18.0f, scale), WithAlpha(WHITE, alpha), TextAlign::Center);
 	hud.AddText(L"2体の間を往復するリングを、敵に当てて倒そう",
 		width / 2.0f, top + 40.0f * scale, ToPixels(18.0f, scale), WithAlpha(GOLD, alpha), TextAlign::Center);
@@ -241,7 +241,7 @@ void GameHud::AddUpgradeChoice(const Game& game, HudRenderer& hud, float width, 
 	hud.AddRect(0.0f, 0.0f, width, height, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.55f * fade));
 
 	hud.AddText(L"STAGE CLEAR", width / 2.0f, height * 0.20f, ToPixels(54.0f, scale), WithAlpha(GOLD, fade), TextAlign::Center);
-	hud.AddText(L"強化を1つ選ぶ（1 / 2 / 3 キー）", width / 2.0f, height * 0.32f, ToPixels(24.0f, scale), WithAlpha(WHITE, fade), TextAlign::Center);
+	hud.AddText(L"強化を1つ選ぶ（1 / 2 / 3 キー　または　□ / △ / ○）", width / 2.0f, height * 0.32f, ToPixels(24.0f, scale), WithAlpha(WHITE, fade), TextAlign::Center);
 
 	const float cardWidth = 300.0f * scale;
 	const float cardHeight = 170.0f * scale;
@@ -273,7 +273,7 @@ void GameHud::AddResult(const Game& game, HudRenderer& hud, float width, float h
 	// 演出が落ち着いてから、操作の案内を出す（ルールの側も、この時間までは受け付けない）
 	if (elapsedSec >= RETRY_HINT_DELAY_SEC)
 	{
-		hud.AddText(L"R か Enter でもう一度　　　Esc：タイトルへ", width / 2.0f, height * 0.62f, ToPixels(24.0f, scale), SOFT_WHITE, TextAlign::Center);
+		hud.AddText(L"R / Enter / × でもう一度　　　Esc / OPTIONS：タイトルへ", width / 2.0f, height * 0.62f, ToPixels(24.0f, scale), SOFT_WHITE, TextAlign::Center);
 	}
 }
 

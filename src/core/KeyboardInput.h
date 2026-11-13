@@ -7,7 +7,11 @@ struct MenuInput
 {
 	bool isConfirmDown = false;		// Enter か Space
 	bool isTutorialDown = false;	// T
-	bool isBackDown = false;		// Esc
+	bool isBackDown = false;		// Esc（コントローラーでは OPTIONS）
+
+	// キーボードの Esc だけ。タイトルでゲームを終わらせるのに使う。
+	// コントローラーの OPTIONS では終わらせない（タイトルへ戻ろうとして2回押したら、ゲームごと閉じてしまうのを防ぐ）
+	bool isQuitDown = false;
 };
 
 // キーボードの今の状態から、1フレームぶんの操作を作る。

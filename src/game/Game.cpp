@@ -154,10 +154,15 @@ void Game::UpdatePlayers(const GameInput& input, float deltaSec)
 	{
 		PlayerState& player = m_players[i];
 
-		// 斜めに押しても速くならないよう、長さを 1 にそろえる
-		const Vec2 direction = input.players[i].move.Normalized();
-		player.velocity = direction * (PLAYER_MOVE_SPEED * m_moveSpeedMultiplier);
-		if (direction.LengthSquared() > 0.0f)
+		// 向きと強さに分ける。強さは 1 までに抑える（キーを斜めに押しても速くならないように）。
+		// スティックを少しだけ倒したときは、そのぶんゆっくり動く
+		const Vec2 move = input.players[i].move;
+		const Vec2 direction = move.Normalized();
+		const float strength = std::min(move.Length(), 1.0f);
+		player.velocity = direction * (PLAYER_MOVE_SPEED * m_moveSpeedMultiplier * strength);
+
+		// ほんの少しの入力では向きを変えない（スティックを戻す途中で、猫が逆を向いてしまうのを防ぐ）
+		if (strength > FACING_INPUT_THRESHOLD)
 		{
 			player.facing = direction;
 		}
