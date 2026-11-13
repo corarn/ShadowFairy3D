@@ -1,0 +1,930 @@
+#include "audio/SoundSynth.h"
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+#include "game/Random.h"
+
+std::vector<float> SoundSynth::Generate(SoundId id)
+{
+	switch (id)
+	{
+	case SoundId::RingHit:			return MakeRingHit();
+	case SoundId::BulletHit:		return MakeBulletHit();
+	case SoundId::EnemyKilled:		return MakeEnemyKilled();
+	case SoundId::PlayerHurt:		return MakePlayerHurt();
+	case SoundId::PlayerShot:		return MakePlayerShot();
+	case SoundId::EnemyShot:		return MakeEnemyShot();
+	case SoundId::AoeStarted:		return MakeAoeStarted();
+	case SoundId::AoeExploded:		return MakeAoeExploded();
+	case SoundId::StageCleared:		return MakeStageCleared();
+	case SoundId::UpgradeChosen:	return MakeUpgradeChosen();
+	case SoundId::GameOver:			return MakeGameOver();
+	case SoundId::GameCleared:		return MakeGameCleared();
+	default:						return std::vector<float>();
+	}
+}
+
+std::vector<float> SoundSynth::GenerateMusicLoop()
+{
+	// 先に曲の長さぶんの入れ物を作る。この長さからはみ出した音は、頭へ回り込ませて足す（wrapsAround）。
+	// こうすると「終わりの余韻が、次の周の頭に重なって鳴っている」状態がそのまま波形になり、継ぎ目が消える
+	std::vector<float> buffer(ToSampleCount(MUSIC_LOOP_SEC), 0.0f);
+
+	// やまびこはアルペジオにだけ掛けたいので、パッドを足す前に掛ける
+	AddMusicArpeggio(buffer);
+	AddEcho(buffer, MUSIC_ECHO_DELAY_SEC, MUSIC_ECHO_FEEDBACK, true);
+	AddMusicPad(buffer);
+
+	FinishLoop(buffer, MUSIC_PEAK);
+	return buffer;
+}
+
+const char* SoundSynth::GetName(SoundId id)
+{
+	switch (id)
+	{
+	case SoundId::RingHit:			return "ring_hit";
+	case SoundId::BulletHit:		return "bullet_hit";
+	case SoundId::EnemyKilled:		return "enemy_killed";
+	case SoundId::PlayerHurt:		return "player_hurt";
+	case SoundId::PlayerShot:		return "player_shot";
+	case SoundId::EnemyShot:		return "enemy_shot";
+	case SoundId::AoeStarted:		return "aoe_started";
+	case SoundId::AoeExploded:		return "aoe_exploded";
+	case SoundId::StageCleared:		return "stage_cleared";
+	case SoundId::UpgradeChosen:	return "upgrade_chosen";
+	case SoundId::GameOver:			return "game_over";
+	case SoundId::GameCleared:		return "game_cleared";
+	default:						return "unknown";
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 効果音のレシピ
+// ---------------------------------------------------------------------------
+
+std::vector<float> SoundSynth::MakeRingHit()
+{
+	std::vector<float> buffer;
+
+	// 金属の棒をたたくと、基音の 2.76 倍・5.40 倍という「きれいな整数倍ではない」高さがいっしょに鳴る。
+	// 整数倍だと笛や弦の音に、こういう半端な倍率だと鐘や金属の音に聞こえる
+	static constexpr Partial METAL_BAR[] =
+	{
+		{ 1.000f, 1.00f, 1.00f },
+		{ 2.756f, 0.45f, 0.60f },
+		{ 5.404f, 0.18f, 0.35f },
+	};
+	Tone ring = MakeTone(0.0f, NoteFrequency(NOTE_A6), 1.0f, 0.10f);
+	ring.attackSec = 0.0005f;	// たたいた音なので、立ち上がりは雑音が出ないぎりぎりまで速くする
+	AddPartials(buffer, ring, METAL_BAR, std::size(METAL_BAR));
+
+	// ほんの少しだけ高さをずらした音を重ねる。2つの波が強め合ったり打ち消し合ったりして、余韻がゆらいで光る
+	Tone shimmer = ring;
+	shimmer.frequency *= 1.004f;
+	shimmer.amplitude = 0.4f;
+	AddTone(buffer, shimmer);
+
+	// 当たった瞬間の「カッ」。高い成分だけの、ごく短いノイズ
+	Random random(NOISE_SEED);
+	Noise strike;
+	strike.amplitude = 0.35f;
+	strike.decaySec = 0.004f;
+	strike.lowpassHz = 9000.0f;
+	strike.highpassHz = 3000.0f;
+	AddNoise(buffer, strike, random);
+
+	FinishEffect(buffer, RING_HIT_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeBulletHit()
+{
+	std::vector<float> buffer;
+
+	// 高さがすばやく下がる短い音。「何かに当たって止まった」感じになる
+	Tone tick = MakeTone(0.0f, 720.0f, 1.0f, 0.018f);
+	tick.endFrequency = 380.0f;
+	tick.glideSec = 0.03f;
+	tick.attackSec = 0.001f;
+	AddTone(buffer, tick);
+
+	// はじけた質感を足すノイズ。リングの「キン」と聞き分けられるよう、金属っぽい成分は入れない
+	Random random(NOISE_SEED);
+	Noise puff;
+	puff.amplitude = 0.7f;
+	puff.decaySec = 0.012f;
+	puff.lowpassHz = 5000.0f;
+	puff.endLowpassHz = 1500.0f;
+	AddNoise(buffer, puff, random);
+
+	FinishEffect(buffer, BULLET_HIT_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeEnemyKilled()
+{
+	std::vector<float> buffer;
+	Random random(NOISE_SEED);
+
+	// 「ポン」。高さが一気に上がる短い音は、水滴や泡がはじける音に聞こえる
+	Tone pop = MakeTone(0.0f, 300.0f, 1.0f, 0.045f);
+	pop.endFrequency = 760.0f;
+	pop.glideSec = 0.05f;
+	AddTone(buffer, pop);
+
+	// 低い音を少し足して、体の重さを出す
+	Tone body = MakeTone(0.0f, 170.0f, 0.6f, 0.05f);
+	body.endFrequency = 95.0f;
+	body.glideSec = 0.06f;
+	AddTone(buffer, body);
+
+	// 中身が飛び散る、ぬれた音
+	Noise splat;
+	splat.amplitude = 0.4f;
+	splat.decaySec = 0.025f;
+	splat.lowpassHz = 2800.0f;
+	splat.endLowpassHz = 700.0f;
+	AddNoise(buffer, splat, random);
+
+	// 後に続く泡。小さな「ポン」を、高さとタイミングをばらつかせて、だんだん小さく並べる
+	constexpr int BUBBLE_COUNT = 6;
+	constexpr float BUBBLE_FIRST_SEC = 0.07f;
+	constexpr float BUBBLE_INTERVAL_SEC = 0.05f;
+	for (int i = 0; i < BUBBLE_COUNT; i++)
+	{
+		const float startSec = BUBBLE_FIRST_SEC + BUBBLE_INTERVAL_SEC * static_cast<float>(i) + random.NextRange(0.0f, 0.025f);
+		const float frequency = random.NextRange(520.0f, 1250.0f);
+		const float fade = 1.0f - 0.7f * static_cast<float>(i) / static_cast<float>(BUBBLE_COUNT);
+
+		Tone bubble = MakeTone(startSec, frequency, 0.32f * fade, 0.016f);
+		bubble.endFrequency = frequency * 1.6f;
+		bubble.glideSec = 0.03f;
+		bubble.attackSec = 0.003f;
+		AddTone(buffer, bubble);
+	}
+
+	FinishEffect(buffer, ENEMY_KILLED_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakePlayerHurt()
+{
+	std::vector<float> buffer;
+
+	// 低い所へ一気に落ちる音。太鼓をたたいたような「ドッ」という衝撃になる
+	Tone thump = MakeTone(0.0f, 200.0f, 1.0f, 0.10f);
+	thump.endFrequency = 60.0f;
+	thump.glideSec = 0.09f;
+	thump.attackSec = 0.001f;
+	AddTone(buffer, thump);
+
+	// ノート PC の小さいスピーカーは、低い音がほとんど出ない。同じ形の音を1オクターブ上にも重ねて、どの機器でも「ドッ」が聞こえるようにする
+	Tone knock = MakeTone(0.0f, 400.0f, 0.5f, 0.045f);
+	knock.endFrequency = 140.0f;
+	knock.glideSec = 0.06f;
+	knock.attackSec = 0.001f;
+	AddTone(buffer, knock);
+
+	// 半音だけ違う2つの高さを同時に鳴らす。ぶつかり合ってにごるので、「痛い・まずい」と感じる響きになる
+	AddTone(buffer, MakeTone(0.0f, NoteFrequency(NOTE_D4), 0.3f, 0.07f));
+	AddTone(buffer, MakeTone(0.0f, NoteFrequency(NOTE_D4 + 1), 0.3f, 0.07f));
+
+	// ぶつかった瞬間の、こもったノイズ
+	Random random(NOISE_SEED);
+	Noise crush;
+	crush.amplitude = 0.6f;
+	crush.decaySec = 0.05f;
+	crush.lowpassHz = 1400.0f;
+	crush.endLowpassHz = 220.0f;
+	AddNoise(buffer, crush, random);
+
+	SoftClip(buffer, 1.6f);
+	FinishEffect(buffer, PLAYER_HURT_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakePlayerShot()
+{
+	std::vector<float> buffer;
+
+	// 0.3 秒ごとに鳴り続ける音なので、耳に刺さる高い成分を入れず、立ち上がりも少しゆるめる。
+	// FM は鳴り始めだけ軽く掛けて、すぐ弱める。「魔法っぽいきらめき」が一瞬だけ乗る
+	Tone bolt = MakeTone(0.0f, NoteFrequency(NOTE_D6), 1.0f, 0.035f);
+	bolt.endFrequency = NoteFrequency(NOTE_G5);
+	bolt.glideSec = 0.08f;
+	bolt.attackSec = 0.006f;
+	bolt.fmRatio = 2.0f;
+	bolt.fmDepth = 0.5f;
+	bolt.fmDecaySec = 0.03f;
+	AddTone(buffer, bolt);
+
+	// 1オクターブ下を重ねて、細い音にならないようにする
+	Tone warmth = MakeTone(0.0f, NoteFrequency(NOTE_D5), 0.4f, 0.04f);
+	warmth.endFrequency = NoteFrequency(NOTE_G5) * 0.5f;
+	warmth.glideSec = 0.08f;
+	warmth.attackSec = 0.006f;
+	AddTone(buffer, warmth);
+
+	// 息のような、かすかな空気の音
+	Random random(NOISE_SEED);
+	Noise breath;
+	breath.amplitude = 0.08f;
+	breath.attackSec = 0.005f;
+	breath.decaySec = 0.025f;
+	breath.lowpassHz = 4000.0f;
+	breath.highpassHz = 1500.0f;
+	AddNoise(buffer, breath, random);
+
+	FinishEffect(buffer, PLAYER_SHOT_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeEnemyShot()
+{
+	std::vector<float> buffer;
+
+	// プレイヤーの弾より1オクターブ以上低くする。FM の倍率を半端な数にすると、にごった敵らしい音になる
+	Tone growl = MakeTone(0.0f, NoteFrequency(NOTE_BB3) * 2.0f, 1.0f, 0.05f);
+	growl.endFrequency = NoteFrequency(NOTE_BB3);
+	growl.glideSec = 0.1f;
+	growl.attackSec = 0.004f;
+	growl.fmRatio = 1.41f;
+	growl.fmDepth = 2.0f;
+	growl.fmDecaySec = 0.04f;
+	AddTone(buffer, growl);
+
+	Random random(NOISE_SEED);
+	Noise spit;
+	spit.amplitude = 0.2f;
+	spit.decaySec = 0.03f;
+	spit.lowpassHz = 3000.0f;
+	spit.endLowpassHz = 800.0f;
+	AddNoise(buffer, spit, random);
+
+	FinishEffect(buffer, ENEMY_SHOT_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeAoeStarted()
+{
+	std::vector<float> buffer;
+
+	// 1オクターブ上まで滑らかに上がる音。爆発（1秒後）より前に鳴り終わるよう、短くしてある。
+	// 敵の数だけ何度も鳴るので、ゆっくり立ち上げて、耳につかないようにする
+	Tone rise;
+	rise.lengthSec = 0.36f;
+	rise.frequency = NoteFrequency(NOTE_A4);
+	rise.endFrequency = NoteFrequency(NOTE_A5);
+	rise.attackSec = 0.07f;
+	rise.releaseSec = 0.14f;
+	rise.fmRatio = 2.0f;
+	rise.fmDepth = 0.35f;
+	AddTone(buffer, rise);
+
+	// 少し高さをずらした音を重ねると、音量が「ワンワン」と波打つ（うなり）。
+	// 高さが上がるほど波打ちが速くなるので、「迫ってくる」感じが出る
+	Tone beat = rise;
+	beat.frequency *= 1.012f;
+	beat.endFrequency *= 1.012f;
+	beat.amplitude = 0.7f;
+	AddTone(buffer, beat);
+
+	FinishEffect(buffer, AOE_STARTED_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeAoeExploded()
+{
+	std::vector<float> buffer;
+	Random random(NOISE_SEED);
+
+	// 爆発の本体。最初は明るく、だんだんこもっていくノイズ（遠ざかる爆風のように聞こえる）
+	Noise blast;
+	blast.decaySec = 0.11f;
+	blast.lowpassHz = 4500.0f;
+	blast.endLowpassHz = 160.0f;
+	AddNoise(buffer, blast, random);
+
+	// 最初の一瞬だけの、鋭い「パン」
+	Noise crack;
+	crack.amplitude = 0.5f;
+	crack.decaySec = 0.01f;
+	crack.lowpassHz = 9000.0f;
+	crack.highpassHz = 1800.0f;
+	AddNoise(buffer, crack, random);
+
+	// おなかに響く低音
+	Tone boom = MakeTone(0.0f, 150.0f, 0.9f, 0.13f);
+	boom.endFrequency = 50.0f;
+	boom.glideSec = 0.14f;
+	boom.attackSec = 0.001f;
+	AddTone(buffer, boom);
+
+	SoftClip(buffer, 2.0f);
+	FinishEffect(buffer, AOE_EXPLODED_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeStageCleared()
+{
+	std::vector<float> buffer;
+
+	// ファ・ラ・ド・ファ（明るい和音）を下から順に。BGM と同じ調の仲間なので、重なっても濁らない
+	static constexpr int NOTES[] = { NOTE_F5, NOTE_A5, NOTE_C6, NOTE_F6 };
+	constexpr int NOTE_COUNT = static_cast<int>(std::size(NOTES));
+	constexpr float NOTE_INTERVAL_SEC = 0.09f;
+	for (int i = 0; i < NOTE_COUNT; i++)
+	{
+		// 最後の1音だけ大きく、長く伸ばして「着いた」感じにする
+		const bool isLast = (i == NOTE_COUNT - 1);
+		AddChime(buffer, NOTE_INTERVAL_SEC * static_cast<float>(i), NoteFrequency(NOTES[i]), isLast ? 1.0f : 0.8f, isLast ? 0.24f : 0.15f);
+	}
+
+	AddEcho(buffer, 0.18f, 0.3f, false);
+	FinishEffect(buffer, STAGE_CLEARED_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeUpgradeChosen()
+{
+	std::vector<float> buffer;
+
+	// ラ → 上のレ の2音。低い音から高い音へ上がると、「決まった・良くなった」と聞こえる
+	constexpr float SECOND_NOTE_SEC = 0.13f;
+	const float secondFrequency = NoteFrequency(NOTE_D6);
+	AddChime(buffer, 0.0f, NoteFrequency(NOTE_A5), 0.8f, 0.22f);
+	AddChime(buffer, SECOND_NOTE_SEC, secondFrequency, 1.0f, 0.28f);
+
+	// 2音目にだけ、少し高さをずらした音を重ねて余韻を揺らす
+	AddTone(buffer, MakeTone(SECOND_NOTE_SEC, secondFrequency * 1.003f, 0.3f, 0.28f));
+
+	AddEcho(buffer, 0.21f, 0.28f, false);
+	FinishEffect(buffer, UPGRADE_CHOSEN_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeGameOver()
+{
+	std::vector<float> buffer;
+
+	// レ・ラ・ファ・レ（暗い和音）を上から順に下がる。1オクターブ下（0.5 倍）も混ぜて、重く暗い音色にする
+	static constexpr int NOTES[] = { NOTE_D4, NOTE_A3, NOTE_F3, NOTE_D3 };
+	static constexpr Partial DARK[] =
+	{
+		{ 1.0f, 1.00f, 1.0f },
+		{ 2.0f, 0.40f, 0.7f },
+		{ 3.0f, 0.18f, 0.5f },
+		{ 0.5f, 0.45f, 1.0f },
+	};
+	constexpr int NOTE_COUNT = static_cast<int>(std::size(NOTES));
+	constexpr float NOTE_INTERVAL_SEC = 0.36f;
+
+	// 半音1つぶん低い高さの倍率（2 の 12 乗根の逆数）
+	constexpr float SEMITONE_DOWN = 0.9439f;
+
+	for (int i = 0; i < NOTE_COUNT; i++)
+	{
+		const bool isLast = (i == NOTE_COUNT - 1);
+		Tone note = MakeTone(NOTE_INTERVAL_SEC * static_cast<float>(i), NoteFrequency(NOTES[i]), 1.0f, isLast ? 0.30f : 0.20f);
+		note.attackSec = 0.015f;
+		if (isLast)
+		{
+			// 最後の音は、鳴りながら半音ぶん沈んでいく。力が抜けて終わる感じになる
+			note.endFrequency = note.frequency * SEMITONE_DOWN;
+			note.glideSec = 0.9f;
+		}
+		AddPartials(buffer, note, DARK, std::size(DARK));
+
+		// 少し低くずらした音を重ねて、にごった厚みを出す
+		Tone detuned = note;
+		detuned.frequency *= 0.992f;
+		detuned.endFrequency *= 0.992f;
+		detuned.amplitude = 0.5f;
+		AddTone(buffer, detuned);
+	}
+
+	// 全体の下に流す、低くこもった風のようなノイズ
+	Random random(NOISE_SEED);
+	Noise wind;
+	wind.amplitude = 0.12f;
+	wind.attackSec = 0.3f;
+	wind.decaySec = 0.4f;
+	wind.lowpassHz = 500.0f;
+	wind.endLowpassHz = 150.0f;
+	AddNoise(buffer, wind, random);
+
+	FinishEffect(buffer, GAME_OVER_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeGameCleared()
+{
+	std::vector<float> buffer;
+
+	// 整数倍の倍音をたくさん重ねると、ラッパのような張りのある音になる
+	static constexpr Partial BRASS[] =
+	{
+		{ 1.0f, 1.00f, 1.0f },
+		{ 2.0f, 0.55f, 0.9f },
+		{ 3.0f, 0.35f, 0.8f },
+		{ 4.0f, 0.20f, 0.7f },
+		{ 5.0f, 0.10f, 0.6f },
+	};
+
+	// 「タ・タ・タ・ターン」。短い3音で駆け上がって、4音目を長く伸ばす
+	static constexpr int MELODY[] = { NOTE_C5, NOTE_F5, NOTE_A5, NOTE_C6 };
+	constexpr int MELODY_COUNT = static_cast<int>(std::size(MELODY));
+	constexpr float NOTE_INTERVAL_SEC = 0.14f;
+	constexpr float SHORT_DECAY_SEC = 0.07f;
+	constexpr float LONG_DECAY_SEC = 0.30f;
+	constexpr float BRASS_ATTACK_SEC = 0.012f;
+	const float lastNoteSec = NOTE_INTERVAL_SEC * static_cast<float>(MELODY_COUNT - 1);
+
+	for (int i = 0; i < MELODY_COUNT; i++)
+	{
+		const bool isLast = (i == MELODY_COUNT - 1);
+		Tone note = MakeTone(NOTE_INTERVAL_SEC * static_cast<float>(i), NoteFrequency(MELODY[i]), 1.0f, isLast ? LONG_DECAY_SEC : SHORT_DECAY_SEC);
+		note.attackSec = BRASS_ATTACK_SEC;
+		AddPartials(buffer, note, BRASS, std::size(BRASS));
+	}
+
+	// 伸ばす音の下に和音（ファ・ラ・ド）を敷いて、1本の旋律を「みんなで鳴らした」厚みにする
+	static constexpr int CHORD[] = { NOTE_F4, NOTE_A4, NOTE_C5 };
+	for (const int chordNote : CHORD)
+	{
+		Tone support = MakeTone(lastNoteSec, NoteFrequency(chordNote), 0.35f, LONG_DECAY_SEC);
+		support.attackSec = BRASS_ATTACK_SEC;
+		AddPartials(buffer, support, BRASS, std::size(BRASS));
+	}
+
+	// 少し遅れて、高い所で鳴るきらめき
+	AddChime(buffer, lastNoteSec + NOTE_INTERVAL_SEC, NoteFrequency(NOTE_F6), 0.25f, 0.25f);
+
+	AddEcho(buffer, 0.16f, 0.25f, false);
+	FinishEffect(buffer, GAME_CLEARED_PEAK);
+	return buffer;
+}
+
+// ---------------------------------------------------------------------------
+// BGM
+// ---------------------------------------------------------------------------
+
+void SoundSynth::AddMusicPad(std::vector<float>& buffer)
+{
+	// ニ短調（レが中心の、暗めで落ち着いた調）。4つ目だけ落ち着ききらない響きにしてあるので、頭へ戻りたくなる
+	static constexpr int PAD_NOTES[MUSIC_CHORD_COUNT][PAD_NOTE_COUNT] =
+	{
+		{ NOTE_D3,  NOTE_A3, NOTE_D4,  NOTE_F4 },	// Dm
+		{ NOTE_BB2, NOTE_F3, NOTE_A3,  NOTE_D4 },	// B♭maj7
+		{ NOTE_G2,  NOTE_D3, NOTE_BB3, NOTE_F4 },	// Gm7
+		{ NOTE_A2,  NOTE_E3, NOTE_A3,  NOTE_D4 },	// Asus4
+	};
+
+	for (int chord = 0; chord < MUSIC_CHORD_COUNT; chord++)
+	{
+		for (const int note : PAD_NOTES[chord])
+		{
+			// 消え始めるのは、次のコードが立ち上がり始めるのと同じ時刻。前後が重なって、切れ目なく入れ替わる
+			Tone pad;
+			pad.startSec = MUSIC_CHORD_SEC * static_cast<float>(chord);
+			pad.lengthSec = MUSIC_CHORD_SEC + PAD_RELEASE_SEC;
+			pad.attackSec = PAD_ATTACK_SEC;
+			pad.releaseSec = PAD_RELEASE_SEC;
+			pad.amplitude = PAD_AMPLITUDE;
+			pad.wrapsAround = true;
+
+			const float frequency = NoteFrequency(note);
+			pad.frequency = frequency * PAD_DETUNE;
+			AddTone(buffer, pad);
+			pad.frequency = frequency / PAD_DETUNE;
+			AddTone(buffer, pad);
+
+			// 1オクターブ上をうっすら足す。サイン波だけだと、こもって聞こえるため
+			pad.frequency = frequency * 2.0f;
+			pad.amplitude = PAD_AMPLITUDE * PAD_OCTAVE_AMPLITUDE;
+			AddTone(buffer, pad);
+		}
+	}
+}
+
+void SoundSynth::AddMusicArpeggio(std::vector<float>& buffer)
+{
+	// コードごとの、アルペジオで使う5つの音（低い順）
+	static constexpr int ARPEGGIO_NOTES[MUSIC_CHORD_COUNT][ARPEGGIO_NOTE_COUNT] =
+	{
+		{ NOTE_D4,  NOTE_F4,  NOTE_A4, NOTE_D5, NOTE_E5 },	// Dm（一番上のミが、少し不思議な色を足す）
+		{ NOTE_BB3, NOTE_D4,  NOTE_F4, NOTE_A4, NOTE_D5 },	// B♭maj7
+		{ NOTE_G3,  NOTE_BB3, NOTE_D4, NOTE_F4, NOTE_A4 },	// Gm7
+		{ NOTE_A3,  NOTE_D4,  NOTE_E4, NOTE_A4, NOTE_D5 },	// Asus4
+	};
+
+	// 弾く順番。数字は上の5つのうち何番目か。休みを入れて、せわしなくならないようにしてある
+	constexpr int R = ARPEGGIO_REST;
+	static constexpr int PATTERN[ARPEGGIO_STEP_COUNT] =
+	{
+		0, 2, 3, 4, R, 3, 2, R,
+		1, 2, 3, R, 4, R, 2, R,
+	};
+
+	// 指ではじくハープのような音色。倍音は少なめで、高い倍音ほど早く消える
+	static constexpr Partial HARP[] =
+	{
+		{ 1.0f, 1.00f, 1.00f },
+		{ 2.0f, 0.32f, 0.55f },
+		{ 3.0f, 0.12f, 0.35f },
+	};
+
+	for (int chord = 0; chord < MUSIC_CHORD_COUNT; chord++)
+	{
+		for (int step = 0; step < ARPEGGIO_STEP_COUNT; step++)
+		{
+			if (PATTERN[step] == ARPEGGIO_REST)
+			{
+				continue;
+			}
+
+			const float startSec = MUSIC_CHORD_SEC * static_cast<float>(chord) + ARPEGGIO_STEP_SEC * static_cast<float>(step);
+			const bool isOnBeat = (step % 2 == 0);
+			Tone pluck = MakeTone(startSec, NoteFrequency(ARPEGGIO_NOTES[chord][PATTERN[step]]), isOnBeat ? 1.0f : ARPEGGIO_OFFBEAT_AMPLITUDE, ARPEGGIO_DECAY_SEC);
+			pluck.attackSec = 0.004f;
+			pluck.wrapsAround = true;
+			AddPartials(buffer, pluck, HARP, std::size(HARP));
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 部品
+// ---------------------------------------------------------------------------
+
+SoundSynth::Tone SoundSynth::MakeTone(float startSec, float frequency, float amplitude, float decaySec)
+{
+	Tone tone;
+	tone.startSec = startSec;
+	tone.frequency = frequency;
+	tone.amplitude = amplitude;
+	tone.decaySec = decaySec;
+	return tone;
+}
+
+void SoundSynth::AddTone(std::vector<float>& buffer, const Tone& tone)
+{
+	const size_t startIndex = ToSampleCount(tone.startSec);
+	const size_t length = ToSampleCount((tone.lengthSec > 0.0f) ? tone.lengthSec : tone.decaySec * DECAY_TO_SILENCE);
+	if (length == 0)
+	{
+		return;
+	}
+	if (!tone.wrapsAround && buffer.size() < startIndex + length)
+	{
+		buffer.resize(startIndex + length, 0.0f);
+	}
+	if (buffer.empty())
+	{
+		return;
+	}
+
+	// 短い音で立ち上がりと消え際が重ならないよう、それぞれ長さの半分までに抑える
+	const size_t attackLength = std::min(ToSampleCount(tone.attackSec), length / 2);
+	const size_t releaseLength = std::min(ToSampleCount(tone.releaseSec), length / 2);
+	const size_t releaseStart = length - releaseLength;
+	const size_t glideLength = (tone.glideSec > 0.0f) ? ToSampleCount(tone.glideSec) : length;
+
+	// 高さは「毎回同じ数を掛ける」ことで滑らせる。足し算で変えるより、耳には均等な速さで変わって聞こえる
+	const bool hasGlide = (tone.endFrequency > 0.0f && glideLength > 0);
+	const float glidePerSample = hasGlide ? std::pow(tone.endFrequency / tone.frequency, 1.0f / static_cast<float>(glideLength)) : 1.0f;
+	const float decayPerSample = DecayPerSample(tone.decaySec);
+	const float fmDecayPerSample = DecayPerSample(tone.fmDecaySec);
+	const bool hasFm = (tone.fmRatio > 0.0f && tone.fmDepth > 0.0f);
+
+	// phase は「波1つぶんのうち、今どこまで進んだか」を 0～1 で表す。1サンプルごとに phaseStep ずつ進める。
+	// 「時刻 × 高さ」で毎回計算し直さないのは、高さを滑らせたときに波がつながらなくなるのと、時刻が大きくなると float の精度が足りなくなるため
+	float phase = 0.0f;
+	float fmPhase = 0.0f;
+	float phaseStep = tone.frequency / SAMPLE_RATE_F;
+	float decayGain = 1.0f;
+	float fmDepth = tone.fmDepth;
+
+	// 高さも音色も変わらない音は、sin を毎回計算する代わりに「円の上を一定の角度ずつ回る点の高さ」として波を作る。
+	// sin の計算は重く、BGM では数千万回になる。掛け算と足し算だけで済むこの方法にすると、起動時の待ち時間が何分の一にもなる
+	const bool isSteady = !hasGlide && !hasFm;
+	const float halfTurn = PI * tone.frequency / SAMPLE_RATE_F;
+	const float turn = 2.0f * std::sin(halfTurn);
+	float circleSin = 0.0f;
+	float circleCos = std::cos(halfTurn);
+
+	// はみ出したら頭へ回り込む（ループする曲）。ループしない音は、上で伸ばしてあるので回り込まない
+	size_t index = startIndex % buffer.size();
+
+	for (size_t i = 0; i < length; i++)
+	{
+		float wave = 0.0f;
+		if (isSteady)
+		{
+			// 点を turn の分だけ回す。circleSin が sin と同じ形で上下する
+			wave = circleSin;
+			circleSin += turn * circleCos;
+			circleCos -= turn * circleSin;
+		}
+		else
+		{
+			float angle = TWO_PI * phase;
+			if (hasFm)
+			{
+				// 波の進み具合そのものを、別の波で前後に揺らす。揺れが速いので、高さの揺れではなく音色の変化として聞こえる
+				angle += fmDepth * std::sin(TWO_PI * fmPhase);
+				fmPhase += phaseStep * tone.fmRatio;
+				if (fmPhase >= 1.0f)
+				{
+					fmPhase -= 1.0f;
+				}
+				fmDepth *= fmDecayPerSample;
+			}
+			wave = std::sin(angle);
+
+			// 波1つぶん進みきったら、また頭から
+			phase += phaseStep;
+			if (phase >= 1.0f)
+			{
+				phase -= 1.0f;
+			}
+			if (i < glideLength)
+			{
+				phaseStep *= glidePerSample;
+			}
+		}
+
+		// 鳴り始めと鳴り終わりは、必ず 0 からなめらかにつなぐ
+		float gain = tone.amplitude * decayGain;
+		if (i < attackLength)
+		{
+			gain *= FadeCurve(static_cast<float>(i) / static_cast<float>(attackLength));
+		}
+		if (i >= releaseStart)
+		{
+			gain *= FadeCurve(static_cast<float>(length - 1 - i) / static_cast<float>(releaseLength));
+		}
+		buffer[index] += gain * wave;
+
+		decayGain *= decayPerSample;
+		index++;
+		if (index == buffer.size())
+		{
+			index = 0;
+		}
+	}
+}
+
+void SoundSynth::AddPartials(std::vector<float>& buffer, const Tone& baseTone, const Partial* partials, size_t partialCount)
+{
+	for (size_t i = 0; i < partialCount; i++)
+	{
+		Tone tone = baseTone;
+		tone.frequency *= partials[i].ratio;
+		tone.endFrequency *= partials[i].ratio;
+		tone.amplitude *= partials[i].amplitude;
+		tone.decaySec *= partials[i].decayScale;
+		AddTone(buffer, tone);
+	}
+}
+
+void SoundSynth::AddChime(std::vector<float>& buffer, float startSec, float frequency, float amplitude, float decaySec)
+{
+	// 小さな鐘の音色。一番上の倍音だけ 4 倍から少し外してあり、これが「チーン」というきらめきになる
+	static constexpr Partial CHIME[] =
+	{
+		{ 1.0f, 1.00f, 1.00f },
+		{ 2.0f, 0.35f, 0.60f },
+		{ 3.0f, 0.14f, 0.40f },
+		{ 4.2f, 0.07f, 0.25f },
+	};
+	AddPartials(buffer, MakeTone(startSec, frequency, amplitude, decaySec), CHIME, std::size(CHIME));
+}
+
+void SoundSynth::AddNoise(std::vector<float>& buffer, const Noise& noise, Random& random)
+{
+	const size_t startIndex = ToSampleCount(noise.startSec);
+	const size_t length = ToSampleCount((noise.lengthSec > 0.0f) ? noise.lengthSec : noise.decaySec * DECAY_TO_SILENCE);
+	if (length == 0)
+	{
+		return;
+	}
+	if (buffer.size() < startIndex + length)
+	{
+		buffer.resize(startIndex + length, 0.0f);
+	}
+
+	const size_t attackLength = std::min(ToSampleCount(noise.attackSec), length / 2);
+	const size_t releaseLength = std::min(ToSampleCount(NOISE_RELEASE_SEC), length / 2);
+	const size_t releaseStart = length - releaseLength;
+	const bool hasSweep = (noise.endLowpassHz > 0.0f);
+	const float cutoffPerSample = hasSweep ? std::pow(noise.endLowpassHz / noise.lowpassHz, 1.0f / static_cast<float>(length)) : 1.0f;
+	const float decayPerSample = DecayPerSample(noise.decaySec);
+	const float highpassAmount = SmoothingAmount(noise.highpassHz);
+
+	float cutoff = noise.lowpassHz;
+	float lowFirst = 0.0f;
+	float lowSecond = 0.0f;
+	float lowForHighpass = 0.0f;
+	float decayGain = 1.0f;
+
+	for (size_t i = 0; i < length; i++)
+	{
+		// でたらめな数をそのまま並べると「シャー」という、全部の高さが混ざった音（ホワイトノイズ）になる
+		const float white = random.NextRange(-1.0f, 1.0f);
+
+		// 「前の値へ少しずつ近づける」だけで、細かい（＝高い）揺れがならされて消える。これがローパスフィルタ。
+		// 同じことを2回通すと、高い成分がよりしっかり落ちる
+		const float amount = SmoothingAmount(cutoff);
+		lowFirst += (white - lowFirst) * amount;
+		lowSecond += (lowFirst - lowSecond) * amount;
+		float value = lowSecond;
+
+		if (noise.highpassHz > 0.0f)
+		{
+			// 低い成分だけを取り出して、元から引く。残るのは高い成分（ハイパスフィルタ）
+			lowForHighpass += (value - lowForHighpass) * highpassAmount;
+			value -= lowForHighpass;
+		}
+
+		// 削った分だけ音が小さくなるので、残した幅に合わせて持ち上げる。こうしておくと、どの設定でも amplitude がだいたい同じ大きさを表す
+		const float makeupGain = std::max(std::sqrt(SAMPLE_RATE_F / (cutoff * NOISE_BANDWIDTH_FACTOR)), 1.0f);
+
+		float gain = noise.amplitude * makeupGain * decayGain;
+		if (i < attackLength)
+		{
+			gain *= FadeCurve(static_cast<float>(i) / static_cast<float>(attackLength));
+		}
+		if (i >= releaseStart)
+		{
+			gain *= FadeCurve(static_cast<float>(length - 1 - i) / static_cast<float>(releaseLength));
+		}
+		buffer[startIndex + i] += gain * value;
+
+		cutoff *= cutoffPerSample;
+		decayGain *= decayPerSample;
+	}
+}
+
+void SoundSynth::AddEcho(std::vector<float>& buffer, float delaySec, float feedback, bool wrapsAround)
+{
+	const size_t delay = ToSampleCount(delaySec);
+	const size_t sourceLength = buffer.size();
+	if (sourceLength == 0 || delay == 0)
+	{
+		return;
+	}
+
+	// やまびこの元になる音。元の音より少しこもらせておく。
+	// ループする曲では、フィルタが「前の周の終わり」を引きずった状態で頭に入らないと継ぎ目ができる。1周ぶん空回ししてから本番にする
+	std::vector<float> echoSource(sourceLength, 0.0f);
+	const float amount = SmoothingAmount(ECHO_LOWPASS_HZ);
+	const int passCount = wrapsAround ? 2 : 1;
+	float low = 0.0f;
+	for (int pass = 0; pass < passCount; pass++)
+	{
+		for (size_t i = 0; i < sourceLength; i++)
+		{
+			low += (buffer[i] - low) * amount;
+			echoSource[i] = low;
+		}
+	}
+
+	if (!wrapsAround)
+	{
+		buffer.resize(sourceLength + delay * ECHO_REPEAT_COUNT, 0.0f);
+	}
+
+	// 1回返ってくるたびに feedback 倍に小さくなる
+	float gain = 1.0f;
+	for (int repeat = 1; repeat <= ECHO_REPEAT_COUNT; repeat++)
+	{
+		gain *= feedback;
+		size_t index = (delay * static_cast<size_t>(repeat)) % buffer.size();
+		for (size_t i = 0; i < sourceLength; i++)
+		{
+			buffer[index] += echoSource[i] * gain;
+			index++;
+			if (index == buffer.size())
+			{
+				index = 0;
+			}
+		}
+	}
+}
+
+void SoundSynth::SoftClip(std::vector<float>& buffer, float drive)
+{
+	// tanh は、小さい値はほぼそのまま通し、大きい値は ±1 の手前でなだらかに頭打ちにする。
+	// 先に大きさをそろえておかないと、音によって丸まり方が変わってしまう
+	Normalize(buffer, 1.0f);
+	const float scale = 1.0f / std::tanh(drive);
+	for (float& sample : buffer)
+	{
+		sample = std::tanh(sample * drive) * scale;
+	}
+}
+
+void SoundSynth::FinishEffect(std::vector<float>& buffer, float peak)
+{
+	// ごく低い成分だけを取り出して引き、波形の中心を 0 に戻す。中心がずれたままだと、鳴り終わりで「ボツッ」と鳴る
+	const float amount = SmoothingAmount(DC_CUT_HZ);
+	float low = 0.0f;
+	for (float& sample : buffer)
+	{
+		low += (sample - low) * amount;
+		sample -= low;
+	}
+
+	// 最初と最後の1個が必ず 0 になるように、両端をなめらかに下げる
+	const size_t fadeInLength = std::min(ToSampleCount(EDGE_FADE_IN_SEC), buffer.size());
+	for (size_t i = 0; i < fadeInLength; i++)
+	{
+		buffer[i] *= FadeCurve(static_cast<float>(i) / static_cast<float>(fadeInLength));
+	}
+	const size_t fadeOutLength = std::min(ToSampleCount(EDGE_FADE_OUT_SEC), buffer.size());
+	for (size_t i = 0; i < fadeOutLength; i++)
+	{
+		buffer[buffer.size() - 1 - i] *= FadeCurve(static_cast<float>(i) / static_cast<float>(fadeOutLength));
+	}
+
+	Normalize(buffer, peak);
+}
+
+void SoundSynth::FinishLoop(std::vector<float>& buffer, float peak)
+{
+	if (buffer.empty())
+	{
+		return;
+	}
+
+	// ループする曲は両端を下げてはいけない（そこが継ぎ目の「へこみ」になる）。全体から平均を引くだけにする
+	float sum = 0.0f;
+	for (const float sample : buffer)
+	{
+		sum += sample;
+	}
+	const float average = sum / static_cast<float>(buffer.size());
+	for (float& sample : buffer)
+	{
+		sample -= average;
+	}
+
+	Normalize(buffer, peak);
+}
+
+void SoundSynth::Normalize(std::vector<float>& buffer, float peak)
+{
+	float currentPeak = 0.0f;
+	for (const float sample : buffer)
+	{
+		currentPeak = std::max(currentPeak, std::abs(sample));
+	}
+	if (currentPeak <= 0.0f)
+	{
+		return;
+	}
+
+	const float scale = peak / currentPeak;
+	for (float& sample : buffer)
+	{
+		sample *= scale;
+	}
+}
+
+float SoundSynth::NoteFrequency(int note)
+{
+	// 1オクターブ（鍵盤 12 個ぶん）上がると、高さはちょうど 2 倍になる
+	return NOTE_A4_HZ * std::pow(2.0f, static_cast<float>(note - NOTE_A4) / NOTES_PER_OCTAVE);
+}
+
+float SoundSynth::FadeCurve(float progress)
+{
+	// 3x² - 2x³。0 と 1 の所で傾きが 0 になる S 字で、cos を使うより速い。音量の変わり始めと変わり終わりに角ができない
+	return progress * progress * (3.0f - 2.0f * progress);
+}
+
+float SoundSynth::SmoothingAmount(float cutoffHz)
+{
+	if (cutoffHz <= 0.0f)
+	{
+		return 0.0f;
+	}
+	return 1.0f - std::exp(-TWO_PI * cutoffHz / SAMPLE_RATE_F);
+}
+
+float SoundSynth::DecayPerSample(float timeSec)
+{
+	if (timeSec <= 0.0f)
+	{
+		return 1.0f;
+	}
+	return std::exp(-1.0f / (timeSec * SAMPLE_RATE_F));
+}
+
+size_t SoundSynth::ToSampleCount(float sec)
+{
+	// 0.5 を足してから切り捨てると、四捨五入になる
+	return static_cast<size_t>(std::max(sec, 0.0f) * SAMPLE_RATE_F + 0.5f);
+}
