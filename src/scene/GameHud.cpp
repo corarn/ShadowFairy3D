@@ -1,0 +1,207 @@
+#include "scene/GameHud.h"
+#include <algorithm>
+
+using namespace DirectX;
+
+namespace
+{
+	const XMFLOAT4 WHITE(1.0f, 1.0f, 1.0f, 1.0f);
+	const XMFLOAT4 SOFT_WHITE(0.85f, 0.85f, 0.85f, 1.0f);
+	const XMFLOAT4 GOLD(1.0f, 0.72f, 0.22f, 1.0f);
+	const XMFLOAT4 RED(1.0f, 0.16f, 0.10f, 1.0f);
+	const XMFLOAT4 PANEL(0.01f, 0.012f, 0.02f, 0.72f);
+	const XMFLOAT4 EMPTY_SEGMENT(0.08f, 0.08f, 0.10f, 0.85f);
+
+	XMFLOAT4 WithAlpha(const XMFLOAT4& color, float alpha)
+	{
+		return XMFLOAT4(color.x, color.y, color.z, color.w * alpha);
+	}
+
+	// 強化の選択肢。並び順は UpgradeKind と同じにすること
+	struct UpgradeLabel
+	{
+		const wchar_t* name;
+		const wchar_t* description;
+	};
+	const UpgradeLabel UPGRADE_LABELS[Game::UPGRADE_CHOICE_COUNT] =
+	{
+		{ L"最大HP +3", L"受けられるダメージが増える" },
+		{ L"移動 +15%", L"2体とも速く動ける" },
+		{ L"リング +25%", L"リングが速く往復する" },
+	};
+}
+
+void GameHud::Build(const Game& game, const Camera& camera, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight)
+{
+	const float width = static_cast<float>(screenWidth);
+	const float height = static_cast<float>(screenHeight);
+	const float scale = height / REFERENCE_HEIGHT;
+
+	// 強化を選んでいる間や演出中は、敵の HP バーを出さない（選択肢の文字と重なって読みにくいため）
+	if (game.GetState() == GameState::Playing)
+	{
+		AddEnemyHpBars(game, camera, hud, width, height, scale);
+		AddControlsHint(game, hud, width, height, scale);
+	}
+	AddStatus(game, hud, width, scale);
+
+	switch (game.GetState())
+	{
+	case GameState::UpgradeChoice:
+		AddUpgradeChoice(game, hud, width, height, scale);
+		break;
+	case GameState::Cleared:
+		AddResult(game, hud, width, height, scale, true);
+		break;
+	case GameState::GameOver:
+		AddResult(game, hud, width, height, scale, false);
+		break;
+	default:
+		break;
+	}
+}
+
+void GameHud::AddStatus(const Game& game, HudRenderer& hud, float width, float scale)
+{
+	const float margin = MARGIN * scale;
+	const float segmentWidth = HP_SEGMENT_WIDTH * scale;
+	const float segmentHeight = HP_SEGMENT_HEIGHT * scale;
+	const float segmentGap = HP_SEGMENT_GAP * scale;
+
+	// 左上：HP。1マスが 1 ぶん。残りが少なくなると赤くする
+	const int maxHp = game.GetPartyMaxHp();
+	const int hp = game.GetPartyHp();
+	const float labelWidth = 52.0f * scale;
+	const float panelWidth = labelWidth + static_cast<float>(maxHp) * (segmentWidth + segmentGap) + 20.0f * scale;
+	hud.AddRect(margin, margin, panelWidth, 40.0f * scale, PANEL, 10.0f * scale);
+	hud.AddText(L"HP", margin + 12.0f * scale, margin + 7.0f * scale, ToPixels(20.0f, scale), WHITE);
+
+	constexpr int LOW_HP_THRESHOLD = 3;
+	const XMFLOAT4& filled = (hp <= LOW_HP_THRESHOLD) ? RED : GOLD;
+	for (int i = 0; i < maxHp; i++)
+	{
+		const float x = margin + labelWidth + static_cast<float>(i) * (segmentWidth + segmentGap);
+		hud.AddRect(x, margin + 12.0f * scale, segmentWidth, segmentHeight, (i < hp) ? filled : EMPTY_SEGMENT, 4.0f * scale);
+	}
+
+	// 真ん中上：ステージ
+	const std::wstring stageText = L"STAGE " + std::to_wstring(std::min(game.GetStage(), Game::CLEAR_STAGE)) + L" / " + std::to_wstring(Game::CLEAR_STAGE);
+	hud.AddText(stageText, width / 2.0f, margin + 2.0f * scale, ToPixels(26.0f, scale), WHITE, TextAlign::Center);
+
+	// 右上：スコア
+	hud.AddText(L"SCORE " + std::to_wstring(game.GetScore()), width - margin, margin + 2.0f * scale, ToPixels(26.0f, scale), WHITE, TextAlign::Right);
+}
+
+void GameHud::AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer& hud, float width, float height, float scale)
+{
+	const float barWidth = ENEMY_BAR_WIDTH * scale;
+	const float barHeight = ENEMY_BAR_HEIGHT * scale;
+
+	for (const Enemy& enemy : game.GetEnemies())
+	{
+		// 無傷の敵と、倒れかけの敵には出さない（画面がバーだらけになるのを防ぐ）
+		const int maxHp = enemy.GetSpec().maxHp;
+		if (enemy.IsDying() || enemy.GetHp() >= maxHp)
+		{
+			continue;
+		}
+
+		// 頭の少し上の点を、画面の位置に直す
+		const Vec2 position = enemy.GetPosition();
+		const XMFLOAT3 headTop(position.x, enemy.GetSpec().radius * 2.0f + 0.35f, position.y);
+		XMFLOAT2 screen;
+		if (!ProjectToScreen(camera, headTop, width, height, screen))
+		{
+			continue;
+		}
+
+		// 減っても元の長さが分かるよう、下地はいつも全部の幅で描く
+		const float ratio = static_cast<float>(enemy.GetHp()) / static_cast<float>(maxHp);
+		const float left = screen.x - barWidth / 2.0f;
+		hud.AddRect(left - 2.0f, screen.y - 2.0f, barWidth + 4.0f, barHeight + 4.0f, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.65f), 4.0f * scale);
+		hud.AddRect(left, screen.y, barWidth * ratio, barHeight, XMFLOAT4(1.0f - ratio * 0.8f, 0.25f + ratio * 0.65f, 0.12f, 0.95f), 3.0f * scale);
+	}
+}
+
+void GameHud::AddControlsHint(const Game& game, HudRenderer& hud, float width, float height, float scale)
+{
+	// 最初のステージの始めだけ出して、だんだん消す
+	const float elapsedSec = game.GetElapsedSec();
+	if (game.GetStage() > 1 || elapsedSec >= CONTROLS_HINT_SEC)
+	{
+		return;
+	}
+	const float alpha = std::min((CONTROLS_HINT_SEC - elapsedSec) / 2.0f, 1.0f);
+
+	const float panelWidth = 760.0f * scale;
+	const float panelHeight = 76.0f * scale;
+	const float top = height - panelHeight - MARGIN * scale;
+	hud.AddRect((width - panelWidth) / 2.0f, top, panelWidth, panelHeight, WithAlpha(PANEL, alpha), 12.0f * scale);
+	hud.AddText(L"1P（黒猫）：W A S D で移動・左 Shift で弾　　2P（白猫）：矢印キーで移動・右 Shift で弾",
+		width / 2.0f, top + 10.0f * scale, ToPixels(18.0f, scale), WithAlpha(WHITE, alpha), TextAlign::Center);
+	hud.AddText(L"2体の間を往復するリングを、敵に当てて倒そう",
+		width / 2.0f, top + 40.0f * scale, ToPixels(18.0f, scale), WithAlpha(GOLD, alpha), TextAlign::Center);
+}
+
+void GameHud::AddUpgradeChoice(const Game& game, HudRenderer& hud, float width, float height, float scale)
+{
+	// 幕がすっと下りるように、少しずつ暗くする
+	const float fade = std::min(game.GetStateElapsedSec() / 0.3f, 1.0f);
+	hud.AddRect(0.0f, 0.0f, width, height, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.55f * fade));
+
+	hud.AddText(L"STAGE CLEAR", width / 2.0f, height * 0.20f, ToPixels(54.0f, scale), WithAlpha(GOLD, fade), TextAlign::Center);
+	hud.AddText(L"強化を1つ選ぶ（1 / 2 / 3 キー）", width / 2.0f, height * 0.32f, ToPixels(24.0f, scale), WithAlpha(WHITE, fade), TextAlign::Center);
+
+	const float cardWidth = 300.0f * scale;
+	const float cardHeight = 170.0f * scale;
+	const float cardGap = 30.0f * scale;
+	const float totalWidth = cardWidth * Game::UPGRADE_CHOICE_COUNT + cardGap * (Game::UPGRADE_CHOICE_COUNT - 1);
+	const float top = height * 0.44f;
+	for (int i = 0; i < Game::UPGRADE_CHOICE_COUNT; i++)
+	{
+		const float left = (width - totalWidth) / 2.0f + static_cast<float>(i) * (cardWidth + cardGap);
+		const float centerX = left + cardWidth / 2.0f;
+		hud.AddRect(left - 2.0f, top - 2.0f, cardWidth + 4.0f, cardHeight + 4.0f, WithAlpha(GOLD, 0.55f * fade), 16.0f * scale);
+		hud.AddRect(left, top, cardWidth, cardHeight, XMFLOAT4(0.02f, 0.025f, 0.04f, 0.94f * fade), 14.0f * scale);
+		hud.AddText(std::to_wstring(i + 1), centerX, top + 12.0f * scale, ToPixels(46.0f, scale), WithAlpha(GOLD, fade), TextAlign::Center);
+		hud.AddText(UPGRADE_LABELS[i].name, centerX, top + 78.0f * scale, ToPixels(28.0f, scale), WithAlpha(WHITE, fade), TextAlign::Center);
+		hud.AddText(UPGRADE_LABELS[i].description, centerX, top + 124.0f * scale, ToPixels(17.0f, scale), WithAlpha(SOFT_WHITE, fade), TextAlign::Center);
+	}
+}
+
+void GameHud::AddResult(const Game& game, HudRenderer& hud, float width, float height, float scale, bool isCleared)
+{
+	const float elapsedSec = game.GetStateElapsedSec();
+	const float fade = std::min(elapsedSec / RESULT_FADE_SEC, 1.0f);
+	hud.AddRect(0.0f, 0.0f, width, height, XMFLOAT4(0.0f, 0.0f, 0.01f, (isCleared ? 0.45f : 0.68f) * fade));
+
+	hud.AddText(isCleared ? L"CLEAR!" : L"GAME OVER", width / 2.0f, height * 0.30f, ToPixels(92.0f, scale),
+		WithAlpha(isCleared ? GOLD : RED, fade), TextAlign::Center);
+	hud.AddText(L"SCORE " + std::to_wstring(game.GetScore()), width / 2.0f, height * 0.50f, ToPixels(36.0f, scale), WithAlpha(WHITE, fade), TextAlign::Center);
+
+	// 演出が落ち着いてから、操作の案内を出す（ルールの側も、この時間までは受け付けない）
+	if (elapsedSec >= RETRY_HINT_DELAY_SEC)
+	{
+		hud.AddText(L"R か Enter でもう一度", width / 2.0f, height * 0.62f, ToPixels(24.0f, scale), SOFT_WHITE, TextAlign::Center);
+	}
+}
+
+bool GameHud::ProjectToScreen(const Camera& camera, const XMFLOAT3& position, float width, float height, XMFLOAT2& screen)
+{
+	const XMVECTOR clip = XMVector4Transform(XMVectorSet(position.x, position.y, position.z, 1.0f), camera.GetViewMatrix() * camera.GetProjectionMatrix());
+	const float w = XMVectorGetW(clip);
+	if (w <= 0.0f)
+	{
+		return false;
+	}
+
+	// w で割ると画面の中が -1～1 になる。それをピクセルに直す（画面は下向きが＋なので、縦だけ逆にする）
+	screen.x = (XMVectorGetX(clip) / w * 0.5f + 0.5f) * width;
+	screen.y = (0.5f - XMVectorGetY(clip) / w * 0.5f) * height;
+	return true;
+}
+
+int GameHud::ToPixels(float size, float scale)
+{
+	return static_cast<int>(size * scale + 0.5f);
+}

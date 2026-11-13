@@ -5,7 +5,7 @@ namespace
 	const wchar_t* WINDOW_CLASS_NAME = L"ShadowFairy3DWindow";
 }
 
-bool Window::Create(const wchar_t* title, uint32_t width, uint32_t height)
+bool Window::Create(const wchar_t* title, uint32_t width, uint32_t height, bool isVisible)
 {
 	const HINSTANCE instance = GetModuleHandleW(nullptr);
 
@@ -33,7 +33,10 @@ bool Window::Create(const wchar_t* title, uint32_t width, uint32_t height)
 	{
 		return false;
 	}
-	ShowWindow(m_handle, SW_SHOW);
+	if (isVisible)
+	{
+		ShowWindow(m_handle, SW_SHOW);
+	}
 	return true;
 }
 

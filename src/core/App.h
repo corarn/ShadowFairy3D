@@ -6,6 +6,7 @@
 #include "game/Game.h"
 #include "render/Camera.h"
 #include "render/GraphicsDevice.h"
+#include "render/HudRenderer.h"
 #include "render/RenderWorld.h"
 #include "render/SceneRenderer.h"
 #include "render/ShaderLibrary.h"
@@ -21,6 +22,8 @@
 //
 // 撮影できる画面（--capture の後ろに書く名前）
 //   game             … 自動操縦で --time 秒だけ遊ばせた後のゲーム画面
+//   game_upgrade     … 自動操縦でステージ1を終わらせた直後（強化の選択画面）
+//   game_over        … 何も操作せずに HP が尽きた後（ゲームオーバー画面）
 //   arena / arena_low … 舞台だけ（ゲームと同じ見下ろし / 地面に近い高さ）
 //   materials        … 球を並べた、光と材質の確認画面
 //   floorA / floorB / wallA / wallB … 起動時に焼き込んだ模様そのもの
@@ -35,6 +38,7 @@ private:
 	ShaderLibrary m_shaders;
 	TextureBaker m_textureBaker;
 	SceneRenderer m_renderer;
+	HudRenderer m_hud;
 	MaterialTestScene m_materialTestScene;
 	ArenaScene m_arenaScene;
 	GameView m_gameView;
@@ -53,12 +57,20 @@ private:
 	// 今のゲームの状態から、描くものの一覧を作る
 	void BuildGameFrame();
 
+	// ゲーム画面を1枚描く（3D の絵 → その上に HP などの表示）
+	void RenderGameFrame();
+
+	// 指定の状態になるまでゲームを進め、その後 holdStepCount 回だけ操作なしで進める（画面の演出が落ち着くのを待つ）
+	void SimulateUntil(GameState state, bool usesPilot, uint64_t holdStepCount);
+
 	// ゲームを動かさない確認用の画面を作る
 	void BuildStaticFrame(const std::string& sceneName, float timeSec);
 
 	int RunCapture(const CommandLine& commandLine);
 	int RunBenchmark(const CommandLine& commandLine);
-	int RunWindowed();
+
+	// smokeFrameCount が 0 ならふつうに遊ぶ。1 以上なら、見えないウィンドウで自動操縦のままその回数だけ動かして終了する
+	int RunWindowed(uint32_t smokeFrameCount);
 
 	float GetAspectRatio() const;
 
@@ -75,6 +87,9 @@ private:
 	// 撮影・計測のときにゲームを進める刻み（60fps の1フレームぶん）
 	static constexpr uint64_t FIXED_STEP_US = 16667;
 	static constexpr float US_PER_SEC = 1000000.0f;
+
+	// SimulateUntil が、目的の状態にならなくてもあきらめる回数（60fps で 5 分ぶん）
+	static constexpr uint64_t MAX_SIMULATE_STEP_COUNT = 60 * 300;
 
 	// ステージ全体（柱の先まで）が入る球の半径。この中だけ影を作る
 	static constexpr float ARENA_SHADOW_RADIUS = 18.0f;

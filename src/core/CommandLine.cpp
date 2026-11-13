@@ -22,6 +22,7 @@ void CommandLine::Parse(int argc, char** argv)
 		else if (option == "--height") { m_height = static_cast<uint32_t>(std::atoi(value.c_str())); }
 		else if (option == "--time") { m_simulateSec = static_cast<float>(std::atof(value.c_str())); }
 		else if (option == "--benchmark") { m_benchmarkFrames = static_cast<uint32_t>(std::atoi(value.c_str())); }
+		else if (option == "--smoke") { m_smokeFrames = static_cast<uint32_t>(std::atoi(value.c_str())); }
 	}
 }
 
@@ -68,4 +69,9 @@ float CommandLine::GetSimulateSec() const
 uint32_t CommandLine::GetBenchmarkFrames() const
 {
 	return m_benchmarkFrames;
+}
+
+uint32_t CommandLine::GetSmokeFrames() const
+{
+	return m_smokeFrames;
 }

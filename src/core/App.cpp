@@ -6,6 +6,7 @@
 #include "core/KeyboardInput.h"
 #include "core/Window.h"
 #include "render/ScreenCapture.h"
+#include "scene/GameHud.h"
 
 int App::Run(const CommandLine& commandLine)
 {
@@ -24,7 +25,7 @@ int App::Run(const CommandLine& commandLine)
 	{
 		return RunCapture(commandLine);
 	}
-	return RunWindowed();
+	return RunWindowed(commandLine.GetSmokeFrames());
 }
 
 bool App::Initialize(const CommandLine& commandLine)
@@ -65,7 +66,18 @@ bool App::Initialize(const CommandLine& commandLine)
 	m_renderer.SetDebugView(commandLine.GetDebugView());
 	m_renderer.SetShadowBounds(DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f), ARENA_SHADOW_RADIUS);
 
-	return m_materialTestScene.Initialize(device) && m_arenaScene.Initialize(device) && m_gameView.Initialize(device);
+	if (!m_hud.Initialize(device, &m_shaders)
+		|| !m_materialTestScene.Initialize(device) || !m_arenaScene.Initialize(device) || !m_gameView.Initialize(device))
+	{
+		return false;
+	}
+
+	// シェーダーは最初に使うときにコンパイルされる。遊び始めてから止まらないよう、ここで1枚描いて全部済ませておく
+	const uint64_t warmUpStartUs = FrameTimer::GetNowUs();
+	m_gameView.Update(m_game, 0.0f);
+	RenderGameFrame();
+	std::cout << "[app] compiled shaders in " << (FrameTimer::GetNowUs() - warmUpStartUs) / 1000 << " ms" << std::endl;
+	return !m_shaders.HasErrors();
 }
 
 void App::StepGame(const GameInput& input, uint64_t deltaUs)
@@ -83,6 +95,27 @@ void App::BuildGameFrame()
 	m_gameView.SetupCamera(m_camera, GetAspectRatio());
 	m_arenaScene.AddToWorld(m_world, m_camera, m_game.GetElapsedSec());
 	m_gameView.AddToWorld(m_game, m_world, m_camera);
+}
+
+void App::RenderGameFrame()
+{
+	BuildGameFrame();
+	m_renderer.Render(m_world, m_camera);
+
+	GameHud::Build(m_game, m_camera, m_hud, m_width, m_height);
+	m_hud.Render(m_graphics.GetContext(), m_renderer.GetOutput().GetRenderTargetView(), m_width, m_height);
+}
+
+void App::SimulateUntil(GameState state, bool usesPilot, uint64_t holdStepCount)
+{
+	for (uint64_t step = 0; step < MAX_SIMULATE_STEP_COUNT && m_game.GetState() != state; step++)
+	{
+		StepGame(usesPilot ? m_demoPilot.Update(m_game) : GameInput(), FIXED_STEP_US);
+	}
+	for (uint64_t step = 0; step < holdStepCount; step++)
+	{
+		StepGame(GameInput(), FIXED_STEP_US);
+	}
 }
 
 void App::BuildStaticFrame(const std::string& sceneName, float timeSec)
@@ -114,7 +147,18 @@ void App::BuildStaticFrame(const std::string& sceneName, float timeSec)
 int App::RunCapture(const CommandLine& commandLine)
 {
 	const std::string& scene = commandLine.GetCaptureScene();
-	if (IsGameScene(scene))
+	constexpr uint64_t HOLD_STEP_COUNT = 150;
+	if (scene == "game_upgrade")
+	{
+		SimulateUntil(GameState::UpgradeChoice, true, HOLD_STEP_COUNT);
+		RenderGameFrame();
+	}
+	else if (scene == "game_over")
+	{
+		SimulateUntil(GameState::GameOver, false, HOLD_STEP_COUNT);
+		RenderGameFrame();
+	}
+	else if (IsGameScene(scene))
 	{
 		// 自動操縦で、指定された秒数だけ遊ばせてから撮る
 		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
@@ -122,13 +166,13 @@ int App::RunCapture(const CommandLine& commandLine)
 		{
 			StepGame(m_demoPilot.Update(m_game), FIXED_STEP_US);
 		}
-		BuildGameFrame();
+		RenderGameFrame();
 	}
 	else
 	{
 		BuildStaticFrame(scene, commandLine.GetSimulateSec());
+		m_renderer.Render(m_world, m_camera);
 	}
-	m_renderer.Render(m_world, m_camera);
 
 	// 模様そのものを確かめたいときは、焼き込んだテクスチャをそのまま保存する
 	const RenderTexture* image = &m_renderer.GetOutput();
@@ -185,8 +229,7 @@ int App::RunBenchmark(const CommandLine& commandLine)
 		}
 
 		StepGame(m_demoPilot.Update(m_game), FIXED_STEP_US);
-		BuildGameFrame();
-		m_renderer.Render(m_world, m_camera);
+		RenderGameFrame();
 
 		context->End(finishedQuery.Get());
 		BOOL isFinished = FALSE;
@@ -206,29 +249,50 @@ int App::RunBenchmark(const CommandLine& commandLine)
 	return (messageCount > 0) ? EXIT_GRAPHICS_ERRORS : EXIT_OK;
 }
 
-int App::RunWindowed()
+int App::RunWindowed(uint32_t smokeFrameCount)
 {
+	const bool isSmokeTest = (smokeFrameCount > 0);
 	Window window;
-	if (!window.Create(L"ShadowFairy 3D", m_width, m_height) || !m_graphics.CreateSwapChain(window.GetHandle(), m_width, m_height))
+	if (!window.Create(L"ShadowFairy 3D", m_width, m_height, !isSmokeTest) || !m_graphics.CreateSwapChain(window.GetHandle(), m_width, m_height))
 	{
 		return EXIT_INITIALIZE_FAILED;
 	}
 
 	FrameTimer timer;
+	uint32_t frameCount = 0;
+	int messageCount = 0;
 	while (window.PumpMessages())
 	{
 		const uint64_t deltaUs = timer.Tick();
 
-		// 他のウィンドウを触っている間は、キーを拾わない（別のアプリへの入力で猫が動かないように）
-		const bool isFocused = (GetForegroundWindow() == window.GetHandle());
-		StepGame(isFocused ? KeyboardInput::Read() : GameInput(), deltaUs);
-		BuildGameFrame();
-		m_renderer.Render(m_world, m_camera);
+		if (isSmokeTest)
+		{
+			StepGame(m_demoPilot.Update(m_game), FIXED_STEP_US);
+		}
+		else
+		{
+			// 他のウィンドウを触っている間は、キーを拾わない（別のアプリへの入力で猫が動かないように）
+			const bool isFocused = (GetForegroundWindow() == window.GetHandle());
+			StepGame(isFocused ? KeyboardInput::Read() : GameInput(), deltaUs);
+		}
+		RenderGameFrame();
 
 		// できあがった絵を、ウィンドウに映す画像へ写して表示する
 		m_graphics.GetContext()->CopyResource(m_graphics.GetBackBuffer(), m_renderer.GetOutput().GetTexture());
 		m_graphics.Present();
-		m_graphics.ReportDebugMessages();
+		messageCount += m_graphics.ReportDebugMessages();
+
+		frameCount++;
+		if (isSmokeTest && frameCount >= smokeFrameCount)
+		{
+			break;
+		}
+	}
+
+	if (isSmokeTest)
+	{
+		std::cout << "[smoke] " << frameCount << " frames through the swap chain, d3d11 warnings/errors: " << messageCount << std::endl;
+		return (messageCount > 0) ? EXIT_GRAPHICS_ERRORS : EXIT_OK;
 	}
 	return EXIT_OK;
 }
@@ -264,5 +328,5 @@ std::wstring App::FindProjectRoot()
 
 bool App::IsGameScene(const std::string& sceneName)
 {
-	return sceneName.empty() || sceneName == "game";
+	return sceneName.empty() || sceneName == "game" || sceneName == "game_upgrade" || sceneName == "game_over";
 }

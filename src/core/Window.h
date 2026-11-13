@@ -6,8 +6,8 @@
 class Window
 {
 public:
-	// width / height は、枠を除いた中身（絵を映す部分）の大きさ
-	bool Create(const wchar_t* title, uint32_t width, uint32_t height);
+	// width / height は、枠を除いた中身（絵を映す部分）の大きさ。isVisible が false なら、作るだけで画面には出さない
+	bool Create(const wchar_t* title, uint32_t width, uint32_t height, bool isVisible);
 
 	// たまっている操作（閉じる・キー入力など）を処理する。閉じられたら false
 	bool PumpMessages();

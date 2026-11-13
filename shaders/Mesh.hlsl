@@ -257,7 +257,7 @@ float4 PSGlow(VSOutput input) : SV_Target
 		// 下が太く上が細い形を、上へ流れるノイズで削って揺らめかせる
 		const float height = 1.0f - input.uv.y;
 		const float flowing = Fbm(float2(centered.x * 1.6f + phase, height * 2.2f - time * 2.4f + phase * 3.0f) + 64.0f, 1024.0f, 4);
-		const float width = lerp(0.85f, 0.05f, pow(height, 0.75f));
+		const float width = lerp(0.85f, 0.05f, pow(saturate(height), 0.75f));
 		const float shape = saturate(1.0f - abs(centered.x + (flowing - 0.5f) * 0.7f * height) / width);
 		intensity = shape * saturate(flowing * 1.9f - height * 0.95f) * smoothstep(0.0f, 0.12f, height) * 2.2f;
 	}
