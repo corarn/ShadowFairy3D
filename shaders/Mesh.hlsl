@@ -168,7 +168,8 @@ void ShadeStoneWall(VSOutput input, inout float3 albedo, inout float3 normal, in
 	const float4 bZ = g_wallTextureB.Sample(g_linearWrap, uvZ);
 	const float4 b = bX * weight.x + bY * weight.y + bZ * weight.z;
 
-	albedo = a.rgb * g_baseColor.rgb;
+	// 頂点の色には、モデルを作るときに焼いた「くぼみの暗さ」と色むらが入っている
+	albedo = a.rgb * g_baseColor.rgb * input.color.rgb;
 	roughness = b.b;
 	occlusion = b.a;
 

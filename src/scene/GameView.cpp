@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include "render/MeshFactory.h"
+#include "render/ModelLoader.h"
 
 using namespace DirectX;
 
@@ -29,9 +30,12 @@ namespace
 	}
 }
 
-bool GameView::Initialize(ID3D11Device* device)
+bool GameView::Initialize(ID3D11Device* device, const std::wstring& modelDirectory)
 {
 	bool isCreated = true;
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_body.sfm", m_catBody);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_eyes.sfm", m_catEyes);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/slime.sfm", m_slime);
 	isCreated &= MeshFactory::CreatePlane(device, m_quad, 1.0f, 1.0f);
 	isCreated &= MeshFactory::CreateSphere(device, m_sphere, 1.0f, 40, 20);
 	isCreated &= MeshFactory::CreateTorus(device, m_ringMesh, Game::RING_RADIUS, 0.07f, 48, 14);
@@ -189,27 +193,14 @@ void GameView::AddPlayer(const PlayerState& player, int index, RenderWorld& worl
 	fur.baseColor = FUR_COLORS[index];
 	fur.roughness = 0.62f;
 
-	// 体・頭・耳・しっぽ（体の向きは +Z が前）
-	world.AddMesh(&m_sphere, XMMatrixScaling(0.27f, 0.25f, 0.40f) * body, fur);
-	world.AddMesh(&m_sphere, XMMatrixScaling(0.22f, 0.20f, 0.21f) * XMMatrixTranslation(0.0f, 0.17f, 0.36f) * body, fur);
-	for (float side = -1.0f; side <= 1.0f; side += 2.0f)
-	{
-		world.AddMesh(&m_sphere, XMMatrixScaling(0.065f, 0.12f, 0.045f) * XMMatrixRotationZ(-side * 0.35f)
-			* XMMatrixTranslation(side * 0.13f, 0.36f, 0.36f) * body, fur);
-	}
-	const float tailSwing = std::sin(m_timeSec * 2.4f + phase) * 0.35f;
-	world.AddMesh(&m_sphere, XMMatrixScaling(0.05f, 0.05f, 0.30f) * XMMatrixTranslation(0.0f, 0.0f, -0.28f)
-		* XMMatrixRotationX(-0.7f) * XMMatrixRotationY(tailSwing) * XMMatrixTranslation(0.0f, 0.05f, -0.36f) * body, fur);
+	world.AddMesh(&m_catBody, body, fur);
 
 	// 光る目
 	Material eye;
 	eye.baseColor = XMFLOAT3(0.02f, 0.02f, 0.02f);
 	eye.roughness = 0.1f;
 	eye.emissive = EYE_COLORS[index];
-	for (float side = -1.0f; side <= 1.0f; side += 2.0f)
-	{
-		world.AddMesh(&m_sphere, XMMatrixScaling(0.042f, 0.05f, 0.02f) * XMMatrixTranslation(side * 0.09f, 0.20f, 0.555f) * body, eye, false);
-	}
+	world.AddMesh(&m_catEyes, body, eye, false);
 
 	// 羽は左右に、大きい上の羽と小さい下の羽の2枚ずつ。細かく羽ばたく
 	const float flap = std::sin(m_timeSec * 16.0f + phase);
@@ -309,9 +300,10 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 
 		// 球の下 3 割くらいを地面に沈めて、どっしりした半球にする
 		const Vec2 position = enemy.GetPosition();
-		const float centerHeight = size * 0.55f * squash;
-		world.AddMesh(&m_sphere, XMMatrixScaling(size * 1.18f, size * 0.95f * squash, size * 1.18f)
-			* XMMatrixTranslation(position.x, centerHeight, position.y), slime);
+		// モデルは半径 1・高さ 1.3 で、原点が接地面の中心。大きさを掛けて、そのまま地面に置く
+		const float bodyRadius = size * SLIME_WIDTH_RATIO;
+		world.AddMesh(&m_slime, XMMatrixScaling(bodyRadius, bodyRadius * squash, bodyRadius)
+			* XMMatrixTranslation(position.x, 0.0f, position.y), slime);
 
 		// 目は、近いほうのプレイヤーを見る。どちらを狙っているのかが、見た目で分かるようにするため
 		const Vec2 toPlayer1 = game.GetPlayer(0).position - position;
@@ -323,11 +315,11 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		eye.baseColor = XMFLOAT3(0.01f, 0.01f, 0.012f);
 		eye.roughness = 0.06f;
 		const float eyeSize = size * 0.15f;
-		const float eyeHeight = centerHeight + size * 0.24f * squash;
+		const float eyeHeight = bodyRadius * 0.62f * squash;
 		for (float sign = -1.0f; sign <= 1.0f; sign += 2.0f)
 		{
 			// 体の表面より少しだけ外に置く（埋まって見えなくならないように）
-			const Vec2 eyePosition = position + look * (size * 1.09f) + side * (sign * size * 0.36f);
+			const Vec2 eyePosition = position + look * (bodyRadius * 0.86f) + side * (sign * bodyRadius * 0.30f);
 			world.AddMesh(&m_sphere, XMMatrixScaling(eyeSize, eyeSize * 1.25f, eyeSize)
 				* XMMatrixTranslation(eyePosition.x, eyeHeight, eyePosition.y), eye, false);
 		}

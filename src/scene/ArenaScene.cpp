@@ -1,19 +1,26 @@
 #include "scene/ArenaScene.h"
 #include <cmath>
 #include "render/MeshFactory.h"
+#include "render/ModelLoader.h"
 
 using namespace DirectX;
 
-bool ArenaScene::Initialize(ID3D11Device* device)
+bool ArenaScene::Initialize(ID3D11Device* device, const std::wstring& modelDirectory)
 {
 	bool isCreated = true;
 	isCreated &= MeshFactory::CreatePlane(device, m_ground, GROUND_SIZE, GROUND_SIZE);
 	isCreated &= MeshFactory::CreatePlane(device, m_floor, (HALF_WIDTH + WALL_THICKNESS) * 2.0f, (HALF_DEPTH + WALL_THICKNESS) * 2.0f);
 	isCreated &= MeshFactory::CreateBox(device, m_box, 1.0f, 1.0f, 1.0f);
-	isCreated &= MeshFactory::CreateCylinder(device, m_pillar, PILLAR_RADIUS, PILLAR_HEIGHT, 32);
-	isCreated &= MeshFactory::CreateCylinder(device, m_brazierBowl, BRAZIER_RADIUS, 0.3f, 32);
-	isCreated &= MeshFactory::CreateSphere(device, m_ember, 0.34f, 24, 12);
 	isCreated &= MeshFactory::CreatePlane(device, m_quad, 1.0f, 1.0f);
+
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/pillar.sfm", m_pillar);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/brazier.sfm", m_brazier);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/brazier_coals.sfm", m_coals);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/wall_cap.sfm", m_wallCap);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/broken_column.sfm", m_brokenColumn);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rubble_a.sfm", m_rubble[0]);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rubble_b.sfm", m_rubble[1]);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rubble_c.sfm", m_rubble[2]);
 
 	// 四隅と、長い辺の途中に柱を立てる。かがり火は1本おき
 	const float edgeX = HALF_WIDTH + WALL_THICKNESS / 2.0f;
@@ -26,7 +33,46 @@ bool ArenaScene::Initialize(ID3D11Device* device)
 		m_pillars.push_back({ XMFLOAT3(x, 0.0f, edgeZ), hasBrazier });
 		m_pillars.push_back({ XMFLOAT3(x, 0.0f, -edgeZ), hasBrazier });
 	}
+
+	PlaceDecorations();
 	return isCreated;
+}
+
+void ArenaScene::PlaceDecorations()
+{
+	// 壁の外側の帯（壁から 1～4.5m）に、でたらめな位置・向き・大きさで散らす。種を固定しているので毎回同じ配置になる
+	constexpr int RUBBLE_COUNT = 34;
+	constexpr float BAND_NEAR = 1.0f;
+	constexpr float BAND_FAR = 4.5f;
+	constexpr uint32_t SIDE_COUNT = 4;
+	Random random(DECORATION_SEED);
+	const float outerX = HALF_WIDTH + WALL_THICKNESS;
+	const float outerZ = HALF_DEPTH + WALL_THICKNESS;
+
+	for (int i = 0; i < RUBBLE_COUNT; i++)
+	{
+		// 4つの辺のどれかを選び、その辺に沿った位置と、壁からの距離を決める
+		const uint32_t side = random.NextIndex(SIDE_COUNT);
+		const float away = random.NextRange(BAND_NEAR, BAND_FAR);
+		XMFLOAT3 position(0.0f, 0.0f, 0.0f);
+		if (side < 2)
+		{
+			position.x = random.NextRange(-outerX - BAND_FAR, outerX + BAND_FAR);
+			position.z = (side == 0) ? (outerZ + away) : (-outerZ - away);
+		}
+		else
+		{
+			position.x = (side == 2) ? (outerX + away) : (-outerX - away);
+			position.z = random.NextRange(-outerZ, outerZ);
+		}
+		const Mesh* mesh = &m_rubble[random.NextIndex(RUBBLE_KIND_COUNT)];
+		m_decorations.push_back({ mesh, position, random.NextRange(0.0f, XM_2PI), random.NextRange(0.7f, 1.5f) });
+	}
+
+	// 倒れた柱は目立つので、場所を決めて置く（奥の左・右の外・手前の右）
+	m_decorations.push_back({ &m_brokenColumn, XMFLOAT3(-7.5f, 0.0f, outerZ + 2.4f), 0.5f, 1.0f });
+	m_decorations.push_back({ &m_brokenColumn, XMFLOAT3(outerX + 2.8f, 0.0f, 2.0f), 1.9f, 1.0f });
+	m_decorations.push_back({ &m_brokenColumn, XMFLOAT3(8.5f, 0.0f, -outerZ - 2.2f), -0.4f, 1.0f });
 }
 
 void ArenaScene::Update(float deltaSec)
@@ -73,6 +119,7 @@ void ArenaScene::AddToWorld(RenderWorld& world, const Camera& camera, float time
 
 	AddWalls(world);
 	AddPillars(world, camera, timeSec);
+	AddDecorations(world);
 	m_embers.AddToWorld(world, &m_quad, camera);
 }
 
@@ -94,13 +141,34 @@ void ArenaScene::AddWalls(RenderWorld& world) const
 	world.AddMesh(&m_box, XMMatrixScaling(longLength, WALL_HEIGHT, WALL_THICKNESS) * XMMatrixTranslation(0.0f, centerY, -edgeZ), wallMaterial);
 	world.AddMesh(&m_box, XMMatrixScaling(WALL_THICKNESS, WALL_HEIGHT, shortLength) * XMMatrixTranslation(-edgeX, centerY, 0.0f), wallMaterial);
 	world.AddMesh(&m_box, XMMatrixScaling(WALL_THICKNESS, WALL_HEIGHT, shortLength) * XMMatrixTranslation(edgeX, centerY, 0.0f), wallMaterial);
+
+	// 壁の上に笠石を 1m おきに並べる。1つおきに前後を逆にして、同じ欠け方が続いて見えないようにする
+	Material capMaterial = wallMaterial;
+	capMaterial.baseColor = XMFLOAT3(1.05f, 1.02f, 0.96f);
+	const int longCount = static_cast<int>(longLength / WALL_CAP_LENGTH);
+	for (int i = 0; i < longCount; i++)
+	{
+		const float x = (static_cast<float>(i) - static_cast<float>(longCount - 1) / 2.0f) * WALL_CAP_LENGTH;
+		const XMMATRIX flip = XMMatrixRotationY((i % 2 == 0) ? 0.0f : XM_PI);
+		world.AddMesh(&m_wallCap, flip * XMMatrixTranslation(x, WALL_HEIGHT, edgeZ), capMaterial);
+		world.AddMesh(&m_wallCap, flip * XMMatrixTranslation(x, WALL_HEIGHT, -edgeZ), capMaterial);
+	}
+	const int shortCount = static_cast<int>(shortLength / WALL_CAP_LENGTH);
+	for (int i = 0; i < shortCount; i++)
+	{
+		// 左右の壁は奥行きの向きに伸びているので、笠石を 90 度回して並べる
+		const float z = (static_cast<float>(i) - static_cast<float>(shortCount - 1) / 2.0f) * WALL_CAP_LENGTH;
+		const XMMATRIX turn = XMMatrixRotationY((i % 2 == 0) ? XM_PIDIV2 : -XM_PIDIV2);
+		world.AddMesh(&m_wallCap, turn * XMMatrixTranslation(-edgeX, WALL_HEIGHT, z), capMaterial);
+		world.AddMesh(&m_wallCap, turn * XMMatrixTranslation(edgeX, WALL_HEIGHT, z), capMaterial);
+	}
 }
 
 void ArenaScene::AddPillars(RenderWorld& world, const Camera& camera, float timeSec) const
 {
 	Material pillarMaterial;
 	pillarMaterial.kind = MaterialKind::StoneWall;
-	pillarMaterial.textureScale = WALL_TEXTURE_SCALE;
+	pillarMaterial.textureScale = PILLAR_TEXTURE_SCALE;
 	pillarMaterial.baseColor = XMFLOAT3(0.95f, 0.93f, 0.90f);
 
 	Material bowlMaterial;
@@ -110,34 +178,50 @@ void ArenaScene::AddPillars(RenderWorld& world, const Camera& camera, float time
 
 	for (size_t i = 0; i < m_pillars.size(); i++)
 	{
+		// 柱も器も、原点が底にあるモデル。柱は地面に、器は柱のてっぺんに置く。
+		// 柱ごとに向きを変えて、同じ欠け方が並んで見えないようにする
 		const Pillar& pillar = m_pillars[i];
-		world.AddMesh(&m_pillar, XMMatrixTranslation(pillar.position.x, PILLAR_HEIGHT / 2.0f, pillar.position.z), pillarMaterial);
+		world.AddMesh(&m_pillar, XMMatrixRotationY(static_cast<float>(i) * 1.3f) * XMMatrixTranslation(pillar.position.x, 0.0f, pillar.position.z), pillarMaterial);
 		if (!pillar.hasBrazier)
 		{
 			continue;
 		}
-
-		const float bowlY = PILLAR_HEIGHT + 0.15f;
-		world.AddMesh(&m_brazierBowl, XMMatrixTranslation(pillar.position.x, bowlY, pillar.position.z), bowlMaterial);
+		const XMMATRIX onPillar = XMMatrixTranslation(pillar.position.x, PILLAR_HEIGHT, pillar.position.z);
+		world.AddMesh(&m_brazier, onPillar, bowlMaterial);
 
 		// 火はゆらゆらと明るさが変わる。柱ごとに揺れ方をずらす
 		const float phase = static_cast<float>(i) * 1.7f;
 		const float flicker = 0.82f + 0.12f * std::sin(timeSec * 9.0f + phase) + 0.06f * std::sin(timeSec * 23.0f + phase * 2.3f);
 
-		Material emberMaterial;
-		emberMaterial.baseColor = XMFLOAT3(0.05f, 0.02f, 0.01f);
-		emberMaterial.roughness = 1.0f;
-		emberMaterial.emissive = XMFLOAT3(9.0f * flicker, 2.4f * flicker, 0.4f * flicker);
-		const XMFLOAT3 firePosition(pillar.position.x, bowlY + 0.32f, pillar.position.z);
+		// 赤く焼けた炭。光らせすぎると塊の形が白く飛んでしまうので、控えめにする
+		Material coalMaterial;
+		coalMaterial.baseColor = XMFLOAT3(0.03f, 0.02f, 0.015f);
+		coalMaterial.roughness = 1.0f;
+		coalMaterial.emissive = XMFLOAT3(3.4f * flicker, 0.75f * flicker, 0.08f * flicker);
+		world.AddMesh(&m_coals, onPillar, coalMaterial, false);
 
-		// 器の中の赤く焼けた炭（平たくつぶした球）と、その上で揺れる炎（カメラを向く板）
-		world.AddMesh(&m_ember, XMMatrixScaling(1.15f, 0.35f, 1.15f) * XMMatrixTranslation(firePosition.x, bowlY + 0.14f, firePosition.z), emberMaterial, false);
-		constexpr float FLAME_WIDTH = 1.15f;
-		constexpr float FLAME_HEIGHT = 1.7f;
-		const XMFLOAT3 flameCenter(firePosition.x, bowlY + 0.10f + FLAME_HEIGHT / 2.0f, firePosition.z);
+		// 炭の上で揺れる炎（カメラを向く板）と、まわりのぼんやりした光
+		constexpr float FLAME_WIDTH = 1.05f;
+		constexpr float FLAME_HEIGHT = 1.6f;
+		const XMFLOAT3 flameCenter(pillar.position.x, PILLAR_HEIGHT + FLAME_ROOT_HEIGHT + FLAME_HEIGHT / 2.0f, pillar.position.z);
 		world.AddGlow(&m_quad, camera.MakeBillboard(flameCenter, FLAME_WIDTH, FLAME_HEIGHT), XMFLOAT3(9.0f * flicker, 3.6f * flicker, 0.9f * flicker), MaterialKind::GlowFlame, 0.0f, phase);
 		world.AddGlow(&m_quad, camera.MakeBillboard(flameCenter, 3.4f, 3.4f), XMFLOAT3(1.4f * flicker, 0.55f * flicker, 0.14f * flicker), MaterialKind::GlowSoft);
-		world.AddPointLight(XMFLOAT3(firePosition.x, firePosition.y + 0.3f, firePosition.z), BRAZIER_LIGHT_RADIUS,
+		world.AddPointLight(XMFLOAT3(pillar.position.x, PILLAR_HEIGHT + 0.9f, pillar.position.z), BRAZIER_LIGHT_RADIUS,
 			XMFLOAT3(26.0f * flicker, 11.0f * flicker, 3.2f * flicker));
+	}
+}
+
+void ArenaScene::AddDecorations(RenderWorld& world) const
+{
+	Material stoneMaterial;
+	stoneMaterial.kind = MaterialKind::StoneWall;
+	stoneMaterial.textureScale = WALL_TEXTURE_SCALE;
+	stoneMaterial.baseColor = XMFLOAT3(0.90f, 0.88f, 0.84f);
+
+	for (const Decoration& decoration : m_decorations)
+	{
+		world.AddMesh(decoration.mesh, XMMatrixScaling(decoration.scale, decoration.scale, decoration.scale)
+			* XMMatrixRotationY(decoration.yawRad)
+			* XMMatrixTranslation(decoration.position.x, decoration.position.y, decoration.position.z), stoneMaterial);
 	}
 }

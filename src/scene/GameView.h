@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 #include <vector>
 #include <d3d11.h>
 #include <DirectXMath.h>
@@ -15,7 +16,8 @@
 class GameView
 {
 public:
-	bool Initialize(ID3D11Device* device);
+	// modelDirectory は、Blender で作ったモデル（.sfm）の入っているフォルダ
+	bool Initialize(ID3D11Device* device, const std::wstring& modelDirectory);
 
 	// 演出（カメラの追いかけ・光の粒・揺れ）を進める。Game を1回進めるたびに、その後で呼ぶ
 	void Update(const Game& game, float deltaSec);
@@ -38,6 +40,11 @@ private:
 	Mesh m_quad;
 	Mesh m_sphere;
 	Mesh m_ringMesh;
+
+	// Blender で作ったモデル。目は体と同じ座標で作ってあるので、同じ行列で置けば顔に重なる
+	Mesh m_catBody;
+	Mesh m_catEyes;
+	Mesh m_slime;
 	ParticleSystem m_particles;
 	std::vector<Flash> m_flashes;
 	Random m_random;
@@ -83,6 +90,9 @@ private:
 
 	// --- 見た目 ---
 	static constexpr float CAT_HOVER_HEIGHT = 0.78f;
+
+	// スライムの体の横幅（半径）を、当たり判定の半径の何倍で見せるか。少し大きめにすると、触れたときに納得しやすい
+	static constexpr float SLIME_WIDTH_RATIO = 1.18f;
 	static constexpr float RING_HEIGHT = 0.80f;
 	static constexpr float BULLET_HEIGHT = 0.75f;
 	static constexpr float GROUND_DECAL_HEIGHT = 0.04f;

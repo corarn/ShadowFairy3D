@@ -73,8 +73,9 @@ bool App::Initialize(const CommandLine& commandLine)
 	m_renderer.SetDebugView(commandLine.GetDebugView());
 	m_renderer.SetShadowBounds(DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f), ARENA_SHADOW_RADIUS);
 
+	const std::wstring modelDirectory = root + L"/assets/models";
 	if (!m_hud.Initialize(device, &m_shaders)
-		|| !m_materialTestScene.Initialize(device) || !m_arenaScene.Initialize(device) || !m_gameView.Initialize(device))
+		|| !m_materialTestScene.Initialize(device) || !m_arenaScene.Initialize(device, modelDirectory) || !m_gameView.Initialize(device, modelDirectory))
 	{
 		return false;
 	}
