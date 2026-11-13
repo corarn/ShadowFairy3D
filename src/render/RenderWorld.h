@@ -20,6 +20,9 @@ enum class MaterialKind
 	GlowWing = 13,	// 妖精の羽
 	GlowBeam = 14,	// 2体を結ぶ光の糸
 	GlowShell = 15,	// 形の輪郭だけが光る膜（リングのまわりのオーラ）
+	GlowMarker = 16,	// 猫の足元の目印（輪と、弾が飛ぶ向きを指す三角）
+	GlowBlast = 17,	// 地面の爆発。effectParam（0～1）が進むほど、輪が外へ広がって消える
+	GlowBolt = 18,	// 雷。effectParam（1～0）は残りの強さ
 };
 
 struct Material

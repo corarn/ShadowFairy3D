@@ -20,14 +20,10 @@ GameInput KeyboardInput::Read()
 	if (IsKeyDown(VK_RIGHT)) { player2.move.x += 1.0f; }
 	player2.isFiring = IsKeyDown(VK_RSHIFT);
 
-	const int choiceKeys[] = { '1', '2', '3' };
-	for (int i = 0; i < static_cast<int>(sizeof(choiceKeys) / sizeof(choiceKeys[0])); i++)
-	{
-		if (IsKeyDown(choiceKeys[i]))
-		{
-			input.upgradeChoice = i;
-		}
-	}
+	// 強化の選択：左右（A・D でも矢印でも）で選んで、Enter か Space で決める
+	if (IsKeyDown('A') || IsKeyDown(VK_LEFT)) { input.menuDirection = GameInput::MENU_LEFT; }
+	if (IsKeyDown('D') || IsKeyDown(VK_RIGHT)) { input.menuDirection = GameInput::MENU_RIGHT; }
+	input.isConfirmDown = IsKeyDown(VK_RETURN) || IsKeyDown(VK_SPACE);
 	input.isRetryPressed = IsKeyDown('R') || IsKeyDown(VK_RETURN);
 	return input;
 }

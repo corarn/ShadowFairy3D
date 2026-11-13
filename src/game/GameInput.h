@@ -13,11 +13,17 @@ struct PlayerInput
 // ゲームのルールはこれだけを見るので、誰が操作しているかを知らなくて済む。
 struct GameInput
 {
-	static constexpr int NO_CHOICE = -1;
+	static constexpr int MENU_LEFT = -1;
+	static constexpr int MENU_NONE = 0;
+	static constexpr int MENU_RIGHT = 1;
 
 	PlayerInput players[2];
 
-	// 強化の選択肢の番号（0～2）。選んでいなければ NO_CHOICE
-	int upgradeChoice = NO_CHOICE;
+	// 強化の選択で、カーソルを動かしたい向き（MENU_LEFT / MENU_NONE / MENU_RIGHT）。
+	// 「押している間ずっと」その値が入る。1回押すごとに1つ動かす処理は Game がやる
+	int menuDirection = MENU_NONE;
+
+	// 決定（Enter・Space・×）を押している間 true
+	bool isConfirmDown = false;
 	bool isRetryPressed = false;
 };

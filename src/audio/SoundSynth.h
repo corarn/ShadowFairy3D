@@ -81,6 +81,9 @@ private:
 	static std::vector<float> MakeUpgradeChosen();
 	static std::vector<float> MakeGameOver();
 	static std::vector<float> MakeGameCleared();
+	static std::vector<float> MakeLightning();
+	static std::vector<float> MakeShockwave();
+	static std::vector<float> MakeCursorMoved();
 
 	// BGM の2つのパート。パッド＝長く伸ばす、やわらかい和音。アルペジオ＝和音を1音ずつ順に鳴らすこと
 	static void AddMusicPad(std::vector<float>& buffer);
@@ -156,6 +159,9 @@ private:
 	static constexpr float UPGRADE_CHOSEN_PEAK = 0.50f;
 	static constexpr float GAME_OVER_PEAK = 0.65f;
 	static constexpr float GAME_CLEARED_PEAK = 0.65f;
+	static constexpr float LIGHTNING_PEAK = 0.42f;
+	static constexpr float SHOCKWAVE_PEAK = 0.40f;
+	static constexpr float CURSOR_MOVED_PEAK = 0.30f;
 	static constexpr float MUSIC_PEAK = 0.50f;
 
 	// --- 音の高さ（鍵盤の番号。数字は「何オクターブ目か」で、A4 が 440Hz のラ） ---

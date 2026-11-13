@@ -24,12 +24,32 @@ namespace
 		const wchar_t* name;
 		const wchar_t* description;
 	};
-	const UpgradeLabel UPGRADE_LABELS[Game::UPGRADE_CHOICE_COUNT] =
+	const UpgradeLabel UPGRADE_LABELS[Game::UPGRADE_KIND_COUNT] =
 	{
 		{ L"最大HP +3", L"受けられるダメージが増える" },
 		{ L"移動 +15%", L"2体とも速く動ける" },
-		{ L"リング +25%", L"リングが速く往復する" },
+		{ L"リング速度 +25%", L"リングが速く往復する" },
+		{ L"リング拡大 +35%", L"リングが大きくなり、当てやすい" },
+		{ L"雷", L"近くの敵に、自動で雷が落ちる" },
+		{ L"衝撃波", L"リングが猫に届くたび、まわりの敵を攻撃" },
 	};
+
+	// 強化の選択画面の文字と大きさ。起動時に先に作っておく（Prewarm）ので、出す所と同じものを使えるよう、ここにまとめてある
+	const wchar_t* const UPGRADE_TITLE_TEXT = L"強化を1つ選ぼう";
+	const wchar_t* const UPGRADE_HINT_TEXT = L"← →（A / D ・十字キー・スティック）：えらぶ　　　Enter / ×：決定";
+	const wchar_t* const UPGRADE_NEW_TEXT = L"NEW";
+	const wchar_t* const UPGRADE_CURSOR_TEXT = L"▼";
+	constexpr float UPGRADE_TITLE_SIZE = 24.0f;
+	constexpr float UPGRADE_HINT_SIZE = 20.0f;
+	constexpr float UPGRADE_LEVEL_SIZE = 20.0f;
+	constexpr float UPGRADE_NAME_SIZE = 30.0f;
+	constexpr float UPGRADE_DESCRIPTION_SIZE = 17.0f;
+	constexpr float UPGRADE_CURSOR_SIZE = 26.0f;
+
+	std::wstring MakeLevelText(int level)
+	{
+		return L"Lv " + std::to_wstring(level) + L" → " + std::to_wstring(level + 1);
+	}
 }
 
 void GameHud::Build(const Game& game, const Tutorial* tutorial, const Camera& camera, const HudImages& images, HudRenderer& hud,
@@ -70,6 +90,26 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const Camera& ca
 		break;
 	default:
 		break;
+	}
+}
+
+void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
+{
+	const float scale = static_cast<float>(screenHeight) / REFERENCE_HEIGHT;
+	hud.PrepareText(UPGRADE_TITLE_TEXT, ToPixels(UPGRADE_TITLE_SIZE, scale));
+	hud.PrepareText(UPGRADE_HINT_TEXT, ToPixels(UPGRADE_HINT_SIZE, scale));
+	hud.PrepareText(UPGRADE_NEW_TEXT, ToPixels(UPGRADE_LEVEL_SIZE, scale));
+	hud.PrepareText(UPGRADE_CURSOR_TEXT, ToPixels(UPGRADE_CURSOR_SIZE, scale));
+	for (const UpgradeLabel& label : UPGRADE_LABELS)
+	{
+		hud.PrepareText(label.name, ToPixels(UPGRADE_NAME_SIZE, scale));
+		hud.PrepareText(label.description, ToPixels(UPGRADE_DESCRIPTION_SIZE, scale));
+	}
+
+	// 「Lv 1 → 2」のような段階の表示。ステージは 5 までなので、選べる回数ぶんだけ用意すれば足りる
+	for (int level = 1; level < Game::CLEAR_STAGE; level++)
+	{
+		hud.PrepareText(MakeLevelText(level), ToPixels(UPGRADE_LEVEL_SIZE, scale));
 	}
 }
 
@@ -114,7 +154,7 @@ void GameHud::AddTutorial(const Tutorial& tutorial, const HudImages& images, Hud
 		{ L"2P（白猫）を 矢印キー か 右スティック で動かそう", L"こんどは右手だけ。カメラは、黒猫が左・白猫が右に見えるように回り込む" },
 		{ L"2体で敵をはさんで、リングを当てよう", L"リングは、2体の間をいつも往復している。4回当てると倒せる" },
 		{ L"赤い円は攻撃の予告。埋まる前に外へ逃げよう", L"逃げながら、リングを当てて倒そう（練習中は HP が減らない）" },
-		{ L"遠い敵には弾。左 Shift / L1（1P）・右 Shift / R1（2P）", L"弾は、猫が向いているほうへ飛ぶ。リングでも倒せる" },
+		{ L"遠い敵には弾。左 Shift / L1（1P）・右 Shift / R1（2P）", L"弾は、いちばん近い敵へ自動で飛ぶ（足元の三角が狙っている向き）。リングでも倒せる" },
 		{ L"準備完了！", L"Enter ／ ×：本番をはじめる　　　Esc ／ OPTIONS：タイトルへもどる" },
 	};
 	const int stepIndex = static_cast<int>(tutorial.GetStep());
@@ -258,22 +298,51 @@ void GameHud::AddUpgradeChoice(const Game& game, const HudImages& images, HudRen
 	hud.AddRect(0.0f, 0.0f, width, height, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.55f * fade));
 
 	images.AddWord(hud, images.GetStageClear(), width / 2.0f, height * 0.14f, 110.0f * scale, WithAlpha(WHITE, fade), TextAlign::Center);
-	hud.AddText(L"強化を1つ選ぶ（1 / 2 / 3 キー　または　□ / △ / ○）", width / 2.0f, height * 0.32f, ToPixels(24.0f, scale), WithAlpha(WHITE, fade), TextAlign::Center);
+	hud.AddText(UPGRADE_TITLE_TEXT, width / 2.0f, height * 0.32f, ToPixels(UPGRADE_TITLE_SIZE, scale), WithAlpha(WHITE, fade), TextAlign::Center);
 
 	const float cardWidth = 300.0f * scale;
 	const float cardHeight = 170.0f * scale;
 	const float cardGap = 30.0f * scale;
 	const float totalWidth = cardWidth * Game::UPGRADE_CHOICE_COUNT + cardGap * (Game::UPGRADE_CHOICE_COUNT - 1);
 	const float top = height * 0.44f;
+	const int cursor = game.GetUpgradeCursor();
 	for (int i = 0; i < Game::UPGRADE_CHOICE_COUNT; i++)
 	{
+		const UpgradeKind kind = game.GetUpgradeOffer(i);
+		const UpgradeLabel& label = UPGRADE_LABELS[static_cast<int>(kind)];
+		const bool isSelected = (i == cursor);
+
+		// カーソルが合っているカードは、少し持ち上げて金色の枠を太くする。ほかは暗くして、どれを選んでいるかを一目で分かるようにする
+		const float lift = isSelected ? UPGRADE_SELECTED_LIFT * scale : 0.0f;
+		const float border = (isSelected ? 5.0f : 2.0f) * scale;
+		const float brightness = isSelected ? 1.0f : 0.55f;
 		const float left = (width - totalWidth) / 2.0f + static_cast<float>(i) * (cardWidth + cardGap);
+		const float cardTop = top - lift;
 		const float centerX = left + cardWidth / 2.0f;
-		hud.AddRect(left - 2.0f, top - 2.0f, cardWidth + 4.0f, cardHeight + 4.0f, WithAlpha(GOLD, 0.55f * fade), 16.0f * scale);
-		hud.AddRect(left, top, cardWidth, cardHeight, XMFLOAT4(0.02f, 0.025f, 0.04f, 0.94f * fade), 14.0f * scale);
-		images.AddLine(hud, nullptr, i + 1, NO_NUMBER, centerX, top + 12.0f * scale, 50.0f * scale, WithAlpha(WHITE, fade), TextAlign::Center);
-		hud.AddText(UPGRADE_LABELS[i].name, centerX, top + 78.0f * scale, ToPixels(28.0f, scale), WithAlpha(WHITE, fade), TextAlign::Center);
-		hud.AddText(UPGRADE_LABELS[i].description, centerX, top + 124.0f * scale, ToPixels(17.0f, scale), WithAlpha(SOFT_WHITE, fade), TextAlign::Center);
+
+		// 枠は、ゆっくり明るくなったり暗くなったりさせる（選んでいるものだけ）
+		const float pulse = isSelected ? (0.80f + 0.20f * std::sin(game.GetStateElapsedSec() * 6.0f)) : 0.40f;
+		hud.AddRect(left - border, cardTop - border, cardWidth + border * 2.0f, cardHeight + border * 2.0f, WithAlpha(GOLD, pulse * fade), 16.0f * scale);
+		hud.AddRect(left, cardTop, cardWidth, cardHeight,
+			isSelected ? XMFLOAT4(0.07f, 0.06f, 0.03f, 0.96f * fade) : XMFLOAT4(0.02f, 0.025f, 0.04f, 0.94f * fade), 14.0f * scale);
+
+		// いま何段階目か。初めて取るものは NEW と出す
+		const int level = game.GetUpgradeLevel(kind);
+		const std::wstring levelText = (level == 0) ? std::wstring(UPGRADE_NEW_TEXT) : MakeLevelText(level);
+		hud.AddText(levelText, centerX, cardTop + 18.0f * scale, ToPixels(UPGRADE_LEVEL_SIZE, scale), WithAlpha(GOLD, brightness * fade), TextAlign::Center);
+		hud.AddText(label.name, centerX, cardTop + 58.0f * scale, ToPixels(UPGRADE_NAME_SIZE, scale), WithAlpha(WHITE, brightness * fade), TextAlign::Center);
+		hud.AddText(label.description, centerX, cardTop + 116.0f * scale, ToPixels(UPGRADE_DESCRIPTION_SIZE, scale), WithAlpha(SOFT_WHITE, brightness * fade), TextAlign::Center);
+
+		if (isSelected)
+		{
+			hud.AddText(UPGRADE_CURSOR_TEXT, centerX, cardTop - 40.0f * scale, ToPixels(UPGRADE_CURSOR_SIZE, scale), WithAlpha(GOLD, fade), TextAlign::Center);
+		}
+	}
+
+	// 出てすぐは操作を受け付けないので、受け付けるようになってから案内を出す
+	if (game.GetStateElapsedSec() >= Game::UPGRADE_ACCEPT_DELAY_SEC)
+	{
+		hud.AddText(UPGRADE_HINT_TEXT, width / 2.0f, top + cardHeight + 34.0f * scale, ToPixels(UPGRADE_HINT_SIZE, scale), SOFT_WHITE, TextAlign::Center);
 	}
 }
 

@@ -16,4 +16,7 @@ private:
 	// はさむ向きを回す速さ（ラジアン/秒）。同じ場所に立ち続けると、予告円を避けられないため
 	static constexpr float ORBIT_SPEED = 0.55f;
 	static constexpr float ARRIVE_DISTANCE = 0.15f;
+
+	// 強化の選択で、ボタンを「押す → 離す」1回ぶんにかける秒数
+	static constexpr float PRESS_CYCLE_SEC = 0.2f;
 };

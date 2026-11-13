@@ -21,6 +21,8 @@ struct GamepadState
 	bool isSquareDown = false;		// □
 	bool isTriangleDown = false;	// △
 	bool isOptionsDown = false;		// OPTIONS（右上の小さいボタン）
+	bool isDpadLeftDown = false;	// 十字キーの左（斜めも含む）
+	bool isDpadRightDown = false;	// 十字キーの右（斜めも含む）
 };
 
 // PS5 のコントローラー（DualSense）を読む。USB でも Bluetooth でもよい。
@@ -33,7 +35,7 @@ struct GamepadState
 //   左スティック：1P の移動　　L1 か L2：1P の弾
 //   右スティック：2P の移動　　R1 か R2：2P の弾
 //   ×：決定・もう一度　　△：チュートリアル（タイトルで）　　OPTIONS：タイトルへ戻る
-//   □ △ ○：強化の 1・2・3 番目を選ぶ
+//   強化の選択：十字キーかスティックの左右で選んで、× で決める
 class GamepadInput
 {
 public:
@@ -91,6 +93,9 @@ private:
 	// --- 読み方 ---
 	// スティックの真ん中あたりの小さな揺れは、無いものとして扱う（触っていないのに猫が動くのを防ぐ）
 	static constexpr float STICK_DEAD_ZONE = 0.16f;
+
+	// メニューでは、スティックをこれより大きく倒したときだけ「左右を押した」とみなす
+	static constexpr float MENU_STICK_THRESHOLD = 0.6f;
 
 	// L2・R2 は押し込みの深さ（0～255）で届く。これより深ければ「押している」とする
 	static constexpr uint8_t TRIGGER_THRESHOLD = 64;

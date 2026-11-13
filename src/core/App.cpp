@@ -86,6 +86,7 @@ bool App::Initialize(const CommandLine& commandLine)
 
 	// シェーダーは最初に使うときにコンパイルされる。遊び始めてから止まらないよう、ここで1枚描いて全部済ませておく
 	const uint64_t warmUpStartUs = FrameTimer::GetNowUs();
+	GameHud::Prewarm(m_hud, m_height);
 	m_gameView.Update(m_game, 0.0f);
 	RenderGameFrame();
 	std::cout << "[app] compiled shaders in " << (FrameTimer::GetNowUs() - warmUpStartUs) / 1000 << " ms" << std::endl;
@@ -139,7 +140,8 @@ int App::RunPadTest(float durationSec)
 				<< (state.isSquareDown ? " square" : "") << (state.isTriangleDown ? " triangle" : "")
 				<< (state.isL1Down ? " L1" : "") << (state.isL2Down ? " L2" : "")
 				<< (state.isR1Down ? " R1" : "") << (state.isR2Down ? " R2" : "")
-				<< (state.isOptionsDown ? " options" : "") << "  raw";
+				<< (state.isOptionsDown ? " options" : "")
+				<< (state.isDpadLeftDown ? " dpad-left" : "") << (state.isDpadRightDown ? " dpad-right" : "") << "  raw";
 			for (uint32_t i = 0; i < GamepadInput::RAW_PREVIEW_SIZE; i++)
 			{
 				std::cout << " " << static_cast<int>(m_gamepad.GetLastReportBytes()[i]);
@@ -250,7 +252,10 @@ void App::PlayEventSounds()
 		case GameEventKind::AoeStarted:		m_audio.Play(SoundId::AoeStarted, AOE_VOLUME); break;
 		case GameEventKind::AoeExploded:	m_audio.Play(SoundId::AoeExploded, AOE_VOLUME); break;
 		case GameEventKind::StageCleared:	m_audio.Play(SoundId::StageCleared); break;
+		case GameEventKind::UpgradeCursorMoved:	m_audio.Play(SoundId::CursorMoved); break;
 		case GameEventKind::UpgradeChosen:	m_audio.Play(SoundId::UpgradeChosen); break;
+		case GameEventKind::LightningStruck:	m_audio.Play(SoundId::Lightning); break;
+		case GameEventKind::ShockwaveBurst:	m_audio.Play(SoundId::Shockwave); break;
 		case GameEventKind::GameOver:		m_audio.Play(SoundId::GameOver); break;
 		case GameEventKind::GameCleared:	m_audio.Play(SoundId::GameCleared); break;
 		}
@@ -300,6 +305,21 @@ void App::SimulateUntil(GameState state, bool usesPilot, uint64_t holdStepCount)
 	for (uint64_t step = 0; step < holdStepCount; step++)
 	{
 		StepGame(GameInput(), FIXED_STEP_US);
+	}
+}
+
+void App::LogShortLivedEvents(float timeSec) const
+{
+	for (const GameEvent& event : m_game.GetEvents())
+	{
+		const char* name = nullptr;
+		if (event.kind == GameEventKind::AoeExploded) { name = "aoe exploded"; }
+		if (event.kind == GameEventKind::LightningStruck) { name = "lightning"; }
+		if (event.kind == GameEventKind::ShockwaveBurst) { name = "shockwave"; }
+		if (name != nullptr)
+		{
+			std::cout << "[capture] " << name << " at " << timeSec << " sec" << std::endl;
+		}
 	}
 }
 
@@ -361,11 +381,22 @@ int App::RunCapture(const CommandLine& commandLine)
 	{
 		m_gameView.SetCameraMode((scene == "game_close") ? CameraMode::CloseUp : CameraMode::Follow);
 
+		// 雷・衝撃波・大きいリングの見た目を確かめる画面では、最初から強化を持たせておく
+		if (scene == "game_powers")
+		{
+			m_game.GrantUpgrade(UpgradeKind::Lightning);
+			m_game.GrantUpgrade(UpgradeKind::Lightning);
+			m_game.GrantUpgrade(UpgradeKind::Shockwave);
+			m_game.GrantUpgrade(UpgradeKind::Shockwave);
+			m_game.GrantUpgrade(UpgradeKind::RingSize);
+		}
+
 		// 自動操縦で、指定された秒数だけ遊ばせてから撮る
 		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
 		for (uint64_t step = 0; step <= stepCount; step++)
 		{
 			StepGame(m_demoPilot.Update(m_game), FIXED_STEP_US);
+			LogShortLivedEvents(static_cast<float>(step * FIXED_STEP_US) / US_PER_SEC);
 		}
 		RenderGameFrame();
 	}
@@ -499,6 +530,13 @@ int App::RunWindowed(uint32_t smokeFrameCount, float volume)
 	m_gamepad.Register(window.GetHandle());
 	window.SetGamepad(&m_gamepad);
 
+	// ふつうに遊ぶときは、起動した時刻を乱数の種にして、敵の出方と強化の選択肢を毎回変える。
+	// 確認モードは、何度動かしても同じ展開になるように、決まった種のままにする
+	if (!isSmokeTest)
+	{
+		m_game.SetRandomSeed(static_cast<uint32_t>(FrameTimer::GetNowUs()));
+	}
+
 	ShowTitle();
 
 	FrameTimer timer;
@@ -596,5 +634,6 @@ std::wstring App::FindProjectRoot()
 
 bool App::IsGameScene(const std::string& sceneName)
 {
-	return sceneName.empty() || sceneName == "game" || sceneName == "game_upgrade" || sceneName == "game_over" || sceneName == "game_close" || sceneName == "title" || sceneName == "tutorial";
+	return sceneName.empty() || sceneName == "game" || sceneName == "game_upgrade" || sceneName == "game_over" || sceneName == "game_close"
+		|| sceneName == "game_powers" || sceneName == "title" || sceneName == "tutorial";
 }

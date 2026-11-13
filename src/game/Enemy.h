@@ -84,7 +84,8 @@ private:
 	float m_ageSec = 0.0f;
 	bool m_isPassive = false;
 
-	static constexpr float HURT_DURATION_SEC = 0.35f;
+	// 白く光る長さ。弾が続けて当たっても、合間に元の色が見える短さにしてある
+	static constexpr float HURT_DURATION_SEC = 0.2f;
 	static constexpr float DEATH_DURATION_SEC = 0.6f;
 	static constexpr float SPAWN_DURATION_SEC = 0.45f;
 	static constexpr float DISTANCE_TOLERANCE = 0.35f;

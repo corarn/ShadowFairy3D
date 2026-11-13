@@ -22,6 +22,10 @@ public:
 	static void Build(const Game& game, const Tutorial* tutorial, const Camera& camera, const HudImages& images, HudRenderer& hud,
 		uint32_t screenWidth, uint32_t screenHeight);
 
+	// 強化の選択画面で使う文字の画像を、先に作っておく（起動時に1回呼ぶ）。
+	// 文字の画像は初めて出すときに作るので、何もしないと、選択画面が出た瞬間のフレームだけ遅くなる
+	static void Prewarm(HudRenderer& hud, uint32_t screenHeight);
+
 	// タイトル画面の文字。timeSec は、文字をゆっくり明滅させるのに使う
 	static void BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight, float timeSec);
 
@@ -53,6 +57,8 @@ private:
 	static constexpr float ENEMY_BAR_WIDTH = 52.0f;
 	static constexpr float ENEMY_BAR_HEIGHT = 6.0f;
 	static constexpr float CONTROLS_HINT_SEC = 9.0f;
+	// 強化の選択で、カーソルが合っているカードを持ち上げる高さ
+	static constexpr float UPGRADE_SELECTED_LIFT = 14.0f;
 	static constexpr float RESULT_FADE_SEC = 1.2f;
 	static constexpr float RETRY_HINT_DELAY_SEC = 1.5f;
 };

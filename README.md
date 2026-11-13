@@ -15,10 +15,13 @@ C++17 と DirectX11 だけで作ってあります（外部ライブラリは Di
 | あそぶ・決定・もう一度 | Enter（もう一度は R でも） | × |
 | チュートリアル（タイトルで） | T | △ |
 | タイトルへ戻る（タイトルでは終了） | Esc | OPTIONS（終了はキーボードの Esc） |
-| 強化を選ぶ | 1 ／ 2 ／ 3 | □ ／ △ ／ ○ |
+| 強化を選ぶ | A ／ D か ← ／ → で選んで、Enter で決定 | 十字キーかスティックの左右で選んで、× で決定 |
 
 - 移動は「画面基準」です。カメラは、黒猫が左・白猫が右に見えるように回り込みますが、上に倒せばいつも画面の上へ進みます。
 - PS5 コントローラーは USB でも Bluetooth でも使えます。つないであれば、そのまま使えます。
+- 弾は、いちばん近い敵へ自動で飛びます（どの角度へも飛ぶ）。猫の足元の輪が「体のある場所」、三角が「弾の飛ぶ向き」です。
+- ステージの合間に出る強化は 6 種類（最大HP・移動・リング速度・リング拡大・雷・衝撃波）で、毎回そのうちの 3 つが出ます。
+  雷と衝撃波は、取ると自動で攻撃してくれます。
 
 ## ビルドする（PowerShell）
 
@@ -46,6 +49,7 @@ python tools\update_project.py
 .\shot.ps1 game -Time 12            # 自動操縦で 12 秒遊ばせた画面
 .\shot.ps1 tutorial -Time 20        # 自動操縦で 20 秒進めたチュートリアル
 .\shot.ps1 game -View normal        # 途中の情報を表示（albedo / normal / roughness / ao / shadow / metallic）
+.\shot.ps1 game_powers -Time 8      # 雷・衝撃波・リング拡大を最初から持たせた画面
 
 .\bin\Release\ShadowFairy3D.exe --benchmark 600 --time 20    # 1フレームの時間を測る（60fps の予算は 16667 us）
 .\bin\Debug\ShadowFairy3D.exe --smoke 1500                   # 見えないウィンドウで タイトル → チュートリアル → 本番 を通す
@@ -54,7 +58,10 @@ python tools\update_project.py
 python tools\check_audio.py captures\audio                    # 書き出した wav を数値で検査する
 ```
 
-撮影できる画面：`title` `tutorial` `game` `game_close` `game_upgrade` `game_over` `arena` `arena_low` `materials` `floorA` `floorB` `wallA` `wallB`
+爆発・雷・衝撃波のような一瞬の演出は、撮影のログに起きた時刻（`[capture] lightning at 7.43 sec` など）が出るので、
+その少し後の時刻を `-Time` に指定すると撮れます。
+
+撮影できる画面：`title` `tutorial` `game` `game_close` `game_powers` `game_upgrade` `game_over` `arena` `arena_low` `materials` `floorA` `floorB` `wallA` `wallB`
 
 ## モデルを作り直す
 

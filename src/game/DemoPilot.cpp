@@ -6,8 +6,30 @@ GameInput DemoPilot::Update(const Game& game) const
 	GameInput input;
 	if (game.GetState() == GameState::UpgradeChoice)
 	{
-		// 強化は毎回違うものを順番に選ぶ
-		input.upgradeChoice = game.GetStage() % Game::UPGRADE_CHOICE_COUNT;
+		// 人と同じ手順で選ぶ：カーソルを合わせてから決定を押す。
+		// 自動で出る攻撃（雷・衝撃波）があればそれを優先して、撮影や計測でその演出も通るようにする
+		int wantedIndex = game.GetStage() % Game::UPGRADE_CHOICE_COUNT;
+		for (int i = 0; i < Game::UPGRADE_CHOICE_COUNT; i++)
+		{
+			const UpgradeKind offer = game.GetUpgradeOffer(i);
+			if (offer == UpgradeKind::Lightning || offer == UpgradeKind::Shockwave)
+			{
+				wantedIndex = i;
+			}
+		}
+
+		// 「押した瞬間」しか効かないので、押す・離すを交互にくり返す
+		const bool isPressing = std::fmod(game.GetStateElapsedSec(), PRESS_CYCLE_SEC) < PRESS_CYCLE_SEC / 2.0f;
+		const int cursor = game.GetUpgradeCursor();
+		if (cursor != wantedIndex)
+		{
+			const int direction = (cursor < wantedIndex) ? GameInput::MENU_RIGHT : GameInput::MENU_LEFT;
+			input.menuDirection = isPressing ? direction : GameInput::MENU_NONE;
+		}
+		else
+		{
+			input.isConfirmDown = isPressing;
+		}
 		return input;
 	}
 

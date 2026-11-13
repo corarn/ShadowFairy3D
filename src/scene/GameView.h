@@ -57,6 +57,27 @@ private:
 		float lifeSec;
 	};
 
+	// 地面に広がる爆発（敵の範囲攻撃・衝撃波）。範囲全体が光ってから、輪が外へ広がって消える
+	struct Blast
+	{
+		Vec2 center;
+		float radius;
+		DirectX::XMFLOAT3 color;
+		float ageSec;
+		float lifeSec;
+	};
+
+	// 雷1本
+	struct Bolt
+	{
+		Vec2 position;
+		float ageSec;
+		float lifeSec;
+
+		// 形を1本ずつ変えるための値
+		float shapePhase;
+	};
+
 	Mesh m_quad;
 	Mesh m_sphere;
 	Mesh m_ringMesh;
@@ -79,6 +100,8 @@ private:
 	Mesh m_catWingTrim[WING_COUNT];
 	ParticleSystem m_particles;
 	std::vector<Flash> m_flashes;
+	std::vector<Blast> m_blasts;
+	std::vector<Bolt> m_bolts;
 	Random m_random;
 
 	// カメラが見ている地面の点と、そこまでの距離。急に動くと酔うので、なめらかに追いかけさせる
@@ -99,7 +122,13 @@ private:
 	void EmitRingTrail(const Game& game);
 	void AddFlash(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float radius, float lifeSec);
 
+	// 範囲の中のあちこちから、上へ昇る火の粉を出す（「この範囲全部が攻撃された」と見て分かるように）
+	void EmitRisingSparks(const Vec2& center, float radius, const DirectX::XMFLOAT3& color, int count);
+
 	void AddPlayer(const PlayerState& player, int index, RenderWorld& world) const;
+	void AddPlayerMarker(const PlayerState& player, int index, RenderWorld& world) const;
+	void AddBlasts(RenderWorld& world) const;
+	void AddBolts(RenderWorld& world, const Camera& camera) const;
 	void AddRing(const Game& game, RenderWorld& world, const Camera& camera) const;
 	void AddEnemies(const Game& game, RenderWorld& world) const;
 	void AddBullets(const Game& game, RenderWorld& world, const Camera& camera) const;
@@ -157,9 +186,33 @@ private:
 
 	// スライムの体の横幅（半径）を、当たり判定の半径の何倍で見せるか。少し大きめにすると、触れたときに納得しやすい
 	static constexpr float SLIME_WIDTH_RATIO = 1.18f;
+
+	// 敵がダメージを受けた瞬間に白く光る強さ
+	static constexpr float HURT_FLASH_STRENGTH = 0.4f;
 	static constexpr float RING_HEIGHT = 0.80f;
 	static constexpr float BULLET_HEIGHT = 0.75f;
 	static constexpr float GROUND_DECAL_HEIGHT = 0.04f;
+
+	// --- 足元の目印 ---
+	// 猫は浮いていて、影は太陽の向きへずれて落ちる。真下の地面に輪を出して「当たり判定のある場所」を示す。
+	// 板の大きさ（m）。輪はこの 0.56 倍の半径（＝当たり判定の円より少し大きい）で描かれ、残りは三角を出す余白
+	static constexpr float MARKER_SIZE = 2.2f;
+
+	// 予告円と重なったときにちらつかないよう、予告円よりほんの少し上に置く
+	static constexpr float MARKER_HEIGHT = 0.06f;
+	static constexpr float MARKER_BRIGHTNESS = 0.55f;
+
+	// --- 爆発・雷 ---
+	static constexpr float BLAST_LIFE_SEC = 0.55f;
+	static constexpr float BLAST_HEIGHT = 0.07f;
+
+	// 爆発の明るさ（元の色に掛ける）。強すぎると範囲の中が真っ白になって、猫や敵が見えなくなる。
+	// 敵の攻撃は「危ない」と伝えたいので強め、自分の衝撃波は邪魔にならないよう弱めにする
+	static constexpr float AOE_BLAST_BRIGHTNESS = 0.6f;
+	static constexpr float SHOCKWAVE_BLAST_BRIGHTNESS = 0.16f;
+	static constexpr float BOLT_LIFE_SEC = 0.28f;
+	static constexpr float BOLT_HEIGHT = 11.0f;
+	static constexpr float BOLT_WIDTH = 2.6f;
 
 	// 点光源は全部で 16 個までなので、弾に使う数を絞る
 	static constexpr size_t MAX_BULLET_LIGHT_COUNT = 4;

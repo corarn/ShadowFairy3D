@@ -63,6 +63,11 @@ void HudRenderer::AddRect(float x, float y, float width, float height, const XMF
 	m_quads.push_back({ XMFLOAT4(x, y, width, height), color, cornerRadius, QuadKind::RoundedRect, nullptr });
 }
 
+void HudRenderer::PrepareText(const std::wstring& text, int fontHeightPx)
+{
+	m_textRenderer.GetText(text, fontHeightPx);
+}
+
 void HudRenderer::AddText(const std::wstring& text, float x, float y, int fontHeightPx, const XMFLOAT4& color, TextAlign align)
 {
 	const TextImage* image = m_textRenderer.GetText(text, fontHeightPx);

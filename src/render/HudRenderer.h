@@ -28,6 +28,9 @@ public:
 	// color は rgb が色、a が濃さ（0 = 見えない、1 = くっきり）
 	void AddRect(float x, float y, float width, float height, const DirectX::XMFLOAT4& color, float cornerRadius = 0.0f);
 
+	// 文字の画像を、描かずに作るだけ作っておく（後で初めて出すフレームが遅くならないように）
+	void PrepareText(const std::wstring& text, int fontHeightPx);
+
 	// x は、Left なら左端、Center なら真ん中、Right なら右端の位置。y は上端
 	void AddText(const std::wstring& text, float x, float y, int fontHeightPx, const DirectX::XMFLOAT4& color, TextAlign align = TextAlign::Left);
 

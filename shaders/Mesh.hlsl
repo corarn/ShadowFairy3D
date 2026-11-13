@@ -17,6 +17,9 @@
 #define GLOW_WING 13
 #define GLOW_BEAM 14
 #define GLOW_SHELL 15
+#define GLOW_MARKER 16
+#define GLOW_BLAST 17
+#define GLOW_BOLT 18
 
 // SceneRenderer.h の ObjectConstants と同じ並びにすること
 cbuffer ObjectConstants : register(b1)
@@ -301,6 +304,58 @@ float4 PSGlow(VSOutput input) : SV_Target
 		const float3 viewDirection = normalize(g_cameraPos.xyz - input.worldPosition);
 		const float facing = abs(dot(normalize(input.normal), viewDirection));
 		intensity = pow(1.0f - facing, 2.0f);
+	}
+	else if (kind == GLOW_MARKER)
+	{
+		// 猫の足元の目印。輪と、弾が飛ぶ向きを指す三角（板の奥側 = uv.y が 0 の側に出る。向きは板を回して合わせる）
+		const float ringRadius = 0.56f;
+		const float ring = 1.0f - smoothstep(0.035f, 0.06f, abs(radius - ringRadius));
+		const float inner = (1.0f - smoothstep(ringRadius - 0.10f, ringRadius, radius)) * 0.16f;
+
+		// 三角：先（板のふち）に近いほど細くなる
+		const float along = -centered.y;
+		const float halfWidth = (1.0f - along) * 0.60f;
+		const float arrow = smoothstep(0.66f, 0.70f, along) * (1.0f - smoothstep(halfWidth - 0.03f, halfWidth, abs(centered.x)));
+
+		const float pulse = 0.88f + 0.12f * sin(time * 4.0f + phase);
+		intensity = (ring * 1.3f + inner + arrow * 1.5f) * pulse;
+	}
+	else if (kind == GLOW_BLAST)
+	{
+		// 地面の爆発。param は進み具合（0 = 爆発した瞬間、1 = 消える瞬間）。
+		// 最初に範囲全体が強く光り、そこから衝撃の輪が外へ広がりながら消えていく
+		const float inside = 1.0f - smoothstep(0.94f, 1.0f, radius);
+		const float fade = 1.0f - param;
+
+		// 範囲全体の光。中心から放射状の筋を入れて、ただの円に見えないようにする
+		// （角度の数字をそのまま使うと 1 周した所に継ぎ目が出るので、中心からの向きそのものを模様の座標にする）
+		const float2 direction = centered / max(radius, 0.001f);
+		const float streaks = 0.55f + 0.45f * Fbm(direction * 2.2f + 40.0f + phase, 1024.0f, 3);
+		const float flash = inside * fade * fade * fade * streaks * 0.8f;
+
+		// 外へ広がる輪。最初は速く、だんだん遅くなる
+		const float front = lerp(0.10f, 0.96f, sqrt(saturate(param)));
+		const float distanceToFront = (radius - front) / 0.085f;
+		const float wave = exp(-distanceToFront * distanceToFront) * fade * 1.8f;
+
+		intensity = (flash + wave) * inside;
+	}
+	else if (kind == GLOW_BOLT)
+	{
+		// 雷。板は縦長で、uv.x が高さ（0 = 地面、1 = 空）。param は残りの強さ（1 = 落ちた瞬間、0 = 消える瞬間）。
+		// 高さごとに横へずらした線を描くと、ぎざぎざの稲妻になる。ずらし方を一定時間ごとに変えて、ちらつかせる
+		const float flicker = floor(time * 28.0f);
+		const float wide = Fbm(float2(input.uv.x * 5.0f + phase * 17.0f, flicker * 0.61f + phase) + 200.0f, 1024.0f, 2) - 0.5f;
+		const float fine = Fbm(float2(input.uv.x * 22.0f + phase * 9.0f, flicker * 0.37f) + 300.0f, 1024.0f, 2) - 0.5f;
+
+		// 地面に近いほどずれを小さくして、狙った敵の真上に落ちるようにする
+		const float offset = (wide * 1.3f + fine * 0.35f) * smoothstep(0.0f, 0.30f, input.uv.x);
+		const float distanceToBolt = abs(centered.y - offset);
+		const float core = pow(saturate(1.0f - distanceToBolt / 0.10f), 2.0f);
+		const float halo = pow(saturate(1.0f - distanceToBolt / 0.55f), 3.0f) * 0.35f;
+
+		// 空の側の端は、すっと消す（板のふちで急に切れて見えないように）
+		intensity = (core * 2.2f + halo) * param * (1.0f - smoothstep(0.85f, 1.0f, input.uv.x));
 	}
 
 	return float4(g_emissive.rgb * intensity * input.color.rgb, 1.0f);

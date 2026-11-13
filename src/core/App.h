@@ -31,6 +31,7 @@
 //   game_upgrade     … 自動操縦でステージ1を終わらせた直後（強化の選択画面）
 //   game_over        … 何も操作せずに HP が尽きた後（ゲームオーバー画面）
 //   game_close       … game と同じだが、カメラをぐっと近づける（猫の見た目の確認用）
+//   game_powers      … game と同じだが、雷・衝撃波・リング拡大の強化を最初から持たせる（その演出の確認用）
 //   title            … タイトル画面（--time 秒だけ進めた所）
 //   tutorial         … 自動操縦で --time 秒だけ進めたチュートリアル
 //   arena / arena_low … 舞台だけ（ゲームと同じ見下ろし / 地面に近い高さ）
@@ -114,6 +115,10 @@ private:
 
 	// 指定の状態になるまでゲームを進め、その後 holdStepCount 回だけ操作なしで進める（画面の演出が落ち着くのを待つ）
 	void SimulateUntil(GameState state, bool usesPilot, uint64_t holdStepCount);
+
+	// 一瞬で消える演出（爆発・雷・衝撃波）が起きた時刻をログに出す。
+	// 撮影モードで「その瞬間」を撮りたいときに、--time に何秒を指定すればよいかが分かる
+	void LogShortLivedEvents(float timeSec) const;
 
 	// ゲームを動かさない確認用の画面を作る
 	void BuildStaticFrame(const std::string& sceneName, float timeSec);

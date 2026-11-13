@@ -58,6 +58,9 @@ LENGTH_RANGE_MS = {
     "upgrade_chosen": (500, 3000),
     "game_over": (1500, 4000),
     "game_cleared": (1200, 4000),
+    "lightning": (300, 1500),
+    "shockwave": (200, 1200),
+    "cursor_moved": (30, 300),
     MUSIC_NAME: (16000, 32000),
 }
 

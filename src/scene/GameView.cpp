@@ -42,6 +42,7 @@ namespace
 	const XMFLOAT3 PLAYER_BULLET_COLOR(1.6f, 5.5f, 9.0f);
 	const XMFLOAT3 ENEMY_BULLET_COLOR(10.0f, 1.4f, 0.8f);
 	const XMFLOAT3 AOE_COLOR(7.0f, 0.7f, 0.35f);
+	const XMFLOAT3 LIGHTNING_COLOR(5.0f, 7.5f, 12.0f);
 
 	XMFLOAT3 ToWorld(const Vec2& position, float height)
 	{
@@ -94,6 +95,20 @@ void GameView::Update(const Game& game, float deltaSec)
 	}
 	m_flashes.erase(std::remove_if(m_flashes.begin(), m_flashes.end(),
 		[](const Flash& flash) { return flash.ageSec >= flash.lifeSec; }), m_flashes.end());
+
+	for (Blast& blast : m_blasts)
+	{
+		blast.ageSec += deltaSec;
+	}
+	m_blasts.erase(std::remove_if(m_blasts.begin(), m_blasts.end(),
+		[](const Blast& blast) { return blast.ageSec >= blast.lifeSec; }), m_blasts.end());
+
+	for (Bolt& bolt : m_bolts)
+	{
+		bolt.ageSec += deltaSec;
+	}
+	m_bolts.erase(std::remove_if(m_bolts.begin(), m_bolts.end(),
+		[](const Bolt& bolt) { return bolt.ageSec >= bolt.lifeSec; }), m_bolts.end());
 }
 
 void GameView::UpdateCamera(const Game& game, float deltaSec)
@@ -213,12 +228,37 @@ void GameView::HandleEvents(const Game& game)
 			m_shakeRemainingSec = SHAKE_DURATION_SEC;
 			break;
 		case GameEventKind::AoeExploded:
+			// 予告円が埋まった瞬間。「円の中ぜんぶが攻撃された」と分かるよう、範囲いっぱいに光と火の粉を出す
+			m_blasts.push_back({ event.position, event.radius, Scale(AOE_COLOR, AOE_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC });
 			m_particles.EmitBurst(ToWorld(event.position, 0.2f), Scale(AOE_COLOR, 1.2f), 24, 5.5f, 0.55f, 0.18f, m_random);
-			AddFlash(event.position, 0.6f, Scale(AOE_COLOR, 2.2f), 6.0f, 0.25f);
+			EmitRisingSparks(event.position, event.radius, Scale(AOE_COLOR, 1.3f), 22);
+			AddFlash(event.position, 0.9f, Scale(AOE_COLOR, 2.6f), event.radius * 3.0f, 0.3f);
+			break;
+		case GameEventKind::LightningStruck:
+			m_bolts.push_back({ event.position, 0.0f, BOLT_LIFE_SEC, m_random.NextRange(0.0f, 10.0f) });
+			m_particles.EmitBurst(ToWorld(event.position, 0.6f), Scale(LIGHTNING_COLOR, 0.9f), 22, 7.5f, 0.45f, 0.14f, m_random);
+			AddFlash(event.position, 1.2f, Scale(LIGHTNING_COLOR, 2.0f), 8.0f, 0.22f);
+			break;
+		case GameEventKind::ShockwaveBurst:
+			m_blasts.push_back({ event.position, event.radius, Scale(RING_COLOR, SHOCKWAVE_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC });
+			AddFlash(event.position, 0.8f, RING_COLOR, event.radius * 2.5f, 0.2f);
 			break;
 		default:
 			break;
 		}
+	}
+}
+
+void GameView::EmitRisingSparks(const Vec2& center, float radius, const XMFLOAT3& color, int count)
+{
+	for (int i = 0; i < count; i++)
+	{
+		// 円の中に、かたよりなく散らす（半径に平方根を掛けないと、真ん中に集まってしまう）
+		const float angle = m_random.NextRange(0.0f, XM_2PI);
+		const float distance = radius * std::sqrt(m_random.NextFloat());
+		const XMFLOAT3 position(center.x + std::cos(angle) * distance, 0.1f, center.y + std::sin(angle) * distance);
+		const XMFLOAT3 velocity(m_random.NextRange(-0.5f, 0.5f), m_random.NextRange(2.5f, 5.5f), m_random.NextRange(-0.5f, 0.5f));
+		m_particles.EmitOne(position, velocity, color, m_random.NextRange(0.4f, 0.8f), 0.16f, 0.4f);
 	}
 }
 
@@ -290,11 +330,19 @@ void GameView::AddToWorld(const Game& game, RenderWorld& world, const Camera& ca
 	for (int i = 0; i < Game::PLAYER_COUNT; i++)
 	{
 		AddPlayer(game.GetPlayer(i), i, world);
+
+		// タイトル画面は眺めるだけなので、足元の目印は出さない
+		if (m_cameraMode != CameraMode::Title)
+		{
+			AddPlayerMarker(game.GetPlayer(i), i, world);
+		}
 	}
 	AddRing(game, world, camera);
 	AddEnemies(game, world);
 	AddBullets(game, world, camera);
 	AddAoeWarnings(game, world);
+	AddBlasts(world);
+	AddBolts(world, camera);
 	AddFlashes(world);
 	m_particles.AddToWorld(world, &m_quad, camera);
 }
@@ -380,6 +428,49 @@ void GameView::AddPlayer(const PlayerState& player, int index, RenderWorld& worl
 	world.AddPointLight(XMFLOAT3(player.position.x, CAT_HOVER_HEIGHT + 0.25f, player.position.y - 0.1f), 3.4f, Scale(palette.light, 0.9f));
 }
 
+// 猫の真下の地面に出す目印。輪が「体のある場所」、三角が「弾の飛ぶ向き」を示す。
+// 猫は浮いていて影は斜めに落ちるので、これが無いと、予告円の中にいるのか外にいるのかが分かりにくい
+void GameView::AddPlayerMarker(const PlayerState& player, int index, RenderWorld& world) const
+{
+	// 板は奥（+Z）の側に三角が出る。狙っている向きへ Y 軸まわりに回す
+	const XMMATRIX matrix = XMMatrixScaling(MARKER_SIZE, 1.0f, MARKER_SIZE)
+		* XMMatrixRotationY(YawFromDirection(player.aim))
+		* XMMatrixTranslation(player.position.x, MARKER_HEIGHT, player.position.y);
+	world.AddGlow(&m_quad, matrix, Scale(CAT_PALETTES[index].light, MARKER_BRIGHTNESS), MaterialKind::GlowMarker, 0.0f, static_cast<float>(index) * 2.1f);
+}
+
+void GameView::AddBlasts(RenderWorld& world) const
+{
+	for (const Blast& blast : m_blasts)
+	{
+		const float diameter = blast.radius * 2.0f;
+		world.AddGlow(&m_quad, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(blast.center.x, BLAST_HEIGHT, blast.center.y),
+			blast.color, MaterialKind::GlowBlast, blast.ageSec / blast.lifeSec, blast.center.x + blast.center.y);
+	}
+}
+
+void GameView::AddBolts(RenderWorld& world, const Camera& camera) const
+{
+	const XMFLOAT3 cameraPosition = camera.GetPosition();
+	for (const Bolt& bolt : m_bolts)
+	{
+		// 縦に立てた板を、カメラのほうへ向ける（上下は傾けない。傾けると、足元が敵からずれて見える）
+		const XMFLOAT3 middle = ToWorld(bolt.position, BOLT_HEIGHT / 2.0f);
+		const XMVECTOR up = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
+		const XMVECTOR toCamera = XMVector3Normalize(XMVectorSet(cameraPosition.x - middle.x, 0.0f, cameraPosition.z - middle.z, 0.0f));
+		const XMVECTOR across = XMVector3Cross(up, toCamera);
+
+		XMMATRIX matrix;
+		matrix.r[0] = up * BOLT_HEIGHT;
+		matrix.r[1] = toCamera;
+		matrix.r[2] = across * BOLT_WIDTH;
+		matrix.r[3] = XMVectorSet(middle.x, middle.y, middle.z, 1.0f);
+
+		const float remaining = 1.0f - bolt.ageSec / bolt.lifeSec;
+		world.AddGlow(&m_quad, matrix, LIGHTNING_COLOR, MaterialKind::GlowBolt, remaining, bolt.shapePhase);
+	}
+}
+
 void GameView::AddRing(const Game& game, RenderWorld& world, const Camera& camera) const
 {
 	const Vec2 position1 = game.GetPlayer(0).position;
@@ -396,11 +487,16 @@ void GameView::AddRing(const Game& game, RenderWorld& world, const Camera& camer
 	ringMaterial.metallic = 1.0f;
 	ringMaterial.roughness = 0.22f;
 	ringMaterial.emissive = RING_COLOR;
-	world.AddMesh(&m_ringMesh, XMMatrixRotationX(XM_PIDIV2) * XMMatrixRotationY(yaw) * XMMatrixTranslation(ringWorld.x, ringWorld.y, ringWorld.z), ringMaterial);
+
+	// 強化で当たり判定が大きくなったら、見た目も同じ割合で大きくする（モデルは元の大きさで作ってある）
+	const float sizeRatio = game.GetRingRadius() / Game::RING_RADIUS;
+	world.AddMesh(&m_ringMesh, XMMatrixScaling(sizeRatio, sizeRatio, sizeRatio) * XMMatrixRotationX(XM_PIDIV2) * XMMatrixRotationY(yaw)
+		* XMMatrixTranslation(ringWorld.x, ringWorld.y, ringWorld.z), ringMaterial);
 
 	// 輪のまわりのぼんやりした光と、地面を照らす光
 	const float pulse = 0.9f + 0.1f * std::sin(m_timeSec * 11.0f);
-	world.AddGlow(&m_quad, MakeBillboard(ringWorld, 2.6f, 2.6f, camera), Scale(RING_COLOR, 0.30f * pulse), MaterialKind::GlowSoft);
+	const float glowSize = 2.6f * sizeRatio;
+	world.AddGlow(&m_quad, MakeBillboard(ringWorld, glowSize, glowSize, camera), Scale(RING_COLOR, 0.30f * pulse), MaterialKind::GlowSoft);
 	world.AddPointLight(ringWorld, 5.5f, Scale(RING_COLOR, 1.5f * pulse));
 
 	// 2体を結ぶ光の糸。リングがこの上を往復することを、目で追えるようにする
@@ -446,7 +542,10 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		slime.animationPhase = enemy.GetAnimationPhase();
 
 		// ダメージを受けた直後だけ白く光る
-		slime.effectParam = (1.0f - enemy.GetHurtProgress()) * 0.9f;
+		// （残りを3乗して、最初の一瞬だけ強く・すぐ弱くなるようにする。弾は自動で当たり続けるので、
+		//   ゆっくり消すと敵がずっと白いままになって、種類を見分ける色が分からなくなる）
+		const float hurtRemaining = 1.0f - enemy.GetHurtProgress();
+		slime.effectParam = hurtRemaining * hurtRemaining * hurtRemaining * HURT_FLASH_STRENGTH;
 
 		// 球の下 3 割くらいを地面に沈めて、どっしりした半球にする
 		const Vec2 position = enemy.GetPosition();

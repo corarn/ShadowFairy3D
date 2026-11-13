@@ -20,6 +20,9 @@ std::vector<float> SoundSynth::Generate(SoundId id)
 	case SoundId::UpgradeChosen:	return MakeUpgradeChosen();
 	case SoundId::GameOver:			return MakeGameOver();
 	case SoundId::GameCleared:		return MakeGameCleared();
+	case SoundId::Lightning:		return MakeLightning();
+	case SoundId::Shockwave:		return MakeShockwave();
+	case SoundId::CursorMoved:		return MakeCursorMoved();
 	default:						return std::vector<float>();
 	}
 }
@@ -55,6 +58,9 @@ const char* SoundSynth::GetName(SoundId id)
 	case SoundId::UpgradeChosen:	return "upgrade_chosen";
 	case SoundId::GameOver:			return "game_over";
 	case SoundId::GameCleared:		return "game_cleared";
+	case SoundId::Lightning:		return "lightning";
+	case SoundId::Shockwave:		return "shockwave";
+	case SoundId::CursorMoved:		return "cursor_moved";
 	default:						return "unknown";
 	}
 }
@@ -323,6 +329,93 @@ std::vector<float> SoundSynth::MakeAoeExploded()
 
 	SoftClip(buffer, 2.0f);
 	FinishEffect(buffer, AOE_EXPLODED_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeLightning()
+{
+	std::vector<float> buffer;
+	Random random(NOISE_SEED);
+
+	// 落ちた瞬間の「バリッ」。高い成分だけの鋭いノイズ
+	Noise crack;
+	crack.amplitude = 0.9f;
+	crack.decaySec = 0.022f;
+	crack.lowpassHz = 11000.0f;
+	crack.highpassHz = 2200.0f;
+	AddNoise(buffer, crack, random);
+
+	// 少し遅れてもう一度、小さく。稲妻が枝分かれして2回光ったように聞こえる
+	Noise secondCrack = crack;
+	secondCrack.startSec = 0.045f;
+	secondCrack.amplitude = 0.45f;
+	secondCrack.decaySec = 0.03f;
+	AddNoise(buffer, secondCrack, random);
+
+	// 後に残る、こもっていく「ゴロ…」
+	Noise rumble;
+	rumble.amplitude = 0.6f;
+	rumble.decaySec = 0.16f;
+	rumble.lowpassHz = 1800.0f;
+	rumble.endLowpassHz = 140.0f;
+	AddNoise(buffer, rumble, random);
+
+	// 電気らしい「ジッ」という響き。高さが一気に下がる、にごった音
+	Tone zap = MakeTone(0.0f, 1900.0f, 0.35f, 0.035f);
+	zap.endFrequency = 240.0f;
+	zap.glideSec = 0.07f;
+	zap.attackSec = 0.001f;
+	zap.fmRatio = 3.37f;
+	zap.fmDepth = 2.5f;
+	AddTone(buffer, zap);
+
+	SoftClip(buffer, 1.6f);
+	FinishEffect(buffer, LIGHTNING_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeShockwave()
+{
+	std::vector<float> buffer;
+	Random random(NOISE_SEED);
+
+	// 低い「ドン」。敵の爆発（もっと高くて荒い音）と聞き分けられるよう、ノイズは控えめにして低音を主役にする
+	Tone thump = MakeTone(0.0f, 190.0f, 1.0f, 0.10f);
+	thump.endFrequency = 62.0f;
+	thump.glideSec = 0.11f;
+	thump.attackSec = 0.001f;
+	AddTone(buffer, thump);
+
+	// 外へ広がっていく風。こもった所から始めて、少しだけ明るくしてから消す
+	Noise whoosh;
+	whoosh.amplitude = 0.35f;
+	whoosh.attackSec = 0.02f;
+	whoosh.decaySec = 0.09f;
+	whoosh.lowpassHz = 700.0f;
+	whoosh.endLowpassHz = 2600.0f;
+	AddNoise(buffer, whoosh, random);
+
+	// リングの強化だと分かるよう、リングと同じ高さの金属の響きをうっすら重ねる
+	Tone ring = MakeTone(0.0f, NoteFrequency(NOTE_A5), 0.16f, 0.12f);
+	ring.attackSec = 0.001f;
+	AddTone(buffer, ring);
+
+	FinishEffect(buffer, SHOCKWAVE_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeCursorMoved()
+{
+	std::vector<float> buffer;
+
+	// 木をたたいたような、ごく短い「コッ」。何度も鳴らすので、小さく、余韻を残さない
+	Tone tick = MakeTone(0.0f, NoteFrequency(NOTE_D6), 1.0f, 0.016f);
+	tick.endFrequency = NoteFrequency(NOTE_A5);
+	tick.glideSec = 0.02f;
+	tick.attackSec = 0.001f;
+	AddTone(buffer, tick);
+
+	FinishEffect(buffer, CURSOR_MOVED_PEAK);
 	return buffer;
 }
 

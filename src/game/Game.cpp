@@ -33,7 +33,8 @@ void Game::Reset()
 	m_bullets.clear();
 	m_aoeWarnings.clear();
 	m_events.clear();
-	m_random = Random();
+
+	// 乱数はここで巻き戻さない。巻き戻すと、遊び直すたびに敵の出方も強化の選択肢もまったく同じになってしまう
 
 	m_partyMaxHp = START_MAX_HP;
 	m_partyHp = m_partyMaxHp;
@@ -41,6 +42,16 @@ void Game::Reset()
 	m_score = 0;
 	m_moveSpeedMultiplier = 1.0f;
 	m_ringSpeedMultiplier = 1.0f;
+	for (int& level : m_upgradeLevels)
+	{
+		level = 0;
+	}
+	m_upgradeCursor = 0;
+	m_lightningRemainingSec = 0.0f;
+	for (float& cooldownSec : m_shockwaveCooldownSec)
+	{
+		cooldownSec = 0.0f;
+	}
 	m_ringDistanceFromPlayer1 = 0.0f;
 	m_isRingHeadingToPlayer2 = true;
 	m_spawnRemainingSec = 0.0f;
@@ -76,6 +87,16 @@ void Game::SpawnEnemyAt(EnemyKind kind, const Vec2& position, bool isPassive)
 	m_enemies.back().SetPassive(isPassive);
 }
 
+void Game::SetRandomSeed(uint32_t seed)
+{
+	m_random = Random(seed);
+}
+
+void Game::GrantUpgrade(UpgradeKind kind)
+{
+	ApplyUpgrade(kind);
+}
+
 void Game::Update(const GameInput& input, uint64_t deltaUs)
 {
 	m_events.clear();
@@ -90,13 +111,7 @@ void Game::Update(const GameInput& input, uint64_t deltaUs)
 
 	case GameState::UpgradeChoice:
 		// 選んでいる間はゲームを止めておく
-		if (input.upgradeChoice >= 0 && input.upgradeChoice < UPGRADE_CHOICE_COUNT)
-		{
-			ApplyUpgrade(static_cast<UpgradeKind>(input.upgradeChoice));
-			BuildSpawnQueue();
-			ChangeState(GameState::Playing);
-			AddEvent(GameEventKind::UpgradeChosen, Vec2());
-		}
+		UpdateUpgradeChoice(input);
 		break;
 
 	case GameState::Cleared:
@@ -114,6 +129,41 @@ void Game::Update(const GameInput& input, uint64_t deltaUs)
 		break;
 	}
 	}
+
+	// 「押した瞬間」を見分けるために、今回の操作を覚えておく。どの状態でも毎回覚える
+	// （遊んでいる最中から押しっぱなしだったボタンを、選択画面で「今押した」と数えないため）
+	m_previousMenuDirection = input.menuDirection;
+	m_wasConfirmDown = input.isConfirmDown;
+}
+
+void Game::UpdateUpgradeChoice(const GameInput& input)
+{
+	if (m_stateElapsedSec < UPGRADE_ACCEPT_DELAY_SEC)
+	{
+		return;
+	}
+
+	// 左右は、倒した瞬間（押した瞬間）に1つだけ動かす。端では止まる
+	const bool isMovePressed = (input.menuDirection != GameInput::MENU_NONE) && (input.menuDirection != m_previousMenuDirection);
+	if (isMovePressed)
+	{
+		const int nextCursor = std::clamp(m_upgradeCursor + input.menuDirection, 0, UPGRADE_CHOICE_COUNT - 1);
+		if (nextCursor != m_upgradeCursor)
+		{
+			m_upgradeCursor = nextCursor;
+			AddEvent(GameEventKind::UpgradeCursorMoved, Vec2());
+		}
+	}
+
+	// 決定は、カーソルが合っているものに対してだけ効く（選ぶ → 確かめる → 決める、の順になる）
+	const bool isConfirmPressed = input.isConfirmDown && !m_wasConfirmDown;
+	if (isConfirmPressed)
+	{
+		ApplyUpgrade(m_upgradeOffers[m_upgradeCursor]);
+		BuildSpawnQueue();
+		ChangeState(GameState::Playing);
+		AddEvent(GameEventKind::UpgradeChosen, Vec2());
+	}
 }
 
 void Game::UpdatePlaying(const GameInput& input, float deltaSec)
@@ -125,7 +175,9 @@ void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 	UpdateEnemies(deltaSec);
 	UpdateRingHits();
 	UpdateEnemyAttacks();
+	UpdateAim();
 	UpdateShooting(input, deltaSec);
+	UpdateLightning(deltaSec);
 	UpdateBullets(deltaSec);
 	UpdateAoeWarnings(deltaSec);
 
@@ -194,13 +246,21 @@ void Game::UpdateRing(float deltaSec)
 	const float step = RING_SPEED * m_ringSpeedMultiplier * deltaSec;
 	m_ringDistanceFromPlayer1 += m_isRingHeadingToPlayer2 ? step : -step;
 
+	for (float& cooldownSec : m_shockwaveCooldownSec)
+	{
+		cooldownSec = std::max(cooldownSec - deltaSec, 0.0f);
+	}
+
+	// 端（猫の所）に届いたら折り返す。衝撃波の強化を持っていれば、届いた猫のまわりに出す
 	if (m_isRingHeadingToPlayer2 && m_ringDistanceFromPlayer1 >= lineLength)
 	{
 		m_isRingHeadingToPlayer2 = false;
+		EmitShockwave(1);
 	}
 	else if (!m_isRingHeadingToPlayer2 && m_ringDistanceFromPlayer1 <= 0.0f)
 	{
 		m_isRingHeadingToPlayer2 = true;
+		EmitShockwave(0);
 	}
 
 	// 端での行き過ぎに加えて、2体が急に近づいて線が縮んだときも、線からはみ出さないように収める
@@ -246,7 +306,7 @@ void Game::UpdateRingHits()
 	const Vec2 ringPosition = GetRingPosition();
 	for (Enemy& enemy : m_enemies)
 	{
-		const bool isTouching = AreCirclesTouching(ringPosition, RING_RADIUS, enemy.GetPosition(), enemy.GetSpec().radius);
+		const bool isTouching = AreCirclesTouching(ringPosition, GetRingRadius(), enemy.GetPosition(), enemy.GetSpec().radius);
 		if (enemy.NotifyRingTouch(isTouching, RING_DAMAGE))
 		{
 			OnEnemyDamaged(enemy, GameEventKind::RingHit);
@@ -296,10 +356,115 @@ void Game::UpdateShooting(const GameInput& input, float deltaSec)
 			continue;
 		}
 
-		// 自分の体と重ならないよう、向いている方へ少し離した所から撃つ
-		m_bullets.push_back({ player.position + player.facing * BULLET_SPAWN_OFFSET, player.facing, false });
+		// 自分の体と重ならないよう、狙っている方へ少し離した所から撃つ
+		m_bullets.push_back({ player.position + player.aim * BULLET_SPAWN_OFFSET, player.aim, false });
 		player.fireCooldownSec = BULLET_FIRE_COOLDOWN_SEC;
 		AddEvent(GameEventKind::PlayerShot, player.position);
+	}
+}
+
+// 弾の向きを決める。いちばん近い敵をまっすぐ狙うので、8方向に限らずどの角度へも飛ぶ。
+// 1体につきスティックは1本（移動用）しかなく、狙う向きを別に入力する手が残っていないため、狙いは自動にしてある
+void Game::UpdateAim()
+{
+	for (PlayerState& player : m_players)
+	{
+		player.aim = player.facing;
+
+		const Enemy* target = FindNearestEnemy(player.position, AIM_RANGE);
+		if (target == nullptr)
+		{
+			continue;
+		}
+
+		// 重なっていると向きが決まらないので、そのときは体の向きのままにする
+		const Vec2 direction = (target->GetPosition() - player.position).Normalized();
+		if (direction.LengthSquared() > 0.0f)
+		{
+			player.aim = direction;
+		}
+	}
+}
+
+void Game::UpdateLightning(float deltaSec)
+{
+	const int level = m_upgradeLevels[static_cast<int>(UpgradeKind::Lightning)];
+	if (level <= 0)
+	{
+		return;
+	}
+
+	m_lightningRemainingSec -= deltaSec;
+	if (m_lightningRemainingSec > 0.0f)
+	{
+		return;
+	}
+
+	// どちらかの猫の近くにいる敵を、近い順に並べる
+	struct Candidate
+	{
+		float distanceSq;
+		Enemy* enemy;
+	};
+	std::vector<Candidate> candidates;
+	for (Enemy& enemy : m_enemies)
+	{
+		if (enemy.IsDying())
+		{
+			continue;
+		}
+		const float distanceSq = (FindNearestPlayerPosition(enemy.GetPosition()) - enemy.GetPosition()).LengthSquared();
+		if (distanceSq <= LIGHTNING_RANGE * LIGHTNING_RANGE)
+		{
+			candidates.push_back({ distanceSq, &enemy });
+		}
+	}
+
+	// 近くに敵がいなければ、時間を巻き戻さずに待つ（敵が近づいた瞬間に落ちる）
+	if (candidates.empty())
+	{
+		return;
+	}
+	std::sort(candidates.begin(), candidates.end(),
+		[](const Candidate& a, const Candidate& b) { return a.distanceSq < b.distanceSq; });
+
+	// 段階の数だけ、別々の敵に落とす
+	const size_t strikeCount = std::min(candidates.size(), static_cast<size_t>(level));
+	for (size_t i = 0; i < strikeCount; i++)
+	{
+		candidates[i].enemy->TakeDamage(LIGHTNING_DAMAGE);
+		OnEnemyDamaged(*candidates[i].enemy, GameEventKind::LightningStruck);
+	}
+	m_lightningRemainingSec = LIGHTNING_INTERVAL_SEC;
+}
+
+void Game::EmitShockwave(int playerIndex)
+{
+	const int level = m_upgradeLevels[static_cast<int>(UpgradeKind::Shockwave)];
+	if (level <= 0 || m_shockwaveCooldownSec[playerIndex] > 0.0f)
+	{
+		return;
+	}
+
+	const Vec2 center = m_players[playerIndex].position;
+	const float radius = SHOCKWAVE_BASE_RADIUS + SHOCKWAVE_RADIUS_STEP * static_cast<float>(level - 1);
+
+	bool hasHit = false;
+	for (Enemy& enemy : m_enemies)
+	{
+		if (!enemy.IsDying() && AreCirclesTouching(center, radius, enemy.GetPosition(), enemy.GetSpec().radius))
+		{
+			enemy.TakeDamage(SHOCKWAVE_DAMAGE);
+			OnEnemyDamaged(enemy, GameEventKind::BulletHit);
+			hasHit = true;
+		}
+	}
+
+	// 当たる敵がいないときは出さない（何もない所で光り続けると、画面がうるさくなるため）
+	if (hasHit)
+	{
+		m_shockwaveCooldownSec[playerIndex] = SHOCKWAVE_COOLDOWN_SEC;
+		AddEvent(GameEventKind::ShockwaveBurst, center, radius);
 	}
 }
 
@@ -365,7 +530,7 @@ void Game::UpdateAoeWarnings(float deltaSec)
 		}
 
 		// 2体とも入っていても1回ぶんしか減らさない。避けるのが楽しさなので、厳しくしすぎないため
-		AddEvent(GameEventKind::AoeExploded, warning.center);
+		AddEvent(GameEventKind::AoeExploded, warning.center, warning.radius);
 		for (const PlayerState& player : m_players)
 		{
 			if (AreCirclesTouching(warning.center, warning.radius, player.position, PLAYER_RADIUS))
@@ -399,6 +564,7 @@ void Game::CheckStageClear()
 	m_stage++;
 	m_aoeWarnings.clear();
 	m_bullets.clear();
+	RollUpgradeOffers();
 	ChangeState(GameState::UpgradeChoice);
 	AddEvent(GameEventKind::StageCleared, center);
 }
@@ -455,8 +621,30 @@ void Game::SpawnEnemy(EnemyKind kind)
 	m_enemies.emplace_back(kind, ClampInsideArena(center + offset, ENEMY_SPAWN_WALL_MARGIN));
 }
 
+void Game::RollUpgradeOffers()
+{
+	// 全部の種類を並べて、前から順に「残りの中からでたらめに1つ」と入れ替えていく。
+	// 先頭の3つを使えば、同じものが2つ出ることのない3つが選べる
+	UpgradeKind pool[UPGRADE_KIND_COUNT];
+	for (int i = 0; i < UPGRADE_KIND_COUNT; i++)
+	{
+		pool[i] = static_cast<UpgradeKind>(i);
+	}
+	for (int i = 0; i < UPGRADE_CHOICE_COUNT; i++)
+	{
+		const int pick = i + static_cast<int>(m_random.NextIndex(static_cast<uint32_t>(UPGRADE_KIND_COUNT - i)));
+		std::swap(pool[i], pool[pick]);
+		m_upgradeOffers[i] = pool[i];
+	}
+
+	// カーソルは真ん中から。左右どちらへも1回で届く
+	m_upgradeCursor = UPGRADE_CHOICE_COUNT / 2;
+}
+
 void Game::ApplyUpgrade(UpgradeKind kind)
 {
+	m_upgradeLevels[static_cast<int>(kind)]++;
+
 	switch (kind)
 	{
 	case UpgradeKind::MaxHp:
@@ -469,6 +657,9 @@ void Game::ApplyUpgrade(UpgradeKind kind)
 		break;
 	case UpgradeKind::RingSpeed:
 		m_ringSpeedMultiplier += UPGRADE_RING_SPEED_STEP;
+		break;
+	default:
+		// リングの大きさ・雷・衝撃波は、段階の数（m_upgradeLevels）を使う側が見るので、ここでは何もしない
 		break;
 	}
 }
@@ -493,9 +684,9 @@ void Game::OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind)
 	}
 }
 
-void Game::AddEvent(GameEventKind kind, const Vec2& position)
+void Game::AddEvent(GameEventKind kind, const Vec2& position, float radius)
 {
-	m_events.push_back({ kind, position });
+	m_events.push_back({ kind, position, radius });
 }
 
 void Game::ChangeState(GameState state)
@@ -509,6 +700,26 @@ const Vec2& Game::FindNearestPlayerPosition(const Vec2& from) const
 	const float distanceSq0 = (m_players[0].position - from).LengthSquared();
 	const float distanceSq1 = (m_players[1].position - from).LengthSquared();
 	return (distanceSq0 <= distanceSq1) ? m_players[0].position : m_players[1].position;
+}
+
+Enemy* Game::FindNearestEnemy(const Vec2& from, float maxDistance)
+{
+	Enemy* nearest = nullptr;
+	float nearestDistanceSq = maxDistance * maxDistance;
+	for (Enemy& enemy : m_enemies)
+	{
+		if (enemy.IsDying())
+		{
+			continue;
+		}
+		const float distanceSq = (enemy.GetPosition() - from).LengthSquared();
+		if (distanceSq <= nearestDistanceSq)
+		{
+			nearestDistanceSq = distanceSq;
+			nearest = &enemy;
+		}
+	}
+	return nearest;
 }
 
 int Game::CountAliveEnemies() const
@@ -547,6 +758,26 @@ Vec2 Game::GetRingPosition() const
 		return m_players[0].position;
 	}
 	return Vec2::Lerp(m_players[0].position, m_players[1].position, m_ringDistanceFromPlayer1 / lineLength);
+}
+
+float Game::GetRingRadius() const
+{
+	return RING_RADIUS * (1.0f + UPGRADE_RING_SIZE_STEP * static_cast<float>(m_upgradeLevels[static_cast<int>(UpgradeKind::RingSize)]));
+}
+
+UpgradeKind Game::GetUpgradeOffer(int index) const
+{
+	return m_upgradeOffers[index];
+}
+
+int Game::GetUpgradeCursor() const
+{
+	return m_upgradeCursor;
+}
+
+int Game::GetUpgradeLevel(UpgradeKind kind) const
+{
+	return m_upgradeLevels[static_cast<int>(kind)];
 }
 
 const std::vector<Enemy>& Game::GetEnemies() const

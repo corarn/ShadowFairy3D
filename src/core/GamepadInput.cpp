@@ -21,6 +21,13 @@ namespace
 	constexpr uint8_t BUTTON_L2 = 0x04;
 	constexpr uint8_t BUTTON_R2 = 0x08;
 	constexpr uint8_t BUTTON_OPTIONS = 0x20;
+
+	// 十字キーの向きの番号（時計回り）。右を含むのは 1～3、左を含むのは 5～7
+	constexpr uint8_t DPAD_MASK = 0x0F;
+	constexpr uint8_t DPAD_UP_RIGHT = 1;
+	constexpr uint8_t DPAD_DOWN_RIGHT = 3;
+	constexpr uint8_t DPAD_DOWN_LEFT = 5;
+	constexpr uint8_t DPAD_UP_LEFT = 7;
 }
 
 bool GamepadInput::Register(HWND window)
@@ -91,10 +98,12 @@ void GamepadInput::AddTo(GameInput& input) const
 	input.players[0].isFiring = input.players[0].isFiring || m_state.isL1Down || m_state.isL2Down;
 	input.players[1].isFiring = input.players[1].isFiring || m_state.isR1Down || m_state.isR2Down;
 
-	// 強化のカードは左から 1・2・3 番。コントローラーでも左から □ △ ○ の並びに合わせる
-	if (m_state.isSquareDown) { input.upgradeChoice = 0; }
-	if (m_state.isTriangleDown) { input.upgradeChoice = 1; }
-	if (m_state.isCircleDown) { input.upgradeChoice = 2; }
+	// 強化の選択：十字キーかスティック（左右どちらでも）を横に倒して選び、× で決める。
+	// スティックは、しっかり倒したときだけ反応させる（少し触れただけでカーソルが動かないように）
+	const float stickX = (std::fabs(m_state.leftStick.x) >= std::fabs(m_state.rightStick.x)) ? m_state.leftStick.x : m_state.rightStick.x;
+	if (m_state.isDpadLeftDown || stickX <= -MENU_STICK_THRESHOLD) { input.menuDirection = GameInput::MENU_LEFT; }
+	if (m_state.isDpadRightDown || stickX >= MENU_STICK_THRESHOLD) { input.menuDirection = GameInput::MENU_RIGHT; }
+	input.isConfirmDown = input.isConfirmDown || m_state.isCrossDown;
 	input.isRetryPressed = input.isRetryPressed || m_state.isCrossDown;
 }
 
@@ -204,6 +213,11 @@ void GamepadInput::ParseReport(const uint8_t* report, uint32_t size)
 
 void GamepadInput::ParseButtons(uint8_t buttons0, uint8_t buttons1)
 {
+	// 十字キーは、下 4 ビットに「向きの番号」で入っている（0 = 上、そこから時計回りに 1 ずつ増えて 7 = 左上、8 = 押していない）
+	const uint8_t dpad = buttons0 & DPAD_MASK;
+	m_state.isDpadRightDown = (dpad >= DPAD_UP_RIGHT && dpad <= DPAD_DOWN_RIGHT);
+	m_state.isDpadLeftDown = (dpad >= DPAD_DOWN_LEFT && dpad <= DPAD_UP_LEFT);
+
 	m_state.isSquareDown = (buttons0 & BUTTON_SQUARE) != 0;
 	m_state.isCrossDown = (buttons0 & BUTTON_CROSS) != 0;
 	m_state.isCircleDown = (buttons0 & BUTTON_CIRCLE) != 0;

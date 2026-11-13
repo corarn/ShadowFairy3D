@@ -14,11 +14,17 @@ enum class GameState
 	GameOver,
 };
 
+// 強化の種類。ステージの合間に、この中からでたらめに選ばれた3つが出てくる
 enum class UpgradeKind
 {
-	MaxHp,
-	MoveSpeed,
-	RingSpeed,
+	MaxHp,		// 最大 HP を増やす
+	MoveSpeed,	// 2体とも速く動ける
+	RingSpeed,	// リングが速く往復する
+	RingSize,	// リングが大きくなる
+	Lightning,	// 近くの敵に、勝手に雷が落ちる
+	Shockwave,	// リングが猫に届くたびに、その猫のまわりへ衝撃波が出る
+
+	Count,		// 種類の数。配列の大きさを決めるための印で、選べる強化ではない
 };
 
 // そのフレームに起きた出来事。音と演出（光の粒・画面の揺れ）は、これを見て出す。
@@ -34,7 +40,10 @@ enum class GameEventKind
 	AoeStarted,
 	AoeExploded,
 	StageCleared,
+	UpgradeCursorMoved,
 	UpgradeChosen,
+	LightningStruck,
+	ShockwaveBurst,
 	GameOver,
 	GameCleared,
 };
@@ -43,14 +52,20 @@ struct GameEvent
 {
 	GameEventKind kind;
 	Vec2 position;
+
+	// 広がりのある出来事（爆発・衝撃波）の半径。それ以外は 0
+	float radius = 0.0f;
 };
 
 struct PlayerState
 {
 	Vec2 position;
 
-	// 最後に動いた向き（長さ1）。止まっている間もこの向きを保ち、弾はこの向きへ飛ぶ
+	// 最後に動いた向き（長さ1）。止まっている間もこの向きを保つ。体はこの向きを向く
 	Vec2 facing = Vec2(0.0f, 1.0f);
+
+	// 弾が飛ぶ向き（長さ1）。いちばん近い敵のほうを向く。敵がいなければ facing と同じ
+	Vec2 aim = Vec2(0.0f, 1.0f);
 
 	// 今の速度。体を進む向きへ傾ける演出に使う
 	Vec2 velocity;
@@ -89,11 +104,28 @@ public:
 
 	// 指定した場所に敵を1体出す（チュートリアル用）。isPassive が true なら、動かず攻撃もしない練習台になる
 	void SpawnEnemyAt(EnemyKind kind, const Vec2& position, bool isPassive);
+
+	// でたらめな数の種を入れ替える。入れ替えなければ毎回同じ並びになる（撮影モードで同じ絵を撮るため）。
+	// ふつうに遊ぶときは、起動した時刻を入れて、毎回違う展開にする
+	void SetRandomSeed(uint32_t seed);
+
+	// 強化を1段階、すぐに付ける（撮影モードで、雷や衝撃波の見た目を確かめる用）
+	void GrantUpgrade(UpgradeKind kind);
 	void Update(const GameInput& input, uint64_t deltaUs);
 
 	GameState GetState() const;
 	const PlayerState& GetPlayer(int index) const;
 	Vec2 GetRingPosition() const;
+
+	// リングの今の半径。強化で大きくなる
+	float GetRingRadius() const;
+
+	// 強化の選択画面に出ている選択肢（index は 0～UPGRADE_CHOICE_COUNT-1）と、今カーソルが合っている番号
+	UpgradeKind GetUpgradeOffer(int index) const;
+	int GetUpgradeCursor() const;
+
+	// その強化を今まで何回選んだか
+	int GetUpgradeLevel(UpgradeKind kind) const;
 	const std::vector<Enemy>& GetEnemies() const;
 	const std::vector<Bullet>& GetBullets() const;
 	const std::vector<AoeWarning>& GetAoeWarnings() const;
@@ -113,6 +145,11 @@ public:
 
 	static constexpr int PLAYER_COUNT = 2;
 	static constexpr int UPGRADE_CHOICE_COUNT = 3;
+	static constexpr int UPGRADE_KIND_COUNT = static_cast<int>(UpgradeKind::Count);
+
+	// 強化の選択画面が出てから、この秒数は操作を受け付けない。
+	// 直前まで動かしていたスティックやボタンで、読む前に決まってしまうのを防ぐ
+	static constexpr float UPGRADE_ACCEPT_DELAY_SEC = 0.5f;
 	static constexpr int CLEAR_STAGE = 5;
 	static constexpr float PLAYER_RADIUS = 0.50f;
 	static constexpr float RING_RADIUS = 0.42f;
@@ -137,6 +174,21 @@ private:
 	float m_moveSpeedMultiplier = 1.0f;
 	float m_ringSpeedMultiplier = 1.0f;
 
+	// 強化ごとに、今まで選んだ回数。並び順は UpgradeKind と同じ
+	int m_upgradeLevels[UPGRADE_KIND_COUNT] = {};
+
+	// 強化の選択画面に出している3つと、カーソルの位置
+	UpgradeKind m_upgradeOffers[UPGRADE_CHOICE_COUNT] = { UpgradeKind::MaxHp, UpgradeKind::MoveSpeed, UpgradeKind::RingSpeed };
+	int m_upgradeCursor = 0;
+
+	// 前のフレームのメニュー操作。「押した瞬間」を見分けるために覚えておく
+	int m_previousMenuDirection = GameInput::MENU_NONE;
+	bool m_wasConfirmDown = false;
+
+	// 次の雷までの秒数と、猫ごとの「次に衝撃波を出せるまで」の秒数
+	float m_lightningRemainingSec = 0.0f;
+	float m_shockwaveCooldownSec[PLAYER_COUNT] = {};
+
 	// リングが 1P からどれだけ進んだ所にいるか（m）と、どちらへ向かっているか
 	float m_ringDistanceFromPlayer1 = 0.0f;
 	bool m_isRingHeadingToPlayer2 = true;
@@ -155,16 +207,24 @@ private:
 	void UpdateShooting(const GameInput& input, float deltaSec);
 	void UpdateBullets(float deltaSec);
 	void UpdateAoeWarnings(float deltaSec);
+	void UpdateAim();
+	void UpdateLightning(float deltaSec);
+	void UpdateUpgradeChoice(const GameInput& input);
 	void CheckStageClear();
 
 	void BuildSpawnQueue();
 	void SpawnEnemy(EnemyKind kind);
+	void RollUpgradeOffers();
 	void ApplyUpgrade(UpgradeKind kind);
+	void EmitShockwave(int playerIndex);
 	void DamageParty(int amount, const Vec2& position);
 	void OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind);
-	void AddEvent(GameEventKind kind, const Vec2& position);
+	void AddEvent(GameEventKind kind, const Vec2& position, float radius = 0.0f);
 	void ChangeState(GameState state);
 	const Vec2& FindNearestPlayerPosition(const Vec2& from) const;
+
+	// from にいちばん近い、生きている敵。maxDistance より遠い敵は数えない。いなければ nullptr
+	Enemy* FindNearestEnemy(const Vec2& from, float maxDistance);
 	int CountAliveEnemies() const;
 
 	static Vec2 ClampInsideArena(const Vec2& position, float margin);
@@ -181,7 +241,9 @@ private:
 	static constexpr float RING_SPEED = 10.0f;
 
 	// --- 弾 ---
-	static constexpr int   PLAYER_BULLET_DAMAGE = 15;
+	// 弾は自動で敵を狙うので、必ず当たる。強くしすぎると「2体でリングを当てる」より
+	// 「撃ちっぱなし」のほうが強くなってしまうため、リング（25）よりずっと弱くして、あくまで補助にする
+	static constexpr int   PLAYER_BULLET_DAMAGE = 8;
 	static constexpr int   ENEMY_BULLET_DAMAGE = 1;
 	static constexpr float BULLET_SPEED = 11.5f;
 	static constexpr float BULLET_FIRE_COOLDOWN_SEC = 0.3f;
@@ -206,6 +268,24 @@ private:
 	static constexpr int   UPGRADE_MAX_HP_AMOUNT = 3;
 	static constexpr float UPGRADE_MOVE_SPEED_STEP = 0.15f;
 	static constexpr float UPGRADE_RING_SPEED_STEP = 0.25f;
+	static constexpr float UPGRADE_RING_SIZE_STEP = 0.35f;
+
+	// --- 自動で出る攻撃（強化で手に入る） ---
+	// 雷：一定の間隔で、猫の近くにいる敵へ落ちる。段階が上がると、1回に落ちる本数が増える
+	static constexpr int   LIGHTNING_DAMAGE = 30;
+	static constexpr float LIGHTNING_INTERVAL_SEC = 2.2f;
+	static constexpr float LIGHTNING_RANGE = 9.0f;
+
+	// 衝撃波：リングが猫に届いた瞬間に、その猫のまわりの敵へダメージ。段階が上がると広くなる
+	static constexpr int   SHOCKWAVE_DAMAGE = 15;
+	static constexpr float SHOCKWAVE_BASE_RADIUS = 2.4f;
+	static constexpr float SHOCKWAVE_RADIUS_STEP = 0.6f;
+
+	// 2体が近いとリングがすぐ往復するので、続けて出すぎないように間を空ける
+	static constexpr float SHOCKWAVE_COOLDOWN_SEC = 0.9f;
+
+	// 弾は、この距離までにいる敵を自動で狙う
+	static constexpr float AIM_RANGE = 30.0f;
 
 	// --- 進行 ---
 	// 処理落ちで時間が大きく飛んでも、物が壁や敵をすり抜けないようにする上限
