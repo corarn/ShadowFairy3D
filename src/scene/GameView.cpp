@@ -43,6 +43,24 @@ namespace
 	const XMFLOAT3 ENEMY_BULLET_COLOR(10.0f, 1.4f, 0.8f);
 	const XMFLOAT3 AOE_COLOR(7.0f, 0.7f, 0.35f);
 	const XMFLOAT3 LIGHTNING_COLOR(5.0f, 7.5f, 12.0f);
+	const XMFLOAT3 FUSION_COLOR(9.0f, 7.0f, 2.4f);
+	const XMFLOAT3 SHARD_COLOR(1.0f, 0.86f, 0.42f);
+	const XMFLOAT3 SHARD_GLOW(2.4f, 1.7f, 0.5f);
+
+	// 合体した猫に付ける羽（上の組と下の組）。付け根の位置は、合体した猫の体のモデルの座標。
+	// tools/blender/make_fusion.py で作った体に合わせて決めた値
+	struct FusionWing
+	{
+		XMFLOAT3 root;		// 右の羽の付け根（左は x の符号を逆にする）
+		float scale;		// ふだんの羽の何倍の大きさか
+		float restAngle;	// 基本の角度（ラジアン。0 で水平、大きいほど先が上がる）
+		float flapPhase;	// 羽ばたきをずらす値（上下の組が同時に動かないように）
+	};
+	const FusionWing FUSION_WINGS[] =
+	{
+		{ XMFLOAT3(0.044f, 0.150f, 0.040f), 1.30f, 0.62f, 0.0f },
+		{ XMFLOAT3(0.050f, 0.125f, -0.045f), 0.85f, 0.10f, 1.4f },
+	};
 
 	XMFLOAT3 ToWorld(const Vec2& position, float height)
 	{
@@ -87,6 +105,13 @@ bool GameView::Initialize(ID3D11Device* device, const std::wstring& modelDirecto
 	isCreated &= MeshFactory::CreateSphere(device, m_sphere, 1.0f, 40, 20);
 	isCreated &= MeshFactory::CreateTorus(device, m_ringMesh, Game::RING_RADIUS, 0.07f, 48, 14);
 	isCreated &= m_bossView.Initialize(device, modelDirectory);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_body.sfm", m_fusionBody);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_skin.sfm", m_fusionSkin);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_eyes.sfm", m_fusionEyes);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_gold.sfm", m_fusionGold);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_gems.sfm", m_fusionGems);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_ruff.sfm", m_fusionRuff);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/shard.sfm", m_shard);
 	return isCreated;
 }
 
@@ -258,6 +283,10 @@ void GameView::UpdateCutscene(const Game& game, float deltaSec)
 
 	// ゲームが止まっている間も、カメラは本当の時間で動かす
 	m_cutscene.elapsedSec += deltaSec;
+	if (m_cutscene.followsPlayer)
+	{
+		m_cutscene.focus = game.GetPlayer(0).position;
+	}
 	if (m_cutscene.followsBoss)
 	{
 		const Enemy* bossEnemy = game.GetBossEnemy();
@@ -435,6 +464,41 @@ void GameView::HandleEvents(const Game& game)
 			AddFlash(event.position, 2.5f, XMFLOAT3(16.0f, 14.0f, 10.0f), 18.0f, 0.7f);
 			m_impact.Shake(SHAKE_AMPLITUDE);
 			break;
+		case GameEventKind::ShardsDropped:
+			// ボスから、金色の粒が四方へ飛び散る
+			m_particles.EmitBurst(ToWorld(event.position, 2.0f), Scale(FUSION_COLOR, 1.0f), 50, 11.0f, 0.9f, 0.22f, m_random);
+			break;
+		case GameEventKind::ShardCollected:
+			m_particles.EmitBurst(ToWorld(event.position, SHARD_HEIGHT), Scale(FUSION_COLOR, 1.0f), 14, 5.0f, 0.5f, 0.16f, m_random);
+			AddFlash(event.position, SHARD_HEIGHT, FUSION_COLOR, 4.0f, 0.25f);
+			break;
+		case GameEventKind::FusionReady:
+			// 2体の足元から金色の粒を立ち昇らせて、「合体できる」と知らせる
+			for (int i = 0; i < Game::PLAYER_COUNT; i++)
+			{
+				EmitRisingSparks(game.GetPlayer(i).position, 0.9f, Scale(FUSION_COLOR, 1.0f), 16);
+			}
+			break;
+		case GameEventKind::FusionStarted:
+			// 2体の色（紫・水色）と金色の粒を大きく散らし、地面に金色の輪を走らせて、カメラを一瞬寄せる
+			m_particles.EmitBurst(ToWorld(event.position, 1.0f), Scale(CAT_PALETTES[0].light, 2.0f), 40, 10.0f, 0.9f, 0.24f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, 1.0f), Scale(CAT_PALETTES[1].light, 2.0f), 40, 10.0f, 0.9f, 0.24f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, 1.0f), Scale(FUSION_COLOR, 1.2f), 50, 13.0f, 1.1f, 0.26f, m_random);
+			m_blasts.push_back({ event.position, 6.0f, Scale(FUSION_COLOR, 0.35f), 0.0f, BLAST_LIFE_SEC });
+			AddFlash(event.position, 1.5f, Scale(FUSION_COLOR, 2.0f), 16.0f, 0.5f);
+			m_impact.Shake(SHAKE_AMPLITUDE);
+			m_cutscene = Cutscene();
+			m_cutscene.isActive = true;
+			m_cutscene.followsPlayer = true;
+			m_cutscene.focus = event.position;
+			m_cutscene.focusHeight = FUSION_HOVER_HEIGHT;
+			m_cutscene.distance = FUSION_CAMERA_DISTANCE;
+			m_cutscene.durationSec = FUSION_CAMERA_SEC;
+			break;
+		case GameEventKind::FusionEnded:
+			m_particles.EmitBurst(ToWorld(event.position, 1.0f), Scale(FUSION_COLOR, 0.9f), 36, 8.0f, 0.7f, 0.2f, m_random);
+			m_blasts.push_back({ event.position, 3.0f, Scale(FUSION_COLOR, 0.25f), 0.0f, BLAST_LIFE_SEC * 0.7f });
+			break;
 		case GameEventKind::ShockwaveBurst:
 			m_blasts.push_back({ event.position, event.radius, Scale(RING_COLOR, SHOCKWAVE_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC });
 			AddFlash(event.position, 0.8f, RING_COLOR, event.radius * 2.5f, 0.2f);
@@ -538,16 +602,25 @@ void GameView::SetupCamera(Camera& camera, float aspectRatio) const
 
 void GameView::AddToWorld(const Game& game, RenderWorld& world, const Camera& camera) const
 {
-	for (int i = 0; i < Game::PLAYER_COUNT; i++)
+	// 合体している間は、2体の代わりに、合体した猫を1体だけ描く
+	if (game.IsFused())
 	{
-		AddPlayer(game.GetPlayer(i), i, world);
-
-		// タイトル画面は眺めるだけなので、足元の目印は出さない
-		if (m_cameraMode != CameraMode::Title)
+		AddFusedPlayer(game, world, camera);
+	}
+	else
+	{
+		for (int i = 0; i < Game::PLAYER_COUNT; i++)
 		{
-			AddPlayerMarker(game.GetPlayer(i), i, world);
+			AddPlayer(game.GetPlayer(i), i, world);
+
+			// タイトル画面は眺めるだけなので、足元の目印は出さない
+			if (m_cameraMode != CameraMode::Title)
+			{
+				AddPlayerMarker(game.GetPlayer(i), i, world);
+			}
 		}
 	}
+	AddShards(game, world, camera);
 	AddRing(game, world, camera);
 	AddEnemies(game, world);
 	AddBullets(game, world, camera);
@@ -660,6 +733,147 @@ void GameView::AddPlayer(const PlayerState& player, int index, RenderWorld& worl
 	world.AddPointLight(XMFLOAT3(player.position.x, CAT_HOVER_HEIGHT + 0.25f, player.position.y - 0.1f), 3.4f, Scale(palette.light, 0.9f));
 }
 
+// 合体した猫。体は左半分が黒・右半分が白で、左に紫の羽2枚、右に水色の羽2枚が付く
+void GameView::AddFusedPlayer(const Game& game, RenderWorld& world, const Camera& camera) const
+{
+	const PlayerState& player = game.GetPlayer(0);
+
+	// 合体した瞬間は、小さい所から一気にふくらんで、少し行き過ぎてから元の大きさに落ち着く
+	const float appear = std::min(game.GetFusionElapsedSec() / FUSION_APPEAR_SEC, 1.0f);
+	const float scale = FUSION_SCALE * appear * (1.0f + std::sin(appear * XM_PI) * 0.3f);
+	const float bob = std::sin(m_timeSec * 2.6f) * 0.09f;
+	const float speedRatio = std::min(player.velocity.Length() / 5.0f, 1.0f);
+	const XMMATRIX body = XMMatrixScaling(scale, scale, scale)
+		* XMMatrixRotationX(speedRatio * 0.22f)
+		* XMMatrixRotationY(YawFromDirection(player.facing))
+		* XMMatrixTranslation(player.position.x, FUSION_HOVER_HEIGHT + bob, player.position.y);
+
+	// 解ける少し前から、白く点滅させて知らせる
+	constexpr float BLINK_SEC = 0.16f;
+	const float remainingSec = game.GetFusionRemainingSec();
+	const bool isBlinkOn = (remainingSec < FUSION_WARN_SEC) && (std::fmod(remainingSec, BLINK_SEC) < BLINK_SEC / 2.0f);
+
+	// 体の色（左が黒・右が白）は、モデルの頂点の色に入っている。材質の色は白のままにする
+	Material fur;
+	fur.kind = MaterialKind::Fur;
+	fur.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+	fur.roughness = 0.6f;
+	fur.effectParam = isBlinkOn ? 0.22f : 0.0f;
+	world.AddMesh(&m_fusionBody, body, fur);
+
+	Material skin;
+	skin.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+	skin.roughness = 0.55f;
+	world.AddMesh(&m_fusionSkin, body, skin, false);
+
+	// 目・宝石・胸の飾りは、頂点の色（左が紫・右が水色）がそのまま光の色になる。材質には白い光を入れる
+	Material eye;
+	eye.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+	eye.roughness = 0.08f;
+	eye.emissive = XMFLOAT3(EYE_GLOW, EYE_GLOW, EYE_GLOW);
+	world.AddMesh(&m_fusionEyes, body, eye, false);
+
+	Material gold;
+	gold.baseColor = GOLD_COLOR;
+	gold.metallic = 1.0f;
+	gold.roughness = 0.28f;
+	gold.emissive = Scale(GOLD_GLOW, 1.6f);
+	world.AddMesh(&m_fusionGold, body, gold);
+
+	Material gem;
+	gem.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+	gem.roughness = 0.08f;
+	gem.emissive = XMFLOAT3(GEM_GLOW, GEM_GLOW, GEM_GLOW);
+	world.AddMesh(&m_fusionGems, body, gem, false);
+
+	Material ruff;
+	ruff.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+	ruff.roughness = 0.45f;
+	ruff.emissive = XMFLOAT3(RUFF_GLOW, RUFF_GLOW, RUFF_GLOW);
+	world.AddMesh(&m_fusionRuff, body, ruff);
+
+	// 羽は、ふだんの猫の羽を4枚。右の2枚は白猫の水色、左の2枚は黒猫の紫
+	for (const FusionWing& fusionWing : FUSION_WINGS)
+	{
+		const float angle = fusionWing.restAngle + std::sin(m_timeSec * WING_FLAP_SPEED * 0.7f + fusionWing.flapPhase) * WING_FLAP_ANGLE;
+		for (int side = 0; side < WING_COUNT; side++)
+		{
+			// side 0 が右（白猫＝2P の色）、side 1 が左（黒猫＝1P の色）
+			const CatPalette& palette = CAT_PALETTES[(side == 0) ? 1 : 0];
+			Material wing;
+			wing.baseColor = palette.accent;
+			wing.roughness = 0.40f;
+			wing.emissive = Scale(palette.glow, WING_GLOW * 1.3f);
+
+			const float sign = (side == 0) ? 1.0f : -1.0f;
+			const XMMATRIX wingMatrix = XMMatrixScaling(fusionWing.scale, fusionWing.scale, fusionWing.scale)
+				* XMMatrixRotationZ(sign * angle)
+				* XMMatrixTranslation(sign * fusionWing.root.x, fusionWing.root.y, fusionWing.root.z)
+				* body;
+			world.AddMesh(&m_catWing[side], wingMatrix, wing);
+			world.AddMesh(&m_catWingTrim[side], wingMatrix, gold);
+		}
+	}
+
+	// 体のまわりの金色の光と、足元の目印（2体ぶんを1つにした、大きい輪）
+	const XMFLOAT3 center(player.position.x, FUSION_HOVER_HEIGHT + 0.2f, player.position.y);
+	const float pulse = 0.85f + 0.15f * std::sin(m_timeSec * 7.0f);
+	world.AddGlow(&m_quad, MakeBillboard(center, 5.0f, 5.0f, camera), Scale(FUSION_COLOR, 0.16f * pulse), MaterialKind::GlowSoft);
+	world.AddPointLight(center, 6.5f, Scale(FUSION_COLOR, 0.9f * pulse));
+
+	const float markerSize = MARKER_SIZE * 1.5f;
+	world.AddGlow(&m_quad, XMMatrixScaling(markerSize, 1.0f, markerSize) * XMMatrixRotationY(YawFromDirection(player.aim))
+		* XMMatrixTranslation(player.position.x, MARKER_HEIGHT, player.position.y), Scale(FUSION_COLOR, 0.45f), MaterialKind::GlowMarker);
+}
+
+// ドロップアイテム「合体のかけら」。回りながら浮いていて、消える少し前から点滅する
+void GameView::AddShards(const Game& game, RenderWorld& world, const Camera& camera) const
+{
+	constexpr float BLINK_SEC = 0.2f;
+	constexpr float APPEAR_SEC = 0.3f;
+
+	Material crystal;
+	crystal.baseColor = SHARD_COLOR;
+	crystal.metallic = 0.6f;
+	crystal.roughness = 0.18f;
+	crystal.emissive = SHARD_GLOW;
+
+	float phase = 0.0f;
+	for (const FusionShard& shard : game.GetShards())
+	{
+		phase += 1.7f;
+		const float remainingSec = Game::SHARD_LIFE_SEC - shard.ageSec;
+		if (remainingSec < SHARD_WARN_SEC && std::fmod(remainingSec, BLINK_SEC) < BLINK_SEC / 2.0f)
+		{
+			continue;
+		}
+
+		// 出てきた瞬間は、小さい所からふくらむ
+		const float scale = SHARD_SCALE * std::min(shard.ageSec / APPEAR_SEC, 1.0f);
+		const XMFLOAT3 position(shard.position.x, SHARD_HEIGHT + std::sin(m_timeSec * 3.0f + phase) * 0.12f, shard.position.y);
+		world.AddMesh(&m_shard, XMMatrixScaling(scale, scale, scale) * XMMatrixRotationY(m_timeSec * 2.5f + phase)
+			* XMMatrixTranslation(position.x, position.y, position.z), crystal);
+		world.AddGlow(&m_quad, MakeBillboard(position, 1.8f, 1.8f, camera), Scale(SHARD_GLOW, 0.3f), MaterialKind::GlowSoft);
+
+		// かけらは小さくて、戦っている最中だと見落としやすい。地面の輪と、細い光の柱で場所を知らせる
+		constexpr float RING_DIAMETER = 1.7f;
+		constexpr float PILLAR_HEIGHT = 3.2f;
+		constexpr float PILLAR_WIDTH = 0.7f;
+		world.AddGlow(&m_quad, XMMatrixScaling(RING_DIAMETER, 1.0f, RING_DIAMETER) * XMMatrixTranslation(shard.position.x, GROUND_DECAL_HEIGHT, shard.position.y),
+			Scale(SHARD_GLOW, 0.55f), MaterialKind::GlowAoe, 0.0f);
+
+		const XMFLOAT3 cameraPosition = camera.GetPosition();
+		const XMVECTOR up = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
+		const XMVECTOR toCamera = XMVector3Normalize(XMVectorSet(cameraPosition.x - shard.position.x, 0.0f, cameraPosition.z - shard.position.y, 0.0f));
+		XMMATRIX pillar;
+		pillar.r[0] = up * PILLAR_HEIGHT;
+		pillar.r[1] = toCamera;
+		pillar.r[2] = XMVector3Cross(up, toCamera) * PILLAR_WIDTH;
+		pillar.r[3] = XMVectorSet(shard.position.x, PILLAR_HEIGHT / 2.0f, shard.position.y, 1.0f);
+		world.AddGlow(&m_quad, pillar, Scale(SHARD_GLOW, 0.45f), MaterialKind::GlowBeam, 0.0f, phase);
+	}
+}
+
 // 猫の真下の地面に出す目印。輪が「体のある場所」、三角が「弾の飛ぶ向き」を示す。
 // 猫は浮いていて影は斜めに落ちるので、これが無いと、予告円の中にいるのか外にいるのかが分かりにくい
 void GameView::AddPlayerMarker(const PlayerState& player, int index, RenderWorld& world) const
@@ -713,7 +927,13 @@ void GameView::AddRing(const Game& game, RenderWorld& world, const Camera& camer
 	const XMFLOAT3 ringWorld = ToWorld(ringPosition, RING_HEIGHT);
 
 	// 輪は、進む向きに穴を向けて立てる（寝ている輪を起こしてから、線の向きへ回す）
-	const float yaw = (lineLength > 0.0f) ? YawFromDirection(line) : 0.0f;
+	float yaw = (lineLength > 0.0f) ? YawFromDirection(line) : 0.0f;
+	if (game.IsFused())
+	{
+		// 合体している間は、猫のまわりを回っている。回っていく向き（猫からリングへの向きを 90 度回した向き）に穴を向ける
+		const Vec2 fromCat = ringPosition - position1;
+		yaw = YawFromDirection(Vec2(-fromCat.y, fromCat.x));
+	}
 	Material ringMaterial;
 	ringMaterial.baseColor = XMFLOAT3(1.0f, 0.78f, 0.35f);
 	ringMaterial.metallic = 1.0f;

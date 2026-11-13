@@ -66,6 +66,10 @@ LENGTH_RANGE_MS = {
     "boss_roar": (500, 1500),
     "boss_break": (500, 3000),
     "gimmick_cleared": (200, 1500),
+    "shard_collected": (100, 900),
+    "fusion_ready": (400, 2000),
+    "fusion_started": (800, 3500),
+    "fusion_ended": (300, 1800),
     MUSIC_NAME: (16000, 32000),
 }
 

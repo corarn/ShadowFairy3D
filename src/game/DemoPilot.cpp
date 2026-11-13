@@ -57,7 +57,21 @@ GameInput DemoPilot::Update(const Game& game) const
 	const Vec2 axis(std::cos(angle), std::sin(angle));
 	// 体の大きい敵（ボス）は、そのぶん離れてはさむ
 	const float flankDistance = FLANK_DISTANCE + targetRadius;
-	const Vec2 goals[Game::PLAYER_COUNT] = { target - axis * flankDistance, target + axis * flankDistance };
+	Vec2 goals[Game::PLAYER_COUNT] = { target - axis * flankDistance, target + axis * flankDistance };
+
+	// かけらが落ちていたら、白猫（2P）が近いものから拾いに行く。そろったら合体のボタンを押す
+	// （撮影や計測で、合体の演出も通るように）
+	float nearestShardDistanceSq = -1.0f;
+	for (const FusionShard& shard : game.GetShards())
+	{
+		const float distanceSq = (shard.position - game.GetPlayer(1).position).LengthSquared();
+		if (nearestShardDistanceSq < 0.0f || distanceSq < nearestShardDistanceSq)
+		{
+			nearestShardDistanceSq = distanceSq;
+			goals[1] = shard.position;
+		}
+	}
+	input.isFuseDown = game.CanFuse() && (std::fmod(game.GetElapsedSec(), PRESS_CYCLE_SEC) < PRESS_CYCLE_SEC / 2.0f);
 
 	for (int i = 0; i < Game::PLAYER_COUNT; i++)
 	{

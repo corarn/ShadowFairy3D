@@ -25,5 +25,8 @@ struct GameInput
 
 	// 決定（Enter・Space・×）を押している間 true
 	bool isConfirmDown = false;
+
+	// 合体のボタン（Space・△）を押している間 true。1回押すごとに1回だけ効かせる処理は Game がやる
+	bool isFuseDown = false;
 	bool isRetryPressed = false;
 };

@@ -22,6 +22,13 @@ enum class GameEventKind
 	GameCleared,
 	EnemySpawned,		// 敵が出てきた（value に、敵の種類の番号が入る）
 
+	// --- 合体 ---
+	ShardsDropped,		// ボスが動けなくなって、「合体のかけら」をばらまいた
+	ShardCollected,		// かけらを1つ拾った（value に、今持っている数が入る）
+	FusionReady,		// かけらが必要な数そろって、合体できるようになった
+	FusionStarted,		// 合体した
+	FusionEnded,		// 合体が解けて、2体に戻った
+
 	// --- ボス戦 ---
 	BossAppeared,		// ボス戦が始まった（空から落ちてくる所）
 	BossLanded,			// 地面に着地した・とびかかりで着地した

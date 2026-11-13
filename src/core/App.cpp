@@ -271,6 +271,11 @@ void App::PlayEventSounds()
 		case GameEventKind::LightningStruck:	m_audio.Play(SoundId::Lightning); break;
 		case GameEventKind::ShockwaveBurst:	m_audio.Play(SoundId::Shockwave); break;
 		case GameEventKind::EnemySpawned:	break;
+		case GameEventKind::ShardsDropped:	break;
+		case GameEventKind::ShardCollected:	m_audio.Play(SoundId::ShardCollected); break;
+		case GameEventKind::FusionReady:	m_audio.Play(SoundId::FusionReady); break;
+		case GameEventKind::FusionStarted:	m_audio.Play(SoundId::FusionStarted); break;
+		case GameEventKind::FusionEnded:	m_audio.Play(SoundId::FusionEnded); break;
 		case GameEventKind::BossAppeared:	break;
 		case GameEventKind::BossLanded:		m_audio.Play(SoundId::BossSlam); break;
 		case GameEventKind::BossRoared:		m_audio.Play(SoundId::BossRoar); break;
@@ -347,6 +352,10 @@ void App::LogShortLivedEvents(float timeSec) const
 		if (event.kind == GameEventKind::EnemyKilled) { name = "enemy killed"; }
 		if (event.kind == GameEventKind::EnemySpawned) { name = "enemy spawned"; }
 		if (event.kind == GameEventKind::PlayerHurt) { name = "player hurt"; }
+		if (event.kind == GameEventKind::ShardsDropped) { name = "shards dropped"; }
+		if (event.kind == GameEventKind::ShardCollected) { name = "shard collected"; }
+		if (event.kind == GameEventKind::FusionStarted) { name = "fusion started"; }
+		if (event.kind == GameEventKind::FusionEnded) { name = "fusion ended"; }
 		if (event.kind == GameEventKind::BossLanded) { name = "boss landed"; }
 		if (event.kind == GameEventKind::BossStruck) { name = "boss struck"; }
 		if (event.kind == GameEventKind::BossGimmickCleared) { name = "boss gimmick cleared"; }
@@ -426,6 +435,23 @@ int App::RunCapture(const CommandLine& commandLine)
 		}
 		RenderGameFrame();
 	}
+	else if (scene == "game_fusion_front")
+	{
+		// 合体した姿を、正面の低い位置から見る（顔と色分けの確認用）。敵が出ない練習用の状態で、合体のボタンだけを押す
+		m_game.StartTutorial();
+		m_game.GrantShards(Game::FUSION_SHARD_COST);
+		m_gameView.SetCameraMode(CameraMode::Title);
+		m_gameView.SnapCamera();
+		GameInput fuse;
+		fuse.isFuseDown = true;
+		StepGame(fuse, FIXED_STEP_US);
+		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
+		for (uint64_t step = 0; step < stepCount; step++)
+		{
+			StepGame(GameInput(), FIXED_STEP_US);
+		}
+		RenderGameFrame();
+	}
 	else if (scene == "title" || scene == "tutorial")
 	{
 		// タイトルは何も操作せず、チュートリアルは自動操縦で、指定された秒数だけ進めてから撮る
@@ -442,7 +468,14 @@ int App::RunCapture(const CommandLine& commandLine)
 	}
 	else if (IsGameScene(scene))
 	{
-		m_gameView.SetCameraMode((scene == "game_close") ? CameraMode::CloseUp : CameraMode::Follow);
+		const bool isCloseUp = (scene == "game_close" || scene == "game_fusion_close");
+		m_gameView.SetCameraMode(isCloseUp ? CameraMode::CloseUp : CameraMode::Follow);
+
+		// 合体した姿の確認用。かけらを持たせておくと、自動操縦がすぐに合体のボタンを押す
+		if (scene == "game_fusion" || scene == "game_fusion_close")
+		{
+			m_game.GrantShards(Game::FUSION_SHARD_COST);
+		}
 
 		// ボス戦の確認用。自動操縦は攻撃をよけないので、HP が減らない設定にして最後まで撮れるようにする
 		if (scene == "game_boss")
@@ -723,5 +756,6 @@ bool App::IsGameScene(const std::string& sceneName)
 {
 	return sceneName.empty() || sceneName == "game" || sceneName == "game_upgrade" || sceneName == "game_over" || sceneName == "game_close"
 		|| sceneName == "game_powers" || sceneName == "game_boss" || sceneName == "game_boss_over" || sceneName == "game_boss_retry"
+		|| sceneName == "game_fusion" || sceneName == "game_fusion_close" || sceneName == "game_fusion_front"
 		|| sceneName == "title" || sceneName == "tutorial";
 }

@@ -54,6 +54,16 @@ struct Bullet
 	Vec2 position;
 	Vec2 direction;
 	bool isEnemyBullet = false;
+
+	// 当たったときに与えるダメージ
+	int damage = 0;
+};
+
+// ボスが動けなくなったときに落とす「合体のかけら」1つ。猫が触れると拾える。しばらくすると消える
+struct FusionShard
+{
+	Vec2 position;
+	float ageSec = 0.0f;
 };
 
 // 敵の範囲攻撃の予告。しばらく地面に円を見せてから、中にいるプレイヤーにダメージを与える
@@ -90,6 +100,9 @@ public:
 	// isInvincible が true なら HP が減らない（撮影モードで、自動操縦が倒されずに最後まで撮れるように）
 	void StartBossFight(bool isInvincible);
 
+	// 「合体のかけら」を、拾ったことにして増やす（撮影モードで、合体の見た目を確かめる用）
+	void GrantShards(int count);
+
 	// 強化を1段階、すぐに付ける（撮影モードで、雷や衝撃波の見た目を確かめる用）
 	void GrantUpgrade(UpgradeKind kind);
 	void Update(const GameInput& input, uint64_t deltaUs);
@@ -111,6 +124,19 @@ public:
 	const std::vector<Bullet>& GetBullets() const;
 	const std::vector<AoeWarning>& GetAoeWarnings() const;
 	const std::vector<GameEvent>& GetEvents() const;
+
+	// --- 合体 ---
+	// 落ちているかけらと、今持っている数
+	const std::vector<FusionShard>& GetShards() const;
+	int GetShardCount() const;
+
+	// かけらが足りていて、今すぐ合体できるか
+	bool CanFuse() const;
+
+	// 合体している間は true。この間、2体は同じ場所にいて1体として動き、リングはまわりを回り、攻撃を食らわない
+	bool IsFused() const;
+	float GetFusionElapsedSec() const;
+	float GetFusionRemainingSec() const;
 
 	// ボスの頭脳（今の攻撃・予告・向き）と、ボスの体（HP・位置）。体は、ボス戦でなければ nullptr
 	const Boss& GetBoss() const;
@@ -145,6 +171,11 @@ public:
 	static constexpr float BULLET_RADIUS = 0.22f;
 	static constexpr float AOE_WARNING_SEC = 1.0f;
 
+	// 合体に必要なかけらの数・合体していられる秒数・かけらが消えるまでの秒数
+	static constexpr int   FUSION_SHARD_COST = 5;
+	static constexpr float FUSION_SEC = 8.0f;
+	static constexpr float SHARD_LIFE_SEC = 14.0f;
+
 	// 攻撃を食らった後、この秒数は次の攻撃を食らわない（重なった攻撃で、一瞬に何度も HP が減るのを防ぐ）。
 	// 見た目では、この間ずっと猫が点滅する
 	static constexpr float INVINCIBLE_SEC = 0.8f;
@@ -177,6 +208,19 @@ private:
 
 	// 食らった直後の、次を食らわない残り時間
 	float m_invincibleRemainingSec = 0.0f;
+
+	// --- 合体 ---
+	std::vector<FusionShard> m_shards;
+	int m_shardCount = 0;
+	float m_fusionRemainingSec = 0.0f;
+	float m_fusionElapsedSec = 0.0f;
+
+	// 合体している間、リングが猫のまわりのどこにいるか（角度）
+	float m_fusionRingAngleRad = 0.0f;
+
+	// 合体が解けたときに、2体を離す向き（合体する直前の、1P から 2P への向き）
+	Vec2 m_fusionSplitDirection = Vec2(1.0f, 0.0f);
+	bool m_wasFuseDown = false;
 
 	// 強化ごとに、今まで選んだ回数。並び順は UpgradeKind と同じ
 	int m_upgradeLevels[UPGRADE_KIND_COUNT] = {};
@@ -212,6 +256,11 @@ private:
 	void UpdateBullets(float deltaSec);
 	void UpdateAoeWarnings(float deltaSec);
 	void UpdateBoss(float deltaSec);
+	void UpdateFusion(const GameInput& input, float deltaSec);
+	void UpdateShards(float deltaSec);
+	void DropShards(const Vec2& center);
+	void StartFusion();
+	void EndFusion();
 	void CollectBossEvents();
 	void BeginBossFight();
 	Enemy* FindBossEnemy();
@@ -285,6 +334,30 @@ private:
 	static constexpr float UPGRADE_MOVE_SPEED_STEP = 0.15f;
 	static constexpr float UPGRADE_RING_SPEED_STEP = 0.25f;
 	static constexpr float UPGRADE_RING_SIZE_STEP = 0.35f;
+
+	// --- 合体 ---
+	// ボスが1回動けなくなるたびに落とす数。必要な数より1つ多くして、1つ取りこぼしても合体できるようにしてある
+	static constexpr int   SHARD_DROP_COUNT = 6;
+	static constexpr int   SHARD_MAX_COUNT = FUSION_SHARD_COST * 2;
+	static constexpr float SHARD_RADIUS = 0.5f;
+	static constexpr float SHARD_DROP_MIN_DISTANCE = 3.2f;
+	static constexpr float SHARD_DROP_MAX_DISTANCE = 5.2f;
+
+	// 合体している間は、少し速く動き、リングが猫のまわりを速く回って、当たったときのダメージも大きい
+	static constexpr float FUSION_SPEED_SCALE = 1.25f;
+	static constexpr float FUSION_RING_ORBIT_RADIUS = 2.6f;
+	static constexpr float FUSION_RING_ANGULAR_SPEED = 11.0f;	// ラジアン/秒（1秒に約 1.75 周）
+	static constexpr float FUSION_RING_SIZE_SCALE = 1.5f;
+	static constexpr int   FUSION_RING_DAMAGE_SCALE = 2;
+
+	// 合体中の弾：3方向へ同時に撃つ。真ん中から左右へ開く角度（ラジアン）
+	static constexpr int   FUSION_BULLET_DAMAGE = 14;
+	static constexpr int   FUSION_BULLET_COUNT = 3;
+	static constexpr float FUSION_BULLET_SPREAD_RAD = 0.22f;
+	static constexpr float FUSION_FIRE_COOLDOWN_SEC = 0.18f;
+
+	// 合体が解けたとき、2体をそれぞれこれだけ離して置く
+	static constexpr float FUSION_SPLIT_OFFSET = 1.4f;
 
 	// --- 自動で出る攻撃（強化で手に入る） ---
 	// 雷：一定の間隔で、猫の近くにいる敵へ落ちる。段階が上がると、1回に落ちる本数が増える

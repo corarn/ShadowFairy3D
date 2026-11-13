@@ -28,6 +28,10 @@ std::vector<float> SoundSynth::Generate(SoundId id)
 	case SoundId::BossRoar:			return MakeBossRoar();
 	case SoundId::BossBreak:		return MakeBossBreak();
 	case SoundId::GimmickCleared:	return MakeGimmickCleared();
+	case SoundId::ShardCollected:	return MakeShardCollected();
+	case SoundId::FusionReady:		return MakeFusionReady();
+	case SoundId::FusionStarted:	return MakeFusionStarted();
+	case SoundId::FusionEnded:		return MakeFusionEnded();
 	default:						return std::vector<float>();
 	}
 }
@@ -71,6 +75,10 @@ const char* SoundSynth::GetName(SoundId id)
 	case SoundId::BossRoar:			return "boss_roar";
 	case SoundId::BossBreak:		return "boss_break";
 	case SoundId::GimmickCleared:	return "gimmick_cleared";
+	case SoundId::ShardCollected:	return "shard_collected";
+	case SoundId::FusionReady:		return "fusion_ready";
+	case SoundId::FusionStarted:	return "fusion_started";
+	case SoundId::FusionEnded:		return "fusion_ended";
 	default:						return "unknown";
 	}
 }
@@ -561,6 +569,93 @@ std::vector<float> SoundSynth::MakeGimmickCleared()
 	AddChime(buffer, 0.08f, NoteFrequency(NOTE_G5) * 2.0f, 1.0f, 0.16f);
 
 	FinishEffect(buffer, GIMMICK_CLEARED_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeShardCollected()
+{
+	std::vector<float> buffer;
+
+	// 高くて短い「チリン」。続けて何個も拾うので、小さく、余韻を短くしてある
+	AddChime(buffer, 0.0f, NoteFrequency(NOTE_A6), 1.0f, 0.07f);
+	AddChime(buffer, 0.045f, NoteFrequency(NOTE_A6) * 1.5f, 0.6f, 0.06f);
+
+	FinishEffect(buffer, SHARD_COLLECTED_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeFusionReady()
+{
+	std::vector<float> buffer;
+
+	// ファ・ラ・上のレ と上がっていく3音。「準備ができた」と知らせる
+	static constexpr int NOTES[] = { NOTE_F5, NOTE_A5, NOTE_D6 };
+	constexpr float NOTE_INTERVAL_SEC = 0.08f;
+	for (int i = 0; i < static_cast<int>(std::size(NOTES)); i++)
+	{
+		AddChime(buffer, NOTE_INTERVAL_SEC * static_cast<float>(i), NoteFrequency(NOTES[i]), 0.9f, 0.16f);
+	}
+
+	AddEcho(buffer, 0.15f, 0.25f, false);
+	FinishEffect(buffer, FUSION_READY_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeFusionStarted()
+{
+	std::vector<float> buffer;
+	Random random(NOISE_SEED);
+
+	// 下から一気に駆け上がる音（2オクターブ）。力がたまって、はじける感じにする
+	constexpr float RISE_SEC = 0.32f;
+	Tone rise;
+	rise.lengthSec = RISE_SEC;
+	rise.frequency = NoteFrequency(NOTE_D4);
+	rise.endFrequency = NoteFrequency(NOTE_D6);
+	rise.attackSec = 0.03f;
+	rise.releaseSec = 0.06f;
+	rise.fmRatio = 2.0f;
+	rise.fmDepth = 0.8f;
+	rise.amplitude = 0.7f;
+	AddTone(buffer, rise);
+
+	// 駆け上がりに重ねる、だんだん明るくなる風の音
+	Noise swell;
+	swell.amplitude = 0.3f;
+	swell.attackSec = 0.2f;
+	swell.decaySec = 0.12f;
+	swell.lowpassHz = 800.0f;
+	swell.endLowpassHz = 6000.0f;
+	AddNoise(buffer, swell, random);
+
+	// 上りきった所で、明るい和音（レ・ファ・ラ・上のレ）をいっせいに鳴らす
+	static constexpr int CHORD[] = { NOTE_D5, NOTE_F5, NOTE_A5, NOTE_D6, NOTE_F6 };
+	for (int i = 0; i < static_cast<int>(std::size(CHORD)); i++)
+	{
+		AddChime(buffer, RISE_SEC + 0.012f * static_cast<float>(i), NoteFrequency(CHORD[i]), 0.9f, 0.34f);
+	}
+
+	// はじけた瞬間の、おなかに響く低音
+	Tone boom = MakeTone(RISE_SEC, 120.0f, 0.8f, 0.16f);
+	boom.endFrequency = 48.0f;
+	boom.glideSec = 0.16f;
+	boom.attackSec = 0.001f;
+	AddTone(buffer, boom);
+
+	AddEcho(buffer, 0.19f, 0.32f, false);
+	FinishEffect(buffer, FUSION_STARTED_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeFusionEnded()
+{
+	std::vector<float> buffer;
+
+	// 上のレ → ラ と下がる2音。「元に戻った」と分かる、やわらかい音
+	AddChime(buffer, 0.0f, NoteFrequency(NOTE_D6), 0.8f, 0.12f);
+	AddChime(buffer, 0.1f, NoteFrequency(NOTE_A5), 0.9f, 0.2f);
+
+	FinishEffect(buffer, FUSION_ENDED_PEAK);
 	return buffer;
 }
 

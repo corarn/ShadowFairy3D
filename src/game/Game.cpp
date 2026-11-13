@@ -51,6 +51,10 @@ void Game::Reset()
 	}
 	m_upgradeCursor = 0;
 	m_lightningRemainingSec = 0.0f;
+	m_shards.clear();
+	m_shardCount = 0;
+	m_fusionRemainingSec = 0.0f;
+	m_fusionElapsedSec = 0.0f;
 	for (float& cooldownSec : m_shockwaveCooldownSec)
 	{
 		cooldownSec = 0.0f;
@@ -98,6 +102,11 @@ void Game::SetRandomSeed(uint32_t seed)
 void Game::GrantUpgrade(UpgradeKind kind)
 {
 	ApplyUpgrade(kind);
+}
+
+void Game::GrantShards(int count)
+{
+	m_shardCount = std::min(m_shardCount + count, SHARD_MAX_COUNT);
 }
 
 void Game::StartBossFight(bool isInvincible)
@@ -168,6 +177,7 @@ void Game::Update(const GameInput& input, uint64_t deltaUs)
 	// （遊んでいる最中から押しっぱなしだったボタンを、選択画面で「今押した」と数えないため）
 	m_previousMenuDirection = input.menuDirection;
 	m_wasConfirmDown = input.isConfirmDown;
+	m_wasFuseDown = input.isFuseDown;
 }
 
 void Game::UpdateUpgradeChoice(const GameInput& input)
@@ -204,7 +214,9 @@ void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 {
 	m_elapsedSec += deltaSec;
 	m_invincibleRemainingSec = std::max(m_invincibleRemainingSec - deltaSec, 0.0f);
+	UpdateFusion(input, deltaSec);
 	UpdatePlayers(input, deltaSec);
+	UpdateShards(deltaSec);
 	UpdateRing(deltaSec);
 	UpdateSpawning(deltaSec);
 	UpdateEnemies(deltaSec);
@@ -239,6 +251,12 @@ void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 
 void Game::UpdatePlayers(const GameInput& input, float deltaSec)
 {
+	// 合体している間は、左右どちらの操作でも動かせる（2体ぶんの操作を足したものを、2体に同じように渡す）。
+	// 2体は同じ場所から同じ動きをするので、ずっと重なったまま1体として動く
+	const bool isFused = IsFused();
+	const Vec2 fusedMove = input.players[0].move + input.players[1].move;
+	const float speedScale = isFused ? FUSION_SPEED_SCALE : 1.0f;
+
 	for (int i = 0; i < PLAYER_COUNT; i++)
 	{
 		PlayerState& player = m_players[i];
@@ -247,10 +265,10 @@ void Game::UpdatePlayers(const GameInput& input, float deltaSec)
 
 		// 向きと強さに分ける。強さは 1 までに抑える（キーを斜めに押しても速くならないように）。
 		// スティックを少しだけ倒したときは、そのぶんゆっくり動く
-		const Vec2 move = input.players[i].move;
+		const Vec2 move = isFused ? fusedMove : input.players[i].move;
 		const Vec2 direction = move.Normalized();
 		const float strength = std::min(move.Length(), 1.0f);
-		player.velocity = direction * (PLAYER_MOVE_SPEED * m_moveSpeedMultiplier * strength);
+		player.velocity = direction * (PLAYER_MOVE_SPEED * m_moveSpeedMultiplier * speedScale * strength);
 
 		// ほんの少しの入力では向きを変えない（スティックを戻す途中で、猫が逆を向いてしまうのを防ぐ）
 		if (strength > FACING_INPUT_THRESHOLD)
@@ -283,6 +301,20 @@ void Game::UpdatePlayers(const GameInput& input, float deltaSec)
 
 void Game::UpdateRing(float deltaSec)
 {
+	// 合体している間は、往復する相手がいないので、猫のまわりを回る
+	if (IsFused())
+	{
+		m_fusionRingAngleRad += FUSION_RING_ANGULAR_SPEED * deltaSec;
+		if (m_fusionRingAngleRad >= TWO_PI)
+		{
+			// 1周するごとに、衝撃波の強化を持っていれば出す（ふだんの「猫に届いたとき」の代わり）
+			m_fusionRingAngleRad -= TWO_PI;
+			m_shockwaveCooldownSec[0] = 0.0f;
+			EmitShockwave(0);
+		}
+		return;
+	}
+
 	const float lineLength = Vec2::Distance(m_players[0].position, m_players[1].position);
 	const float step = RING_SPEED * m_ringSpeedMultiplier * deltaSec;
 	m_ringDistanceFromPlayer1 += m_isRingHeadingToPlayer2 ? step : -step;
@@ -348,14 +380,14 @@ void Game::UpdateRingHits()
 	for (Enemy& enemy : m_enemies)
 	{
 		const bool isTouching = IsTargetable(enemy) && AreCirclesTouching(ringPosition, GetRingRadius(), enemy.GetPosition(), enemy.GetSpec().radius);
-		if (enemy.NotifyRingTouch(isTouching, RING_DAMAGE))
+		if (enemy.NotifyRingTouch(isTouching, IsFused() ? RING_DAMAGE * FUSION_RING_DAMAGE_SCALE : RING_DAMAGE))
 		{
 			// ボスの「ため咆哮」は、リングを当てた回数で止める
 			if (enemy.GetKind() == EnemyKind::Boss)
 			{
 				m_boss.NotifyRingHit();
 			}
-			OnEnemyDamaged(enemy, GameEventKind::RingHit, RING_DAMAGE);
+			OnEnemyDamaged(enemy, GameEventKind::RingHit, IsFused() ? RING_DAMAGE * FUSION_RING_DAMAGE_SCALE : RING_DAMAGE);
 		}
 	}
 }
@@ -379,7 +411,7 @@ void Game::UpdateEnemyAttacks()
 			const Vec2 direction = (target - enemy.GetPosition()).Normalized();
 			if (direction.LengthSquared() > 0.0f)
 			{
-				m_bullets.push_back({ enemy.GetPosition(), direction, true });
+				m_bullets.push_back({ enemy.GetPosition(), direction, true, ENEMY_BULLET_DAMAGE });
 				AddEvent(GameEventKind::EnemyShot, enemy.GetPosition());
 			}
 			continue;
@@ -393,6 +425,31 @@ void Game::UpdateEnemyAttacks()
 
 void Game::UpdateShooting(const GameInput& input, float deltaSec)
 {
+	// 合体している間は、どちらの弾ボタンでも撃てて、3方向へ同時に強い弾が出る
+	if (IsFused())
+	{
+		PlayerState& player = m_players[0];
+		player.fireCooldownSec -= deltaSec;
+		const bool isFiring = input.players[0].isFiring || input.players[1].isFiring;
+		if (player.fireCooldownSec > 0.0f || !isFiring)
+		{
+			return;
+		}
+		for (int i = 0; i < FUSION_BULLET_COUNT; i++)
+		{
+			// 真ん中の1発を狙った向きへ、残りを左右へ同じ角度ずつ開いて撃つ。
+			// 向き（x, y）を角度 a だけ回すと（x cos a − y sin a, x sin a + y cos a）
+			const float angle = FUSION_BULLET_SPREAD_RAD * static_cast<float>(i - FUSION_BULLET_COUNT / 2);
+			const Vec2 direction(
+				player.aim.x * std::cos(angle) - player.aim.y * std::sin(angle),
+				player.aim.x * std::sin(angle) + player.aim.y * std::cos(angle));
+			m_bullets.push_back({ player.position + direction * BULLET_SPAWN_OFFSET, direction, false, FUSION_BULLET_DAMAGE });
+		}
+		player.fireCooldownSec = FUSION_FIRE_COOLDOWN_SEC;
+		AddEvent(GameEventKind::PlayerShot, player.position);
+		return;
+	}
+
 	for (int i = 0; i < PLAYER_COUNT; i++)
 	{
 		PlayerState& player = m_players[i];
@@ -403,7 +460,7 @@ void Game::UpdateShooting(const GameInput& input, float deltaSec)
 		}
 
 		// 自分の体と重ならないよう、狙っている方へ少し離した所から撃つ
-		m_bullets.push_back({ player.position + player.aim * BULLET_SPAWN_OFFSET, player.aim, false });
+		m_bullets.push_back({ player.position + player.aim * BULLET_SPAWN_OFFSET, player.aim, false, PLAYER_BULLET_DAMAGE });
 		player.fireCooldownSec = BULLET_FIRE_COOLDOWN_SEC;
 		AddEvent(GameEventKind::PlayerShot, player.position);
 	}
@@ -542,8 +599,8 @@ void Game::UpdateBullets(float deltaSec)
 			{
 				if (IsTargetable(enemy) && AreCirclesTouching(bullet.position, BULLET_RADIUS, enemy.GetPosition(), enemy.GetSpec().radius))
 				{
-					enemy.TakeDamage(PLAYER_BULLET_DAMAGE);
-					OnEnemyDamaged(enemy, GameEventKind::BulletHit, PLAYER_BULLET_DAMAGE);
+					enemy.TakeDamage(bullet.damage);
+					OnEnemyDamaged(enemy, GameEventKind::BulletHit, bullet.damage);
 					isSpent = true;
 					break;
 				}
@@ -622,6 +679,128 @@ void Game::CollectBossEvents()
 	}
 	const std::vector<GameEvent>& bossEvents = m_boss.GetEvents();
 	m_events.insert(m_events.end(), bossEvents.begin(), bossEvents.end());
+
+	// ため咆哮を止められて動けなくなったら、「合体のかけら」をばらまく（うまく止めたごほうび）
+	for (const GameEvent& event : bossEvents)
+	{
+		if (event.kind == GameEventKind::BossBroken)
+		{
+			DropShards(event.position);
+		}
+	}
+}
+
+void Game::DropShards(const Vec2& center)
+{
+	// ボスのまわりに、ぐるりと輪になるように落とす。角度を等分してから少しずらすと、かたよらずに散らばる
+	const float startAngle = m_random.NextRange(0.0f, TWO_PI);
+	for (int i = 0; i < SHARD_DROP_COUNT; i++)
+	{
+		const float angle = startAngle + TWO_PI * static_cast<float>(i) / static_cast<float>(SHARD_DROP_COUNT) + m_random.NextRange(-0.25f, 0.25f);
+		const float distance = m_random.NextRange(SHARD_DROP_MIN_DISTANCE, SHARD_DROP_MAX_DISTANCE);
+		const Vec2 offset(std::cos(angle) * distance, std::sin(angle) * distance);
+		m_shards.push_back({ ClampInsideArena(center + offset, SHARD_RADIUS + 0.3f), 0.0f });
+	}
+	AddEvent(GameEventKind::ShardsDropped, center);
+}
+
+void Game::UpdateShards(float deltaSec)
+{
+	for (size_t i = 0; i < m_shards.size(); )
+	{
+		FusionShard& shard = m_shards[i];
+		shard.ageSec += deltaSec;
+
+		// どちらかの猫が触れたら拾う
+		bool isCollected = false;
+		for (const PlayerState& player : m_players)
+		{
+			if (AreCirclesTouching(shard.position, SHARD_RADIUS, player.position, PLAYER_RADIUS))
+			{
+				isCollected = true;
+			}
+		}
+		if (isCollected)
+		{
+			const bool wasReady = CanFuse();
+			m_shardCount = std::min(m_shardCount + 1, SHARD_MAX_COUNT);
+			AddEvent(GameEventKind::ShardCollected, shard.position, 0.0f, m_shardCount);
+			if (!wasReady && CanFuse())
+			{
+				AddEvent(GameEventKind::FusionReady, shard.position);
+			}
+		}
+
+		if (isCollected || shard.ageSec >= SHARD_LIFE_SEC)
+		{
+			m_shards[i] = m_shards.back();
+			m_shards.pop_back();
+		}
+		else
+		{
+			i++;
+		}
+	}
+}
+
+void Game::UpdateFusion(const GameInput& input, float deltaSec)
+{
+	if (IsFused())
+	{
+		m_fusionElapsedSec += deltaSec;
+		m_fusionRemainingSec -= deltaSec;
+		if (m_fusionRemainingSec <= 0.0f)
+		{
+			EndFusion();
+		}
+		return;
+	}
+
+	// ボタンを押した瞬間に、かけらが足りていれば合体する
+	const bool isFusePressed = input.isFuseDown && !m_wasFuseDown;
+	if (isFusePressed && CanFuse())
+	{
+		StartFusion();
+	}
+}
+
+void Game::StartFusion()
+{
+	m_shardCount -= FUSION_SHARD_COST;
+	m_fusionRemainingSec = FUSION_SEC;
+	m_fusionElapsedSec = 0.0f;
+	m_fusionRingAngleRad = 0.0f;
+
+	// 解けたときに元の並び（1P が左、2P が右）へ戻せるよう、今の並びの向きを覚えておく
+	const Vec2 line = m_players[1].position - m_players[0].position;
+	if (line.LengthSquared() > 0.0f)
+	{
+		m_fusionSplitDirection = line.Normalized();
+	}
+
+	// 2体の真ん中で1つになる
+	const Vec2 middle = Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f);
+	for (PlayerState& player : m_players)
+	{
+		player.position = middle;
+		player.facing = m_players[0].facing;
+		player.fireCooldownSec = 0.0f;
+	}
+	AddEvent(GameEventKind::FusionStarted, middle);
+}
+
+void Game::EndFusion()
+{
+	m_fusionRemainingSec = 0.0f;
+
+	// 合体する前の並びの向きへ、左右に離して置く。解けた直後に攻撃を食らわないよう、少しの間だけ無敵にする
+	const Vec2 center = m_players[0].position;
+	m_players[0].position = ClampInsideArena(center - m_fusionSplitDirection * FUSION_SPLIT_OFFSET, PLAYER_RADIUS);
+	m_players[1].position = ClampInsideArena(center + m_fusionSplitDirection * FUSION_SPLIT_OFFSET, PLAYER_RADIUS);
+	m_ringDistanceFromPlayer1 = 0.0f;
+	m_isRingHeadingToPlayer2 = true;
+	m_invincibleRemainingSec = INVINCIBLE_SEC;
+	AddEvent(GameEventKind::FusionEnded, center);
 }
 
 void Game::BeginBossFight()
@@ -630,6 +809,9 @@ void Game::BeginBossFight()
 	m_bullets.clear();
 	m_aoeWarnings.clear();
 	m_spawnQueue.clear();
+	m_shards.clear();
+	m_shardCount = 0;
+	m_fusionRemainingSec = 0.0f;
 
 	// 長い戦いになるので、HP を満タンに戻してから始める
 	m_partyHp = m_partyMaxHp;
@@ -791,8 +973,9 @@ void Game::ApplyUpgrade(UpgradeKind kind)
 
 void Game::DamageParty(int amount, const Vec2& position)
 {
-	// 食らった直後は、次を食らわない。同じ瞬間に重なった攻撃（チーズが2つ落ちてきた、など）で何度も減るのを防ぐ
-	if (m_invincibleRemainingSec > 0.0f)
+	// 合体している間と、食らった直後は、食らわない。
+	// （食らった直後：同じ瞬間に重なった攻撃（チーズが2つ落ちてきた、など）で何度も減るのを防ぐ）
+	if (IsFused() || m_invincibleRemainingSec > 0.0f)
 	{
 		return;
 	}
@@ -918,6 +1101,13 @@ const PlayerState& Game::GetPlayer(int index) const
 
 Vec2 Game::GetRingPosition() const
 {
+	// 合体している間は、猫のまわりを回っている
+	if (IsFused())
+	{
+		const Vec2 orbit(std::cos(m_fusionRingAngleRad) * FUSION_RING_ORBIT_RADIUS, std::sin(m_fusionRingAngleRad) * FUSION_RING_ORBIT_RADIUS);
+		return m_players[0].position + orbit;
+	}
+
 	// 2体が重なっていると割合が出せない（0 で割る）ので、1P の位置に置く
 	const float lineLength = Vec2::Distance(m_players[0].position, m_players[1].position);
 	if (lineLength <= 0.0f)
@@ -929,7 +1119,38 @@ Vec2 Game::GetRingPosition() const
 
 float Game::GetRingRadius() const
 {
-	return RING_RADIUS * (1.0f + UPGRADE_RING_SIZE_STEP * static_cast<float>(m_upgradeLevels[static_cast<int>(UpgradeKind::RingSize)]));
+	const float upgraded = RING_RADIUS * (1.0f + UPGRADE_RING_SIZE_STEP * static_cast<float>(m_upgradeLevels[static_cast<int>(UpgradeKind::RingSize)]));
+	return IsFused() ? upgraded * FUSION_RING_SIZE_SCALE : upgraded;
+}
+
+const std::vector<FusionShard>& Game::GetShards() const
+{
+	return m_shards;
+}
+
+int Game::GetShardCount() const
+{
+	return m_shardCount;
+}
+
+bool Game::CanFuse() const
+{
+	return !IsFused() && m_shardCount >= FUSION_SHARD_COST;
+}
+
+bool Game::IsFused() const
+{
+	return m_fusionRemainingSec > 0.0f;
+}
+
+float Game::GetFusionElapsedSec() const
+{
+	return m_fusionElapsedSec;
+}
+
+float Game::GetFusionRemainingSec() const
+{
+	return m_fusionRemainingSec;
 }
 
 UpgradeKind Game::GetUpgradeOffer(int index) const

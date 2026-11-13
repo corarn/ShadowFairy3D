@@ -24,6 +24,10 @@ enum class SoundId
 	BossRoar,		// ボスがほえた。高さがゆれる長い声
 	BossBreak,		// ため咆哮を止めた。ガラスが割れるような音と、明るい和音
 	GimmickCleared,	// ギミックをこなした。短い2音の「ピロン」
+	ShardCollected,	// 「合体のかけら」を拾った。高くて短い「チリン」
+	FusionReady,	// かけらがそろった。上がっていく3音
+	FusionStarted,	// 合体した。下から駆け上がる音と、明るい和音
+	FusionEnded,	// 合体が解けた。下がっていく2音
 
 	Count,			// 音の種類の数。配列の大きさを決めるための印で、鳴らす音ではない
 };

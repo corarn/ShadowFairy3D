@@ -87,6 +87,17 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 			m_hurtFlashRemainingSec = HURT_FLASH_SEC;
 			break;
 
+		case GameEventKind::ShardCollected:
+			// 拾った数を、頭の上に小さく出す
+			AddPopup(event.position, POPUP_HEIGHT, event.value, SCORE_POPUP_TINT, 0.8f, random);
+			break;
+
+		case GameEventKind::FusionStarted:
+			// 合体の瞬間は、長めに止めて大きな星を出す
+			HitStop(HIT_STOP_FUSION_SEC);
+			AddSpark(event.position, 1.2f, KILL_SPARK_COLOR, 10.0f, random);
+			break;
+
 		case GameEventKind::BossBroken:
 			HitStop(HIT_STOP_BREAK_SEC);
 			AddSpark(event.position, 2.4f, RING_SPARK_COLOR, 8.0f, random);

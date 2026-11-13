@@ -39,6 +39,7 @@ private:
 	static void AddTutorial(const Tutorial& tutorial, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
 	static void AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer& hud, float width, float height, float scale);
 	static void AddBossStatus(const Game& game, HudRenderer& hud, float width, float height, float scale);
+	static void AddFusionGauge(const Game& game, HudRenderer& hud, float width, float height, float scale);
 	static void AddControlsHint(const Game& game, HudRenderer& hud, float width, float height, float scale);
 	static void AddUpgradeChoice(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
 	static void AddResult(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale, bool isCleared);
@@ -65,6 +66,12 @@ private:
 	static constexpr float BOSS_BAR_WIDTH = 520.0f;
 	static constexpr float BOSS_CAST_BAR_WIDTH = 340.0f;
 	static constexpr float BOSS_HINT_PLATE_WIDTH = 640.0f;
+
+	// 合体ゲージ（画面の下の真ん中）の板の大きさと、かけら1つぶんの印の大きさ
+	static constexpr float FUSION_PANEL_WIDTH = 300.0f;
+	static constexpr float FUSION_PANEL_HEIGHT = 46.0f;
+	static constexpr float FUSION_PIP_SIZE = 22.0f;
+	static constexpr float FUSION_PIP_GAP = 10.0f;
 
 	// 敵の紹介のときに上下へ出す黒い帯の太さ（画面の高さに対する割合）
 	static constexpr float CUTSCENE_BAR_RATIO = 0.085f;

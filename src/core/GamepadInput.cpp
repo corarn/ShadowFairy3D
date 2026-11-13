@@ -104,6 +104,7 @@ void GamepadInput::AddTo(GameInput& input) const
 	if (m_state.isDpadLeftDown || stickX <= -MENU_STICK_THRESHOLD) { input.menuDirection = GameInput::MENU_LEFT; }
 	if (m_state.isDpadRightDown || stickX >= MENU_STICK_THRESHOLD) { input.menuDirection = GameInput::MENU_RIGHT; }
 	input.isConfirmDown = input.isConfirmDown || m_state.isCrossDown;
+	input.isFuseDown = input.isFuseDown || m_state.isTriangleDown;
 	input.isRetryPressed = input.isRetryPressed || m_state.isCrossDown;
 }
 

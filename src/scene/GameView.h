@@ -107,6 +107,9 @@ private:
 
 		// true なら、ボスの今いる場所を見続ける
 		bool followsBoss = false;
+
+		// true なら、猫（1P）の今いる場所を見続ける（合体した瞬間に寄るとき）
+		bool followsPlayer = false;
 		Vec2 focus;
 		float focusHeight = 0.0f;
 		float distance = 0.0f;
@@ -135,6 +138,16 @@ private:
 	// 羽と、その金の縁取り。[0] が右、[1] が左。付け根がモデルの原点になっているので、回すだけで羽ばたく
 	Mesh m_catWing[WING_COUNT];
 	Mesh m_catWingTrim[WING_COUNT];
+
+	// 合体した猫の部品（体の色・目の色・宝石の色は、モデルの頂点の色に入っている）と、ドロップアイテムの「合体のかけら」。
+	// 羽は、ふだんの猫の羽を大きさを変えて4枚付ける
+	Mesh m_fusionBody;
+	Mesh m_fusionSkin;
+	Mesh m_fusionEyes;
+	Mesh m_fusionGold;
+	Mesh m_fusionGems;
+	Mesh m_fusionRuff;
+	Mesh m_shard;
 	ParticleSystem m_particles;
 
 	// ボス（おおネズミ）の見た目は量が多いので、別のクラスに分けてある
@@ -178,6 +191,8 @@ private:
 
 	void AddPlayer(const PlayerState& player, int index, RenderWorld& world) const;
 	void AddPlayerMarker(const PlayerState& player, int index, RenderWorld& world) const;
+	void AddFusedPlayer(const Game& game, RenderWorld& world, const Camera& camera) const;
+	void AddShards(const Game& game, RenderWorld& world, const Camera& camera) const;
 	void AddBlasts(RenderWorld& world) const;
 	void AddBolts(RenderWorld& world, const Camera& camera) const;
 	void AddRing(const Game& game, RenderWorld& world, const Camera& camera) const;
@@ -245,6 +260,27 @@ private:
 
 	// 落ちてくるボスを見上げるとき、これより高い所は追わない（真上を向きすぎて、地面が見えなくなるのを防ぐ）
 	static constexpr float CUTSCENE_MAX_LOOK_UP_HEIGHT = 14.0f;
+
+	// --- 合体 ---
+	// 合体した猫を描く大きさと、浮かせる高さ。モデルはふだんの猫と同じ大きさで作ってあるので、
+	// ふだんの猫（1.35 倍）の約 1.4 倍にして、ひと回り大きく見せる
+	static constexpr float FUSION_SCALE = 1.9f;
+	static constexpr float FUSION_HOVER_HEIGHT = 1.25f;
+
+	// 合体した瞬間に、小さい所からふくらんで現れるのにかける秒数
+	static constexpr float FUSION_APPEAR_SEC = 0.35f;
+
+	// 合体が解ける、この秒数前から点滅させて知らせる
+	static constexpr float FUSION_WARN_SEC = 1.8f;
+
+	// 合体した瞬間にカメラを寄せる距離と、寄せておく秒数
+	static constexpr float FUSION_CAMERA_DISTANCE = 8.5f;
+	static constexpr float FUSION_CAMERA_SEC = 1.3f;
+
+	// かけら：描く大きさ・浮かせる高さ・消える前に点滅を始める秒数
+	static constexpr float SHARD_SCALE = 1.2f;
+	static constexpr float SHARD_HEIGHT = 0.8f;
+	static constexpr float SHARD_WARN_SEC = 3.0f;
 
 	// --- 猫が攻撃を食らったときの動き ---
 	// 跳ね上がって、のけぞりながら1回転するのにかける秒数

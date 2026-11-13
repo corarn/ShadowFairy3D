@@ -62,6 +62,13 @@ namespace
 	constexpr float CAPTION_NAME_SIZE = 36.0f;
 	constexpr float CAPTION_DESCRIPTION_SIZE = 22.0f;
 
+	// --- 合体 ---
+	const wchar_t* const FUSION_LABEL_TEXT = L"合体";
+	const wchar_t* const FUSION_READY_TEXT = L"△ / Space で 合体！";
+	const wchar_t* const FUSION_ACTIVE_TEXT = L"合体中";
+	constexpr float FUSION_LABEL_SIZE = 20.0f;
+	constexpr float FUSION_READY_SIZE = 28.0f;
+
 	// --- ボス戦 ---
 	const wchar_t* const BOSS_NAME_TEXT = L"おおネズミ王";
 	const wchar_t* const BOSS_INTRO_TEXT = L"おおネズミ王が あらわれた！";
@@ -139,6 +146,7 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 	if (game.GetState() == GameState::Playing)
 	{
 		AddBossStatus(game, hud, width, height, scale);
+		AddFusionGauge(game, hud, width, height, scale);
 	}
 
 	switch (game.GetState())
@@ -245,6 +253,10 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 		hud.PrepareText(caption.name, ToPixels(CAPTION_NAME_SIZE, scale));
 		hud.PrepareText(caption.description, ToPixels(CAPTION_DESCRIPTION_SIZE, scale));
 	}
+
+	hud.PrepareText(FUSION_LABEL_TEXT, ToPixels(FUSION_LABEL_SIZE, scale));
+	hud.PrepareText(FUSION_ACTIVE_TEXT, ToPixels(FUSION_LABEL_SIZE, scale));
+	hud.PrepareText(FUSION_READY_TEXT, ToPixels(FUSION_READY_SIZE, scale));
 
 	// ボス戦の文字。攻撃の名前は、予備動作が始まった瞬間に出すので、作るのが遅れると最初の1フレームが遅くなる
 	hud.PrepareText(BOSS_NAME_TEXT, ToPixels(BOSS_NAME_SIZE, scale));
@@ -488,6 +500,62 @@ void GameHud::AddBossStatus(const Game& game, HudRenderer& hud, float width, flo
 
 	default:
 		break;
+	}
+}
+
+// 合体ゲージ：画面の下の真ん中に、集めた「合体のかけら」の数を出す。そろったら、押すボタンを大きく出す。
+// 合体している間は、同じ場所に残り時間を出す
+void GameHud::AddFusionGauge(const Game& game, HudRenderer& hud, float width, float height, float scale)
+{
+	// かけらはボス戦でしか手に入らないので、ボス戦の間だけ出す
+	if (!game.IsBossStage())
+	{
+		return;
+	}
+	const float centerX = width / 2.0f;
+	const float panelWidth = FUSION_PANEL_WIDTH * scale;
+	const float panelHeight = FUSION_PANEL_HEIGHT * scale;
+	const float panelLeft = centerX - panelWidth / 2.0f;
+	const float panelTop = height - panelHeight - MARGIN * scale;
+	const float labelWidth = 74.0f * scale;
+	const float pulse = 0.75f + 0.25f * std::sin(game.GetElapsedSec() * 9.0f);
+
+	if (game.IsFused())
+	{
+		// 合体中：残り時間の棒。少なくなったら赤くする
+		constexpr float LOW_RATIO = 0.25f;
+		const float ratio = std::clamp(game.GetFusionRemainingSec() / Game::FUSION_SEC, 0.0f, 1.0f);
+		const float barLeft = panelLeft + labelWidth + 12.0f * scale;
+		const float barWidth = panelWidth - labelWidth - 26.0f * scale;
+		const float barTop = panelTop + 17.0f * scale;
+		hud.AddRect(panelLeft - 3.0f * scale, panelTop - 3.0f * scale, panelWidth + 6.0f * scale, panelHeight + 6.0f * scale, WithAlpha(GOLD, pulse), 13.0f * scale);
+		hud.AddRect(panelLeft, panelTop, panelWidth, panelHeight, XMFLOAT4(0.05f, 0.04f, 0.02f, 0.92f), 10.0f * scale);
+		hud.AddText(FUSION_ACTIVE_TEXT, panelLeft + 12.0f * scale, panelTop + 9.0f * scale, ToPixels(FUSION_LABEL_SIZE, scale), GOLD, TextAlign::Left);
+		hud.AddRect(barLeft, barTop, barWidth, 12.0f * scale, EMPTY_SEGMENT, 6.0f * scale);
+		hud.AddRect(barLeft, barTop, barWidth * ratio, 12.0f * scale, (ratio < LOW_RATIO) ? RED : GOLD, 6.0f * scale);
+		return;
+	}
+
+	// ふだん：かけらの数だけ印を金色にする。そろったら、板のふちを光らせて、押すボタンを上に出す
+	const bool isReady = game.CanFuse();
+	if (isReady)
+	{
+		hud.AddRect(panelLeft - 3.0f * scale, panelTop - 3.0f * scale, panelWidth + 6.0f * scale, panelHeight + 6.0f * scale, WithAlpha(GOLD, pulse), 13.0f * scale);
+		const float plateWidth = 360.0f * scale;
+		const float readyTop = panelTop - 58.0f * scale;
+		hud.AddRect(centerX - plateWidth / 2.0f, readyTop - 6.0f * scale, plateWidth, 48.0f * scale, PANEL, 12.0f * scale);
+		hud.AddText(FUSION_READY_TEXT, centerX, readyTop, ToPixels(FUSION_READY_SIZE, scale), WithAlpha(GOLD, pulse), TextAlign::Center);
+	}
+	hud.AddRect(panelLeft, panelTop, panelWidth, panelHeight, PANEL, 10.0f * scale);
+	hud.AddText(FUSION_LABEL_TEXT, panelLeft + 14.0f * scale, panelTop + 9.0f * scale, ToPixels(FUSION_LABEL_SIZE, scale), isReady ? GOLD : SOFT_WHITE, TextAlign::Left);
+
+	const float pipSize = FUSION_PIP_SIZE * scale;
+	const float pipGap = FUSION_PIP_GAP * scale;
+	const float pipTop = panelTop + (panelHeight - pipSize) / 2.0f;
+	for (int i = 0; i < Game::FUSION_SHARD_COST; i++)
+	{
+		const float x = panelLeft + labelWidth + static_cast<float>(i) * (pipSize + pipGap);
+		hud.AddRect(x, pipTop, pipSize, pipSize, (i < game.GetShardCount()) ? GOLD : EMPTY_SEGMENT, 6.0f * scale);
 	}
 }
 

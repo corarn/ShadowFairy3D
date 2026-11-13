@@ -24,6 +24,7 @@ GameInput KeyboardInput::Read()
 	if (IsKeyDown('A') || IsKeyDown(VK_LEFT)) { input.menuDirection = GameInput::MENU_LEFT; }
 	if (IsKeyDown('D') || IsKeyDown(VK_RIGHT)) { input.menuDirection = GameInput::MENU_RIGHT; }
 	input.isConfirmDown = IsKeyDown(VK_RETURN) || IsKeyDown(VK_SPACE);
+	input.isFuseDown = IsKeyDown(VK_SPACE);
 	input.isRetryPressed = IsKeyDown('R') || IsKeyDown(VK_RETURN);
 	return input;
 }

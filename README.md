@@ -16,6 +16,7 @@ C++17 と DirectX11 だけで作ってあります（外部ライブラリは Di
 | あそぶ・決定・もう一度 | Enter（もう一度は R でも） | × |
 | チュートリアル（タイトルで） | T | △ |
 | タイトルへ戻る（タイトルでは終了） | Esc | OPTIONS（終了はキーボードの Esc） |
+| 合体（ボス戦でかけらを 5 個集めたとき） | Space | △ |
 | 強化を選ぶ | A ／ D か ← ／ → で選んで、Enter で決定 | 十字キーかスティックの左右で選んで、× で決定 |
 
 - 移動は「画面基準」です。カメラは、黒猫が左・白猫が右に見えるように回り込みますが、上に倒せばいつも画面の上へ進みます。
@@ -42,6 +43,12 @@ C++17 と DirectX11 だけで作ってあります（外部ライブラリは Di
 - HP が 66%・33% まで減ると **ため咆哮** が来ます。2体でボスをはさんで **リングを 4 回当てる** と止められて、ボスがしばらく動けなくなります。
   止められないと、どこにいても大きなダメージを受けます。その後は攻撃の種類が増えて、予備動作も短くなります。
 - ボス戦で倒れても、ステージ 1 には戻りません。強化を持ったまま、ボス戦の最初からやり直せます。
+- **合体**：ため咆哮を止めてボスが動けなくなると、まわりに **合体のかけら** が 6 個落ちます（14 秒で消える）。
+  5 個集めると、画面の下に「△ / Space で 合体！」と出ます。押すと 2 体が 1 体に合体して、8 秒間だけ次のようになります。
+  - 左右どちらのスティック（キー）でも動かせて、少し速い
+  - リングが猫のまわりを回り、当たったときのダメージが 2 倍
+  - 弾が 3 方向へ同時に出る（どちらの弾ボタンでも撃てる）
+  - 攻撃を食らわない
 
 | 攻撃 | 予備動作 | 危ない所 → よけ方 |
 |---|---|---|
@@ -97,13 +104,14 @@ python tools\check_audio.py captures\audio                    # 書き出した 
 爆発・雷・衝撃波のような一瞬の演出は、撮影のログに起きた時刻（`[capture] lightning at 7.43 sec` など）が出るので、
 その少し後の時刻を `-Time` に指定すると撮れます。
 
-撮影できる画面：`title` `tutorial` `game` `game_close` `game_powers` `game_boss` `game_boss_over` `game_boss_retry` `game_upgrade` `game_over` `arena` `arena_low` `materials` `floorA` `floorB` `wallA` `wallB`
+撮影できる画面：`title` `tutorial` `game` `game_close` `game_powers` `game_fusion` `game_fusion_close` `game_fusion_front` `game_boss` `game_boss_over` `game_boss_retry` `game_upgrade` `game_over` `arena` `arena_low` `materials` `floorA` `floorB` `wallA` `wallB`
 
 ## モデルを作り直す
 
 ```powershell
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_models.py   # 猫・スライム・舞台
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_rat.py      # ボスのネズミとチーズ
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_fusion.py   # 合体した猫と、合体のかけら
 ```
 
 ## 文字の画像を作り直す

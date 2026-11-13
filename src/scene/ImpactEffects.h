@@ -81,6 +81,7 @@ private:
 	static constexpr float HIT_STOP_KILL_SEC = 0.07f;
 	static constexpr float HIT_STOP_HURT_SEC = 0.10f;
 	static constexpr float HIT_STOP_BREAK_SEC = 0.16f;
+	static constexpr float HIT_STOP_FUSION_SEC = 0.20f;
 	static constexpr float HIT_STOP_BOSS_DEFEAT_SEC = 0.30f;
 
 	// --- 揺れ ---
@@ -96,7 +97,8 @@ private:
 	static constexpr float HURT_FLASH_SEC = 0.35f;
 
 	// 弾のように小さいダメージが続くものは、数字を出すと画面が数字だらけになる。これ以上のダメージだけ数字にする
-	static constexpr int POPUP_MIN_DAMAGE = 12;
+	// （合体中の弾は 14 で、3方向に続けて出るので、これも数字にしない。衝撃波の 15 から数字にする）
+	static constexpr int POPUP_MIN_DAMAGE = 15;
 
 	// 数が多すぎると重くなり、読めもしないので、これ以上は古いものから捨てる
 	static constexpr size_t MAX_POPUP_COUNT = 24;
