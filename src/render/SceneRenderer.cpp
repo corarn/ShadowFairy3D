@@ -61,11 +61,41 @@ bool SceneRenderer::CreateStates()
 		return false;
 	}
 
+	// 光る板（羽・炎）は裏からも見えるようにする
+	rasterizer.SlopeScaledDepthBias = 0.0f;
+	rasterizer.CullMode = D3D11_CULL_NONE;
+	if (FAILED(m_device->CreateRasterizerState(&rasterizer, &m_noCullRasterizerState)))
+	{
+		return false;
+	}
+
+	// 色を上書きせず、すでにある色に足す（光が重なるほど明るくなる）
+	D3D11_BLEND_DESC blend{};
+	blend.RenderTarget[0].BlendEnable = TRUE;
+	blend.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+	blend.RenderTarget[0].DestBlend = D3D11_BLEND_ONE;
+	blend.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+	blend.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+	blend.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
+	blend.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+	blend.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+	if (FAILED(m_device->CreateBlendState(&blend, &m_additiveBlendState)))
+	{
+		return false;
+	}
+
 	D3D11_DEPTH_STENCIL_DESC depth{};
 	depth.DepthEnable = TRUE;
 	depth.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
 	depth.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
 	if (FAILED(m_device->CreateDepthStencilState(&depth, &m_depthWriteState)))
+	{
+		return false;
+	}
+
+	// 光るもの用：手前に物があれば隠れるが、自分は奥行きを書き換えない（光どうしが隠し合わないように）
+	depth.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+	if (FAILED(m_device->CreateDepthStencilState(&depth, &m_depthReadState)))
 	{
 		return false;
 	}
@@ -124,6 +154,7 @@ void SceneRenderer::Render(const RenderWorld& world, const Camera& camera)
 	RenderGBuffer(world);
 	RenderAmbientOcclusion();
 	RenderLighting();
+	RenderGlow(world);
 	RenderBloom();
 	RenderTonemapAndAntialias();
 }
@@ -219,7 +250,7 @@ void SceneRenderer::UpdateObjectConstants(const DrawItem& item)
 	constants.world = item.world;
 	XMStoreFloat4x4(&constants.worldInverseTranspose, worldInverseTranspose);
 	const Material& material = item.material;
-	constants.baseColor = XMFLOAT4(material.baseColor.x, material.baseColor.y, material.baseColor.z, 1.0f);
+	constants.baseColor = XMFLOAT4(material.baseColor.x, material.baseColor.y, material.baseColor.z, material.effectParam);
 	constants.materialParams = XMFLOAT4(material.roughness, material.metallic, static_cast<float>(material.kind), material.textureScale);
 	constants.emissive = XMFLOAT4(material.emissive.x, material.emissive.y, material.emissive.z, material.animationPhase);
 	m_objectBuffer.Update(m_context, &constants, sizeof(constants));
@@ -263,7 +294,7 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 
 	for (const DrawItem& item : world.GetDrawItems())
 	{
-		if (!item.castsShadow)
+		if (!item.castsShadow || item.isGlow)
 		{
 			continue;
 		}
@@ -301,6 +332,10 @@ void SceneRenderer::RenderGBuffer(const RenderWorld& world)
 
 	for (const DrawItem& item : world.GetDrawItems())
 	{
+		if (item.isGlow)
+		{
+			continue;
+		}
 		UpdateObjectConstants(item);
 		item.mesh->Draw(m_context);
 	}
@@ -343,6 +378,34 @@ void SceneRenderer::RenderLighting()
 	};
 	DrawFullscreen(LIGHTING_SHADER_FILE, "PSMain", m_hdr.GetRenderTargetView(), m_width, m_height,
 		sources, static_cast<uint32_t>(std::size(sources)));
+}
+
+void SceneRenderer::RenderGlow(const RenderWorld& world)
+{
+	// 奥行きは「読むだけ」で付けるので、壁や体の後ろにある光はちゃんと隠れる
+	ID3D11RenderTargetView* target = m_hdr.GetRenderTargetView();
+	m_context->OMSetRenderTargets(1, &target, m_depth.GetReadOnlyDepthStencilView());
+	SetViewport(m_width, m_height);
+	m_context->RSSetState(m_noCullRasterizerState.Get());
+	m_context->OMSetDepthStencilState(m_depthReadState.Get(), 0);
+	m_context->OMSetBlendState(m_additiveBlendState.Get(), nullptr, 0xFFFFFFFF);
+
+	m_context->IASetInputLayout(m_shaders->GetMeshInputLayout());
+	m_context->VSSetShader(m_shaders->GetVertexShader(MESH_SHADER_FILE, "VSMain"), nullptr, 0);
+	m_context->PSSetShader(m_shaders->GetPixelShader(MESH_SHADER_FILE, "PSGlow"), nullptr, 0);
+
+	for (const DrawItem& item : world.GetDrawItems())
+	{
+		if (!item.isGlow)
+		{
+			continue;
+		}
+		UpdateObjectConstants(item);
+		item.mesh->Draw(m_context);
+	}
+
+	m_context->OMSetRenderTargets(0, nullptr, nullptr);
+	m_context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
 }
 
 void SceneRenderer::RenderBloom()

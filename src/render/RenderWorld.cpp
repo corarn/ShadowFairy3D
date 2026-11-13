@@ -23,6 +23,25 @@ void RenderWorld::AddMesh(const Mesh* mesh, const XMMATRIX& world, const Materia
 	m_drawItems.push_back(item);
 }
 
+void RenderWorld::AddGlow(const Mesh* mesh, const XMMATRIX& world, const XMFLOAT3& color, MaterialKind kind, float effectParam, float animationPhase)
+{
+	if (mesh == nullptr || !mesh->IsValid())
+	{
+		return;
+	}
+
+	DrawItem item;
+	item.mesh = mesh;
+	XMStoreFloat4x4(&item.world, world);
+	item.material.kind = kind;
+	item.material.emissive = color;
+	item.material.effectParam = effectParam;
+	item.material.animationPhase = animationPhase;
+	item.castsShadow = false;
+	item.isGlow = true;
+	m_drawItems.push_back(item);
+}
+
 void RenderWorld::AddPointLight(const XMFLOAT3& position, float radius, const XMFLOAT3& color)
 {
 	PointLight light;

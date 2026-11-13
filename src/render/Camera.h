@@ -16,6 +16,14 @@ public:
 	DirectX::XMFLOAT3 GetPosition() const;
 	DirectX::XMFLOAT3 GetTarget() const;
 
+	// カメラから見た右・上・前（3D 空間の向き、長さ1）。板をカメラへ向けて置くのに使う
+	DirectX::XMFLOAT3 GetRightAxis() const;
+	DirectX::XMFLOAT3 GetUpAxis() const;
+	DirectX::XMFLOAT3 GetForwardAxis() const;
+
+	// 1×1 の板を、position に、いつもカメラのほうを向くように置く行列を作る（光の粒・炎などに使う）
+	DirectX::XMMATRIX MakeBillboard(const DirectX::XMFLOAT3& position, float width, float height) const;
+
 private:
 	DirectX::XMFLOAT3 m_position = DirectX::XMFLOAT3(0.0f, 5.0f, -10.0f);
 	DirectX::XMFLOAT3 m_target = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);

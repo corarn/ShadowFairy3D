@@ -3,6 +3,7 @@
 #include <Windows.h>
 #include <wrl/client.h>
 #include "core/FrameTimer.h"
+#include "core/KeyboardInput.h"
 #include "core/Window.h"
 #include "render/ScreenCapture.h"
 
@@ -62,25 +63,74 @@ bool App::Initialize(const CommandLine& commandLine)
 		m_textureBaker.GetFloorA().GetShaderResourceView(), m_textureBaker.GetFloorB().GetShaderResourceView(),
 		m_textureBaker.GetWallA().GetShaderResourceView(), m_textureBaker.GetWallB().GetShaderResourceView());
 	m_renderer.SetDebugView(commandLine.GetDebugView());
+	m_renderer.SetShadowBounds(DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f), ARENA_SHADOW_RADIUS);
 
-	return m_materialTestScene.Initialize(device);
+	return m_materialTestScene.Initialize(device) && m_arenaScene.Initialize(device) && m_gameView.Initialize(device);
 }
 
-void App::BuildFrame(const std::string& /*sceneName*/, float timeSec)
+void App::StepGame(const GameInput& input, uint64_t deltaUs)
 {
-	const float aspectRatio = static_cast<float>(m_width) / static_cast<float>(m_height);
+	m_game.Update(input, deltaUs);
+	m_gameView.Update(m_game, static_cast<float>(deltaUs) / US_PER_SEC);
+}
+
+void App::BuildGameFrame()
+{
+	m_world.Clear();
+	m_world.SetTimeSec(m_game.GetElapsedSec());
+
+	// 光る板をカメラへ向けて置くので、先にカメラを決める
+	m_gameView.SetupCamera(m_camera, GetAspectRatio());
+	m_arenaScene.AddToWorld(m_world, m_camera, m_game.GetElapsedSec());
+	m_gameView.AddToWorld(m_game, m_world, m_camera);
+}
+
+void App::BuildStaticFrame(const std::string& sceneName, float timeSec)
+{
 	m_world.Clear();
 	m_world.SetTimeSec(timeSec);
-	m_materialTestScene.Build(m_world, m_camera, aspectRatio, timeSec);
+
+	if (sceneName == "materials")
+	{
+		m_materialTestScene.Build(m_world, m_camera, GetAspectRatio(), timeSec);
+		return;
+	}
+
+	if (sceneName == "arena_low")
+	{
+		// 地面に近い高さから見る。壁・柱・空の見え方を確かめる用
+		m_camera.SetLookAt(DirectX::XMFLOAT3(-9.5f, 1.9f, -6.0f), DirectX::XMFLOAT3(3.0f, 0.9f, 4.0f));
+		m_camera.SetPerspective(DirectX::XMConvertToRadians(48.0f), GetAspectRatio(), 0.1f, 300.0f);
+	}
+	else
+	{
+		// ゲームに近い、斜め上から見下ろすカメラ
+		m_camera.SetLookAt(DirectX::XMFLOAT3(0.0f, 14.5f, -17.0f), DirectX::XMFLOAT3(0.0f, 0.0f, -0.5f));
+		m_camera.SetPerspective(DirectX::XMConvertToRadians(40.0f), GetAspectRatio(), 0.1f, 300.0f);
+	}
+	m_arenaScene.AddToWorld(m_world, m_camera, timeSec);
 }
 
 int App::RunCapture(const CommandLine& commandLine)
 {
-	BuildFrame(commandLine.GetCaptureScene(), commandLine.GetSimulateSec());
+	const std::string& scene = commandLine.GetCaptureScene();
+	if (IsGameScene(scene))
+	{
+		// 自動操縦で、指定された秒数だけ遊ばせてから撮る
+		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
+		for (uint64_t step = 0; step <= stepCount; step++)
+		{
+			StepGame(m_demoPilot.Update(m_game), FIXED_STEP_US);
+		}
+		BuildGameFrame();
+	}
+	else
+	{
+		BuildStaticFrame(scene, commandLine.GetSimulateSec());
+	}
 	m_renderer.Render(m_world, m_camera);
 
 	// 模様そのものを確かめたいときは、焼き込んだテクスチャをそのまま保存する
-	const std::string& scene = commandLine.GetCaptureScene();
 	const RenderTexture* image = &m_renderer.GetOutput();
 	if (scene == "floorA") { image = &m_textureBaker.GetFloorA(); }
 	if (scene == "floorB") { image = &m_textureBaker.GetFloorB(); }
@@ -90,7 +140,8 @@ int App::RunCapture(const CommandLine& commandLine)
 	const bool isSaved = ScreenCapture::SaveToPng(m_graphics.GetDevice(), m_graphics.GetContext(), *image, commandLine.GetOutputPath());
 	const int messageCount = m_graphics.ReportDebugMessages();
 	std::cout << "[capture] " << (isSaved ? "saved " : "FAILED to save ") << commandLine.GetOutputPath()
-		<< "  (d3d11 warnings/errors: " << messageCount << ", shader errors: " << (m_shaders.HasErrors() ? "yes" : "no") << ")" << std::endl;
+		<< "  (d3d11 warnings/errors: " << messageCount << ", shader errors: " << (m_shaders.HasErrors() ? "yes" : "no")
+		<< ", draw items: " << m_world.GetDrawItems().size() << ", lights: " << m_world.GetPointLights().size() << ")" << std::endl;
 
 	if (!isSaved || m_shaders.HasErrors())
 	{
@@ -113,9 +164,15 @@ int App::RunBenchmark(const CommandLine& commandLine)
 
 	ID3D11DeviceContext* context = m_graphics.GetContext();
 	constexpr uint32_t WARM_UP_FRAME_COUNT = 10;
-	constexpr float FRAME_SEC = 1.0f / 60.0f;
 	FrameTimer timer;
 	timer.SetLogEnabled(false);
+
+	// ゲームを少し進めて、敵や弾が出そろった重い場面から測り始める
+	const uint64_t preRollStepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
+	for (uint64_t step = 0; step < preRollStepCount; step++)
+	{
+		StepGame(m_demoPilot.Update(m_game), FIXED_STEP_US);
+	}
 
 	const uint32_t frameCount = commandLine.GetBenchmarkFrames();
 	for (uint32_t frame = 0; frame < frameCount + WARM_UP_FRAME_COUNT; frame++)
@@ -127,7 +184,8 @@ int App::RunBenchmark(const CommandLine& commandLine)
 			timer.SetLogEnabled(false);
 		}
 
-		BuildFrame(commandLine.GetCaptureScene(), static_cast<float>(frame) * FRAME_SEC);
+		StepGame(m_demoPilot.Update(m_game), FIXED_STEP_US);
+		BuildGameFrame();
 		m_renderer.Render(m_world, m_camera);
 
 		context->End(finishedQuery.Get());
@@ -157,12 +215,14 @@ int App::RunWindowed()
 	}
 
 	FrameTimer timer;
-	uint64_t elapsedUs = 0;
 	while (window.PumpMessages())
 	{
-		elapsedUs += timer.Tick();
-		constexpr float US_PER_SEC = 1000000.0f;
-		BuildFrame("", static_cast<float>(elapsedUs) / US_PER_SEC);
+		const uint64_t deltaUs = timer.Tick();
+
+		// 他のウィンドウを触っている間は、キーを拾わない（別のアプリへの入力で猫が動かないように）
+		const bool isFocused = (GetForegroundWindow() == window.GetHandle());
+		StepGame(isFocused ? KeyboardInput::Read() : GameInput(), deltaUs);
+		BuildGameFrame();
 		m_renderer.Render(m_world, m_camera);
 
 		// できあがった絵を、ウィンドウに映す画像へ写して表示する
@@ -171,6 +231,11 @@ int App::RunWindowed()
 		m_graphics.ReportDebugMessages();
 	}
 	return EXIT_OK;
+}
+
+float App::GetAspectRatio() const
+{
+	return static_cast<float>(m_width) / static_cast<float>(m_height);
 }
 
 std::wstring App::FindProjectRoot()
@@ -195,4 +260,9 @@ std::wstring App::FindProjectRoot()
 		}
 	}
 	return L"";
+}
+
+bool App::IsGameScene(const std::string& sceneName)
+{
+	return sceneName.empty() || sceneName == "game";
 }

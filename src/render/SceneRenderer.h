@@ -102,6 +102,9 @@ private:
 	ConstantBuffer m_passBuffer;
 	Microsoft::WRL::ComPtr<ID3D11RasterizerState> m_rasterizerState;
 	Microsoft::WRL::ComPtr<ID3D11RasterizerState> m_shadowRasterizerState;
+	Microsoft::WRL::ComPtr<ID3D11RasterizerState> m_noCullRasterizerState;
+	Microsoft::WRL::ComPtr<ID3D11DepthStencilState> m_depthReadState;
+	Microsoft::WRL::ComPtr<ID3D11BlendState> m_additiveBlendState;
 	Microsoft::WRL::ComPtr<ID3D11DepthStencilState> m_depthWriteState;
 	Microsoft::WRL::ComPtr<ID3D11DepthStencilState> m_depthDisabledState;
 	Microsoft::WRL::ComPtr<ID3D11SamplerState> m_linearWrapSampler;
@@ -124,6 +127,9 @@ private:
 	void RenderGBuffer(const RenderWorld& world);
 	void RenderAmbientOcclusion();
 	void RenderLighting();
+
+	// 光るもの（羽・炎・光の粒）を、光の計算が済んだ絵の上に足す
+	void RenderGlow(const RenderWorld& world);
 	void RenderBloom();
 	void RenderTonemapAndAntialias();
 
@@ -142,12 +148,12 @@ private:
 	static constexpr uint32_t MAX_POINT_LIGHTS = 16;
 	static constexpr uint32_t SHADER_RESOURCE_SLOT_COUNT = 8;
 	static constexpr float DEFAULT_SHADOW_RADIUS = 24.0f;
-	static constexpr float DEFAULT_EXPOSURE = 1.0f;
+	static constexpr float DEFAULT_EXPOSURE = 0.85f;
 	static constexpr float AMBIENT_OCCLUSION_RADIUS = 0.7f;
 	static constexpr float AMBIENT_OCCLUSION_STRENGTH = 1.6f;
 	static constexpr float BLOOM_STRENGTH = 0.12f;
 	static constexpr float VIGNETTE_STRENGTH = 0.55f;
-	static constexpr float FOG_DENSITY = 0.012f;
+	static constexpr float FOG_DENSITY = 0.007f;
 	static constexpr float FOG_HEIGHT_FALLOFF = 0.12f;
-	static constexpr float FOG_START_DISTANCE = 8.0f;
+	static constexpr float FOG_START_DISTANCE = 22.0f;
 };

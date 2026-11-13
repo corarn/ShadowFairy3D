@@ -18,74 +18,91 @@ struct Surface
 	float occlusion;
 };
 
-// ---------- 床：不ぞろいな敷石 ----------
+// ---------- 床：長さの不ぞろいな、四角い敷石 ----------
+
+// 段 row の、k 番目の継ぎ目の位置。継ぎ目を少しずつずらして、石の長さを不ぞろいにする
+float FloorJointPosition(float k, float row, float columnCount)
+{
+	const float wrapped = WrapCell(float2(k, 0.0f), columnCount).x;
+	return k + Hash21(float2(wrapped, row) + 2.9f) * 0.55f;
+}
 
 Surface EvaluateFloor(float2 uv)
 {
-	static const float CELL_COUNT = 5.0f;
+	static const float ROW_COUNT = 5.0f;
+	static const float COLUMN_COUNT = 3.0f;
 
-	// 石の輪郭がまっすぐな線にならないよう、位置を少しゆがめてから石に分ける
-	const float2 warp = float2(Fbm(uv * 6.0f, 6.0f, 4), Fbm(uv * 6.0f + 3.3f, 6.0f, 4)) - 0.5f;
-	const float2 p = uv * CELL_COUNT + warp * 0.55f;
+	// 継ぎ目の幅の半分（段の高さを 1 としたときの割合。段が 80cm なら約 1cm）
+	static const float JOINT_HALF_WIDTH = 0.013f;
 
-	// いちばん近い石と、その次に近い石を探す。2つの距離の差が小さい所が、石と石のすき間
-	const float2 cell = floor(p);
-	const float2 f = frac(p);
-	float nearest = 8.0f;
-	float second = 8.0f;
-	float2 nearestCell = 0.0f;
-	for (int y = -1; y <= 1; y++)
+	const float rowPosition = uv.y * ROW_COUNT;
+	const float row = WrapCell(float2(floor(rowPosition), 0.0f), ROW_COUNT).x;
+	const float rowFraction = frac(rowPosition);
+
+	// 段ごとに横へずらして、継ぎ目が縦に一直線に並ばないようにする
+	const float columnPosition = uv.x * COLUMN_COUNT + Hash21(float2(row, 1.0f)) * COLUMN_COUNT;
+	const float column = floor(columnPosition);
+
+	// この点が、継ぎ目の左右どちらの石に乗っているかを決める
+	float stoneColumn = column;
+	float left = FloorJointPosition(column, row, COLUMN_COUNT);
+	float right = FloorJointPosition(column + 1.0f, row, COLUMN_COUNT);
+	if (columnPosition < left)
 	{
-		for (int x = -1; x <= 1; x++)
-		{
-			const float2 neighbor = float2(x, y);
-			const float2 wrapped = WrapCell(cell + neighbor, CELL_COUNT);
-			const float2 seed = Hash22(wrapped) * 0.8f + 0.1f;
-			const float gap = length(neighbor + seed - f);
-			if (gap < nearest)
-			{
-				second = nearest;
-				nearest = gap;
-				nearestCell = wrapped;
-			}
-			else if (gap < second)
-			{
-				second = gap;
-			}
-		}
+		stoneColumn = column - 1.0f;
+		right = left;
+		left = FloorJointPosition(column - 1.0f, row, COLUMN_COUNT);
 	}
-	const float edge = second - nearest;
-	const float stoneId = Hash21(nearestCell + 7.7f);
+	const float2 stone = float2(WrapCell(float2(stoneColumn, 0.0f), COLUMN_COUNT).x, row);
+	const float stoneId = Hash21(stone + 7.7f);
+	const float stoneId2 = Hash21(stone + 31.3f);
 
-	// 石の面：すき間から立ち上がって平らになる。石ごとに高さと傾きが少し違う
-	const float stoneMask = smoothstep(0.03f, 0.13f, edge);
-	const float coarse = Fbm(uv * 12.0f, 12.0f, 5);
-	const float fine = Fbm(uv * 64.0f, 64.0f, 4);
-	const float pits = smoothstep(0.62f, 0.80f, Fbm(uv * 40.0f + 9.1f, 40.0f, 3));
-	const float tilt = dot(f - 0.5f, Hash22(nearestCell + 3.1f) - 0.5f) * 0.25f;
+	// 石のふちまでの距離。ふちを少し波打たせて、欠けた感じにする
+	const float sideDistance = min(columnPosition - left, right - columnPosition) * (ROW_COUNT / COLUMN_COUNT);
+	const float rowDistance = min(rowFraction, 1.0f - rowFraction);
+	const float chipped = (Fbm(uv * 40.0f, 40.0f, 3) - 0.5f) * 0.012f;
+	const float edge = min(sideDistance, rowDistance) + chipped;
+
+	const float stoneMask = smoothstep(JOINT_HALF_WIDTH, JOINT_HALF_WIDTH + 0.010f, edge);
+
+	// 長年踏まれて、ふちが丸くすり減っている
+	const float worn = smoothstep(JOINT_HALF_WIDTH, 0.085f, edge);
+
+	const float coarse = Fbm(uv * 9.0f + stoneId * 5.0f, 9.0f, 5);
+	const float grain = Fbm(uv * 96.0f, 96.0f, 4);
+	const float pits = smoothstep(0.66f, 0.82f, Fbm(uv * 56.0f + 9.1f, 56.0f, 3)) * stoneMask;
+
+	// 細いひび。3割くらいの石にだけ入れる
+	const float crackLine = abs(Fbm(uv * 7.0f + stoneId2 * 9.0f, 7.0f, 4) - 0.5f);
+	const float crack = (1.0f - smoothstep(0.0f, 0.012f, crackLine)) * step(0.70f, stoneId2) * stoneMask;
 
 	Surface surface;
-	surface.height = stoneMask * (0.62f + stoneId * 0.22f + tilt) + coarse * 0.12f + fine * 0.05f - pits * 0.10f * stoneMask;
+	surface.height = stoneMask * (0.50f + worn * 0.22f + stoneId * 0.10f)
+		+ (coarse - 0.5f) * 0.10f * stoneMask + (grain - 0.5f) * 0.035f - pits * 0.07f - crack * 0.10f;
 
-	// 色：石ごとに明るさと色味を少し変え、表面にむらを付ける
-	const float3 stoneWarm = float3(0.50f, 0.44f, 0.36f);
-	const float3 stoneCool = float3(0.36f, 0.36f, 0.37f);
-	float3 stoneColor = lerp(stoneCool, stoneWarm, stoneId) * (0.70f + coarse * 0.55f);
-	stoneColor *= 1.0f - pits * 0.35f;
-	stoneColor = lerp(stoneColor, stoneColor * float3(0.80f, 0.74f, 0.66f), smoothstep(0.45f, 0.75f, Fbm(uv * 9.0f + 21.0f, 9.0f, 4)));
+	// 色：灰色がかった石。石ごとに少しだけ色味が違い、しみ・むらがある
+	const float3 stoneWarm = float3(0.40f, 0.36f, 0.30f);
+	const float3 stoneCool = float3(0.29f, 0.29f, 0.29f);
+	float3 stoneColor = lerp(stoneCool, stoneWarm, stoneId) * (0.80f + coarse * 0.40f);
+	stoneColor *= 0.90f + grain * 0.20f;
+	stoneColor *= 1.0f - pits * 0.30f - crack * 0.45f;
 
-	// すき間：土と苔
-	const float moss = smoothstep(0.40f, 0.70f, Fbm(uv * 10.0f + 5.5f, 10.0f, 4));
-	const float3 gapColor = lerp(float3(0.085f, 0.07f, 0.055f), float3(0.10f, 0.16f, 0.055f), moss);
+	// 大きなしみ（雨水が運んだ土）と、ふちにたまった汚れ
+	const float stain = smoothstep(0.50f, 0.78f, Fbm(uv * 5.0f + 21.0f, 5.0f, 5));
+	stoneColor = lerp(stoneColor, stoneColor * float3(0.70f, 0.64f, 0.55f), stain * 0.7f);
+	stoneColor *= lerp(0.72f, 1.0f, worn);
 
-	// 苔はすき間から石のふちへ少しはみ出す
-	const float mossCreep = (1.0f - smoothstep(0.03f, 0.30f, edge)) * moss;
-	surface.color = lerp(gapColor, stoneColor, stoneMask);
-	surface.color = lerp(surface.color, float3(0.11f, 0.17f, 0.06f), mossCreep * 0.55f);
+	// 継ぎ目：土。ところどころ苔が生えて、石のふちへ少しはみ出す
+	const float moss = smoothstep(0.46f, 0.68f, Fbm(uv * 6.0f + 5.5f, 6.0f, 5));
+	const float3 jointColor = lerp(float3(0.075f, 0.062f, 0.048f), float3(0.070f, 0.115f, 0.040f), moss);
+	const float mossCreep = (1.0f - smoothstep(JOINT_HALF_WIDTH, 0.11f, edge)) * moss;
+	surface.color = lerp(jointColor, stoneColor, stoneMask);
+	surface.color = lerp(surface.color, float3(0.085f, 0.13f, 0.045f), mossCreep * 0.6f);
 
-	surface.roughness = lerp(0.95f, lerp(0.48f, 0.82f, coarse), stoneMask);
-	surface.roughness = saturate(surface.roughness + pits * 0.2f);
-	surface.occlusion = lerp(0.45f, 1.0f, smoothstep(0.0f, 0.22f, edge)) * (1.0f - pits * 0.3f);
+	// よく踏まれる石の真ん中は、すり減って少しなめらか
+	surface.roughness = lerp(0.95f, lerp(0.50f, 0.78f, coarse), stoneMask);
+	surface.roughness = saturate(surface.roughness + pits * 0.2f + mossCreep * 0.3f);
+	surface.occlusion = lerp(0.50f, 1.0f, smoothstep(0.0f, 0.06f, edge)) * (1.0f - pits * 0.3f - crack * 0.3f);
 	return surface;
 }
 
@@ -145,7 +162,8 @@ BakeOutput Finish(Surface center, float heightRight, float heightDown, float bum
 }
 
 static const float BAKE_TEXEL = 1.0f / 1024.0f;
-static const float BUMP_STRENGTH = 22.0f;
+// 高さ 1 を約 3cm、1ピクセルを約 4mm として、実際の傾きに近い強さにしてある
+static const float BUMP_STRENGTH = 9.0f;
 
 BakeOutput PSBakeFloor(FullscreenOutput input)
 {

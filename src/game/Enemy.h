@@ -1,0 +1,82 @@
+#pragma once
+#include "game/Vec2.h"
+
+enum class EnemyKind
+{
+	Basic,		// 近いほうを追いかけ、自分の足元に範囲攻撃を出す
+	Tank,		// 遅くて大きく、HP が高い。範囲攻撃も広い
+	Ranged,		// 距離を保って弾を撃ってくる
+	Turret,		// 動かず、近いほうの足元に範囲攻撃を出す
+};
+
+enum class EnemyAttack
+{
+	AoeAtSelf,
+	BulletAtNearestPlayer,
+	AoeAtNearestPlayer,
+};
+
+// 種類ごとに違う数値。種類が増えても、ここに1行足すだけで済むようにまとめてある
+struct EnemySpec
+{
+	float moveSpeed;		// m/秒
+	float radius;			// 体の半径
+	int maxHp;
+	EnemyAttack attack;
+	float castIntervalSec;	// 攻撃の間隔
+	float castRadius;		// 範囲攻撃の半径
+	float preferredDistance;	// 保ちたい距離（0 なら、触れるまで近づく）
+};
+
+// 敵1体。動き方と「いつ攻撃したいか」だけを自分で決め、攻撃そのもの（予告円・弾）は Game が出す。
+class Enemy
+{
+public:
+	Enemy(EnemyKind kind, const Vec2& position);
+
+	// target は近いほうのプレイヤーの位置、targetRadius はその体の半径
+	void Update(float deltaSec, const Vec2& target, float targetRadius);
+
+	// リングは何フレームも触れ続けるので、触れた瞬間の1回だけダメージにする。ダメージが入ったら true
+	bool NotifyRingTouch(bool isTouchingNow, int damage);
+	void TakeDamage(int damage);
+
+	bool WantsToCast() const;
+	void ResetCastTimer();
+
+	EnemyKind GetKind() const;
+	const EnemySpec& GetSpec() const;
+	const Vec2& GetPosition() const;
+	void SetPosition(const Vec2& position);
+	int GetHp() const;
+	bool IsDying() const;
+
+	// 死ぬ演出が終わって、消してよくなったら true
+	bool IsGone() const;
+
+	// 0 = 今ダメージを受けた、1 = 受けてから時間が経った。体を白く光らせるのに使う
+	float GetHurtProgress() const;
+
+	// 0 = 倒された瞬間、1 = 消える瞬間。しぼませるのに使う
+	float GetDeathProgress() const;
+
+	// 同じ形の敵が同じ動きにならないよう、個体ごとに違う値
+	float GetAnimationPhase() const;
+
+	static const EnemySpec& GetSpec(EnemyKind kind);
+
+private:
+	EnemyKind m_kind;
+	Vec2 m_position;
+	int m_hp = 0;
+	bool m_wasTouchingRing = false;
+	float m_castRemainingSec = 0.0f;
+	float m_hurtElapsedSec = HURT_DURATION_SEC;
+	bool m_isDying = false;
+	float m_deathElapsedSec = 0.0f;
+	float m_animationPhase = 0.0f;
+
+	static constexpr float HURT_DURATION_SEC = 0.35f;
+	static constexpr float DEATH_DURATION_SEC = 0.6f;
+	static constexpr float DISTANCE_TOLERANCE = 0.35f;
+};

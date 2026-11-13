@@ -1,0 +1,362 @@
+#include "scene/GameView.h"
+#include <algorithm>
+#include <cmath>
+#include "render/MeshFactory.h"
+
+using namespace DirectX;
+
+namespace
+{
+	// 1P は黒猫に紫の羽、2P は白猫に水色の羽。離れていても、どちらがどちらか分かるようにする
+	const XMFLOAT3 FUR_COLORS[Game::PLAYER_COUNT] = { XMFLOAT3(0.035f, 0.030f, 0.045f), XMFLOAT3(0.80f, 0.76f, 0.70f) };
+	const XMFLOAT3 WING_COLORS[Game::PLAYER_COUNT] = { XMFLOAT3(2.6f, 0.9f, 5.2f), XMFLOAT3(0.7f, 3.2f, 5.0f) };
+	const XMFLOAT3 EYE_COLORS[Game::PLAYER_COUNT] = { XMFLOAT3(6.0f, 4.2f, 0.6f), XMFLOAT3(0.6f, 3.0f, 6.0f) };
+
+	const XMFLOAT3 RING_COLOR(9.0f, 5.4f, 1.3f);
+	const XMFLOAT3 PLAYER_BULLET_COLOR(1.6f, 5.5f, 9.0f);
+	const XMFLOAT3 ENEMY_BULLET_COLOR(10.0f, 1.4f, 0.8f);
+	const XMFLOAT3 AOE_COLOR(7.0f, 0.7f, 0.35f);
+
+	XMFLOAT3 ToWorld(const Vec2& position, float height)
+	{
+		return XMFLOAT3(position.x, height, position.y);
+	}
+
+	// 向き（地面の上）から、Y 軸まわりの回転角を出す。0 のとき奥（+Z）を向く
+	float YawFromDirection(const Vec2& direction)
+	{
+		return std::atan2(direction.x, direction.y);
+	}
+}
+
+bool GameView::Initialize(ID3D11Device* device)
+{
+	bool isCreated = true;
+	isCreated &= MeshFactory::CreatePlane(device, m_quad, 1.0f, 1.0f);
+	isCreated &= MeshFactory::CreateSphere(device, m_sphere, 1.0f, 40, 20);
+	isCreated &= MeshFactory::CreateTorus(device, m_ringMesh, Game::RING_RADIUS, 0.07f, 48, 14);
+	return isCreated;
+}
+
+void GameView::Update(const Game& game, float deltaSec)
+{
+	m_timeSec += deltaSec;
+	HandleEvents(game);
+	UpdateCamera(game, deltaSec);
+	m_particles.Update(deltaSec);
+	m_shakeRemainingSec = std::max(m_shakeRemainingSec - deltaSec, 0.0f);
+
+	for (Flash& flash : m_flashes)
+	{
+		flash.ageSec += deltaSec;
+	}
+	m_flashes.erase(std::remove_if(m_flashes.begin(), m_flashes.end(),
+		[](const Flash& flash) { return flash.ageSec >= flash.lifeSec; }), m_flashes.end());
+}
+
+void GameView::UpdateCamera(const Game& game, float deltaSec)
+{
+	const Vec2 position1 = game.GetPlayer(0).position;
+	const Vec2 position2 = game.GetPlayer(1).position;
+	const Vec2 middle = Vec2::Lerp(position1, position2, 0.5f);
+
+	// 2体の左右の開きと前後の開きの、どちらも画面に入る距離を求める。
+	// 画面に映る横幅 = 距離 × tan(画角の半分) × 2 なので、必要な幅から距離を逆算する。
+	// 前後の開きは、斜めから見ているぶん縮んで映る（sin を掛ける）
+	constexpr float ASPECT_RATIO = 16.0f / 9.0f;
+	const float halfTan = std::tan(CAMERA_FOV_Y_RAD / 2.0f);
+	const float neededWidth = std::abs(position2.x - position1.x) + CAMERA_MARGIN_X;
+	const float neededHeight = std::abs(position2.y - position1.y) * std::sin(CAMERA_PITCH_RAD) + CAMERA_MARGIN_Z;
+	const float distanceForWidth = neededWidth / (2.0f * halfTan * ASPECT_RATIO);
+	const float distanceForHeight = neededHeight / (2.0f * halfTan);
+	const float goalDistance = std::clamp(std::max(distanceForWidth, distanceForHeight), CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE);
+
+	if (!m_isCameraSnapped)
+	{
+		// 最初の1回は、追いかけずにその場へ置く（遠くから飛んでくるように見えるのを防ぐ）
+		m_cameraTarget = middle;
+		m_cameraDistance = goalDistance;
+		m_isCameraSnapped = true;
+		return;
+	}
+
+	// 残りの距離の一定の割合ずつ近づく。フレームの長さが変わっても、同じ速さで追いつくようにしてある
+	const float blend = 1.0f - std::exp(-CAMERA_FOLLOW_SPEED * deltaSec);
+	m_cameraTarget = Vec2::Lerp(m_cameraTarget, middle, blend);
+	m_cameraDistance += (goalDistance - m_cameraDistance) * blend;
+}
+
+void GameView::HandleEvents(const Game& game)
+{
+	for (const GameEvent& event : game.GetEvents())
+	{
+		switch (event.kind)
+		{
+		case GameEventKind::RingHit:
+			m_particles.EmitBurst(ToWorld(event.position, 0.7f), Scale(RING_COLOR, 0.9f), 16, 6.0f, 0.5f, 0.16f, m_random);
+			AddFlash(event.position, 0.8f, RING_COLOR, 4.5f, 0.18f);
+			break;
+		case GameEventKind::BulletHit:
+			m_particles.EmitBurst(ToWorld(event.position, 0.7f), Scale(PLAYER_BULLET_COLOR, 0.8f), 8, 4.5f, 0.35f, 0.12f, m_random);
+			break;
+		case GameEventKind::EnemyKilled:
+			m_particles.EmitBurst(ToWorld(event.position, 0.5f), XMFLOAT3(6.0f, 6.0f, 5.0f), 36, 8.0f, 0.8f, 0.2f, m_random);
+			AddFlash(event.position, 0.9f, XMFLOAT3(14.0f, 12.0f, 9.0f), 7.0f, 0.3f);
+			break;
+		case GameEventKind::PlayerHurt:
+			m_particles.EmitBurst(ToWorld(event.position, 0.8f), XMFLOAT3(9.0f, 0.8f, 0.5f), 20, 6.0f, 0.5f, 0.16f, m_random);
+			m_shakeRemainingSec = SHAKE_DURATION_SEC;
+			break;
+		case GameEventKind::AoeExploded:
+			m_particles.EmitBurst(ToWorld(event.position, 0.2f), Scale(AOE_COLOR, 1.2f), 24, 5.5f, 0.55f, 0.18f, m_random);
+			AddFlash(event.position, 0.6f, Scale(AOE_COLOR, 2.2f), 6.0f, 0.25f);
+			break;
+		default:
+			break;
+		}
+	}
+}
+
+void GameView::AddFlash(const Vec2& position, float height, const XMFLOAT3& color, float radius, float lifeSec)
+{
+	m_flashes.push_back({ ToWorld(position, height), color, radius, 0.0f, lifeSec });
+}
+
+void GameView::SetupCamera(Camera& camera, float aspectRatio) const
+{
+	XMFLOAT3 target = ToWorld(m_cameraTarget, 0.4f);
+
+	// ダメージを受けたときの揺れ。だんだん弱くなる
+	if (m_shakeRemainingSec > 0.0f)
+	{
+		const float strength = SHAKE_AMPLITUDE * (m_shakeRemainingSec / SHAKE_DURATION_SEC);
+		target.x += std::sin(m_timeSec * 71.0f) * strength;
+		target.z += std::sin(m_timeSec * 53.0f + 1.3f) * strength;
+	}
+
+	// 注視点から手前へ下がり、そこから上へ持ち上げた所にカメラを置く
+	const XMFLOAT3 position(
+		target.x,
+		target.y + m_cameraDistance * std::sin(CAMERA_PITCH_RAD),
+		target.z - m_cameraDistance * std::cos(CAMERA_PITCH_RAD));
+	camera.SetLookAt(position, target);
+	camera.SetPerspective(CAMERA_FOV_Y_RAD, aspectRatio, 0.5f, 300.0f);
+}
+
+void GameView::AddToWorld(const Game& game, RenderWorld& world, const Camera& camera) const
+{
+	for (int i = 0; i < Game::PLAYER_COUNT; i++)
+	{
+		AddPlayer(game.GetPlayer(i), i, world);
+	}
+	AddRing(game, world, camera);
+	AddEnemies(game, world);
+	AddBullets(game, world, camera);
+	AddAoeWarnings(game, world);
+	AddFlashes(world);
+	m_particles.AddToWorld(world, &m_quad, camera);
+}
+
+void GameView::AddPlayer(const PlayerState& player, int index, RenderWorld& world) const
+{
+	const float phase = static_cast<float>(index) * 2.1f;
+
+	// ふわふわ浮いて、進む向きへ少し前のめりになる
+	const float bob = std::sin(m_timeSec * 3.2f + phase) * 0.07f;
+	const float speedRatio = std::min(player.velocity.Length() / 5.0f, 1.0f);
+	const XMMATRIX body = XMMatrixRotationX(speedRatio * 0.28f)
+		* XMMatrixRotationY(YawFromDirection(player.facing))
+		* XMMatrixTranslation(player.position.x, CAT_HOVER_HEIGHT + bob, player.position.y);
+
+	Material fur;
+	fur.kind = MaterialKind::Fur;
+	fur.baseColor = FUR_COLORS[index];
+	fur.roughness = 0.62f;
+
+	// 体・頭・耳・しっぽ（体の向きは +Z が前）
+	world.AddMesh(&m_sphere, XMMatrixScaling(0.27f, 0.25f, 0.40f) * body, fur);
+	world.AddMesh(&m_sphere, XMMatrixScaling(0.22f, 0.20f, 0.21f) * XMMatrixTranslation(0.0f, 0.17f, 0.36f) * body, fur);
+	for (float side = -1.0f; side <= 1.0f; side += 2.0f)
+	{
+		world.AddMesh(&m_sphere, XMMatrixScaling(0.065f, 0.12f, 0.045f) * XMMatrixRotationZ(-side * 0.35f)
+			* XMMatrixTranslation(side * 0.13f, 0.36f, 0.36f) * body, fur);
+	}
+	const float tailSwing = std::sin(m_timeSec * 2.4f + phase) * 0.35f;
+	world.AddMesh(&m_sphere, XMMatrixScaling(0.05f, 0.05f, 0.30f) * XMMatrixTranslation(0.0f, 0.0f, -0.28f)
+		* XMMatrixRotationX(-0.7f) * XMMatrixRotationY(tailSwing) * XMMatrixTranslation(0.0f, 0.05f, -0.36f) * body, fur);
+
+	// 光る目
+	Material eye;
+	eye.baseColor = XMFLOAT3(0.02f, 0.02f, 0.02f);
+	eye.roughness = 0.1f;
+	eye.emissive = EYE_COLORS[index];
+	for (float side = -1.0f; side <= 1.0f; side += 2.0f)
+	{
+		world.AddMesh(&m_sphere, XMMatrixScaling(0.042f, 0.05f, 0.02f) * XMMatrixTranslation(side * 0.09f, 0.20f, 0.555f) * body, eye, false);
+	}
+
+	// 羽は左右に、大きい上の羽と小さい下の羽の2枚ずつ。細かく羽ばたく
+	const float flap = std::sin(m_timeSec * 16.0f + phase);
+	const XMFLOAT3& wingColor = WING_COLORS[index];
+	for (float side = -1.0f; side <= 1.0f; side += 2.0f)
+	{
+		AddWing(world, body, side, 0.95f, 0.55f, 0.20f, 0.55f + flap * 0.45f, wingColor, phase);
+		AddWing(world, body, side, 0.62f, 0.38f, 0.06f, -0.10f + flap * 0.35f, Scale(wingColor, 0.75f), phase + 1.0f);
+	}
+
+	// 羽の光が、足元の地面をほんのり照らす
+	world.AddPointLight(XMFLOAT3(player.position.x, CAT_HOVER_HEIGHT + 0.25f, player.position.y - 0.1f), 3.4f, Scale(wingColor, 0.9f));
+}
+
+void GameView::AddWing(RenderWorld& world, const XMMATRIX& body, float side, float span, float chord, float lift, float flapAngle,
+	const XMFLOAT3& color, float phase) const
+{
+	// 板の左端（uv.x = 0）が根元。根元を原点に合わせてから、Z 軸まわりに回して先を持ち上げる。
+	// 左の羽は、右の羽を左右反転して作る（side = -1 で X を裏返す）
+	const XMMATRIX wing = XMMatrixTranslation(0.5f, 0.0f, 0.0f)
+		* XMMatrixScaling(span, 1.0f, chord)
+		* XMMatrixRotationY(0.35f)
+		* XMMatrixRotationZ(flapAngle)
+		* XMMatrixScaling(side, 1.0f, 1.0f)
+		* XMMatrixTranslation(side * 0.08f, 0.14f + lift, -0.05f)
+		* body;
+	world.AddGlow(&m_quad, wing, color, MaterialKind::GlowWing, 0.0f, phase);
+}
+
+void GameView::AddRing(const Game& game, RenderWorld& world, const Camera& camera) const
+{
+	const Vec2 position1 = game.GetPlayer(0).position;
+	const Vec2 position2 = game.GetPlayer(1).position;
+	const Vec2 line = position2 - position1;
+	const float lineLength = line.Length();
+	const Vec2 ringPosition = game.GetRingPosition();
+	const XMFLOAT3 ringWorld = ToWorld(ringPosition, RING_HEIGHT);
+
+	// 輪は、進む向きに穴を向けて立てる（寝ている輪を起こしてから、線の向きへ回す）
+	const float yaw = (lineLength > 0.0f) ? YawFromDirection(line) : 0.0f;
+	Material ringMaterial;
+	ringMaterial.baseColor = XMFLOAT3(1.0f, 0.78f, 0.35f);
+	ringMaterial.metallic = 1.0f;
+	ringMaterial.roughness = 0.22f;
+	ringMaterial.emissive = RING_COLOR;
+	world.AddMesh(&m_ringMesh, XMMatrixRotationX(XM_PIDIV2) * XMMatrixRotationY(yaw) * XMMatrixTranslation(ringWorld.x, ringWorld.y, ringWorld.z), ringMaterial);
+
+	// 輪のまわりのぼんやりした光と、地面を照らす光
+	const float pulse = 0.9f + 0.1f * std::sin(m_timeSec * 11.0f);
+	world.AddGlow(&m_quad, MakeBillboard(ringWorld, 2.6f, 2.6f, camera), Scale(RING_COLOR, 0.30f * pulse), MaterialKind::GlowSoft);
+	world.AddPointLight(ringWorld, 5.5f, Scale(RING_COLOR, 1.5f * pulse));
+
+	// 2体を結ぶ光の糸。リングがこの上を往復することを、目で追えるようにする
+	if (lineLength > 0.001f)
+	{
+		const XMFLOAT3 middle = ToWorld(Vec2::Lerp(position1, position2, 0.5f), RING_HEIGHT);
+		const XMFLOAT3 cameraPosition = camera.GetPosition();
+		const XMVECTOR along = XMVectorSet(line.x, 0.0f, line.y, 0.0f);
+		const XMVECTOR toCamera = XMVector3Normalize(XMLoadFloat3(&cameraPosition) - XMLoadFloat3(&middle));
+
+		// 糸の幅の向きは、糸にもカメラへの向きにも垂直に取る（どこから見ても、糸の面がこちらを向く）
+		const XMVECTOR across = XMVector3Normalize(XMVector3Cross(along, toCamera));
+		constexpr float BEAM_WIDTH = 0.22f;
+		XMMATRIX beam;
+		beam.r[0] = along;
+		beam.r[1] = XMVectorSetW(toCamera, 0.0f);
+		beam.r[2] = XMVectorSetW(across * BEAM_WIDTH, 0.0f);
+		beam.r[3] = XMVectorSet(middle.x, middle.y, middle.z, 1.0f);
+		world.AddGlow(&m_quad, beam, Scale(RING_COLOR, 0.35f), MaterialKind::GlowBeam, 0.0f, lineLength);
+	}
+}
+
+void GameView::AddEnemies(const Game& game, RenderWorld& world) const
+{
+	for (const Enemy& enemy : game.GetEnemies())
+	{
+		const float radius = enemy.GetSpec().radius;
+
+		// 倒されたら、つぶれながら小さくなって消える
+		const float death = enemy.GetDeathProgress();
+		const float size = radius * (1.0f - death);
+		const float squash = 1.0f - death * 0.6f;
+
+		Material slime;
+		slime.kind = MaterialKind::Slime;
+		slime.baseColor = EnemyColor(enemy.GetKind());
+		slime.roughness = 0.14f;
+		slime.animationPhase = enemy.GetAnimationPhase();
+
+		// ダメージを受けた直後だけ白く光る
+		slime.effectParam = (1.0f - enemy.GetHurtProgress()) * 0.9f;
+
+		// 球の下 3 割くらいを地面に沈めて、どっしりした半球にする
+		const Vec2 position = enemy.GetPosition();
+		world.AddMesh(&m_sphere, XMMatrixScaling(size * 1.18f, size * 0.95f * squash, size * 1.18f)
+			* XMMatrixTranslation(position.x, size * 0.55f * squash, position.y), slime);
+	}
+}
+
+void GameView::AddBullets(const Game& game, RenderWorld& world, const Camera& camera) const
+{
+	size_t lightCount = 0;
+	for (const Bullet& bullet : game.GetBullets())
+	{
+		const XMFLOAT3& color = bullet.isEnemyBullet ? ENEMY_BULLET_COLOR : PLAYER_BULLET_COLOR;
+		const XMFLOAT3 position = ToWorld(bullet.position, BULLET_HEIGHT);
+
+		Material core;
+		core.baseColor = XMFLOAT3(0.0f, 0.0f, 0.0f);
+		core.emissive = Scale(color, 2.0f);
+		world.AddMesh(&m_sphere, XMMatrixScaling(0.13f, 0.13f, 0.13f) * XMMatrixTranslation(position.x, position.y, position.z), core, false);
+		world.AddGlow(&m_quad, MakeBillboard(position, 1.1f, 1.1f, camera), Scale(color, 0.45f), MaterialKind::GlowSoft);
+
+		if (lightCount < MAX_BULLET_LIGHT_COUNT)
+		{
+			world.AddPointLight(position, 3.2f, Scale(color, 0.8f));
+			lightCount++;
+		}
+	}
+}
+
+void GameView::AddAoeWarnings(const Game& game, RenderWorld& world) const
+{
+	for (const AoeWarning& warning : game.GetAoeWarnings())
+	{
+		// 地面のすぐ上に、円を寝かせて置く。進み具合（0～1）は、内側の埋まり方としてシェーダーへ渡す
+		const float progress = std::min(warning.elapsedSec / Game::AOE_WARNING_SEC, 1.0f);
+		const float diameter = warning.radius * 2.0f;
+		world.AddGlow(&m_quad, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(warning.center.x, GROUND_DECAL_HEIGHT, warning.center.y),
+			Scale(AOE_COLOR, 0.6f + progress * 0.6f), MaterialKind::GlowAoe, progress);
+	}
+}
+
+void GameView::AddFlashes(RenderWorld& world) const
+{
+	for (const Flash& flash : m_flashes)
+	{
+		const float remaining = 1.0f - flash.ageSec / flash.lifeSec;
+		world.AddPointLight(flash.position, flash.radius, Scale(flash.color, remaining * remaining));
+	}
+}
+
+XMMATRIX GameView::MakeBillboard(const XMFLOAT3& position, float width, float height, const Camera& camera)
+{
+	return camera.MakeBillboard(position, width, height);
+}
+
+XMFLOAT3 GameView::EnemyColor(EnemyKind kind)
+{
+	switch (kind)
+	{
+	case EnemyKind::Tank:
+		return XMFLOAT3(0.80f, 0.07f, 0.05f);
+	case EnemyKind::Ranged:
+		return XMFLOAT3(0.08f, 0.28f, 0.90f);
+	case EnemyKind::Turret:
+		return XMFLOAT3(0.90f, 0.62f, 0.05f);
+	default:
+		return XMFLOAT3(0.10f, 0.70f, 0.14f);
+	}
+}
+
+XMFLOAT3 GameView::Scale(const XMFLOAT3& color, float scale)
+{
+	return XMFLOAT3(color.x * scale, color.y * scale, color.z * scale);
+}

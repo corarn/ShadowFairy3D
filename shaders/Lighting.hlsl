@@ -146,7 +146,7 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	const float3 prefiltered = g_skyCube.SampleLevel(g_linearClamp, reflection, roughness * (mipCount - 2.0f)).rgb;
 
 	// くぼみは映り込みも弱くなる。つるつるの面ほど、くぼみの影響を受けにくい
-	const float specularOcclusion = saturate(pow(nDotV + occlusion, exp2(-16.0f * roughness - 1.0f)) - 1.0f + occlusion);
+	const float specularOcclusion = saturate(pow(abs(nDotV + occlusion), exp2(-16.0f * roughness - 1.0f)) - 1.0f + occlusion);
 	color += diffuseColor * irradiance * occlusion;
 	color += prefiltered * EnvironmentBrdf(f0, roughness, nDotV) * specularOcclusion;
 
@@ -176,7 +176,7 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	const float fogAmount = (1.0f - exp(-max(distanceToCamera - g_fogParams.z, 0.0f) * g_fogParams.x))
 		* exp(-max(worldPosition.y, 0.0f) * g_fogParams.y);
 	const float sunAmount = pow(saturate(dot(viewRay, sunDirection)), 6.0f);
-	const float3 fogColor = lerp(float3(0.38f, 0.36f, 0.44f), float3(1.1f, 0.62f, 0.32f), sunAmount);
+	const float3 fogColor = lerp(float3(0.20f, 0.22f, 0.29f), float3(0.95f, 0.52f, 0.26f), sunAmount);
 	color = lerp(color, fogColor, saturate(fogAmount));
 
 	// 確認用の表示

@@ -11,6 +11,15 @@ enum class MaterialKind
 	StoneWall = 2,	// 焼き込んだ石積みの模様を、3方向から貼る
 	Slime = 3,		// ぷるぷる揺れる、つやのある半透明っぽい体
 	Fur = 4,		// 細かい毛並みの凹凸を付ける
+	Ground = 5,		// 中庭の外の地面（土と草）
+
+	// ここから下は「光るもの」。光の計算はせず、色をそのまま画面に足す（AddGlow で使う）
+	GlowSoft = 10,	// 真ん中が明るく、ふちへ向かって消える丸い光
+	GlowFlame = 11,	// 下から上へ揺らめく炎
+	GlowAoe = 12,	// 地面に出す範囲攻撃の予告円。effectParam（0～1）が進むほど内側が埋まる
+	GlowWing = 13,	// 妖精の羽
+	GlowBeam = 14,	// 2体を結ぶ光の糸
+	GlowShell = 15,	// 形の輪郭だけが光る膜（リングのまわりのオーラ）
 };
 
 struct Material
@@ -32,6 +41,9 @@ struct Material
 
 	// 揺れや羽ばたきの進み具合をずらす値（同じ形が同じ動きにならないように）
 	float animationPhase = 0.0f;
+
+	// 見た目の種類ごとに意味が変わる値（予告円の進み具合、ダメージを受けた瞬間の白さ など）
+	float effectParam = 0.0f;
 };
 
 struct DrawItem
@@ -40,6 +52,9 @@ struct DrawItem
 	DirectX::XMFLOAT4X4 world{};
 	Material material;
 	bool castsShadow = true;
+
+	// true のものは光の計算をせず、できあがった絵の上に色を足して描く
+	bool isGlow = false;
 };
 
 struct PointLight
@@ -58,6 +73,9 @@ class RenderWorld
 public:
 	void Clear();
 	void AddMesh(const Mesh* mesh, const DirectX::XMMATRIX& world, const Material& material, bool castsShadow = true);
+	// 光るものを足す。color は明るさ込み。kind は Glow で始まる種類を選ぶ
+	void AddGlow(const Mesh* mesh, const DirectX::XMMATRIX& world, const DirectX::XMFLOAT3& color, MaterialKind kind,
+		float effectParam = 0.0f, float animationPhase = 0.0f);
 	void AddPointLight(const DirectX::XMFLOAT3& position, float radius, const DirectX::XMFLOAT3& color);
 
 	// direction は「太陽のある向き」（長さ1でなくてよい）。color は明るさ込み

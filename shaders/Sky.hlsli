@@ -40,7 +40,7 @@ float3 SkyColor(float3 direction, float3 sunDirection, bool withSunDisk)
 	{
 		sky += float3(1.0f, 0.82f, 0.60f) * smoothstep(0.9993f, 0.9997f, sunAmount) * 30.0f;
 	}
-	return sky * 1.15f;
+	return sky * 0.80f;
 }
 
 #endif

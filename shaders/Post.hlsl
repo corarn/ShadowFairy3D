@@ -179,6 +179,9 @@ float4 PSTonemap(FullscreenOutput input) : SV_Target
 
 	color = TonemapAces(color);
 
+	// 色を少し濃くする
+	color = lerp(Luminance(color).xxx, color, 1.12f);
+
 	// 画面の四隅を少し暗くして、視線を真ん中へ集める
 	const float2 fromCenter = input.uv - 0.5f;
 	const float vignette = 1.0f - dot(fromCenter, fromCenter) * g_passParams0.y;

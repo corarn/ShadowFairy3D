@@ -8,13 +8,22 @@
 #define MATERIAL_STONE_WALL 2
 #define MATERIAL_SLIME 3
 #define MATERIAL_FUR 4
+#define MATERIAL_GROUND 5
+
+// 光るもの（PSGlow で使う）。RenderWorld.h の MaterialKind と番号を合わせること
+#define GLOW_SOFT 10
+#define GLOW_FLAME 11
+#define GLOW_AOE 12
+#define GLOW_WING 13
+#define GLOW_BEAM 14
+#define GLOW_SHELL 15
 
 // SceneRenderer.h の ObjectConstants と同じ並びにすること
 cbuffer ObjectConstants : register(b1)
 {
 	float4x4 g_world;
 	float4x4 g_worldInverseTranspose;
-	float4 g_baseColor;			// rgb = 色
+	float4 g_baseColor;			// rgb = 色, a = 種類ごとに意味が変わる値（予告円の進み具合・白く光る強さ など）
 	float4 g_materialParams;	// x = ざらつき, y = 金属っぽさ, z = 見た目の種類, w = 模様の繰り返し
 	float4 g_emissive;			// rgb = 自分で光る色, a = 動きのずらし
 };
@@ -106,11 +115,37 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 	occlusion = b.a;
 	normal = ApplyPlanarNormal(normal, b.rg * 2.0f - 1.0f, float3(1, 0, 0), float3(0, 0, 1), 1.0f);
 
-	// 大きな範囲のむら：低い所に水がたまって、つるつるで暗く見える
-	const float wetness = smoothstep(0.52f, 0.70f, Fbm(input.worldPosition.xz * 0.35f + 11.0f, 1024.0f, 4)) * smoothstep(0.55f, 0.25f, a.a);
-	roughness = lerp(roughness, 0.06f, wetness);
-	albedo *= lerp(1.0f, 0.55f, wetness);
-	normal = normalize(lerp(normal, input.normal, wetness * 0.9f));
+	// 雨上がり。地面のゆるやかなくぼみに水が残っている。
+	// まず石がぬれて暗く・なめらかになり（damp）、いちばん低い所は水たまりになって鏡のように映り込む（puddle）
+	const float low = Fbm(input.worldPosition.xz * 0.17f + 11.0f, 1024.0f, 4);
+	const float damp = smoothstep(0.52f, 0.64f, low);
+	const float puddle = smoothstep(0.635f, 0.665f, low - (a.a - 0.5f) * 0.10f);
+	albedo *= lerp(1.0f, 0.80f, damp);
+	roughness = lerp(roughness, roughness * 0.45f, damp);
+
+	// 水面は平らなので、凹凸の向きを消して元の面の向きに戻す
+	roughness = lerp(roughness, 0.025f, puddle);
+	albedo *= lerp(1.0f, 0.70f, puddle);
+	normal = normalize(lerp(normal, normalize(input.normal), puddle));
+	occlusion = lerp(occlusion, 1.0f, puddle);
+}
+
+// 中庭の外の地面：土と、まばらな草
+void ShadeGround(VSOutput input, inout float3 albedo, inout float3 normal, inout float roughness)
+{
+	const float2 p = input.worldPosition.xz;
+	const float patches = Fbm(p * 0.13f + 3.0f, 1024.0f, 5);
+	const float detail = Fbm(p * 2.1f, 1024.0f, 4);
+	const float3 dirt = float3(0.17f, 0.125f, 0.085f);
+	const float3 grass = float3(0.085f, 0.125f, 0.040f);
+	albedo = lerp(dirt, grass, smoothstep(0.42f, 0.58f, patches + (detail - 0.5f) * 0.35f)) * (0.65f + detail * 0.7f) * g_baseColor.rgb;
+	roughness = 0.93f;
+
+	// となりの点との明暗の差から、でこぼこの向きを作る
+	const float offset = 0.09f;
+	const float detailX = Fbm((p + float2(offset, 0.0f)) * 2.1f, 1024.0f, 4);
+	const float detailZ = Fbm((p + float2(0.0f, offset)) * 2.1f, 1024.0f, 4);
+	normal = normalize(normal + float3(detail - detailX, 0.0f, detail - detailZ) * 2.2f);
 }
 
 void ShadeStoneWall(VSOutput input, inout float3 albedo, inout float3 normal, inout float roughness, inout float occlusion)
@@ -166,6 +201,10 @@ GBufferOutput PSGBuffer(VSOutput input)
 	{
 		ShadeStoneWall(input, albedo, normal, roughness, occlusion);
 	}
+	else if (kind == MATERIAL_GROUND)
+	{
+		ShadeGround(input, albedo, normal, roughness);
+	}
 	else if (kind == MATERIAL_SLIME)
 	{
 		// 体の中から光が透けて見えるように、縁（視線と面が浅い角度の所）を自分で光らせる
@@ -184,9 +223,77 @@ GBufferOutput PSGBuffer(VSOutput input)
 		normal = normalize(normal + (strand - 0.5f) * 0.35f * float3(0.7f, 0.0f, 0.7f));
 	}
 
+	// ダメージを受けた瞬間などに、体全体を白く光らせる
+	emissive += g_baseColor.a * float3(3.0f, 3.0f, 3.0f);
+
 	GBufferOutput output;
 	output.albedoMetallic = float4(albedo, metallic);
 	output.normalRoughness = float4(normal, roughness);
 	output.emissiveOcclusion = float4(emissive, occlusion);
 	return output;
+}
+
+// ---------- 光るもの ----------
+// 光の計算はせず、ここで返した色をそのまま画面に足す。形は板（uv が 0～1）に、式で描く。
+
+float4 PSGlow(VSOutput input) : SV_Target
+{
+	const int kind = (int)g_materialParams.z;
+	const float time = g_cameraPos.w;
+	const float phase = g_emissive.a;
+	const float param = g_baseColor.a;
+	const float2 centered = input.uv * 2.0f - 1.0f;
+	const float radius = length(centered);
+	float intensity = 0.0f;
+
+	if (kind == GLOW_SOFT)
+	{
+		// 真ん中が強く、ふちへ向かってなめらかに消える
+		const float falloff = saturate(1.0f - radius);
+		intensity = falloff * falloff;
+	}
+	else if (kind == GLOW_FLAME)
+	{
+		// 下が太く上が細い形を、上へ流れるノイズで削って揺らめかせる
+		const float height = 1.0f - input.uv.y;
+		const float flowing = Fbm(float2(centered.x * 1.6f + phase, height * 2.2f - time * 2.4f + phase * 3.0f) + 64.0f, 1024.0f, 4);
+		const float width = lerp(0.85f, 0.05f, pow(height, 0.75f));
+		const float shape = saturate(1.0f - abs(centered.x + (flowing - 0.5f) * 0.7f * height) / width);
+		intensity = shape * saturate(flowing * 1.9f - height * 0.95f) * smoothstep(0.0f, 0.12f, height) * 2.2f;
+	}
+	else if (kind == GLOW_AOE)
+	{
+		// 外側の輪はいつも見せ、内側は時間とともに外へ向かって埋まっていく（埋まりきったら爆発）
+		const float ring = smoothstep(0.90f, 0.95f, radius) * (1.0f - smoothstep(0.97f, 1.0f, radius));
+		const float fill = (1.0f - smoothstep(param - 0.03f, param, radius)) * 0.42f;
+		const float base = (1.0f - smoothstep(0.95f, 1.0f, radius)) * 0.10f;
+		const float pulse = 0.85f + 0.15f * sin(time * 14.0f);
+		intensity = (ring * 1.6f + fill + base) * pulse;
+	}
+	else if (kind == GLOW_WING)
+	{
+		// 根元（uv.x = 0）から広がる羽。葉脈のような筋が走り、ゆっくりきらめく
+		const float span = input.uv.x;
+		const float across = centered.y;
+		const float outline = saturate(1.0f - abs(across) / (sin(span * PI) * 0.85f + 0.02f));
+		const float veins = 0.55f + 0.45f * pow(abs(sin((across * 3.0f + span * 2.0f) * 4.0f)), 6.0f);
+		const float shimmer = 0.75f + 0.25f * sin(time * 5.0f + span * 9.0f + phase);
+		intensity = pow(outline, 0.7f) * veins * shimmer * smoothstep(0.0f, 0.08f, span);
+	}
+	else if (kind == GLOW_BEAM)
+	{
+		// 細い芯と、まわりのぼんやりした光。流れるノイズで脈打たせる
+		const float core = pow(saturate(1.0f - abs(centered.y)), 6.0f);
+		const float flow = 0.6f + 0.4f * Fbm(float2(input.uv.x * 14.0f - time * 3.0f + 512.0f, phase + 8.0f), 1024.0f, 3);
+		intensity = core * flow;
+	}
+	else if (kind == GLOW_SHELL)
+	{
+		// 見る向きと面が浅い角度の所（輪郭）ほど強く光る
+		const float3 viewDirection = normalize(g_cameraPos.xyz - input.worldPosition);
+		const float facing = abs(dot(normalize(input.normal), viewDirection));
+		intensity = pow(1.0f - facing, 2.0f);
+	}
+
+	return float4(g_emissive.rgb * intensity * input.color.rgb, 1.0f);
 }

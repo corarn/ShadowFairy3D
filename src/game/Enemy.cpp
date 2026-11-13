@@ -1,0 +1,153 @@
+#include "game/Enemy.h"
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+	// EnemyKind の並び順と同じ順に書くこと
+	const EnemySpec ENEMY_SPECS[] =
+	{
+		// 速さ  半径   HP   攻撃                                 間隔  範囲   保つ距離
+		{ 1.0f, 0.42f, 100, EnemyAttack::AoeAtSelf,              1.6f, 0.95f, 0.0f },	// Basic
+		{ 0.6f, 0.62f, 300, EnemyAttack::AoeAtSelf,              2.2f, 1.45f, 0.0f },	// Tank
+		{ 1.3f, 0.42f, 75,  EnemyAttack::BulletAtNearestPlayer,  1.8f, 0.0f,  5.5f },	// Ranged
+		{ 0.0f, 0.50f, 200, EnemyAttack::AoeAtNearestPlayer,     2.0f, 1.10f, 0.0f },	// Turret
+	};
+}
+
+Enemy::Enemy(EnemyKind kind, const Vec2& position)
+	: m_kind(kind)
+	, m_position(position)
+{
+	m_hp = GetSpec().maxHp;
+	m_castRemainingSec = GetSpec().castIntervalSec;
+
+	// 出てきた場所から決める。乱数を持たなくても、個体ごとにばらける
+	m_animationPhase = position.x * 1.7f + position.y * 2.3f;
+}
+
+void Enemy::Update(float deltaSec, const Vec2& target, float targetRadius)
+{
+	m_hurtElapsedSec += deltaSec;
+	if (m_isDying)
+	{
+		m_deathElapsedSec += deltaSec;
+		return;
+	}
+	m_castRemainingSec -= deltaSec;
+
+	const EnemySpec& spec = GetSpec();
+	const Vec2 toTarget = target - m_position;
+	const float distance = toTarget.Length();
+	if (spec.moveSpeed <= 0.0f || distance <= 0.0f)
+	{
+		return;
+	}
+	const Vec2 direction = toTarget / distance;
+
+	if (spec.preferredDistance > 0.0f)
+	{
+		// 遠すぎれば近づき、近すぎれば離れる。ちょうどよい距離なら動かない
+		const float gap = distance - spec.preferredDistance;
+		if (std::abs(gap) > DISTANCE_TOLERANCE)
+		{
+			m_position += direction * ((gap > 0.0f) ? spec.moveSpeed : -spec.moveSpeed) * deltaSec;
+		}
+		return;
+	}
+
+	// 体どうしが触れる距離まで来たら止まる。それ以上詰めると重なって見えるため
+	if (distance > spec.radius + targetRadius)
+	{
+		m_position += direction * spec.moveSpeed * deltaSec;
+	}
+}
+
+bool Enemy::NotifyRingTouch(bool isTouchingNow, int damage)
+{
+	const bool justTouched = isTouchingNow && !m_wasTouchingRing;
+	m_wasTouchingRing = isTouchingNow;
+	if (!justTouched || m_isDying)
+	{
+		return false;
+	}
+	TakeDamage(damage);
+	return true;
+}
+
+void Enemy::TakeDamage(int damage)
+{
+	m_hp = std::max(m_hp - damage, 0);
+	m_hurtElapsedSec = 0.0f;
+	if (m_hp == 0)
+	{
+		// すぐには消さない。しぼむ演出を見せてから Game が消す
+		m_isDying = true;
+		m_deathElapsedSec = 0.0f;
+	}
+}
+
+bool Enemy::WantsToCast() const
+{
+	return !m_isDying && m_castRemainingSec <= 0.0f;
+}
+
+void Enemy::ResetCastTimer()
+{
+	m_castRemainingSec = GetSpec().castIntervalSec;
+}
+
+EnemyKind Enemy::GetKind() const
+{
+	return m_kind;
+}
+
+const EnemySpec& Enemy::GetSpec() const
+{
+	return GetSpec(m_kind);
+}
+
+const Vec2& Enemy::GetPosition() const
+{
+	return m_position;
+}
+
+void Enemy::SetPosition(const Vec2& position)
+{
+	m_position = position;
+}
+
+int Enemy::GetHp() const
+{
+	return m_hp;
+}
+
+bool Enemy::IsDying() const
+{
+	return m_isDying;
+}
+
+bool Enemy::IsGone() const
+{
+	return m_isDying && m_deathElapsedSec >= DEATH_DURATION_SEC;
+}
+
+float Enemy::GetHurtProgress() const
+{
+	return std::min(m_hurtElapsedSec / HURT_DURATION_SEC, 1.0f);
+}
+
+float Enemy::GetDeathProgress() const
+{
+	return m_isDying ? std::min(m_deathElapsedSec / DEATH_DURATION_SEC, 1.0f) : 0.0f;
+}
+
+float Enemy::GetAnimationPhase() const
+{
+	return m_animationPhase;
+}
+
+const EnemySpec& Enemy::GetSpec(EnemyKind kind)
+{
+	return ENEMY_SPECS[static_cast<int>(kind)];
+}
