@@ -526,6 +526,10 @@ int App::RunBenchmark(const CommandLine& commandLine)
 	uint32_t worstFrame = 0;
 	size_t worstEventCount = 0;
 
+	// 60fps の予算を超えたフレームの数。いちばん遅い1フレームだけを見ると、ほかのアプリが一瞬 GPU を使っただけでも
+	// 「遅い」と出てしまう。何フレーム超えたかも数えておけば、たまたまの1回なのか、いつも遅いのかを見分けられる
+	uint32_t overBudgetCount = 0;
+
 	const uint32_t frameCount = commandLine.GetBenchmarkFrames();
 	for (uint32_t frame = 0; frame < frameCount + WARM_UP_FRAME_COUNT; frame++)
 	{
@@ -550,6 +554,11 @@ int App::RunBenchmark(const CommandLine& commandLine)
 		const uint64_t finishedUs = FrameTimer::GetNowUs();
 		timer.Tick();
 
+		if (frame >= WARM_UP_FRAME_COUNT && finishedUs - frameStartUs > TARGET_FRAME_US)
+		{
+			overBudgetCount++;
+		}
+
 		// いちばん遅かったフレームについて、どこに時間がかかったかの内訳を覚えておく
 		if (frame >= WARM_UP_FRAME_COUNT && finishedUs - frameStartUs > worstTotalUs)
 		{
@@ -570,6 +579,7 @@ int App::RunBenchmark(const CommandLine& commandLine)
 		<< ((worstUs <= TARGET_FRAME_US) ? "OK" : "OVER BUDGET") << std::endl;
 	std::cout << "[benchmark] worst frame #" << worstFrame << ": game rules " << worstStepUs << " us, draw calls (CPU) " << worstSubmitUs
 		<< " us, waiting for GPU " << worstGpuWaitUs << " us, game events " << worstEventCount << std::endl;
+	std::cout << "[benchmark] frames over budget: " << overBudgetCount << " / " << frameCount << std::endl;
 	std::cout << "[benchmark] d3d11 warnings/errors: " << messageCount << std::endl;
 	return (messageCount > 0) ? EXIT_GRAPHICS_ERRORS : EXIT_OK;
 }

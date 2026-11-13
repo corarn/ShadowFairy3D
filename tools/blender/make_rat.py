@@ -212,30 +212,24 @@ class RatBodyShape:
             end = start + normalized(outward + vec(0.0, 0.0, -0.75)) * 0.27
             self.tufts.append((start, end, 0.25, 0.15))
 
-        # 背骨に沿った毛の房。上から見下ろしたときに、背中の向きが分かる手がかりになる
-        for center, angles in ((self.HUNCH[0], (98.0, 120.0, 142.0, 164.0)), (self.BELLY[0], (183.0, 199.0, 215.0))):
-            for angle_deg in angles:
-                angle = math.radians(angle_deg)
-                outward = vec(0.0, math.cos(angle), math.sin(angle))
-                surface = vec(*center) + outward * trace_surface(self.torso_distance, center, outward)
-                end = surface + normalized(outward * 0.7 + vec(0.0, -0.55, -0.45)) * 0.20
-                self.tufts.append((surface - outward * 0.12, end, 0.23, 0.13))
+        # 背骨には房を並べず、胴体の丸みと浅い毛のでこぼこだけを残す
 
     def shoulder_joint(self, side):
         return SHOULDER_JOINT_RIGHT * vec(side, 1.0, 1.0)
 
     def foot_distance(self, points, side):
-        """足先（かかとから指まで）。ネズミの後ろ足は細長い。"""
+        """足先（かかとから指まで）。細長い足の先に、短く太い指をつける。"""
         heel = vec(side * 0.82, 0.25, 0.21)
-        toe_base = vec(side * 1.00, 1.22, 0.15)
-        d = sd_round_cone(points, heel, toe_base, 0.30, 0.24)
+        # 指の付け根を前へ寄せ、足全体の長さをほぼ保ったまま指だけを短くする
+        toe_base = vec(side * 1.00, 1.42, 0.15)
+        d = sd_round_cone(points, heel, toe_base, 0.30, 0.26)
         for spread in (-0.33, -0.11, 0.11, 0.33):
-            tip = toe_base + vec(side * 0.02 + spread, 0.50 - abs(spread) * 0.35, -0.05)
-            d = smooth_union(d, sd_round_cone(points, toe_base + vec(spread * 0.5, 0.0, 0.0), tip, 0.105, 0.075), 0.04)
+            tip = toe_base + vec(side * 0.02 + spread, 0.26 - abs(spread) * 0.25, -0.035)
+            d = smooth_union(d, sd_round_cone(points, toe_base + vec(spread * 0.5, 0.0, 0.0), tip, 0.135, 0.105), 0.04)
         return d
 
     def torso_distance(self, points):
-        """おなか・胸・背中だけ（毛の房の付け根を決めるのに使う）。"""
+        """おなか・胸・背中だけ。背骨に突起のない、ずんぐりした丸みを作る。"""
         d = sd_ellipsoid(points - vec(*self.BELLY[0]), self.BELLY[1])
         d = smooth_union(d, sd_ellipsoid(points - vec(*self.CHEST[0]), self.CHEST[1]), 0.35)
         return smooth_union(d, sd_ellipsoid(points - vec(*self.HUNCH[0]), self.HUNCH[1]), 0.35)
@@ -278,8 +272,10 @@ class RatBodyShape:
         patch_noise = self.noise.fbm(positions + 7.0, 1.6, 3)
 
         rgb = np.tile(COLOR_FUR, (len(positions), 1))
-        # 背中側と、上を向いた面は濃い
-        rgb = mix(rgb, COLOR_FUR_DARK, smoothstep(0.10, 0.85, -normals[:, 1] * 0.75 + normals[:, 2] * 0.45 + patch_noise * 0.5))
+        # 背中の中央から脇へなだらかに明るくする。中央は従来の濃さを上限にして、全体を暗くしない
+        back_center = smoothstep(1.25, 0.10, np.abs(positions[:, 0]) + patch_noise * 0.12)
+        dark = smoothstep(0.10, 0.85, -normals[:, 1] * 0.75 + normals[:, 2] * 0.45 + patch_noise * 0.5)
+        rgb = mix(rgb, COLOR_FUR_DARK, dark * (0.20 + 0.80 * back_center))
         # おなかは明るいクリーム色。境目はノイズでぼかして、毛の生えぎわらしくする
         cream = sd_ellipsoid(positions - vec(*self.CREAM[0]), self.CREAM[1])
         rgb = mix(rgb, COLOR_FUR_CREAM, smoothstep(0.14, -0.16, cream + patch_noise * 0.45))
@@ -439,8 +435,10 @@ class RatHeadShape:
         patch_noise = self.noise.fbm(positions + 7.0, 2.2, 3)
 
         rgb = np.tile(COLOR_FUR, (len(positions), 1))
-        # 頭のてっぺんと後ろは濃い
-        rgb = mix(rgb, COLOR_FUR_DARK, smoothstep(0.25, 0.95, normals[:, 2] * 0.65 - normals[:, 1] * 0.45 + patch_noise * 0.5))
+        # 頭頂も中央から左右へ明るくする。幅を頭に合わせ、色むらで境目をぼかす
+        top_center = smoothstep(0.66, 0.06, np.abs(positions[:, 0]) + patch_noise * 0.08)
+        dark = smoothstep(0.25, 0.95, normals[:, 2] * 0.65 - normals[:, 1] * 0.45 + patch_noise * 0.5)
+        rgb = mix(rgb, COLOR_FUR_DARK, dark * (0.30 + 0.70 * top_center))
         # あごの下・ほおの下・口もとは明るいクリーム色
         low = smoothstep(0.36, 0.06, positions[:, 2] + patch_noise * 0.25) * smoothstep(0.0, 0.5, positions[:, 1])
         muzzle = 0.0
