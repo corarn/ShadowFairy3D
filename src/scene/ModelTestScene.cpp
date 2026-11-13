@@ -15,6 +15,9 @@ namespace
 	const XMFLOAT3 GOLD_COLOR(1.00f, 0.72f, 0.28f);
 	const XMFLOAT3 GOLD_GLOW(0.16f, 0.10f, 0.02f);
 
+	// ひげの自発光
+	const XMFLOAT3 WHISKER_GLOW(0.35f, 0.35f, 0.35f);
+
 	XMFLOAT3 Scale(const XMFLOAT3& color, float scale)
 	{
 		return XMFLOAT3(color.x * scale, color.y * scale, color.z * scale);
@@ -31,6 +34,7 @@ bool ModelTestScene::Initialize(ID3D11Device* device, const std::wstring& modelD
 	// 読めなかった理由は ModelLoader がログに出す
 	ModelLoader::Load(device, modelDirectory + L"/cat_body.sfm", m_catBody);
 	ModelLoader::Load(device, modelDirectory + L"/cat_skin.sfm", m_catSkin);
+	ModelLoader::Load(device, modelDirectory + L"/cat_whiskers.sfm", m_catWhiskers);
 	ModelLoader::Load(device, modelDirectory + L"/cat_eyes.sfm", m_catEyes);
 	ModelLoader::Load(device, modelDirectory + L"/cat_gold.sfm", m_catGold);
 	ModelLoader::Load(device, modelDirectory + L"/cat_gems.sfm", m_catGems);
@@ -68,7 +72,7 @@ void ModelTestScene::Build(RenderWorld& world, Camera& camera, float aspectRatio
 	float yaw2Deg = 215.0f;
 	if (view == ModelTestView::CatFront) { yaw1Deg = 180.0f; yaw2Deg = 180.0f; }
 	if (view == ModelTestView::CatSide) { yaw1Deg = 90.0f; yaw2Deg = 90.0f; }
-	if (view == ModelTestView::CatGame) { yaw1Deg = 205.0f; yaw2Deg = 40.0f; }
+	if (view == ModelTestView::CatGame || view == ModelTestView::CatGameFar) { yaw1Deg = 205.0f; yaw2Deg = 40.0f; }
 	AddCat(world, XMFLOAT3(-2.7f, CAT_HOVER_HEIGHT, -1.6f), XMConvertToRadians(yaw1Deg), PALETTE_1P, timeSec);
 	AddCat(world, XMFLOAT3(-1.3f, CAT_HOVER_HEIGHT, -1.6f), XMConvertToRadians(yaw2Deg), PALETTE_2P, timeSec + 0.1f);
 	AddSlime(world, XMFLOAT3(0.5f, 0.0f, -1.4f), 0.6f, XMFLOAT3(0.10f, 0.70f, 0.14f), 0.0f);
@@ -107,6 +111,13 @@ void ModelTestScene::AddCat(RenderWorld& world, const XMFLOAT3& position, float 
 	skin.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
 	skin.roughness = 0.55f;
 	AddModel(world, m_catSkin, body, skin, false);
+
+	// ひげ。白い細い管。黒い毛の上でも見えるように、少しだけ自分で光らせる
+	Material whiskers;
+	whiskers.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+	whiskers.roughness = 0.5f;
+	whiskers.emissive = WHISKER_GLOW;
+	AddModel(world, m_catWhiskers, body, whiskers, false);
 
 	// 目。色も光も頂点色が掛かるので、虹彩はプレイヤーの色で光り、ひとみは黒いまま残る
 	Material eye;
@@ -253,12 +264,16 @@ void ModelTestScene::SetupCamera(Camera& camera, float aspectRatio, ModelTestVie
 		fovYDeg = 22.0f;
 		break;
 	case ModelTestView::CatGame:
-		// ゲームのカメラと同じ角度（水平から約 51 度の見下ろし）で、確認しやすいように近くから見る
-		position = XMFLOAT3(-2.0f, 0.70f + CAT_GAME_VIEW_DISTANCE * std::sin(CAT_GAME_VIEW_PITCH_RAD),
-			-1.6f - CAT_GAME_VIEW_DISTANCE * std::cos(CAT_GAME_VIEW_PITCH_RAD));
+	case ModelTestView::CatGameFar:
+	{
+		// ゲームのカメラと同じ角度（水平から約 51 度の見下ろし）。近くから形を確かめる画面と、
+		// ゲームと同じくらい小さく映して「遠目に猫と分かるか」を確かめる画面がある
+		const float distance = (view == ModelTestView::CatGameFar) ? CAT_GAME_FAR_VIEW_DISTANCE : CAT_GAME_VIEW_DISTANCE;
+		position = XMFLOAT3(-2.0f, 0.70f + distance * std::sin(CAT_GAME_VIEW_PITCH_RAD), -1.6f - distance * std::cos(CAT_GAME_VIEW_PITCH_RAD));
 		target = XMFLOAT3(-2.0f, 0.70f, -1.6f);
 		fovYDeg = 40.0f;
 		break;
+	}
 	default:
 		break;
 	}

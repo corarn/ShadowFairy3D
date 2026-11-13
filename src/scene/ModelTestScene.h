@@ -16,6 +16,7 @@ enum class ModelTestView
 	CatFront,	// 猫2体を正面から
 	CatSide,	// 猫2体を真横から
 	CatGame,	// 猫2体を、ゲームと同じ斜め上（約 51 度）から
+	CatGameFar,	// 同じ角度で、ゲームの画面と同じくらい小さく映る距離から
 };
 
 // 猫1体ぶんの色。部品の形は 1P・2P で同じで、違うのはここだけ
@@ -44,6 +45,7 @@ private:
 	Mesh m_box;
 	Mesh m_catBody;
 	Mesh m_catSkin;
+	Mesh m_catWhiskers;
 	Mesh m_catEyes;
 	Mesh m_catGold;
 	Mesh m_catGems;
@@ -98,6 +100,9 @@ private:
 	// CatGame のカメラ。角度は GameView の CAMERA_PITCH_RAD と同じ
 	static constexpr float CAT_GAME_VIEW_PITCH_RAD = 0.89f;
 	static constexpr float CAT_GAME_VIEW_DISTANCE = 4.4f;
+
+	// CatGameFar の距離。猫の体が画面上で 70 ピクセルくらいになる（ゲームでの見え方に近い）
+	static constexpr float CAT_GAME_FAR_VIEW_DISTANCE = 10.5f;
 
 	// モデルの大きさ（make_models.py で決めた値）。部品を積むときの高さに使う
 	static constexpr float PILLAR_HEIGHT = 2.6f;

@@ -709,7 +709,8 @@ def leaf_shade(points, leaves, base_shades=None):
         # 頂点がどの葉のものかは、いちばん近い葉で決める
         score = np.maximum(edge, np.abs(c) - leaf["half_thickness"] * 2.5)
         rib, side = leaf_veins(a, b, leaf)
-        value = (0.40 + 0.60 * smoothstep(0.0, 0.45, a / leaf["length"])) * (1.0 - 0.45 * rib) * (1.0 - 0.25 * side)
+        # 付け根から先へ向かって、だんだん明るくする
+        value = (0.38 + 0.62 * smoothstep(0.0, 1.0, a / leaf["length"]) ** 0.8) * (1.0 - 0.45 * rib) * (1.0 - 0.25 * side)
         if base_shades is not None:
             value = value * base_shades[index]
         closer = score < best
@@ -728,11 +729,11 @@ class CatShape:
     """
 
     # 頭の中心と、上を向かせる角度。顔の部品は「頭を基準にした座標」で書く
-    HEAD_CENTER = (0.0, 0.300, 0.110)
+    HEAD_CENTER = (0.0, 0.292, 0.112)
     HEAD_PITCH_DEG = 12.0
 
     # 頭の大きさの倍率。顔の部品の数字はそのままで、頭全体を大きくできる（お手本のような、頭の大きい体つきにする）
-    HEAD_SCALE = 1.45
+    HEAD_SCALE = 1.55
 
     # 目の中心（頭を基準にした座標。X がプラス側の目のもので、反対側の目は X の符号を逆にする）と半径
     EYE_CENTER = (0.047, 0.099, 0.002)
@@ -742,14 +743,26 @@ class CatShape:
     NOSE_CENTER = (0.0, 0.114, -0.033)
     NOSE_RADII = (0.010, 0.006, 0.007)
 
+    # 耳の厚みの半分（頭を基準にした長さ）。厚めにしておくと、遠くから小さく映っても耳が消えない
+    EAR_HALF_THICKNESS = 0.009
+
+    # ひげ1本を何個の節に分けるか（多いほど、しなりがなめらか）
+    WHISKER_SEGMENT_COUNT = 8
+
     # 表面のゆるいでこぼこの深さ
-    FUR_DEPTH = 0.008
+    FUR_DEPTH = 0.006
+
+    # 毛のかたまり（もこもこ）どうしを、なめらかにつなぐ丸みの大きさ
+    PUFF_BLEND = 0.030
+
+    # しっぽの芯のまわりに、1周で何個のかたまりを並べるか
+    TAIL_PUFFS_PER_RING = 6
 
     # 冠を付ける額の位置（頭を基準にした座標）
     CROWN_CENTER = (0.0, 0.078, 0.070)
 
     # 首飾りの輪。首を斜めに一周する平面で、CENTER を通り AXIS に垂直
-    COLLAR_CENTER = (0.0, 0.155, 0.040)
+    COLLAR_CENTER = (0.0, 0.140, 0.036)
     COLLAR_AXIS = (0.0, 0.887, 0.461)
     COLLAR_HALF_WIDTH = 0.011
 
@@ -758,12 +771,13 @@ class CatShape:
         rng = np.random.default_rng(seed)
         self.head_rotation = rotation(self.HEAD_PITCH_DEG, 0.0, 0.0)
 
-        # しっぽは太くてふさふさ。後ろへ伸びてから上がる。少し横へ流して、左右対称にしない
+        # しっぽは、胴と同じくらいの太さがある大きなふさふさ。後ろへ伸びてから上がる。少し横へ流して、左右対称にしない。
+        # 斜め上から小さく映るゲーム画面では、このしっぽが「猫だ」と分かるいちばんの手がかりになる
         self.tail_joints = spline_points([
-            (0.000, -0.235, 0.030), (0.008, -0.350, 0.045), (0.024, -0.450, 0.110),
-            (0.036, -0.515, 0.205), (0.030, -0.540, 0.300)], 12)
+            (0.000, -0.225, 0.030), (0.012, -0.360, 0.060), (0.034, -0.490, 0.140),
+            (0.052, -0.580, 0.270), (0.046, -0.620, 0.400)], 14)
         along = np.linspace(0.0, 1.0, len(self.tail_joints))
-        self.tail_radii = 0.042 + 0.028 * np.sin(along ** 0.8 * math.pi) ** 0.8 - 0.004 * along
+        self.tail_radii = 0.050 + 0.046 * np.sin(along ** 0.75 * math.pi) ** 0.8 + 0.010 * along
 
         # 足は短め。関節を上から順に（付け根 → ひじ/ひざ → 手首/かかと → 指の付け根）。左右で少し変えてある
         self.legs = []
@@ -787,75 +801,104 @@ class CatShape:
             facing = normalized(facing - (facing @ up) * up)
             self.ears.append({"base": vec(side * 0.074, -0.014, 0.070), "up": up, "facing": facing, "across": np.cross(up, facing)})
 
-        # 頭の毛の房（頭を基準にした座標。付け根 → 先）。ほおは外へ・少し下へ・少し後ろへとがらせる
-        self.head_tufts = []
+        # 頭の毛のかたまり（頭を基準にした座標。付け根, 先, 付け根の太さ, 先の太さ）。
+        # お手本の輪郭は「もこもこ」で、とがった所がない。だから、先の丸い短いかたまりを重ねて作る。
+        # ほおだけは、外へ・少し後ろへ流れる房にする（短く・太く・先は丸い）
+        self.head_puffs = []
         for side in (1.0, -1.0):
-            for start, end in (((0.090, 0.016, 0.006), (0.134, -0.014, 0.022)), ((0.094, 0.018, -0.020), (0.142, -0.010, -0.022)),
-                               ((0.088, 0.022, -0.044), (0.134, -0.002, -0.066)), ((0.072, 0.026, -0.062), (0.104, 0.006, -0.096))):
-                self.head_tufts.append((vec(side * start[0], start[1], start[2]), vec(side * end[0], end[1], end[2])))
-        # 頭の後ろ半分にも、放射状に房を付ける（輪郭がギザギザして、ふわふわに見える）。耳のある向きは空ける
-        for ring_y, angles in ((-0.030, (-28.0, 2.0, 30.0, 90.0, 150.0, 178.0, 208.0)), (-0.062, (18.0, 54.0, 90.0, 126.0, 162.0))):
+            for start, end, radius_start, radius_end in (
+                    ((0.092, 0.018, 0.004), (0.120, 0.000, 0.012), 0.032, 0.017),
+                    ((0.096, 0.018, -0.024), (0.130, 0.000, -0.030), 0.034, 0.016),
+                    ((0.086, 0.022, -0.050), (0.114, 0.006, -0.068), 0.032, 0.016)):
+                self.head_puffs.append((vec(side * start[0], start[1], start[2]), vec(side * end[0], end[1], end[2]), radius_start, radius_end))
+        # 頭の後ろ半分は、丸いかたまりを放射状に並べる（輪郭が雲のようにでこぼこする）。首飾りに当たる下側は空ける
+        for ring_y, angles in ((-0.035, (-30.0, 0.0, 30.0, 90.0, 150.0, 180.0, 210.0)), (-0.072, (20.0, 55.0, 90.0, 125.0, 160.0))):
             for angle_deg in angles:
                 angle = math.radians(angle_deg + rng.uniform(-6.0, 6.0))
                 radial = vec(math.cos(angle), 0.0, math.sin(angle))
-                rim = math.sqrt(max(1.0 - (ring_y / 0.110) ** 2, 0.0))
-                start = vec(0.0, ring_y, 0.0) + radial * vec(0.118, 0.0, 0.104) * rim * 0.80
-                self.head_tufts.append((start, start + normalized(radial * 0.58 + vec(0.0, -0.81, 0.0)) * rng.uniform(0.048, 0.060)))
+                rim = math.sqrt(max(1.0 - (ring_y / 0.112) ** 2, 0.0))
+                start = vec(0.0, ring_y, 0.0) + radial * vec(0.118, 0.0, 0.108) * rim * 0.80
+                radius = rng.uniform(0.032, 0.040)
+                self.head_puffs.append((start, start + normalized(radial * 0.60 + vec(0.0, -0.80, 0.0)) * 0.012, radius, radius * 0.85))
+        # 耳の付け根の外側と後ろにも、毛のふくらみを付ける（耳が頭から生えている感じになり、遠目にも耳の塊が大きく見える）
+        for ear in self.ears:
+            for across_shift, back_shift, up_shift, radius in ((0.042, 0.014, 0.004, 0.024), (-0.042, 0.014, 0.004, 0.022), (0.0, 0.022, 0.014, 0.026)):
+                start = ear["base"] + ear["across"] * across_shift - ear["facing"] * back_shift + ear["up"] * up_shift
+                self.head_puffs.append((start, start + ear["up"] * 0.012, radius, radius * 0.8))
 
         self.collar_axis = normalized(self.COLLAR_AXIS)
         self.collar_up = normalized(np.cross((1.0, 0.0, 0.0), self.collar_axis))
-        self.body_tufts = []
-        self._make_body_tufts(rng)
+        self.body_puffs = []
+        self._make_body_puffs(rng)
         self._make_ornaments()
 
-    def _make_body_tufts(self, rng):
-        """胴・足・しっぽの毛の房を決める。表面から、後ろ（しっぽは先）へ流れるようにとがらせる。
+    def _trace_surface(self, origin, direction):
+        """体の中の点 origin から direction へ進んで、表面に出るまでの距離を返す（毛のかたまりを付ける前の体で測る）。"""
+        reach = 0.02
+        for _ in range(40):
+            reach -= float(self.core_distance((np.asarray(origin, dtype=FLOAT) + direction * reach)[None, :])[0])
+        return reach
 
-        お手本のふわふわは、細かい毛ではなく「先のとがった大きな房」の重なりで出来ている。
+    def _make_body_puffs(self, rng):
+        """胴・胸・足・しっぽの毛のかたまりを決める。
+
+        どれも「先の丸い、短くて太いかたまり」。表面に半分うずめて並べ、なめらかにつなぐと、
+        雲のようなもこもこした輪郭になる。少しだけ後ろ（しっぽは先）へ流して、毛の向きを感じさせる。
         """
         backward = vec(0.0, -1.0, 0.0)
-        # 胴は、前から後ろへ輪切りにした位置ごとに、ぐるりと房を並べる。となりの輪とは位置を半分ずらす
-        for ring, ring_y in enumerate((0.020, -0.040, -0.100, -0.160, -0.215)):
+        # 胴は、前から後ろへ輪切りにした位置ごとに、ぐるりと並べる。となりの輪とは位置を半分ずらし、前後にも少しばらつかせる
+        for ring, ring_y in enumerate((0.035, -0.020, -0.075, -0.130, -0.185, -0.235)):
             count = 8
             for index in range(count):
                 angle = 2.0 * math.pi * (index + 0.5 * (ring % 2)) / count + rng.uniform(-0.2, 0.2)
                 radial = vec(math.cos(angle), 0.0, math.sin(angle))
+                origin = vec(0.0, ring_y + rng.uniform(-0.012, 0.012), 0.0)
+                radius = rng.uniform(0.040, 0.058)
+                tip_ratio = rng.uniform(0.68, 0.80)
+                puff_length = rng.uniform(0.022, 0.036)
                 # 背中のてっぺんの前のほうは羽の付け根なので空ける
                 if ring == 0 and radial[2] > 0.80:
                     continue
-                reach = 0.02
-                for _ in range(40):
-                    reach -= float(self.core_distance((vec(0.0, ring_y, 0.0) + radial * reach)[None, :])[0])
-                radius = rng.uniform(0.040, 0.050)
-                start = vec(0.0, ring_y, 0.0) + radial * (reach - radius * 0.45)
-                self.body_tufts.append(self._make_tuft(start, radial * 0.38 + backward * 0.92, rng.uniform(0.070, 0.092), radius, 0.008))
+                start = origin + radial * (self._trace_surface(origin, radial) - radius * 0.42)
+                self.body_puffs.append(self._make_puff(start, radial * 0.30 + backward * 0.95, puff_length, radius, radius * tip_ratio))
+
+        # 胸の前。葉の飾りの下から、ふわっとした毛がのぞく
+        chest = vec(0.0, 0.110, -0.010)
+        for direction in ((0.0, 0.55, -0.83), (0.50, 0.50, -0.70), (-0.50, 0.50, -0.70), (0.78, 0.30, -0.35), (-0.78, 0.30, -0.35)):
+            radial = normalized(direction)
+            start = chest + radial * (self._trace_surface(chest, radial) - 0.020)
+            self.body_puffs.append(self._make_puff(start, radial * 0.30 + vec(0.0, -0.50, -0.80), 0.030, 0.046, 0.034))
 
         # ひじ・ひざの後ろ
         for leg in self.legs:
             joint = leg["joints"][1]
-            self.body_tufts.append(self._make_tuft(joint, backward * 0.9 + vec(0.0, 0.0, -0.35), 0.062, leg["radii"][1] * 0.75, 0.005))
+            radius = leg["radii"][1] * 0.85
+            self.body_puffs.append(self._make_puff(joint + backward * 0.018, backward * 0.9 + vec(0.0, 0.0, -0.35), 0.022, radius, radius * 0.75))
 
-        # しっぽ。先へ向かって、外へ開いた房をらせん状に並べる
+        # しっぽ。芯のまわりに、丸いかたまりをらせん状に並べる
         joint_count = len(self.tail_joints)
-        for index in range(1, joint_count - 2):
+        for index in range(1, joint_count):
             tangent = normalized(self.tail_joints[min(index + 1, joint_count - 1)] - self.tail_joints[index - 1])
             side = normalized(np.cross(tangent, (1.0, 0.0, 0.0)))
             other = np.cross(tangent, side)
             radius = float(self.tail_radii[index])
-            for step in range(5):
-                angle = 2.0 * math.pi * (step + 0.5 * (index % 2)) / 5 + rng.uniform(-0.25, 0.25)
+            for step in range(self.TAIL_PUFFS_PER_RING):
+                angle = 2.0 * math.pi * (step + 0.5 * (index % 2)) / self.TAIL_PUFFS_PER_RING + rng.uniform(-0.25, 0.25)
                 radial = side * math.cos(angle) + other * math.sin(angle)
-                start = self.tail_joints[index] + radial * radius * 0.72
-                self.body_tufts.append(self._make_tuft(start, radial * 0.40 + tangent * 0.92, rng.uniform(0.066, 0.088), radius * 0.60, 0.008))
+                puff_radius = radius * rng.uniform(0.46, 0.56)
+                start = self.tail_joints[index] + radial * radius * 0.80
+                self.body_puffs.append(self._make_puff(start, radial * 0.30 + tangent * 0.95, radius * 0.5, puff_radius, puff_radius * 0.76))
+        # しっぽの先だけは、短く太い房にして少しだけとがらせる（先は丸い）
         tip_direction = normalized(self.tail_joints[-1] - self.tail_joints[-2])
-        self.body_tufts.append(self._make_tuft(self.tail_joints[-1], tip_direction, 0.085, float(self.tail_radii[-1]) * 0.8, 0.006))
+        tip_radius = float(self.tail_radii[-1])
+        self.body_puffs.append(self._make_puff(self.tail_joints[-1], tip_direction, 0.075, tip_radius * 0.90, 0.026))
 
     @staticmethod
-    def _make_tuft(start, direction, tuft_length, radius_start, radius_end):
+    def _make_puff(start, direction, puff_length, radius_start, radius_end):
         start = np.asarray(start, dtype=FLOAT)
-        end = start + normalized(direction) * tuft_length
+        end = start + normalized(direction) * puff_length
         return {"start": start, "end": end, "radius_start": radius_start, "radius_end": radius_end,
-                "middle": (start + end) / 2.0, "reach": tuft_length / 2.0 + radius_start + 0.03}
+                "middle": (start + end) / 2.0, "reach": puff_length / 2.0 + radius_start + 0.035}
 
     # ----- 座標の変換 -----
 
@@ -878,7 +921,7 @@ class CatShape:
         b = q @ ear["up"]
         c = q @ ear["facing"]
         # 輪郭は、角を丸めた三角形
-        outline = sd_polygon(np.stack([a, b], axis=1), [(-0.056, -0.024), (0.056, -0.024), (0.0, 0.100)]) - 0.012
+        outline = sd_polygon(np.stack([a, b], axis=1), [(-0.060, -0.024), (0.060, -0.024), (0.0, 0.120)]) - 0.012
         # 耳はスプーンのように、穴の側へ少し丸まっている。大きな球の殻の一部として作る
         shell = np.sqrt(a * a + ((b - 0.030) * 0.5) ** 2 + (c - 0.070) ** 2) - 0.075
         # 球の殻は反対側にもあるので、耳の近くだけを残す
@@ -887,7 +930,7 @@ class CatShape:
 
     def head_distance(self, points):
         h = self.head_local(points)
-        d = sd_ellipsoid(h, (0.118, 0.110, 0.104))
+        d = sd_ellipsoid(h, (0.118, 0.112, 0.108))
         for side in (1.0, -1.0):
             # ほお。顔の下半分を横に広くすると、子猫っぽい丸い顔になる
             d = smooth_union(d, sd_ellipsoid(h - vec(side * 0.068, 0.028, -0.030), (0.054, 0.054, 0.046)), 0.035)
@@ -901,11 +944,11 @@ class CatShape:
         for side in (1.0, -1.0):
             # 目のくぼみ
             d = smooth_subtract(d, sd_sphere(h, (side * self.EYE_CENTER[0], 0.131, self.EYE_CENTER[2]), 0.039), 0.020)
-        for start, end in self.head_tufts:
-            d = smooth_union(d, sd_round_cone(h, start, end, 0.032, 0.006), 0.016)
+        for start, end, radius_start, radius_end in self.head_puffs:
+            d = smooth_union(d, sd_round_cone(h, start, end, radius_start, radius_end), 0.020)
         for ear in self.ears:
             outline, shell, _ = self.ear_coordinates(h, ear)
-            d = smooth_union(d, smooth_intersect(outline, np.abs(shell) - 0.0075, 0.004), 0.018)
+            d = smooth_union(d, smooth_intersect(outline, np.abs(shell) - self.EAR_HALF_THICKNESS, 0.004), 0.018)
         # 頭を基準にした座標は HEAD_SCALE で縮めてあるので、距離も同じ倍率で戻す
         return d * self.HEAD_SCALE
 
@@ -942,14 +985,14 @@ class CatShape:
         return smooth_union(d, self.head_distance(points), 0.050)
 
     def body_distance(self, points):
-        """毛の房まで付けた体（表面の細かいでこぼこを入れる前の、なめらかな形）。"""
+        """毛のかたまりまで付けた体（表面の細かいでこぼこを入れる前の、なめらかな形）。"""
         d = self.core_distance(points)
-        for tuft in self.body_tufts:
-            # 房から遠い点は計算を省く
-            near = np.nonzero(length(points - tuft["middle"]) < tuft["reach"])[0]
+        for puff in self.body_puffs:
+            # かたまりから遠い点は計算を省く
+            near = np.nonzero(length(points - puff["middle"]) < puff["reach"])[0]
             if len(near) > 0:
-                cone = sd_round_cone(points[near], tuft["start"], tuft["end"], tuft["radius_start"], tuft["radius_end"])
-                d[near] = smooth_union(d[near], cone, 0.020)
+                lump = sd_round_cone(points[near], puff["start"], puff["end"], puff["radius_start"], puff["radius_end"])
+                d[near] = smooth_union(d[near], lump, self.PUFF_BLEND)
         return d
 
     def fur_strength(self, points):
@@ -1047,6 +1090,11 @@ class CatShape:
             region = np.maximum(np.maximum(outline + 0.010, shell + 0.001), 0.004 - b)
             ear = np.minimum(ear, region * self.HEAD_SCALE)
         nose = (sd_ellipsoid(h - vec(*self.NOSE_CENTER), self.NOSE_RADII) - 0.0015) * self.HEAD_SCALE
+        # 口の線。鼻の下からまっすぐ下りて、左右へ「ω」の形に小さく分かれる（顔を正面から見た平面で描き、顔の前側だけに付ける）
+        mouth = np.minimum(sd_bar(h[:, 0], h[:, 2], (0.0, -0.039), (0.0, -0.050), 0.0020, 0.0020),
+                           np.minimum(sd_bar(np.abs(h[:, 0]), h[:, 2], (0.0, -0.050), (0.007, -0.0545), 0.0020, 0.0018),
+                                      sd_bar(np.abs(h[:, 0]), h[:, 2], (0.007, -0.0545), (0.014, -0.0500), 0.0018, 0.0012)))
+        nose = np.minimum(nose, np.maximum(mouth, 0.070 - h[:, 1]) * self.HEAD_SCALE)
         pads = np.full(len(points), 1.0, dtype=FLOAT)
         for leg in self.legs:
             paw_local = to_local(points, leg["paw"], leg["paw_rotation"])
@@ -1179,10 +1227,65 @@ class CatShape:
         frame = surface_frame(self.core_distance, (side * 0.045, 0.030, 0.150), (0.0, 1.0, 0.0))
         return frame["center"]
 
+    def whisker_paths(self):
+        """ひげ1本ごとの通り道（点の並び）。口もとから外へ伸び、先へ行くほど少し後ろ・下へしなる。"""
+        paths = []
+        for side in (1.0, -1.0):
+            # （上下の向き, 長さ）。3本を扇のように開く。長さは頭を基準にした長さ
+            for rise, whisker_length in ((0.20, 0.105), (0.02, 0.118), (-0.18, 0.098)):
+                start = vec(side * 0.027, 0.100, -0.044)
+                direction = normalized((side * 0.96, -0.10, rise))
+                points = []
+                for step in range(self.WHISKER_SEGMENT_COUNT + 1):
+                    t = step / self.WHISKER_SEGMENT_COUNT
+                    sag = vec(0.0, -0.10, -0.12) * whisker_length * t * t
+                    points.append(self.head_to_world(start + direction * whisker_length * t + sag))
+                paths.append(np.array(points, dtype=FLOAT))
+        return paths
+
+
+def build_tubes(name, paths, radius_start, radius_end, side_count=5):
+    """細い管を、頂点を直接並べて作る（ひげ用）。格子で面を張る方法では、こんなに細い形は作れない。
+
+    paths は、管1本ごとの通り道（点の並び）。太さは付け根 radius_start から先 radius_end へ細くなり、先は1点に閉じる。
+    """
+    vertices = []
+    faces = []
+    for path in paths:
+        base = len(vertices)
+        point_count = len(path)
+        for index in range(point_count):
+            tangent = normalized(path[min(index + 1, point_count - 1)] - path[max(index - 1, 0)])
+            # 管の断面を作るための、管に垂直な2つの向き
+            side_a = normalized(np.cross(tangent, (0.0, 0.0, 1.0)))
+            side_b = np.cross(tangent, side_a)
+            radius = radius_start + (radius_end - radius_start) * index / (point_count - 1)
+            for corner in range(side_count):
+                angle = 2.0 * math.pi * corner / side_count
+                vertices.append(path[index] + (side_a * math.cos(angle) + side_b * math.sin(angle)) * radius)
+        tip = len(vertices)
+        vertices.append(path[-1] + normalized(path[-1] - path[-2]) * radius_end * 2.0)
+        for index in range(point_count - 1):
+            for corner in range(side_count):
+                following = (corner + 1) % side_count
+                ring = base + index * side_count
+                faces.append((ring + corner, ring + following, ring + side_count + following, ring + side_count + corner))
+        last_ring = base + (point_count - 1) * side_count
+        for corner in range(side_count):
+            faces.append((last_ring + corner, last_ring + (corner + 1) % side_count, tip))
+
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([vertex.tolist() for vertex in vertices], [], faces)
+    mesh.update()
+    mesh.shade_smooth()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
 
 def build_cat_body(seed):
     cat = CatShape(seed)
-    obj = build_object("cat_body", cat.distance, (-0.27, -0.68, -0.28), (0.27, 0.54, 0.44), 0.0035, 27000, smooth_iterations=1)
+    obj = build_object("cat_body", cat.distance, (-0.28, -0.82, -0.29), (0.28, 0.54, 0.60), 0.0035, 27000, smooth_iterations=1)
     mesh = obj.data
     set_colors(mesh, cat.colors(get_positions(mesh), get_vertex_normals(mesh)))
     return obj
@@ -1208,7 +1311,7 @@ def delete_back_faces(mesh, forward_of_points):
 def build_cat_eyes(seed):
     cat = CatShape(seed)
     # 目は頂点色でひとみを塗り分けるので、三角形を減らしすぎない（粗いと、ひとみのふちがギザギザになる）
-    obj = build_object("cat_eyes", cat.eyes_distance, (-0.15, 0.36, 0.07), (0.15, 0.50, 0.23), 0.0022, 12000, smooth_iterations=2)
+    obj = build_object("cat_eyes", cat.eyes_distance, (-0.16, 0.35, 0.06), (0.16, 0.52, 0.25), 0.0022, 12000, smooth_iterations=2)
     frames = cat.eye_frames()
     forward_plus = cat.head_direction(frames[0]["forward"])
     forward_minus = cat.head_direction(frames[1]["forward"])
@@ -1224,14 +1327,23 @@ def build_cat_eyes(seed):
 
 def build_cat_skin(seed):
     cat = CatShape(seed)
-    obj = build_object("cat_skin", cat.skin_distance, (-0.26, -0.20, -0.27), (0.26, 0.50, 0.42), 0.0018, 3000)
+    obj = build_object("cat_skin", cat.skin_distance, (-0.28, -0.20, -0.27), (0.28, 0.52, 0.48), 0.0018, 3200)
     set_colors(obj.data, cat.skin_colors(get_positions(obj.data)))
     return obj
 
 
+WHISKER_RADIUS_START = 0.0030
+WHISKER_RADIUS_END = 0.0010
+
+
+def build_cat_whiskers(seed):
+    cat = CatShape(seed)
+    return build_tubes("cat_whiskers", cat.whisker_paths(), WHISKER_RADIUS_START, WHISKER_RADIUS_END)
+
+
 def build_cat_gold(seed):
     cat = CatShape(seed)
-    obj = build_object("cat_gold", cat.gold_distance, (-0.22, 0.02, -0.16), (0.22, 0.48, 0.34), 0.0020, 5500, sharp_angle_deg=40.0)
+    obj = build_object("cat_gold", cat.gold_distance, (-0.24, 0.00, -0.17), (0.24, 0.50, 0.38), 0.0020, 5500, sharp_angle_deg=40.0)
     mesh = obj.data
     occlusion = compute_occlusion(cat.gold_distance, get_positions(mesh), get_vertex_normals(mesh), (0.004, 0.010))
     set_colors(mesh, np.repeat((0.70 + 0.30 * occlusion)[:, None], 3, axis=1))
@@ -1240,12 +1352,12 @@ def build_cat_gold(seed):
 
 def build_cat_gems(seed):
     cat = CatShape(seed)
-    return build_object("cat_gems", cat.gems_distance, (-0.22, 0.02, -0.16), (0.22, 0.48, 0.34), 0.0016, 2000, sharp_angle_deg=25.0)
+    return build_object("cat_gems", cat.gems_distance, (-0.24, 0.00, -0.17), (0.24, 0.50, 0.38), 0.0016, 2000, sharp_angle_deg=25.0)
 
 
 def build_cat_ruff(seed):
     cat = CatShape(seed)
-    obj = build_object("cat_ruff", cat.ruff_distance, (-0.30, -0.12, -0.26), (0.30, 0.32, 0.28), 0.0024, 5000, sharp_angle_deg=50.0)
+    obj = build_object("cat_ruff", cat.ruff_distance, (-0.30, -0.16, -0.27), (0.30, 0.32, 0.28), 0.0024, 5000, sharp_angle_deg=50.0)
     shade = leaf_shade(get_positions(obj.data), cat.ruff_leaves, cat.ruff_shades)
     set_colors(obj.data, np.repeat(shade[:, None], 3, axis=1))
     root = cat.wing_root(1.0)
@@ -1859,6 +1971,7 @@ MODEL_BUILDERS = [
     ("cat_wing_trim", build_cat_wing_trim),
     ("cat_wing_left", build_cat_wing_left),
     ("cat_wing_trim_left", build_cat_wing_trim_left),
+    ("cat_whiskers", build_cat_whiskers),
 ]
 
 # 猫の部品はどれも同じ体の形から作るので、体と同じ種を使う
