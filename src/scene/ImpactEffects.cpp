@@ -19,6 +19,7 @@ namespace
 	const XMFLOAT3 SHOCKWAVE_POPUP_TINT(1.0f, 0.70f, 0.45f);
 	const XMFLOAT3 SCORE_POPUP_TINT(1.0f, 1.0f, 0.75f);
 	const XMFLOAT3 DODGE_POPUP_TINT(0.50f, 1.0f, 1.0f);
+	const XMFLOAT3 BULLET_POPUP_TINT(0.62f, 0.92f, 1.0f);
 
 	// 敵の頭の少し上（数字と火花を出す高さ）
 	constexpr float HIT_HEIGHT = 0.8f;
@@ -56,22 +57,26 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 			HitStop(HIT_STOP_RING_SEC);
 			Shake(SHAKE_RING);
 			AddSpark(event.position, HIT_HEIGHT, RING_SPARK_COLOR, 3.6f, random);
-			AddPopup(event.position, POPUP_HEIGHT, event.value, RING_POPUP_TINT, 1.0f, random);
+			AddPopup(event.position, POPUP_HEIGHT, event.value, RING_POPUP_TINT, 1.0f, POPUP_LIFE_SEC, random);
 			break;
 
 		case GameEventKind::BulletHit:
-			// 弾と衝撃波で共通の出来事。小さいダメージ（弾）は火花だけ、大きいダメージ（衝撃波）は数字も出す
+			// 弾と衝撃波で共通の出来事。大きいダメージ（衝撃波）はふつうの数字、小さいダメージ（弾）は小さな水色の数字を出す
 			AddSpark(event.position, HIT_HEIGHT, BULLET_SPARK_COLOR, 1.3f, random);
-			if (event.value >= POPUP_MIN_DAMAGE)
+			if (event.value >= BIG_HIT_MIN_DAMAGE)
 			{
-				AddPopup(event.position, POPUP_HEIGHT, event.value, SHOCKWAVE_POPUP_TINT, 0.85f, random);
+				AddPopup(event.position, POPUP_HEIGHT, event.value, SHOCKWAVE_POPUP_TINT, 0.85f, POPUP_LIFE_SEC, random);
+			}
+			else
+			{
+				AddPopup(event.position, POPUP_HEIGHT - 0.3f, event.value, BULLET_POPUP_TINT, BULLET_POPUP_SCALE, BULLET_POPUP_LIFE_SEC, random);
 			}
 			break;
 
 		case GameEventKind::LightningStruck:
 			Shake(SHAKE_RING);
 			AddSpark(event.position, HIT_HEIGHT, LIGHTNING_SPARK_COLOR, 3.6f, random);
-			AddPopup(event.position, POPUP_HEIGHT, event.value, LIGHTNING_POPUP_TINT, 1.0f, random);
+			AddPopup(event.position, POPUP_HEIGHT, event.value, LIGHTNING_POPUP_TINT, 1.0f, POPUP_LIFE_SEC, random);
 			break;
 
 		case GameEventKind::EnemyKilled:
@@ -79,7 +84,7 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 			HitStop(HIT_STOP_KILL_SEC);
 			Shake(SHAKE_KILL);
 			AddSpark(event.position, HIT_HEIGHT, KILL_SPARK_COLOR, 5.6f, random);
-			AddPopup(event.position, POPUP_HEIGHT + 0.5f, event.value, SCORE_POPUP_TINT, 1.35f, random);
+			AddPopup(event.position, POPUP_HEIGHT + 0.5f, event.value, SCORE_POPUP_TINT, 1.35f, POPUP_LIFE_SEC, random);
 			break;
 
 		case GameEventKind::PlayerHurt:
@@ -92,12 +97,12 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 		case GameEventKind::Dodged:
 			// よけた瞬間。ゲームは止めない（よけた流れを切らないため）。水色の星と、入った得点だけ出す
 			AddSpark(event.position, 1.0f, DODGE_SPARK_COLOR, 4.2f, random);
-			AddPopup(event.position, POPUP_HEIGHT + 0.3f, event.value, DODGE_POPUP_TINT, 1.0f, random);
+			AddPopup(event.position, POPUP_HEIGHT + 0.3f, event.value, DODGE_POPUP_TINT, 1.0f, POPUP_LIFE_SEC, random);
 			break;
 
 		case GameEventKind::ShardCollected:
 			// 拾った数を、頭の上に小さく出す
-			AddPopup(event.position, POPUP_HEIGHT, event.value, SCORE_POPUP_TINT, 0.8f, random);
+			AddPopup(event.position, POPUP_HEIGHT, event.value, SCORE_POPUP_TINT, 0.8f, POPUP_LIFE_SEC, random);
 			break;
 
 		case GameEventKind::FusionStarted:
@@ -114,7 +119,7 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 		case GameEventKind::BossDefeated:
 			HitStop(HIT_STOP_BOSS_DEFEAT_SEC);
 			AddSpark(event.position, 2.4f, KILL_SPARK_COLOR, 11.0f, random);
-			AddPopup(event.position, 4.0f, event.value, SCORE_POPUP_TINT, 2.0f, random);
+			AddPopup(event.position, 4.0f, event.value, SCORE_POPUP_TINT, 2.0f, POPUP_LIFE_SEC, random);
 			break;
 
 		default:
@@ -184,7 +189,7 @@ void ImpactEffects::AddSpark(const Vec2& position, float height, const XMFLOAT3&
 	m_sparks.push_back({ XMFLOAT3(position.x, height, position.y), color, size, random.NextRange(0.0f, XM_PIDIV2), 0.0f, SPARK_LIFE_SEC });
 }
 
-void ImpactEffects::AddPopup(const Vec2& position, float height, int value, const XMFLOAT3& tint, float sizeScale, Random& random)
+void ImpactEffects::AddPopup(const Vec2& position, float height, int value, const XMFLOAT3& tint, float sizeScale, float lifeSec, Random& random)
 {
 	if (value <= 0)
 	{
@@ -198,5 +203,5 @@ void ImpactEffects::AddPopup(const Vec2& position, float height, int value, cons
 	// 同じ敵に続けて当てても数字が重ならないよう、出す場所を少しずつずらす
 	constexpr float SCATTER = 0.45f;
 	const XMFLOAT3 start(position.x + random.NextRange(-SCATTER, SCATTER), height + random.NextRange(0.0f, 0.3f), position.y + random.NextRange(-SCATTER, SCATTER));
-	m_popups.push_back({ start, value, tint, sizeScale, 0.0f, POPUP_LIFE_SEC });
+	m_popups.push_back({ start, value, tint, sizeScale, 0.0f, lifeSec });
 }

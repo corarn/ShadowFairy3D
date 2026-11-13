@@ -5,13 +5,20 @@
     blender -b -P tools/blender/make_stage.py
     blender -b -P tools/blender/make_stage.py -- --only stage_pine,stage_tower   … 一部だけ作り直す
 
-舞台は、夜の崖の上の石畳の広場。まわりは深い谷で、滝の落ちる浮き島・松・崩れた塔・アーチの壁・石の橋が囲み、遠くに城が見える。
-    stage_plaza_cliff   広場の下の崖（上から見ると角の丸い四角。上の面は広場の床の高さ）
-    stage_island_a/b/c  まわりの浮き島（上が平らで草が生えている。大・小・細長い）
+舞台は、夜の崖の上の、円い石畳の広場。まわりは深い谷で、一段低い庭・滝の落ちる浮き島・松・崩れた塔・アーチの壁・
+石の橋・石段が囲み、遠くに城が見える。
+    stage_plaza         広場の下の崖（上から見ると、少しでこぼこした円。上の面は広場の床の高さ）
+    stage_garden        広場の斜め外に張り出す、一段低い庭
+    stage_island_a/b/c  まわりの浮き島（上に草が生えている。大・小・細長い）
     stage_pine          松
     stage_tower         崩れかけた石の塔（てっぺんに、のこぎり形の壁）
     stage_archway       アーチが3つ並んだ、崩れた石の壁
     stage_bridge        石の橋（長さ 8）
+    stage_stairs        下りの石段（幅 3.2・長さ 4）
+    stage_gatepost      門の柱。stage_gatepost_glow は、てっぺんの灯り
+    stage_pedestal      水晶を浮かべる石の台
+    stage_flowers       花の株。stage_flowers_glow は、ほんのり光る花びら
+    stage_gazebo        丸い屋根のあずまや。stage_gazebo_glow は、中の灯り
     stage_castle        遠くの城（塔と、とがった屋根）。stage_castle_glow は、明かりのついた窓と月の紋章
     stage_moon          大きな三日月の石の像
 
@@ -30,25 +37,35 @@ import numpy as np
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import make_models as mm
-from make_lobby import TAU, Parts, display_color
+from make_lobby import GOLD, IRON, TAU, Parts, display_color, ring
 
 # ---------- 色（画面で見せたい色） ----------
-ROCK = (0.44, 0.42, 0.62)           # 崖の上のほうの岩
-ROCK_DEEP = (0.15, 0.15, 0.30)      # 崖の下のほう（暗い谷に沈む）
-GRASS = (0.22, 0.46, 0.40)          # 夜の草（青みがかった緑）
-MOSS = (0.28, 0.50, 0.40)
+ROCK = (0.40, 0.40, 0.60)           # 崖の上のほうの岩
+ROCK_DEEP = (0.14, 0.16, 0.32)      # 崖の下のほう（暗い谷に沈む）
+GRASS = (0.17, 0.37, 0.33)          # 夜の草（青みがかった緑）
+CLOVER = (0.23, 0.25, 0.46)         # 草の中の、青紫の花畑
+MOSS = (0.24, 0.44, 0.36)
 STONE = (0.48, 0.48, 0.66)          # 積んだ石
 STONE_LIGHT = (0.52, 0.52, 0.68)
 STONE_DARK = (0.33, 0.33, 0.50)
 PINE = (0.10, 0.30, 0.29)
 PINE_TIP = (0.20, 0.48, 0.42)
 BARK = (0.20, 0.14, 0.15)
+LEAF = (0.16, 0.36, 0.30)
 CASTLE = (0.21, 0.21, 0.36)
 CASTLE_ROOF = (0.15, 0.13, 0.30)
+DOME = (0.25, 0.22, 0.47)           # あずまやの丸屋根
 WINDOW = (1.00, 0.76, 0.36)
+LAMP = (1.00, 0.74, 0.32)
+
+# 花びらの色（むらさき・青・ピンク・うすむらさき）
+FLOWER_COLORS = [(0.66, 0.40, 1.00), (0.46, 0.52, 1.00), (0.98, 0.60, 0.90), (0.80, 0.70, 1.00)]
 
 # 乱数の種
 STAGE_SEED = 20261116
+
+# 花の場所を決める種（茎のモデルと、花びらのモデルで、同じ場所にするために共通にする）
+FLOWER_SEED = 777
 
 
 def shade(color, amount):
@@ -63,22 +80,33 @@ def shade(color, amount):
 ROCK_LEVELS = [(0.00, 1.00), (0.03, 1.03), (0.09, 0.98), (0.18, 0.92), (0.30, 0.83),
                (0.45, 0.70), (0.62, 0.53), (0.80, 0.33), (1.00, 0.06)]
 
+# 上の面を、ふちから真ん中へ何重かの輪に分ける（ふちからの割合）。細かく分けるほど、草の色むらが出せる
+ROCK_TOP_RINGS = (0.86, 0.68, 0.46, 0.22)
 
-def add_rock(p, half_x, half_y, depth, seed, center=(0.0, 0.0, 0.0), around=44, roundness=4.0, has_grass=True):
-    """上が平らな岩のかたまりを p に足す。上から見ると、角の丸い四角（half_x × half_y）。
 
+def add_rock(p, half_x, half_y, depth, seed, center=(0.0, 0.0, 0.0), around=44, roundness=4.0, has_grass=True,
+             wobble=0.0, top_bump=0.0):
+    """上がほぼ平らな岩のかたまりを p に足す。上から見ると、角の丸い四角（half_x × half_y。roundness が 2 なら、だ円）。
+
+    wobble は、上から見た輪かくのでこぼこ（0.05 なら ±5%）。top_bump は、上の面のゆるい盛り上がりの高さ（m）。
     側面は、でたらめに出っぱらせてから、面ごとに平らな陰影にする（割れた岩の、角ばった面に見える）。
     """
     noise = mm.Noise3D(seed)
     center = np.asarray(center, dtype=np.float64)
+
+    # 上から見た輪かく（向きごとの半径）
+    angles = TAU * np.arange(around) / around
+    cos_a, sin_a = np.cos(angles), np.sin(angles)
+    outline = (np.abs(cos_a / half_x) ** roundness + np.abs(sin_a / half_y) ** roundness) ** (-1.0 / roundness)
+    if wobble > 0.0:
+        around_points = np.stack([cos_a * 1.6, sin_a * 1.6, np.zeros(around)], axis=1) + 50.0
+        outline = outline * (1.0 + wobble * 2.0 * noise.fbm(around_points, 1.0, 3))
+
     vertices = []
     for depth_ratio, width_ratio in ROCK_LEVELS:
         for index in range(around):
-            angle = TAU * index / around
-            c, s = math.cos(angle), math.sin(angle)
-            # 角の丸い四角の、この向きでの半径（丸さの数が大きいほど四角に近い）
-            radius = (abs(c / half_x) ** roundness + abs(s / half_y) ** roundness) ** (-1.0 / roundness)
-            vertices.append((c * radius * width_ratio, s * radius * width_ratio, -depth * depth_ratio))
+            radius = outline[index] * width_ratio
+            vertices.append((cos_a[index] * radius, sin_a[index] * radius, -depth * depth_ratio))
     vertices = np.asarray(vertices, dtype=np.float64)
 
     # 出っぱり：いちばん上の輪は動かさない（広場や草の面のふちを、きれいな形に保つ）
@@ -89,14 +117,32 @@ def add_rock(p, half_x, half_y, depth, seed, center=(0.0, 0.0, 0.0), around=44, 
     strength = np.clip(-vertices[:, 2] / (depth * 0.12), 0.0, 1.0) * min(half_x, half_y) * 0.55
     vertices[:, :2] += outward * ((bump * 1.6 + fine * 0.6) * strength)[:, None]
 
-    top_center = len(vertices)
+    # 上の面：ふちから真ん中へ、輪を重ねる。真ん中ほど、ゆるく盛り上げる（ふちの高さは 0 のまま）
+    top = []
+    for ratio in ROCK_TOP_RINGS:
+        for index in range(around):
+            radius = outline[index] * ratio
+            top.append((cos_a[index] * radius, sin_a[index] * radius, 0.0))
+    top.append((0.0, 0.0, 0.0))
+    top = np.asarray(top, dtype=np.float64)
+    if top_bump > 0.0:
+        ratios = np.append(np.repeat(ROCK_TOP_RINGS, around), 0.0)
+        top[:, 2] = top_bump * (1.0 - ratios ** 2) * (noise.fbm((top + center) * 0.3 + 17.0, 1.0, 2) + 0.5) * 1.4
+
+    top_start = len(vertices)
+    top_center = top_start + len(top) - 1
     bottom_center = top_center + 1
-    vertices = np.vstack([vertices, [(0.0, 0.0, 0.0), (0.0, 0.0, -depth)]])
+    vertices = np.vstack([vertices, top, [(0.0, 0.0, -depth)]])
+
     level_count = len(ROCK_LEVELS)
     faces = []
+    rings = [list(range(around))] + [[top_start + number * around + index for index in range(around)]
+                                     for number in range(len(ROCK_TOP_RINGS))]
     for index in range(around):
         following = (index + 1) % around
-        faces.append((top_center, index, following))
+        for outer, inner in zip(rings, rings[1:]):
+            faces.append((outer[index], outer[following], inner[following], inner[index]))
+        faces.append((top_center, rings[-1][index], rings[-1][following]))
         for level in range(level_count - 1):
             a = level * around
             b = (level + 1) * around
@@ -110,9 +156,11 @@ def add_rock(p, half_x, half_y, depth, seed, center=(0.0, 0.0, 0.0), around=44, 
         rgb = display_color(*ROCK)[None, :] * (1.0 - depth_ratio[:, None]) + display_color(*ROCK_DEEP)[None, :] * depth_ratio[:, None]
         rgb = rgb * (1.0 + 0.5 * noise.fbm(positions * 0.6 + 21.0, 1.0, 2))[:, None]
         if has_grass:
-            # 上の面は草。ふちのすぐ下は、こけ
+            # 上の面は草。明るさにむらを付けて、所どころを青紫の花畑にする。ふちのすぐ下は、こけ
             patch = noise.fbm(positions * 0.5 + 40.0, 1.0, 2)
-            grass = display_color(*GRASS)[None, :] * (1.0 + 0.7 * patch)[:, None]
+            clover = np.clip((noise.fbm(positions * 0.23 + 90.0, 1.0, 2) - 0.02) / 0.14, 0.0, 1.0)[:, None] * 0.75
+            grass = display_color(*GRASS)[None, :] * (1.0 - clover) + display_color(*CLOVER)[None, :] * clover
+            grass = grass * (1.0 + 1.1 * patch)[:, None]
             moss = display_color(*MOSS)[None, :]
             is_top = (local[:, 2] > -0.02)[:, None]
             rim = np.clip(1.0 - depth_ratio / 0.06, 0.0, 1.0)[:, None] * 0.6
@@ -122,32 +170,42 @@ def add_rock(p, half_x, half_y, depth, seed, center=(0.0, 0.0, 0.0), around=44, 
     p.mesh(vertices + center, faces, colors)
 
 
-def build_plaza_cliff(seed):
-    """広場の下の崖。広場の床（幅 28.4・奥行き 17.4）より、ひとまわり大きい。"""
-    p = Parts("stage_plaza_cliff")
-    add_rock(p, 16.0, 10.6, 26.0, seed, center=(0.0, 0.0, -0.04), around=72, roundness=5.0)
+def build_plaza(seed):
+    """広場の下の崖。上から見ると、少しでこぼこした円（半径 13.3～14.5）。
+
+    石畳（半径 12.2 の円）は、エンジンがこの上に敷く。見えるのは、石畳のまわりの草の輪と、崖。
+    """
+    p = Parts("stage_plaza")
+    add_rock(p, 13.9, 13.9, 24.0, seed, center=(0.0, 0.0, -0.04), around=96, roundness=2.0, wobble=0.045)
+    return p.finish()
+
+
+def build_garden(seed):
+    """広場の斜め外に張り出す、一段低い庭（左右 11.6・前後 9.2）。水晶の台・崩れた塔・松・花は、エンジンが上に置く。"""
+    p = Parts("stage_garden")
+    add_rock(p, 5.8, 4.6, 15.0, seed, around=44, roundness=2.5, wobble=0.07, top_bump=0.12)
     return p.finish()
 
 
 def build_island_a(seed):
     p = Parts("stage_island_a")
-    add_rock(p, 6.2, 5.0, 20.0, seed, around=40, roundness=2.6)
+    add_rock(p, 6.2, 5.0, 20.0, seed, around=40, roundness=2.6, wobble=0.07, top_bump=0.14)
     return p.finish()
 
 
 def build_island_b(seed):
     p = Parts("stage_island_b")
-    add_rock(p, 3.8, 3.2, 14.0, seed, around=32, roundness=2.3)
+    add_rock(p, 3.8, 3.2, 14.0, seed, around=32, roundness=2.3, wobble=0.08, top_bump=0.10)
     return p.finish()
 
 
 def build_island_c(seed):
     p = Parts("stage_island_c")
-    add_rock(p, 9.0, 4.2, 22.0, seed, around=48, roundness=3.0)
+    add_rock(p, 9.0, 4.2, 22.0, seed, around=48, roundness=3.0, wobble=0.06, top_bump=0.12)
     return p.finish()
 
 
-# ---------- 松 ----------
+# ---------- 松・花 ----------
 
 def build_pine(seed):
     """松。幹の上に、下が広い円すいを4段重ねる。高さ 約 5.4。"""
@@ -159,6 +217,41 @@ def build_pine(seed):
         color = tuple(a * (1.0 - blend) + b * blend for a, b in zip(PINE, PINE_TIP))
         # すそを少し下げて、枝が垂れている感じにする
         p.lathe((0, 0, base), [(0, 0.12), (radius * 0.55, 0.05), (radius, -0.10), (radius * 0.50, height * 0.42), (0, height)], color, 9)
+    return p.finish()
+
+
+def flower_spots():
+    """花1輪ずつの場所（左右, 前後, 高さ, 花の半径, 色の番号）。茎と花びらの両方のモデルで使う。"""
+    rng = np.random.default_rng([STAGE_SEED, FLOWER_SEED])
+    spots = []
+    for index in range(16):
+        angle = float(rng.uniform(0.0, TAU))
+        distance = 0.85 * math.sqrt(float(rng.uniform(0.02, 1.0)))
+        spots.append((distance * math.cos(angle), distance * math.sin(angle), float(rng.uniform(0.18, 0.48)),
+                      float(rng.uniform(0.075, 0.115)), index % len(FLOWER_COLORS)))
+    return spots
+
+
+def build_flowers(seed):
+    """花の株（直径 約 1.9）の、葉と茎。花びらは stage_flowers_glow。"""
+    p = Parts("stage_flowers")
+    rng = np.random.default_rng([STAGE_SEED, FLOWER_SEED, 1])
+    for index in range(6):
+        # 平たい葉のかたまりを、真ん中と、そのまわりに
+        angle = TAU * index / 5.0
+        distance = 0.0 if index == 5 else 0.52
+        p.ball((distance * math.cos(angle), distance * math.sin(angle), 0.09), (0.44, 0.44, 0.15),
+               shade(LEAF, float(rng.uniform(0.8, 1.15))), 8, 4)
+    for x, y, height, _, _ in flower_spots():
+        p.rod((x, y, 0.05), (x, y, height), 0.014, shade(LEAF, 0.8), 4)
+    return p.finish()
+
+
+def build_flowers_glow(seed):
+    """花の株の、花びら（エンジンが、ほんのり光らせる）。stage_flowers と同じ原点。"""
+    p = Parts("stage_flowers_glow")
+    for x, y, height, radius, color in flower_spots():
+        p.ball((x, y, height), (radius, radius, radius * 0.7), FLOWER_COLORS[color], 6, 4)
     return p.finish()
 
 
@@ -196,7 +289,7 @@ def build_tower(seed):
 def build_archway(seed):
     """アーチが3つ並んだ、崩れた石の壁（幅 約 9.3・高さ 約 6）。"""
     p = Parts("stage_archway")
-    rng = np.random.default_rng([seed, 3])
+    rng = np.random.default_rng([seed[0], seed[1], 3])
     pier_x = (-4.2, -1.4, 1.4, 4.2)
     for x in pier_x:
         p.box((x, 0, 0.15), (1.20, 1.10, 0.30), STONE_DARK)
@@ -239,6 +332,97 @@ def build_bridge(seed):
         for x in (-3.8, 3.8):
             p.box((x, side * 1.08, 0.50), (0.42, 0.42, 1.0), STONE)
             p.lathe((x, side * 1.08, 1.0), [(0, 0), (0.26, 0), (0, 0.34)], STONE_DARK, 4, rotation=mm.rotation(0, 0, 45))
+    return p.finish()
+
+
+# 石段：段の数・1段の奥行き・1段の高さ・幅
+STAIR_STEP_COUNT = 8
+STAIR_STEP_DEPTH = 0.5
+STAIR_STEP_DROP = 0.2
+STAIR_WIDTH = 3.2
+
+
+def build_stairs(seed):
+    """下りの石段（幅 3.2・長さ 4・下りる高さ 1.6）。原点が上の端の真ん中で、前（+Y）へ下りていく。"""
+    p = Parts("stage_stairs")
+    # 上の踊り場。広場の床と重なってちらつかないよう、ほんの少し低くする
+    p.box((0, -0.4, -0.13), (STAIR_WIDTH + 0.6, 0.8, 0.20), STONE_LIGHT)
+    side_x = STAIR_WIDTH / 2.0 + 0.15
+    for index in range(STAIR_STEP_COUNT):
+        top = -STAIR_STEP_DROP * (index + 1)
+        y = STAIR_STEP_DEPTH * (index + 0.5)
+        p.box((0, y, top - 0.6), (STAIR_WIDTH, STAIR_STEP_DEPTH, 1.2), shade(STONE, 0.92 + 0.08 * (index % 2)))
+        # 両わきの低い壁（段といっしょに下がっていく）
+        for side in (-1, 1):
+            p.box((side * side_x, y, top - 0.3), (0.30, STAIR_STEP_DEPTH, 1.8), shade(STONE_DARK, 0.95 + 0.07 * (index % 2)))
+    length = STAIR_STEP_DEPTH * STAIR_STEP_COUNT
+    bottom = -STAIR_STEP_DROP * STAIR_STEP_COUNT
+    for side in (-1, 1):
+        # 下の端の柱と、段を下から支える柱
+        p.box((side * side_x, length + 0.2, bottom + 0.45), (0.46, 0.46, 1.5), STONE)
+        p.lathe((side * side_x, length + 0.2, bottom + 1.2), [(0, 0), (0.30, 0), (0, 0.36)], STONE_DARK, 4, rotation=mm.rotation(0, 0, 45))
+        p.box((side * 1.0, length - 0.7, bottom - 4.0), (0.7, 0.9, 7.0), shade(STONE_DARK, 0.85))
+    return p.finish()
+
+
+def build_gatepost(seed):
+    """門の柱（0.62m 角・高さ 約 2.2）。てっぺんに、小さな灯りの箱と、とがった屋根。灯りは stage_gatepost_glow。"""
+    p = Parts("stage_gatepost")
+    p.box((0, 0, 0.11), (0.80, 0.80, 0.22), STONE_DARK)
+    for index in range(3):
+        p.box((0, 0, 0.42 + index * 0.40), (0.62 - 0.01 * index, 0.62 - 0.01 * index, 0.39), shade(STONE, 0.93 + 0.07 * (index % 2)))
+    p.box((0, 0, 1.47), (0.76, 0.76, 0.10), STONE_LIGHT)
+    for x in (-0.17, 0.17):
+        for y in (-0.17, 0.17):
+            p.box((x, y, 1.69), (0.07, 0.07, 0.34), IRON)
+    p.lathe((0, 0, 1.86), [(0, 0), (0.34, 0), (0.10, 0.22), (0, 0.40)], STONE_DARK, 4, rotation=mm.rotation(0, 0, 45))
+    return p.finish()
+
+
+def build_gatepost_glow(seed):
+    """門の柱のてっぺんの灯り。stage_gatepost と同じ原点。"""
+    p = Parts("stage_gatepost_glow")
+    p.box((0, 0, 1.69), (0.26, 0.26, 0.30), LAMP)
+    return p.finish()
+
+
+def build_pedestal(seed):
+    """水晶を浮かべる石の台（高さ 1.1）。上に金の輪。水晶そのものは、エンジンが上に浮かべる。"""
+    p = Parts("stage_pedestal")
+    p.lathe((0, 0, 0), [(0, 0), (1.15, 0), (1.15, 0.18), (0.92, 0.18), (0.92, 0.36), (0.60, 0.44), (0.52, 0.88),
+                        (0.70, 0.96), (0.70, 1.10), (0, 1.10)], STONE, 10)
+    ring(p, (0, 0, 1.11), 0.56, 0.035, GOLD, n=24)
+    return p.finish()
+
+
+def build_gazebo(seed):
+    """丸い屋根のあずまや（直径 約 5.8・高さ 約 6.1）。6本の柱。真ん中の台に、灯り（stage_gazebo_glow）を置く。"""
+    p = Parts("stage_gazebo")
+    p.lathe((0, 0, 0), [(0, 0), (2.9, 0), (2.9, 0.18), (2.6, 0.18), (2.6, 0.38), (0, 0.38)], STONE, 12)
+    for index in range(6):
+        angle = TAU * (index + 0.5) / 6.0
+        x, y = 2.15 * math.cos(angle), 2.15 * math.sin(angle)
+        turn = mm.rotation(0, 0, math.degrees(angle))
+        p.box((x, y, 0.50), (0.46, 0.46, 0.24), STONE_DARK, turn)
+        p.rod((x, y, 0.62), (x, y, 3.25), 0.17, STONE_LIGHT, 10, 0.14)
+        p.box((x, y, 3.33), (0.44, 0.44, 0.16), STONE_DARK, turn)
+    # 柱の上の輪
+    p.lathe((0, 0, 0), [(1.85, 3.41), (2.55, 3.41), (2.55, 3.75), (1.85, 3.75), (1.85, 3.41)], STONE, 24)
+    # 丸屋根（下から見上げても中が抜けて見えないよう、天井を付ける）と、てっぺんの飾り
+    dome = [(0, 3.74), (2.62, 3.74), (2.62, 3.80)]
+    dome += [(2.5 * math.cos(t), 3.80 + 1.55 * math.sin(t)) for t in np.linspace(0.15, math.pi / 2.0, 7)[:-1]]
+    dome += [(0, 5.35)]
+    p.lathe((0, 0, 0), dome, DOME, 24)
+    p.lathe((0, 0, 5.33), [(0, 0), (0.14, 0), (0.05, 0.30), (0.10, 0.42), (0, 0.78)], GOLD, 8)
+    # 真ん中の、灯りを置く台
+    p.lathe((0, 0, 0.38), [(0, 0), (0.42, 0), (0.30, 0.12), (0.22, 0.70), (0.34, 0.80), (0, 0.80)], STONE_DARK, 10)
+    return p.finish()
+
+
+def build_gazebo_glow(seed):
+    """あずまやの中の灯り（光る玉）。stage_gazebo と同じ原点。"""
+    p = Parts("stage_gazebo_glow")
+    p.ball((0, 0, 1.50), 0.30, LAMP, 12, 6)
     return p.finish()
 
 
@@ -340,9 +524,9 @@ def build_moon(seed):
     return p.finish()
 
 
-# 作るものの一覧（名前, 作る関数）
+# 作るものの一覧（名前, 作る関数）。岩は、この並び順の番号を乱数の種に使うので、途中に足すと岩の形が変わる（足すときは後ろへ）
 STAGE_BUILDERS = [
-    ("stage_plaza_cliff", build_plaza_cliff),
+    ("stage_plaza", build_plaza),
     ("stage_island_a", build_island_a),
     ("stage_island_b", build_island_b),
     ("stage_island_c", build_island_c),
@@ -353,6 +537,15 @@ STAGE_BUILDERS = [
     ("stage_castle", build_castle),
     ("stage_castle_glow", build_castle_glow),
     ("stage_moon", build_moon),
+    ("stage_garden", build_garden),
+    ("stage_stairs", build_stairs),
+    ("stage_gatepost", build_gatepost),
+    ("stage_gatepost_glow", build_gatepost_glow),
+    ("stage_pedestal", build_pedestal),
+    ("stage_flowers", build_flowers),
+    ("stage_flowers_glow", build_flowers_glow),
+    ("stage_gazebo", build_gazebo),
+    ("stage_gazebo_glow", build_gazebo_glow),
 ]
 
 

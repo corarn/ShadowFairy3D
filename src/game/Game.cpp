@@ -71,8 +71,8 @@ void Game::Reset()
 	m_moveSpeedMultiplier = 1.0f;
 	m_ringSpeedMultiplier = 1.0f;
 	m_invincibleRemainingSec = 0.0f;
-	m_playerHalfWidth = ARENA_HALF_WIDTH;
-	m_playerHalfDepth = ARENA_HALF_DEPTH;
+	m_playerHalfWidth = ARENA_RADIUS;
+	m_playerHalfDepth = ARENA_RADIUS;
 	for (int& level : m_upgradeLevels)
 	{
 		level = 0;
@@ -149,8 +149,8 @@ float Game::GetAoeWarningSec() const
 
 void Game::SetPlayerBounds(float halfWidth, float halfDepth)
 {
-	m_playerHalfWidth = std::min(halfWidth, ARENA_HALF_WIDTH);
-	m_playerHalfDepth = std::min(halfDepth, ARENA_HALF_DEPTH);
+	m_playerHalfWidth = std::min(halfWidth, ARENA_RADIUS);
+	m_playerHalfDepth = std::min(halfDepth, ARENA_RADIUS);
 }
 
 void Game::PlacePlayers(const Vec2& position1, const Vec2& position2)
@@ -905,7 +905,7 @@ void Game::BeginBossFight()
 	m_isRingHeadingToPlayer2 = true;
 
 	// 体（HP と当たり判定）は、ほかの敵と同じ仕組みに乗せる。動きと攻撃は Boss が決めるので、自分では何もさせない
-	m_boss.Start(ARENA_HALF_WIDTH, ARENA_HALF_DEPTH, GetSpec(m_difficulty).bossCastScale, GetSpec(m_difficulty).bossBarrierHitCount);
+	m_boss.Start(ARENA_RADIUS, GetSpec(m_difficulty).bossCastScale, GetSpec(m_difficulty).bossBarrierHitCount);
 	m_enemies.emplace_back(EnemyKind::Boss, m_boss.GetPosition());
 	m_enemies.back().SetPassive(true);
 	AddEvent(GameEventKind::BossAppeared, m_boss.GetPosition());
@@ -1159,14 +1159,15 @@ int Game::CountAliveEnemies() const
 
 Vec2 Game::ClampInsideArena(const Vec2& position, float margin)
 {
-	return Vec2(
-		std::clamp(position.x, -ARENA_HALF_WIDTH + margin, ARENA_HALF_WIDTH - margin),
-		std::clamp(position.y, -ARENA_HALF_DEPTH + margin, ARENA_HALF_DEPTH - margin));
+	// 円の外に出ていたら、中心からの向きはそのままで、円の上（margin ぶん内側）まで引き戻す
+	const float limit = ARENA_RADIUS - margin;
+	const float distance = position.Length();
+	return (distance > limit) ? position * (limit / distance) : position;
 }
 
 bool Game::IsOutsideArena(const Vec2& position)
 {
-	return std::abs(position.x) > ARENA_HALF_WIDTH || std::abs(position.y) > ARENA_HALF_DEPTH;
+	return position.LengthSquared() > ARENA_RADIUS * ARENA_RADIUS;
 }
 
 GameState Game::GetState() const

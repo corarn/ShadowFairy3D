@@ -14,7 +14,7 @@ struct HitPopup
 	DirectX::XMFLOAT3 position;
 	int value;
 
-	// 数字に掛ける色（1 が元の色）と、大きさの倍率
+	// 数字に掛ける色（1 が元の色）と、大きさの倍率。lifeSec は、消えるまでの秒数
 	DirectX::XMFLOAT3 tint;
 	float sizeScale;
 	float ageSec;
@@ -72,7 +72,7 @@ private:
 
 	void HitStop(float durationSec);
 	void AddSpark(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float size, Random& random);
-	void AddPopup(const Vec2& position, float height, int value, const DirectX::XMFLOAT3& tint, float sizeScale, Random& random);
+	void AddPopup(const Vec2& position, float height, int value, const DirectX::XMFLOAT3& tint, float sizeScale, float lifeSec, Random& random);
 
 	// --- ヒットストップの長さ（秒）。60fps の 1 フレームが約 0.017 秒 ---
 	// 何度も続けて起きるものほど短く、めったに起きない大きな出来事ほど長くしてある。
@@ -96,11 +96,13 @@ private:
 	static constexpr float POPUP_RISE_SPEED = 1.6f;
 	static constexpr float HURT_FLASH_SEC = 0.35f;
 
-	// 弾のように小さいダメージが続くものは、数字を出すと画面が数字だらけになる。これ以上のダメージだけ数字にする
-	// （合体中の弾は 14 で、3方向に続けて出るので、これも数字にしない。衝撃波の 15 から数字にする）
-	static constexpr int POPUP_MIN_DAMAGE = 15;
+	// 弾と衝撃波は同じ出来事で届くので、ダメージの大きさで見分ける（弾は 8、合体中の弾は 14、衝撃波は 15 から）。
+	// 弾は続けてたくさん当たるので、数字を小さく・短く・水色にして、リングの大きな金色の数字の邪魔をしないようにする
+	static constexpr int BIG_HIT_MIN_DAMAGE = 15;
+	static constexpr float BULLET_POPUP_SCALE = 0.62f;
+	static constexpr float BULLET_POPUP_LIFE_SEC = 0.5f;
 
 	// 数が多すぎると重くなり、読めもしないので、これ以上は古いものから捨てる
-	static constexpr size_t MAX_POPUP_COUNT = 24;
+	static constexpr size_t MAX_POPUP_COUNT = 48;
 	static constexpr size_t MAX_SPARK_COUNT = 32;
 };

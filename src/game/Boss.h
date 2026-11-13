@@ -131,7 +131,7 @@ public:
 	// ボス戦を始める。arenaHalfWidth・arenaHalfDepth は舞台の半分の大きさ
 	// castScale は予備動作の長さの倍率（大きいほど、見てから動ける時間が長い）。
 	// barrierHitCount は、ため咆哮を止めるのに必要なリングの回数。どちらも難しさで変わる
-	void Start(float arenaHalfWidth, float arenaHalfDepth, float castScale, int barrierHitCount);
+	void Start(float arenaRadius, float castScale, int barrierHitCount);
 	void Stop();
 
 	// playerPositions は2体の位置、hpRatio はボスの残り HP の割合（0～1）
@@ -195,8 +195,9 @@ private:
 	// とっしん・のしかかりで動くときの、始めと終わりの位置
 	Vec2 m_moveFrom;
 	Vec2 m_moveTo;
-	float m_arenaHalfWidth = 0.0f;
-	float m_arenaHalfDepth = 0.0f;
+
+	// 舞台（円）の半径
+	float m_arenaRadius = 0.0f;
 
 	std::vector<BossZone> m_zones;
 	std::vector<BossZone> m_resolvedZones;

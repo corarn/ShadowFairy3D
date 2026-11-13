@@ -120,7 +120,7 @@ public:
 	// 敵の範囲攻撃の予告が、出てから爆発するまでの秒数（難しさで変わる）
 	float GetAoeWarningSec() const;
 
-	// 猫が動ける範囲を、舞台より狭くする（控室用。中心は原点）。Reset・StartTutorial で、舞台いっぱいに戻る
+	// 猫が動ける範囲を、舞台の円の中の、さらに四角の中だけにする（控室用。中心は原点）。Reset・StartTutorial で、舞台いっぱいに戻る
 	void SetPlayerBounds(float halfWidth, float halfDepth);
 
 	// 2体を、指定した場所に置き直す
@@ -177,9 +177,9 @@ public:
 	float GetStateElapsedSec() const;
 	float GetElapsedSec() const;
 
-	// 動ける範囲の半分の大きさ（中心は原点、単位は m）。舞台の壁もこれに合わせて置く
-	static constexpr float ARENA_HALF_WIDTH = 13.0f;
-	static constexpr float ARENA_HALF_DEPTH = 7.5f;
+	// 舞台は円形。動ける範囲の半径（中心は原点、単位は m）。舞台の手すりもこれに合わせて置く。
+	// 四角（26 × 15）だったときと、広さがほぼ同じになる半径にしてある（円は、どの向きへ逃げても壁までの距離が同じで、角に追い込まれない）
+	static constexpr float ARENA_RADIUS = 11.0f;
 
 	static constexpr int PLAYER_COUNT = 2;
 	static constexpr int UPGRADE_CHOICE_COUNT = 3;
@@ -236,9 +236,9 @@ private:
 	// 食らった直後の、次を食らわない残り時間
 	float m_invincibleRemainingSec = 0.0f;
 
-	// 猫が動ける範囲の半分の大きさ。ふだんは舞台と同じ
-	float m_playerHalfWidth = ARENA_HALF_WIDTH;
-	float m_playerHalfDepth = ARENA_HALF_DEPTH;
+	// 猫が動ける四角の、半分の大きさ。ふだんは舞台の円より大きくしてあって、効かない（控室のときだけ狭める）
+	float m_playerHalfWidth = ARENA_RADIUS;
+	float m_playerHalfDepth = ARENA_RADIUS;
 
 	// --- 合体 ---
 	std::vector<FusionShard> m_shards;

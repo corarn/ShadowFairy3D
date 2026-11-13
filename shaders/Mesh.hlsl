@@ -29,11 +29,14 @@
 #define GLOW_PORTAL 25
 #define GLOW_WATERFALL 26
 #define GLOW_MOON 27
+#define GLOW_VEIL 28
 
-// 舞台の半分の大きさ（m）。Game.h の ARENA_HALF_WIDTH・ARENA_HALF_DEPTH と同じ値にすること。
+// 床の真ん中の、暗い石の盤の半径（m）。月の紋章（直径 11.5m）が、ちょうど収まる大きさ
+#define PLAZA_INLAY_RADIUS 5.75f
+
+// 舞台（円）の半径（m）。Game.h の ARENA_RADIUS と同じ値にすること。
 // ボスの予告は舞台より大きく描くことがあるので、壁の外にはみ出したぶんをここで切り落とす
-#define ARENA_HALF_WIDTH 13.0f
-#define ARENA_HALF_DEPTH 7.5f
+#define ARENA_RADIUS 11.0f
 
 // ボスの予告（扇・輪・直線）の、共通の塗り方。
 //   inside       … 形の中なら 1、外なら 0
@@ -157,6 +160,33 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 	albedo *= lerp(1.0f, 0.70f, puddle);
 	normal = normalize(lerp(normal, normalize(input.normal), puddle));
 	occlusion = lerp(occlusion, 1.0f, puddle);
+
+	// ---- ここから下は、戦いの舞台（円い広場）のときだけ。g_emissive.a に、床の円の半径が入っている（0 なら、ふつうの四角い床） ----
+	const float plazaRadius = g_emissive.a;
+	if (plazaRadius > 0.5f)
+	{
+		// 床は四角い板で描いているので、円の外を切り落とす
+		const float fromCenter = length(input.worldPosition.xz);
+		clip(plazaRadius - fromCenter);
+
+		// 真ん中の、月の紋章の下に、暗い青の丸い石の盤。そのふちに、明るい石の輪
+		const float inlay = 1.0f - smoothstep(PLAZA_INLAY_RADIUS - 0.06f, PLAZA_INLAY_RADIUS, fromCenter);
+		albedo = lerp(albedo, albedo * float3(0.46f, 0.52f, 0.84f), inlay);
+		roughness = lerp(roughness, roughness * 0.85f, inlay);
+		const float inlayRing = 1.0f - smoothstep(0.07f, 0.11f, abs(fromCenter - PLAZA_INLAY_RADIUS - 0.13f));
+		albedo = lerp(albedo, albedo * float3(1.55f, 1.42f, 1.10f), inlayRing * 0.85f);
+
+		// 手すりの足元から外は、少し明るい縁石の輪
+		const float curb = smoothstep(ARENA_RADIUS - 0.42f, ARENA_RADIUS - 0.36f, fromCenter);
+		albedo = lerp(albedo, albedo * float3(1.28f, 1.24f, 1.16f), curb * 0.6f);
+
+		// こけ：ふちに近いほど、石のすき間（高さの低い所）から緑が広がる。真ん中の盤には生やさない
+		const float mossNoise = Fbm(input.worldPosition.xz * 0.33f + 70.0f, 1024.0f, 4);
+		const float towardRim = smoothstep(ARENA_RADIUS * 0.50f, ARENA_RADIUS + 0.6f, fromCenter);
+		const float moss = smoothstep(0.66f - towardRim * 0.30f, 0.76f - towardRim * 0.28f, mossNoise + (0.5f - a.a) * 0.22f) * (1.0f - inlay);
+		albedo = lerp(albedo, float3(0.045f, 0.120f, 0.066f) * (0.6f + a.a * 0.8f), moss * 0.85f);
+		roughness = lerp(roughness, 0.95f, moss);
+	}
 }
 
 // 中庭の外の地面：土と、まばらな草。
@@ -512,10 +542,20 @@ float4 PSGlow(VSOutput input) : SV_Target
 		intensity = disc * (0.70f + 0.45f * patches) + halo;
 	}
 
-	// 舞台より大きい予告は、壁の外を描かない
+	else if (kind == GLOW_VEIL)
+	{
+		// 門をふさぐ光の幕。板は縦に立てて使う（uv.y が 0 = 上、1 = 下）。
+		// 下が濃く、上へ向かって薄れる。細いすじが、ゆっくり昇っていく。両わき（柱の所）は、すっと消す
+		const float height = 1.0f - input.uv.y;
+		const float streaks = Fbm(float2(input.uv.x * 9.0f + phase, height * 2.2f - time * 0.55f) + 20.0f, 1024.0f, 3);
+		const float sides = smoothstep(0.0f, 0.10f, input.uv.x) * smoothstep(1.0f, 0.90f, input.uv.x);
+		intensity = pow(saturate(1.0f - height), 1.5f) * (0.30f + 1.3f * streaks * streaks) * sides;
+	}
+
+	// 舞台より大きい予告は、手すりの外を描かない
 	if (kind >= GLOW_SECTOR && kind <= GLOW_RECT)
 	{
-		intensity *= step(abs(input.worldPosition.x), ARENA_HALF_WIDTH) * step(abs(input.worldPosition.z), ARENA_HALF_DEPTH);
+		intensity *= step(length(input.worldPosition.xz), ARENA_RADIUS);
 	}
 
 	return float4(g_emissive.rgb * intensity * input.color.rgb, 1.0f);

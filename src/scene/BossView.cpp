@@ -644,11 +644,9 @@ void BossView::AddZones(const Game& game, RenderWorld& world, const Camera& came
 
 void BossView::AddZoneGlow(const BossZone& zone, float progress, const XMFLOAT3& color, RenderWorld& world) const
 {
-	// 舞台より大きい予告は、舞台のいちばん遠い角までの大きさに縮めて描く。
+	// 舞台より大きい予告は、舞台のいちばん遠いふちまでの大きさに縮めて描く。
 	// 「中心から外へ埋まっていく」表示が、ちょうど攻撃の瞬間に見えている範囲の端まで届くようにするため
-	const float reachX = Game::ARENA_HALF_WIDTH + std::abs(zone.center.x);
-	const float reachZ = Game::ARENA_HALF_DEPTH + std::abs(zone.center.y);
-	const float reach = std::sqrt(reachX * reachX + reachZ * reachZ);
+	const float reach = Game::ARENA_RADIUS + zone.center.Length();
 	const float radius = std::min(zone.radius, reach);
 	const float diameter = radius * 2.0f;
 	const XMMATRIX place = XMMatrixTranslation(zone.center.x, ZONE_HEIGHT, zone.center.y);
@@ -698,14 +696,12 @@ void BossView::EmitZoneSparks(const BossZone& zone, const XMFLOAT3& color, int c
 	const int MAX_SPARK_COUNT = count;
 	const int MAX_TRY_COUNT = count * TRIES_PER_SPARK;
 
-	const float reach = std::min(zone.radius, Game::ARENA_HALF_WIDTH * 2.0f);
+	const float reach = std::min(zone.radius, Game::ARENA_RADIUS * 2.0f);
 	int sparkCount = 0;
 	for (int i = 0; i < MAX_TRY_COUNT && sparkCount < MAX_SPARK_COUNT; i++)
 	{
-		const Vec2 point(
-			std::clamp(zone.center.x + random.NextRange(-reach, reach), -Game::ARENA_HALF_WIDTH, Game::ARENA_HALF_WIDTH),
-			std::clamp(zone.center.y + random.NextRange(-reach, reach), -Game::ARENA_HALF_DEPTH, Game::ARENA_HALF_DEPTH));
-		if (!Boss::IsInside(zone, point))
+		const Vec2 point(zone.center.x + random.NextRange(-reach, reach), zone.center.y + random.NextRange(-reach, reach));
+		if (point.LengthSquared() > Game::ARENA_RADIUS * Game::ARENA_RADIUS || !Boss::IsInside(zone, point))
 		{
 			continue;
 		}

@@ -48,10 +48,9 @@ namespace
 	}
 }
 
-void Boss::Start(float arenaHalfWidth, float arenaHalfDepth, float castScale, int barrierHitCount)
+void Boss::Start(float arenaRadius, float castScale, int barrierHitCount)
 {
-	m_arenaHalfWidth = arenaHalfWidth;
-	m_arenaHalfDepth = arenaHalfDepth;
+	m_arenaRadius = arenaRadius;
 	m_castScale = castScale;
 	m_barrierHitCount = barrierHitCount;
 	m_attack = BossAttack::None;
@@ -406,14 +405,12 @@ void Boss::BeginAttack(BossAttack attack, const Vec2 playerPositions[PLAYER_COUN
 		m_facing = DirectionTo(playerPositions[farthestPlayer]);
 		m_moveFrom = m_position;
 
-		// 壁（の少し手前）に着くまでの距離を、横と奥のそれぞれで出して、短いほうで止まる
-		const float limitX = m_arenaHalfWidth - CHARGE_STOP_MARGIN;
-		const float limitY = m_arenaHalfDepth - CHARGE_STOP_MARGIN;
-		float travel = WHOLE_ARENA_RADIUS;
-		if (m_facing.x > 0.0f) { travel = std::min(travel, (limitX - m_position.x) / m_facing.x); }
-		if (m_facing.x < 0.0f) { travel = std::min(travel, (-limitX - m_position.x) / m_facing.x); }
-		if (m_facing.y > 0.0f) { travel = std::min(travel, (limitY - m_position.y) / m_facing.y); }
-		if (m_facing.y < 0.0f) { travel = std::min(travel, (-limitY - m_position.y) / m_facing.y); }
+		// 壁（の少し手前の円）に着くまでの距離を出す。
+		// 今の場所 p から、向き d へ t だけ進んだ点が、半径 limit の円の上に来る t を解く（|p + t d| = limit の二次方程式）
+		const float limit = m_arenaRadius - CHARGE_STOP_MARGIN;
+		const float along = m_position.x * m_facing.x + m_position.y * m_facing.y;
+		const float discriminant = along * along - (m_position.LengthSquared() - limit * limit);
+		const float travel = (discriminant > 0.0f) ? (-along + std::sqrt(discriminant)) : 0.0f;
 		m_moveTo = ClampInsideArena(m_position + m_facing * std::max(travel, 0.0f), CHARGE_STOP_MARGIN);
 
 		BossZone zone;
@@ -690,9 +687,11 @@ void Boss::AddCheeseRain(const Vec2 playerPositions[PLAYER_COUNT], Random& rando
 		}
 		else
 		{
-			zone.center = Vec2(
-				random.NextRange(-m_arenaHalfWidth + CHEESE_RADIUS, m_arenaHalfWidth - CHEESE_RADIUS),
-				random.NextRange(-m_arenaHalfDepth + CHEESE_RADIUS, m_arenaHalfDepth - CHEESE_RADIUS));
+			// 円の中に、かたよりなく落とす（半径に平方根を掛けないと、真ん中に集まってしまう）
+			constexpr float TWO_PI = 6.2831853f;
+			const float angle = random.NextRange(0.0f, TWO_PI);
+			const float distance = (m_arenaRadius - CHEESE_RADIUS) * std::sqrt(random.NextFloat());
+			zone.center = Vec2(std::cos(angle) * distance, std::sin(angle) * distance);
 		}
 		m_zones.push_back(zone);
 	}
@@ -719,9 +718,9 @@ Vec2 Boss::DirectionTo(const Vec2& target) const
 
 Vec2 Boss::ClampInsideArena(const Vec2& position, float margin) const
 {
-	return Vec2(
-		std::clamp(position.x, -m_arenaHalfWidth + margin, m_arenaHalfWidth - margin),
-		std::clamp(position.y, -m_arenaHalfDepth + margin, m_arenaHalfDepth - margin));
+	const float limit = m_arenaRadius - margin;
+	const float distance = position.Length();
+	return (distance > limit) ? position * (limit / distance) : position;
 }
 
 float Boss::GetSpeedScale() const

@@ -35,6 +35,7 @@ enum class MaterialKind
 	GlowPaw = 24,	// 床の肉球のあと
 	GlowWaterfall = 26,	// 滝。板を縦に立てて使う。effectParam に、滝の高さ（m）を入れる
 	GlowMoon = 27,	// 空の月（丸い月と、まわりのにじみ）
+	GlowVeil = 28,	// 門をふさぐ光の幕。板を縦に立てて使う（下が濃く、上へ薄れる。細いすじが昇っていく）
 	GlowPortal = 25,	// ポータルの中のうず。板はアーチ形（下が四角・上が半円）に切り抜かれる。effectParam（0～1）が大きいほど強く光る
 };
 
