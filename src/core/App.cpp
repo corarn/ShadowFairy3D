@@ -80,7 +80,8 @@ bool App::Initialize(const CommandLine& commandLine)
 
 	const std::wstring modelDirectory = root + L"/assets/models";
 	if (!m_hud.Initialize(device, &m_shaders) || !m_hudImages.Initialize(device, context, root + L"/assets/text")
-		|| !m_materialTestScene.Initialize(device) || !m_arenaScene.Initialize(device, modelDirectory) || !m_gameView.Initialize(device, modelDirectory))
+		|| !m_materialTestScene.Initialize(device) || !m_arenaScene.Initialize(device, modelDirectory) || !m_lobbyScene.Initialize(device, modelDirectory)
+		|| !m_gameView.Initialize(device, modelDirectory))
 	{
 		return false;
 	}
@@ -176,6 +177,16 @@ void App::StartTutorial()
 	m_screenElapsedSec = 0.0f;
 }
 
+void App::StartLobby()
+{
+	m_screen = AppScreen::Lobby;
+	m_lobby.Start(m_game);
+	m_gameView.SetCameraMode(CameraMode::Follow);
+	m_gameView.SnapCamera();
+	m_fadeRemainingSec = FADE_SEC;
+	m_screenElapsedSec = 0.0f;
+}
+
 void App::StartGame()
 {
 	m_screen = AppScreen::Game;
@@ -205,13 +216,18 @@ void App::HandleMenu(const MenuInput& menu, Window& window)
 	switch (m_screen)
 	{
 	case AppScreen::Title:
-		if (isConfirmPressed) { StartGame(); }
+		// まず控室へ。ボスだけ練習するとき（--start boss）は、控室を飛ばしてすぐ戦いへ
+		if (isConfirmPressed && m_startsAtBoss) { StartGame(); }
+		else if (isConfirmPressed) { StartLobby(); }
 		else if (isTutorialPressed) { StartTutorial(); }
 		else if (isQuitPressed) { window.Close(); }
 		break;
 	case AppScreen::Tutorial:
 		if (isBackPressed) { ShowTitle(); }
 		else if (isConfirmPressed && m_tutorial.IsFinished()) { StartGame(); }
+		break;
+	case AppScreen::Lobby:
+		if (isBackPressed) { ShowTitle(); }
 		break;
 	case AppScreen::Game:
 		if (isBackPressed) { ShowTitle(); }
@@ -231,6 +247,15 @@ void App::StepScreen(const GameInput& input, uint64_t deltaUs)
 	{
 		m_tutorial.Update(m_game, deltaSec);
 	}
+	if (m_screen == AppScreen::Lobby)
+	{
+		// 2体がポータルの前にそろって、進み具合がいっぱいになったら、戦いへ出発する
+		m_lobby.Update(m_game, deltaSec);
+		if (m_lobby.IsDeparting())
+		{
+			StartGame();
+		}
+	}
 }
 
 void App::StepGame(const GameInput& input, uint64_t deltaUs)
@@ -243,6 +268,7 @@ void App::StepGame(const GameInput& input, uint64_t deltaUs)
 	PlayEventSounds();
 	m_gameView.Update(m_game, deltaSec);
 	m_arenaScene.Update(deltaSec);
+	m_lobbyScene.Update(deltaSec);
 }
 
 void App::PlayEventSounds()
@@ -301,7 +327,21 @@ void App::BuildGameFrame()
 
 	// 光る板をカメラへ向けて置くので、先にカメラを決める
 	m_gameView.SetupCamera(m_camera, GetAspectRatio());
-	m_arenaScene.AddToWorld(m_world, m_camera, m_game.GetElapsedSec());
+	if (m_usesOverviewCamera)
+	{
+		m_camera.SetLookAt(DirectX::XMFLOAT3(0.0f, 15.5f, -16.5f), DirectX::XMFLOAT3(0.0f, 0.0f, 1.2f));
+		m_camera.SetPerspective(DirectX::XMConvertToRadians(44.0f), GetAspectRatio(), 0.5f, 300.0f);
+	}
+
+	// 控室は夜の庭、それ以外は夕方の中庭
+	if (m_screen == AppScreen::Lobby)
+	{
+		m_lobbyScene.AddToWorld(m_world, m_camera, m_game.GetElapsedSec(), m_lobby.GetPortalProgress());
+	}
+	else
+	{
+		m_arenaScene.AddToWorld(m_world, m_camera, m_game.GetElapsedSec());
+	}
 	m_gameView.AddToWorld(m_game, m_world, m_camera);
 }
 
@@ -313,6 +353,10 @@ void App::RenderGameFrame()
 	if (m_screen == AppScreen::Title)
 	{
 		GameHud::BuildTitle(m_hudImages, m_hud, m_width, m_height, m_screenElapsedSec);
+	}
+	else if (m_screen == AppScreen::Lobby)
+	{
+		GameHud::BuildLobby(m_lobby, m_hud, m_width, m_height, m_screenElapsedSec);
 	}
 	else
 	{
@@ -435,6 +479,32 @@ int App::RunCapture(const CommandLine& commandLine)
 		}
 		RenderGameFrame();
 	}
+	else if (scene == "lobby" || scene == "lobby_wide" || scene == "lobby_portal")
+	{
+		StartLobby();
+		m_fadeRemainingSec = 0.0f;
+		m_usesOverviewCamera = (scene == "lobby_wide");
+		if (scene == "lobby_portal")
+		{
+			// 2体をポータルの前に立たせて、出発の少し前（進み具合が 6 割くらい）まで進める
+			m_game.PlacePlayers(Vec2(Lobby::PORTAL_X - 0.9f, Lobby::PORTAL_Z), Vec2(Lobby::PORTAL_X + 0.9f, Lobby::PORTAL_Z));
+			m_gameView.SnapCamera();
+			constexpr uint64_t PORTAL_STEP_COUNT = 58;
+			for (uint64_t step = 0; step < PORTAL_STEP_COUNT; step++)
+			{
+				StepScreen(GameInput(), FIXED_STEP_US);
+			}
+		}
+		else
+		{
+			const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
+			for (uint64_t step = 0; step <= stepCount; step++)
+			{
+				StepScreen(m_demoPilot.Update(m_game), FIXED_STEP_US);
+			}
+		}
+		RenderGameFrame();
+	}
 	else if (scene == "game_fusion_front")
 	{
 		// 合体した姿を、正面の低い位置から見る（顔と色分けの確認用）。敵が出ない練習用の状態で、合体のボタンだけを押す
@@ -545,6 +615,12 @@ int App::RunBenchmark(const CommandLine& commandLine)
 	constexpr uint32_t WARM_UP_FRAME_COUNT = 10;
 	FrameTimer timer;
 	timer.SetLogEnabled(false);
+
+	// --capture lobby と一緒に指定されたら、控室で測る
+	if (commandLine.GetCaptureScene() == "lobby")
+	{
+		StartLobby();
+	}
 
 	// --capture game_boss と一緒に指定されたら、ボス戦で測る
 	if (commandLine.GetCaptureScene() == "game_boss")
@@ -668,7 +744,11 @@ int App::RunWindowed(uint32_t smokeFrameCount, float volume)
 
 		if (isSmokeTest)
 		{
-			// 画面に出さない確認では、タイトル → チュートリアル → 本番 を自動で順番に通す
+			// 画面に出さない確認では、タイトル → 控室 → チュートリアル → 本番 を自動で順番に通す
+			if (frameCount == SMOKE_LOBBY_FRAME_COUNT)
+			{
+				StartLobby();
+			}
 			if (frameCount == SMOKE_TITLE_FRAME_COUNT)
 			{
 				StartTutorial();
@@ -757,5 +837,6 @@ bool App::IsGameScene(const std::string& sceneName)
 	return sceneName.empty() || sceneName == "game" || sceneName == "game_upgrade" || sceneName == "game_over" || sceneName == "game_close"
 		|| sceneName == "game_powers" || sceneName == "game_boss" || sceneName == "game_boss_over" || sceneName == "game_boss_retry"
 		|| sceneName == "game_fusion" || sceneName == "game_fusion_close" || sceneName == "game_fusion_front"
+		|| sceneName == "lobby" || sceneName == "lobby_wide" || sceneName == "lobby_portal"
 		|| sceneName == "title" || sceneName == "tutorial";
 }

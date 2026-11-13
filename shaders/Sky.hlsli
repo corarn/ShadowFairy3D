@@ -5,7 +5,47 @@
 
 #include "Noise.hlsli"
 
-float3 SkyColor(float3 direction, float3 sunDirection, bool withSunDisk)
+// 夜の空。真上は深い藍色、地平線は紫。星と、月（sunDirection の向きに出る）がある。控室（戦いの前の庭）で使う
+float3 NightSkyColor(float3 direction, float3 moonDirection, bool withMoonDisk)
+{
+	const float height = saturate(direction.y);
+	const float3 zenith = float3(0.020f, 0.022f, 0.090f);
+	const float3 horizon = float3(0.200f, 0.100f, 0.340f);
+	float3 sky = lerp(horizon, zenith, pow(height, 0.5f));
+
+	const float3 ground = float3(0.030f, 0.022f, 0.055f);
+	sky = lerp(sky, ground, saturate(-direction.y * 5.0f));
+
+	// 月のまわりは、うっすら明るい
+	const float moonAmount = saturate(dot(direction, moonDirection));
+	sky += float3(0.40f, 0.34f, 0.70f) * pow(moonAmount, 8.0f) * 0.45f;
+	sky += float3(0.75f, 0.70f, 1.00f) * pow(moonAmount, 90.0f) * 0.8f;
+
+	if (direction.y > 0.0f)
+	{
+		// 星。向きを細かいます目に分けて、ごく一部のますにだけ点を打つ。地平線の近くは、かすんで見えない
+		const float3 scaled = direction * 110.0f;
+		const float chosen = smoothstep(0.985f, 1.0f, Hash31(floor(scaled)));
+		const float dotShape = saturate(1.0f - length(frac(scaled) - 0.5f) * 3.2f);
+		sky += float3(0.90f, 0.90f, 1.00f) * chosen * dotShape * 2.2f * saturate(direction.y * 4.0f);
+
+		// うすい雲。月の光で、ふちが紫に光る
+		const float2 cloudPosition = direction.xz / (direction.y + 0.12f) * 1.1f;
+		const float density = Fbm(cloudPosition + float2(9.1f, 4.3f), 1024.0f, 4);
+		const float coverage = smoothstep(0.55f, 0.82f, density) * saturate(direction.y * 5.0f);
+		const float3 cloud = lerp(float3(0.05f, 0.04f, 0.10f), float3(0.45f, 0.36f, 0.72f), pow(moonAmount, 2.0f));
+		sky = lerp(sky, cloud, coverage * 0.6f);
+	}
+
+	if (withMoonDisk)
+	{
+		sky += float3(1.00f, 0.96f, 0.86f) * smoothstep(0.9955f, 0.9968f, moonAmount) * 5.0f;
+	}
+	return sky;
+}
+
+// 夕方の空（太陽が低い時間）
+float3 EveningSkyColor(float3 direction, float3 sunDirection, bool withSunDisk)
 {
 	// 地平線は夕焼けの橙、真上は深い青
 	const float height = saturate(direction.y);
@@ -41,6 +81,22 @@ float3 SkyColor(float3 direction, float3 sunDirection, bool withSunDisk)
 		sky += float3(1.0f, 0.82f, 0.60f) * smoothstep(0.9993f, 0.9997f, sunAmount) * 30.0f;
 	}
 	return sky * 0.80f;
+}
+
+// 空の色。昼（夕方）か夜かは、g_sunColor.a で決まる。
+// （関数の途中で return すると「値が決まらないかもしれない」という警告が出るので、1つの変数に入れてから返す）
+float3 SkyColor(float3 direction, float3 sunDirection, bool withSunDisk)
+{
+	float3 sky;
+	if (g_sunColor.a > 0.5f)
+	{
+		sky = NightSkyColor(direction, sunDirection, withSunDisk);
+	}
+	else
+	{
+		sky = EveningSkyColor(direction, sunDirection, withSunDisk);
+	}
+	return sky;
 }
 
 #endif

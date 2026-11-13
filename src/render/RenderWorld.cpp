@@ -6,6 +6,17 @@ void RenderWorld::Clear()
 {
 	m_drawItems.clear();
 	m_pointLights.clear();
+	m_isNight = false;
+}
+
+void RenderWorld::SetNight(bool isNight)
+{
+	m_isNight = isNight;
+}
+
+bool RenderWorld::IsNight() const
+{
+	return m_isNight;
 }
 
 void RenderWorld::AddMesh(const Mesh* mesh, const XMMATRIX& world, const Material& material, bool castsShadow)

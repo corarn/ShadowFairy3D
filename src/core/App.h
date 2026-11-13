@@ -8,6 +8,7 @@
 #include "core/Window.h"
 #include "game/DemoPilot.h"
 #include "game/Game.h"
+#include "game/Lobby.h"
 #include "game/Tutorial.h"
 #include "render/Camera.h"
 #include "render/GraphicsDevice.h"
@@ -17,6 +18,7 @@
 #include "render/ShaderLibrary.h"
 #include "render/TextureBaker.h"
 #include "scene/ArenaScene.h"
+#include "scene/LobbyScene.h"
 #include "scene/GameView.h"
 #include "scene/HudImages.h"
 #include "scene/MaterialTestScene.h"
@@ -34,6 +36,8 @@
 //   game_powers      … game と同じだが、雷・衝撃波・リング拡大の強化を最初から持たせる（その演出の確認用）
 //   game_boss        … ボス戦を最初から、自動操縦で --time 秒だけ進めた所（HP が減らない設定で撮る）
 //   game_fusion      … 最初から合体させた所（game_fusion_close は、カメラをぐっと近づける。合体した姿の確認用）
+//   lobby            … 控室を、自動操縦で --time 秒だけ進めた所（lobby_wide は、部屋ぜんたいが入る高いカメラ。
+//                      lobby_portal は、2体をポータルの前に立たせて、出発の少し前まで進めた所）
 //   game_boss_over   … ボス戦で、何も操作せずに倒れた所（ゲームオーバー画面）
 //   game_boss_retry  … 上の続きで「もう一度」を押し、ボス戦がやり直しになった所
 //   title            … タイトル画面（--time 秒だけ進めた所）
@@ -46,6 +50,7 @@ enum class AppScreen
 {
 	Title,
 	Tutorial,
+	Lobby,		// 戦いの前の控室。ポータルに2体で入ると、戦いが始まる
 	Game,
 };
 
@@ -64,10 +69,15 @@ private:
 	HudImages m_hudImages;
 	MaterialTestScene m_materialTestScene;
 	ArenaScene m_arenaScene;
+	LobbyScene m_lobbyScene;
 	GameView m_gameView;
 	Game m_game;
 	DemoPilot m_demoPilot;
 	Tutorial m_tutorial;
+	Lobby m_lobby;
+
+	// true の間、部屋ぜんたいが入る高い位置のカメラで描く（撮影モードで、控室の並びを確かめる用）
+	bool m_usesOverviewCamera = false;
 
 	// 撮影・計測モードは、タイトルを通らずに直接ゲームから始める
 	AppScreen m_screen = AppScreen::Game;
@@ -100,6 +110,7 @@ private:
 	// --- 画面の切り替え ---
 	void ShowTitle();
 	void StartTutorial();
+	void StartLobby();
 	void StartGame();
 
 	// メニュー用のキーが「押された瞬間」に、今の画面に合った切り替えをする
@@ -159,6 +170,9 @@ private:
 
 	// 確認モード（--smoke）で、タイトルを何フレーム見せてからチュートリアルへ進むか
 	static constexpr uint32_t SMOKE_TITLE_FRAME_COUNT = 45;
+
+	// 確認モードで、タイトルの途中から控室を見せ始めるフレーム
+	static constexpr uint32_t SMOKE_LOBBY_FRAME_COUNT = 15;
 
 	// ステージ全体（柱の先まで）が入る球の半径。この中だけ影を作る
 	static constexpr float ARENA_SHADOW_RADIUS = 18.0f;

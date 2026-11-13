@@ -45,6 +45,8 @@ void Game::Reset()
 	m_moveSpeedMultiplier = 1.0f;
 	m_ringSpeedMultiplier = 1.0f;
 	m_invincibleRemainingSec = 0.0f;
+	m_playerHalfWidth = ARENA_HALF_WIDTH;
+	m_playerHalfDepth = ARENA_HALF_DEPTH;
 	for (int& level : m_upgradeLevels)
 	{
 		level = 0;
@@ -102,6 +104,20 @@ void Game::SetRandomSeed(uint32_t seed)
 void Game::GrantUpgrade(UpgradeKind kind)
 {
 	ApplyUpgrade(kind);
+}
+
+void Game::SetPlayerBounds(float halfWidth, float halfDepth)
+{
+	m_playerHalfWidth = std::min(halfWidth, ARENA_HALF_WIDTH);
+	m_playerHalfDepth = std::min(halfDepth, ARENA_HALF_DEPTH);
+}
+
+void Game::PlacePlayers(const Vec2& position1, const Vec2& position2)
+{
+	m_players[0].position = ClampInsideArena(position1, PLAYER_RADIUS);
+	m_players[1].position = ClampInsideArena(position2, PLAYER_RADIUS);
+	m_ringDistanceFromPlayer1 = 0.0f;
+	m_isRingHeadingToPlayer2 = true;
 }
 
 void Game::GrantShards(int count)
@@ -278,6 +294,8 @@ void Game::UpdatePlayers(const GameInput& input, float deltaSec)
 
 		// 体が壁にめり込まないよう、半径ぶん内側で止める
 		player.position = ClampInsideArena(player.position + player.velocity * deltaSec, PLAYER_RADIUS);
+		player.position.x = std::clamp(player.position.x, -m_playerHalfWidth + PLAYER_RADIUS, m_playerHalfWidth - PLAYER_RADIUS);
+		player.position.y = std::clamp(player.position.y, -m_playerHalfDepth + PLAYER_RADIUS, m_playerHalfDepth - PLAYER_RADIUS);
 
 		// 敵の体に入り込めないよう、重なっているぶんだけ敵の中心から外へ押し出す
 		for (const Enemy& enemy : m_enemies)

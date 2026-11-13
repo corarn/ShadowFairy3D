@@ -19,7 +19,7 @@ cbuffer FrameConstants : register(b0)
 	float4x4 g_shadowViewProj;
 	float4 g_cameraPos;			// xyz = カメラの位置, w = 時間（秒）
 	float4 g_sunDirection;		// xyz = 太陽のある向き, w = 影の画像の1ピクセルの大きさ（m）
-	float4 g_sunColor;			// rgb = 太陽の色（明るさ込み）
+	float4 g_sunColor;			// rgb = 太陽（夜は月）の色（明るさ込み）, a = 1 なら夜
 	float4 g_screenSize;		// xy = 画面の大きさ, zw = 1 ÷ 画面の大きさ
 	float4 g_fogParams;			// x = 霧の濃さ, y = 高さで薄くなる速さ, z = 霧が始まる距離
 	float4 g_misc;				// x = 確認用の表示番号, y = 露出, z = 点光源の数, w = 空の画像の縮小版の枚数

@@ -25,6 +25,12 @@ C++17 と DirectX11 だけで作ってあります（外部ライブラリは Di
 - ステージの合間に出る強化は 6 種類（最大HP・移動・リング速度・リング拡大・雷・衝撃波）で、毎回そのうちの 3 つが出ます。
   雷と衝撃波は、取ると自動で攻撃してくれます。
 
+## 控室（ひかえの庭）
+
+タイトルで「あそぶ」を選ぶと、まず夜の庭の控室に入ります。敵はいないので、ここで2体の操作に慣れられます。
+**2体とも、奥のポータルの前の円に入って少し待つ**と、戦いが始まります（1体だけでは始まりません）。
+Esc ／ OPTIONS でタイトルへ戻れます。`ボスと戦う.bat` で始めたときは、控室を飛ばしてすぐボス戦になります。
+
 ## 手ごたえの演出
 
 - **敵に当てたとき**：ほんの一瞬だけ時間が止まり（ヒットストップ）、十字の火花が出て、与えたダメージの数字が飛び出します。
@@ -104,7 +110,7 @@ python tools\check_audio.py captures\audio                    # 書き出した 
 爆発・雷・衝撃波のような一瞬の演出は、撮影のログに起きた時刻（`[capture] lightning at 7.43 sec` など）が出るので、
 その少し後の時刻を `-Time` に指定すると撮れます。
 
-撮影できる画面：`title` `tutorial` `game` `game_close` `game_powers` `game_fusion` `game_fusion_close` `game_fusion_front` `game_boss` `game_boss_over` `game_boss_retry` `game_upgrade` `game_over` `arena` `arena_low` `materials` `floorA` `floorB` `wallA` `wallB`
+撮影できる画面：`title` `tutorial` `game` `game_close` `lobby` `lobby_wide` `lobby_portal` `game_powers` `game_fusion` `game_fusion_close` `game_fusion_front` `game_boss` `game_boss_over` `game_boss_retry` `game_upgrade` `game_over` `arena` `arena_low` `materials` `floorA` `floorB` `wallA` `wallB`
 
 ## モデルを作り直す
 
@@ -112,6 +118,7 @@ python tools\check_audio.py captures\audio                    # 書き出した 
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_models.py   # 猫・スライム・舞台
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_rat.py      # ボスのネズミとチーズ
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_fusion.py   # 合体した猫と、合体のかけら
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_lobby.py    # 控室の小物（ランタン・アーチ・本棚など 19 個）
 ```
 
 ## 文字の画像を作り直す

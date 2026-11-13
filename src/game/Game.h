@@ -100,6 +100,12 @@ public:
 	// isInvincible が true なら HP が減らない（撮影モードで、自動操縦が倒されずに最後まで撮れるように）
 	void StartBossFight(bool isInvincible);
 
+	// 猫が動ける範囲を、舞台より狭くする（控室用。中心は原点）。Reset・StartTutorial で、舞台いっぱいに戻る
+	void SetPlayerBounds(float halfWidth, float halfDepth);
+
+	// 2体を、指定した場所に置き直す
+	void PlacePlayers(const Vec2& position1, const Vec2& position2);
+
 	// 「合体のかけら」を、拾ったことにして増やす（撮影モードで、合体の見た目を確かめる用）
 	void GrantShards(int count);
 
@@ -208,6 +214,10 @@ private:
 
 	// 食らった直後の、次を食らわない残り時間
 	float m_invincibleRemainingSec = 0.0f;
+
+	// 猫が動ける範囲の半分の大きさ。ふだんは舞台と同じ
+	float m_playerHalfWidth = ARENA_HALF_WIDTH;
+	float m_playerHalfDepth = ARENA_HALF_DEPTH;
 
 	// --- 合体 ---
 	std::vector<FusionShard> m_shards;

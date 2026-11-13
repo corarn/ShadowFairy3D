@@ -62,6 +62,13 @@ namespace
 	constexpr float CAPTION_NAME_SIZE = 36.0f;
 	constexpr float CAPTION_DESCRIPTION_SIZE = 22.0f;
 
+	// --- 控室 ---
+	const wchar_t* const LOBBY_TITLE_TEXT = L"ひかえの庭";
+	const wchar_t* const LOBBY_GUIDE_TEXT = L"ふたりで奥のポータルの前に立つと、戦いが始まる";
+	const wchar_t* const LOBBY_ONE_MORE_TEXT = L"もうひとりも、円の中へ！";
+	const wchar_t* const LOBBY_DEPART_TEXT = L"出発！";
+	const wchar_t* const LOBBY_BACK_TEXT = L"Esc ／ OPTIONS：タイトルへ";
+
 	// --- 合体 ---
 	const wchar_t* const FUSION_LABEL_TEXT = L"合体";
 	const wchar_t* const FUSION_READY_TEXT = L"△ / Space で 合体！";
@@ -281,6 +288,47 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 	{
 		hud.PrepareText(MakeLevelText(level), ToPixels(UPGRADE_LEVEL_SIZE, scale));
 	}
+}
+
+void GameHud::BuildLobby(const Lobby& lobby, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight, float timeSec)
+{
+	const float width = static_cast<float>(screenWidth);
+	const float height = static_cast<float>(screenHeight);
+	const float scale = height / REFERENCE_HEIGHT;
+	const float centerX = width / 2.0f;
+
+	// 上の真ん中：部屋の名前と、何をすればよいか
+	const float panelWidth = 640.0f * scale;
+	const float top = 14.0f * scale;
+	hud.AddRect(centerX - panelWidth / 2.0f, top, panelWidth, 84.0f * scale, PANEL, 14.0f * scale);
+	hud.AddText(LOBBY_TITLE_TEXT, centerX, top + 8.0f * scale, ToPixels(28.0f, scale), GOLD, TextAlign::Center);
+	hud.AddText(LOBBY_GUIDE_TEXT, centerX, top + 48.0f * scale, ToPixels(19.0f, scale), WHITE, TextAlign::Center);
+
+	// 1体だけ円に入っているときは、もう1体を呼ぶ。2体そろったら、出発までの進み具合を棒で出す
+	const float bannerY = height * 0.74f;
+	const float pulse = 0.75f + 0.25f * std::sin(timeSec * 8.0f);
+	const float plateWidth = 420.0f * scale;
+	if (lobby.GetPlayersInPortal() == 1)
+	{
+		hud.AddRect(centerX - plateWidth / 2.0f, bannerY - 8.0f * scale, plateWidth, 48.0f * scale, PANEL, 12.0f * scale);
+		hud.AddText(LOBBY_ONE_MORE_TEXT, centerX, bannerY, ToPixels(26.0f, scale), WithAlpha(WHITE, pulse), TextAlign::Center);
+	}
+	else if (lobby.GetPortalProgress() > 0.0f)
+	{
+		const float barWidth = 360.0f * scale;
+		const float barTop = bannerY + 42.0f * scale;
+		hud.AddRect(centerX - plateWidth / 2.0f, bannerY - 8.0f * scale, plateWidth, 70.0f * scale, PANEL, 12.0f * scale);
+		hud.AddText(LOBBY_DEPART_TEXT, centerX, bannerY, ToPixels(28.0f, scale), GOLD, TextAlign::Center);
+		hud.AddRect(centerX - barWidth / 2.0f, barTop, barWidth, 10.0f * scale, EMPTY_SEGMENT, 5.0f * scale);
+		hud.AddRect(centerX - barWidth / 2.0f, barTop, barWidth * lobby.GetPortalProgress(), 10.0f * scale, XMFLOAT4(0.72f, 0.45f, 1.0f, 1.0f), 5.0f * scale);
+	}
+
+	// 下の帯：操作の早見表
+	const float bandHeight = 44.0f * scale;
+	hud.AddRect(0.0f, height - bandHeight, width, bandHeight, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.55f));
+	hud.AddText(L"1P（黒猫）：W A S D ／ 左スティック　　　2P（白猫）：矢印キー ／ 右スティック",
+		centerX, height - bandHeight + 10.0f * scale, ToPixels(18.0f, scale), SOFT_WHITE, TextAlign::Center);
+	hud.AddText(LOBBY_BACK_TEXT, width - MARGIN * scale, height - bandHeight + 11.0f * scale, ToPixels(16.0f, scale), SOFT_WHITE, TextAlign::Right);
 }
 
 void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight, float timeSec)

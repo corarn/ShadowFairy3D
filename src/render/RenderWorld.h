@@ -29,6 +29,11 @@ enum class MaterialKind
 	GlowDonut = 20,	// 輪。animationPhase に、内側の穴の半径（板の半分を 1 とした割合）を入れる
 	GlowRect = 21,	// 直線（長方形）。板そのものが形になる
 	GlowStar = 22,	// 命中の瞬間の、十字にとがった星形の光。effectParam（1～0）は残りの強さ
+
+	// 控室の飾り
+	GlowCircle = 23,	// 床の魔法陣（輪・8方向の星・三日月と猫の紋章）
+	GlowPaw = 24,	// 床の肉球のあと
+	GlowPortal = 25,	// ポータルの中のうず。板はアーチ形（下が四角・上が半円）に切り抜かれる。effectParam（0～1）が大きいほど強く光る
 };
 
 struct Material
@@ -89,6 +94,10 @@ public:
 
 	// direction は「太陽のある向き」（長さ1でなくてよい）。color は明るさ込み
 	void SetSun(const DirectX::XMFLOAT3& direction, const DirectX::XMFLOAT3& color);
+
+	// true にすると夜になる（空が星空になり、SetSun の向きに月が出て、霧が紫になる）。Clear のたびに昼へ戻る
+	void SetNight(bool isNight);
+	bool IsNight() const;
 	void SetTimeSec(float timeSec);
 
 	const std::vector<DrawItem>& GetDrawItems() const;
@@ -103,4 +112,5 @@ private:
 	DirectX::XMFLOAT3 m_sunDirection = DirectX::XMFLOAT3(0.4f, 0.5f, -0.6f);
 	DirectX::XMFLOAT3 m_sunColor = DirectX::XMFLOAT3(4.0f, 3.2f, 2.4f);
 	float m_timeSec = 0.0f;
+	bool m_isNight = false;
 };

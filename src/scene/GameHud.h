@@ -3,6 +3,7 @@
 #include <string>
 #include <DirectXMath.h>
 #include "game/Game.h"
+#include "game/Lobby.h"
 #include "game/Tutorial.h"
 #include "render/Camera.h"
 #include "render/HudRenderer.h"
@@ -30,6 +31,9 @@ public:
 
 	// タイトル画面の文字。timeSec は、文字をゆっくり明滅させるのに使う
 	static void BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight, float timeSec);
+
+	// 控室の表示（何をすれば戦いが始まるかの案内と、出発までの進み具合）
+	static void BuildLobby(const Lobby& lobby, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight, float timeSec);
 
 private:
 	static void AddStatus(const Game& game, const HudImages& images, HudRenderer& hud, float width, float scale, float hurtFlash);

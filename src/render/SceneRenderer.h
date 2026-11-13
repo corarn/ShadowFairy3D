@@ -116,6 +116,7 @@ private:
 	DirectX::XMFLOAT3 m_shadowCenter = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
 	float m_shadowRadius = DEFAULT_SHADOW_RADIUS;
 	DirectX::XMFLOAT3 m_bakedSunDirection = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
+	bool m_isBakedNight = false;
 	int m_debugView = 0;
 	float m_exposure = DEFAULT_EXPOSURE;
 

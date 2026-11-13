@@ -225,7 +225,7 @@ void SceneRenderer::UpdateFrameConstants(const RenderWorld& world, const Camera&
 	const float shadowTexelSize = m_shadowRadius * 2.0f / static_cast<float>(SHADOW_MAP_SIZE);
 	constants.cameraPos = XMFLOAT4(cameraPosition.x, cameraPosition.y, cameraPosition.z, world.GetTimeSec());
 	constants.sunDirection = XMFLOAT4(sunDirectionValue.x, sunDirectionValue.y, sunDirectionValue.z, shadowTexelSize);
-	constants.sunColor = XMFLOAT4(sunColor.x, sunColor.y, sunColor.z, 0.0f);
+	constants.sunColor = XMFLOAT4(sunColor.x, sunColor.y, sunColor.z, world.IsNight() ? 1.0f : 0.0f);
 	constants.screenSize = XMFLOAT4(static_cast<float>(m_width), static_cast<float>(m_height), 1.0f / static_cast<float>(m_width), 1.0f / static_cast<float>(m_height));
 	constants.fogParams = XMFLOAT4(FOG_DENSITY, FOG_HEIGHT_FALLOFF, FOG_START_DISTANCE, 0.0f);
 
@@ -260,13 +260,15 @@ void SceneRenderer::UpdateObjectConstants(const DrawItem& item)
 
 void SceneRenderer::BakeSkyIfNeeded(const RenderWorld& world)
 {
-	// 空の画像は太陽の向きで決まる。向きが変わっていなければ、前に焼いたものをそのまま使う
+	// 空の画像は、太陽（月）の向きと、昼か夜かで決まる。どちらも変わっていなければ、前に焼いたものをそのまま使う
 	const XMFLOAT3 sunDirection = world.GetSunDirection();
-	if (sunDirection.x == m_bakedSunDirection.x && sunDirection.y == m_bakedSunDirection.y && sunDirection.z == m_bakedSunDirection.z)
+	if (sunDirection.x == m_bakedSunDirection.x && sunDirection.y == m_bakedSunDirection.y && sunDirection.z == m_bakedSunDirection.z
+		&& world.IsNight() == m_isBakedNight)
 	{
 		return;
 	}
 	m_bakedSunDirection = sunDirection;
+	m_isBakedNight = world.IsNight();
 
 	constexpr uint32_t CUBE_FACE_COUNT = 6;
 	for (uint32_t face = 0; face < CUBE_FACE_COUNT; face++)

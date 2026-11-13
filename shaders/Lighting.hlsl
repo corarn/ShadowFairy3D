@@ -176,7 +176,12 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	const float fogAmount = (1.0f - exp(-max(distanceToCamera - g_fogParams.z, 0.0f) * g_fogParams.x))
 		* exp(-max(worldPosition.y, 0.0f) * g_fogParams.y);
 	const float sunAmount = pow(saturate(dot(viewRay, sunDirection)), 6.0f);
-	const float3 fogColor = lerp(float3(0.20f, 0.22f, 0.29f), float3(0.95f, 0.52f, 0.26f), sunAmount);
+	float3 fogColor = lerp(float3(0.20f, 0.22f, 0.29f), float3(0.95f, 0.52f, 0.26f), sunAmount);
+	if (g_sunColor.a > 0.5f)
+	{
+		// 夜は紫の霧。月の方向だけ、少し明るい
+		fogColor = lerp(float3(0.07f, 0.045f, 0.14f), float3(0.30f, 0.24f, 0.50f), sunAmount);
+	}
 	color = lerp(color, fogColor, saturate(fogAmount));
 
 	// 確認用の表示

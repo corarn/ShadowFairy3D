@@ -69,6 +69,9 @@
     <ClCompile Include="src\game\Game.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
+    <ClCompile Include="src\game\Lobby.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
     <ClCompile Include="src\game\Random.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
@@ -147,6 +150,9 @@
     <ClCompile Include="src\scene\ImpactEffects.cpp">
       <Filter>src\scene</Filter>
     </ClCompile>
+    <ClCompile Include="src\scene\LobbyScene.cpp">
+      <Filter>src\scene</Filter>
+    </ClCompile>
     <ClCompile Include="src\scene\MaterialTestScene.cpp">
       <Filter>src\scene</Filter>
     </ClCompile>
@@ -208,6 +214,9 @@
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\GameInput.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\Lobby.h">
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\Random.h">
@@ -283,6 +292,9 @@
       <Filter>src\scene</Filter>
     </ClInclude>
     <ClInclude Include="src\scene\ImpactEffects.h">
+      <Filter>src\scene</Filter>
+    </ClInclude>
+    <ClInclude Include="src\scene\LobbyScene.h">
       <Filter>src\scene</Filter>
     </ClInclude>
     <ClInclude Include="src\scene\MaterialTestScene.h">

@@ -24,6 +24,9 @@
 #define GLOW_DONUT 20
 #define GLOW_RECT 21
 #define GLOW_STAR 22
+#define GLOW_CIRCLE 23
+#define GLOW_PAW 24
+#define GLOW_PORTAL 25
 
 // 舞台の半分の大きさ（m）。Game.h の ARENA_HALF_WIDTH・ARENA_HALF_DEPTH と同じ値にすること。
 // ボスの予告は舞台より大きく描くことがあるので、壁の外にはみ出したぶんをここで切り落とす
@@ -413,6 +416,71 @@ float4 PSGlow(VSOutput input) : SV_Target
 		const float star = saturate(1.0f - (pow(abs(centered.x), 0.64f) + pow(abs(centered.y), 0.64f)));
 		const float core = saturate(1.0f - radius * 1.8f);
 		intensity = (pow(star, 1.2f) * 2.6f + core * core * 0.9f) * param;
+	}
+
+	else if (kind == GLOW_CIRCLE)
+	{
+		// 床の魔法陣。p は、板の奥側（+Z）を上にした座標（-1～1）
+		const float2 p = float2(centered.x, -centered.y);
+
+		// 外側の二重の輪と、内側の輪
+		float lines = 1.0f - smoothstep(0.006f, 0.012f, abs(radius - 0.93f));
+		lines += 1.0f - smoothstep(0.003f, 0.007f, abs(radius - 0.86f));
+		lines += 1.0f - smoothstep(0.004f, 0.009f, abs(radius - 0.50f));
+
+		// 8方向へ伸びる、細いひし形の光。角度を「いちばん近い 8 方向からのずれ」に直すと、1つの式で 8 本描ける
+		const float turn = atan2(p.y, p.x) / (2.0f * PI) * 8.0f;
+		const float offAxis = abs(frac(turn + 0.5f) - 0.5f) / 8.0f * (2.0f * PI) * radius;
+		const float along = saturate((radius - 0.52f) / 0.32f);
+		const float spikeHalfWidth = 0.040f * (1.0f - along);
+		const float spikes = step(0.52f, radius) * step(radius, 0.84f) * (1.0f - smoothstep(spikeHalfWidth * 0.6f, spikeHalfWidth, offAxis));
+
+		// ひし形のあいだに、小さな点
+		const float offHalf = abs(frac(turn) - 0.5f) / 8.0f * (2.0f * PI) * radius;
+		const float dots = 1.0f - smoothstep(0.010f, 0.020f, length(float2(radius - 0.70f, offHalf)));
+
+		// 真ん中の紋章：三日月（大きい円から、ずらした円をくり抜く）と、その中に座る猫
+		const float moon = (1.0f - smoothstep(0.350f, 0.362f, length(p))) * smoothstep(0.300f, 0.312f, length(p - float2(0.120f, 0.060f)));
+		const float2 catCenter = float2(0.100f, -0.040f);
+		const float2 bodyOffset = (p - (catCenter + float2(0.0f, -0.070f))) / float2(0.085f, 0.105f);
+		float cat = 1.0f - smoothstep(0.92f, 1.0f, length(bodyOffset));
+		cat = max(cat, 1.0f - smoothstep(0.066f, 0.072f, length(p - (catCenter + float2(0.0f, 0.075f)))));
+		// 耳：上へとがった三角を2つ
+		const float earHeight = p.y - (catCenter.y + 0.105f);
+		const float earDistance = min(abs(p.x - (catCenter.x - 0.040f)), abs(p.x - (catCenter.x + 0.040f)));
+		cat = max(cat, step(0.0f, earHeight) * (1.0f - smoothstep(0.050f, 0.056f, earHeight + earDistance * 1.9f)));
+		// しっぽ：体の横に、くるりと丸
+		cat = max(cat, 1.0f - smoothstep(0.030f, 0.036f, abs(length(p - (catCenter + float2(0.085f, -0.120f))) - 0.045f) + 0.022f));
+
+		const float pulse = 0.88f + 0.12f * sin(time * 1.6f);
+		intensity = (saturate(lines) + spikes * 0.55f + dots * 0.9f + max(moon, cat) * 0.75f) * pulse;
+	}
+	else if (kind == GLOW_PAW)
+	{
+		// 肉球のあと。大きい丸（手のひら）1つと、小さい丸（指）4つ。板の奥側（+Z）が指先
+		const float2 p = float2(centered.x, -centered.y);
+		float paw = 1.0f - smoothstep(0.85f, 1.0f, length((p - float2(0.0f, -0.28f)) / float2(0.46f, 0.36f)));
+		paw = max(paw, 1.0f - smoothstep(0.15f, 0.19f, length(float2(abs(p.x) - 0.44f, p.y - 0.12f))));
+		paw = max(paw, 1.0f - smoothstep(0.15f, 0.19f, length(float2(abs(p.x) - 0.16f, p.y - 0.44f))));
+		intensity = paw;
+	}
+	else if (kind == GLOW_PORTAL)
+	{
+		// ポータルの中のうず。板は縦に立てて使う（板の奥側 = 上）。q は m 単位で、アーチの開口部（幅 2.4・高さ 3.2）に合わせてある
+		const float2 q = float2(centered.x * 1.2f, -centered.y * 1.6f);
+
+		// アーチ形に切り抜く：下は四角、上は半円
+		const float archTop = 0.4f;
+		const float inside = (q.y > archTop) ? step(length(q - float2(0.0f, archTop)), 1.2f) : step(abs(q.x), 1.2f);
+
+		// 中心のまわりを回りながら吸い込まれていく、うずの腕。角度に掛ける数を整数にすると、1周した所に継ぎ目が出ない
+		const float2 fromCenter = q - float2(0.0f, 0.1f);
+		const float distanceFromCenter = length(fromCenter) / 1.7f;
+		const float angle = atan2(fromCenter.y, fromCenter.x);
+		const float arms = 0.5f + 0.5f * sin(angle * 3.0f + distanceFromCenter * 11.0f - time * 2.2f);
+		const float clouds = Fbm(fromCenter * 1.8f + float2(time * 0.15f, -time * 0.1f) + 50.0f, 1024.0f, 3);
+		const float core = pow(saturate(1.0f - distanceFromCenter), 3.0f) * 1.8f;
+		intensity = inside * ((0.25f + 0.75f * arms * arms) * (0.45f + 0.9f * clouds) * (1.0f - distanceFromCenter * 0.45f) + core) * (0.75f + 0.75f * param);
 	}
 
 	// 舞台より大きい予告は、壁の外を描かない
