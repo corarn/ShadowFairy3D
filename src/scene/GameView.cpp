@@ -65,6 +65,7 @@ bool GameView::Initialize(ID3D11Device* device, const std::wstring& modelDirecto
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_gold.sfm", m_catGold);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_gems.sfm", m_catGems);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_ruff.sfm", m_catRuff);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_whiskers.sfm", m_catWhiskers);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing.sfm", m_catWing[0]);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing_left.sfm", m_catWing[1]);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing_trim.sfm", m_catWingTrim[0]);
@@ -242,6 +243,13 @@ void GameView::AddPlayer(const PlayerState& player, int index, RenderWorld& worl
 	skin.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
 	skin.roughness = 0.55f;
 	world.AddMesh(&m_catSkin, body, skin, false);
+
+	// ひげ。細いので、少し光らせて黒い毛の上でも見えるようにする
+	Material whiskers;
+	whiskers.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+	whiskers.roughness = 0.5f;
+	whiskers.emissive = XMFLOAT3(0.35f, 0.35f, 0.35f);
+	world.AddMesh(&m_catWhiskers, body, whiskers, false);
 
 	// 目。虹彩だけが光り、ひとみは黒いまま残る（モデルの頂点の色で塗り分けてある）
 	Material eye;

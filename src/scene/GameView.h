@@ -57,6 +57,7 @@ private:
 	Mesh m_catGold;
 	Mesh m_catGems;
 	Mesh m_catRuff;
+	Mesh m_catWhiskers;
 
 	// 羽と、その金の縁取り。[0] が右、[1] が左。付け根がモデルの原点になっているので、回すだけで羽ばたく
 	Mesh m_catWing[WING_COUNT];
