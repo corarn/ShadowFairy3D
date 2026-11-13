@@ -1,0 +1,69 @@
+#include "render/RenderWorld.h"
+
+using namespace DirectX;
+
+void RenderWorld::Clear()
+{
+	m_drawItems.clear();
+	m_pointLights.clear();
+}
+
+void RenderWorld::AddMesh(const Mesh* mesh, const XMMATRIX& world, const Material& material, bool castsShadow)
+{
+	if (mesh == nullptr || !mesh->IsValid())
+	{
+		return;
+	}
+
+	DrawItem item;
+	item.mesh = mesh;
+	XMStoreFloat4x4(&item.world, world);
+	item.material = material;
+	item.castsShadow = castsShadow;
+	m_drawItems.push_back(item);
+}
+
+void RenderWorld::AddPointLight(const XMFLOAT3& position, float radius, const XMFLOAT3& color)
+{
+	PointLight light;
+	light.position = position;
+	light.radius = radius;
+	light.color = color;
+	m_pointLights.push_back(light);
+}
+
+void RenderWorld::SetSun(const XMFLOAT3& direction, const XMFLOAT3& color)
+{
+	XMStoreFloat3(&m_sunDirection, XMVector3Normalize(XMLoadFloat3(&direction)));
+	m_sunColor = color;
+}
+
+void RenderWorld::SetTimeSec(float timeSec)
+{
+	m_timeSec = timeSec;
+}
+
+const std::vector<DrawItem>& RenderWorld::GetDrawItems() const
+{
+	return m_drawItems;
+}
+
+const std::vector<PointLight>& RenderWorld::GetPointLights() const
+{
+	return m_pointLights;
+}
+
+XMFLOAT3 RenderWorld::GetSunDirection() const
+{
+	return m_sunDirection;
+}
+
+XMFLOAT3 RenderWorld::GetSunColor() const
+{
+	return m_sunColor;
+}
+
+float RenderWorld::GetTimeSec() const
+{
+	return m_timeSec;
+}

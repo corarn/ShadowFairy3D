@@ -1,0 +1,438 @@
+#include "render/SceneRenderer.h"
+#include <algorithm>
+#include <cmath>
+
+using namespace DirectX;
+
+namespace
+{
+	const char* FULLSCREEN_SHADER_FILE = "Fullscreen.hlsl";
+	const char* MESH_SHADER_FILE = "Mesh.hlsl";
+	const char* LIGHTING_SHADER_FILE = "Lighting.hlsl";
+	const char* POST_SHADER_FILE = "Post.hlsl";
+	const char* SKY_BAKE_SHADER_FILE = "SkyBake.hlsl";
+}
+
+bool SceneRenderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, ShaderLibrary* shaders, uint32_t width, uint32_t height)
+{
+	m_device = device;
+	m_context = context;
+	m_shaders = shaders;
+	m_width = width;
+	m_height = height;
+
+	// 色は sRGB（画面用の明るさの並び）で持ち、向きや光の量は小数のまま持つ
+	bool isCreated = true;
+	isCreated &= m_albedoMetallic.Create(device, width, height, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
+	isCreated &= m_normalRoughness.Create(device, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT);
+	isCreated &= m_emissiveOcclusion.Create(device, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT);
+	isCreated &= m_depth.Create(device, width, height);
+	isCreated &= m_shadowMap.Create(device, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+	isCreated &= m_ambientOcclusion.Create(device, width, height, DXGI_FORMAT_R8_UNORM);
+	isCreated &= m_ambientOcclusionBlur.Create(device, width, height, DXGI_FORMAT_R8_UNORM);
+	isCreated &= m_hdr.Create(device, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT);
+	isCreated &= m_bloomDown.Create(device, width / 2, height / 2, DXGI_FORMAT_R16G16B16A16_FLOAT, BLOOM_MIP_COUNT);
+	isCreated &= m_bloomUp.Create(device, width / 2, height / 2, DXGI_FORMAT_R16G16B16A16_FLOAT, BLOOM_MIP_COUNT);
+	isCreated &= m_tonemapped.Create(device, width, height, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
+	isCreated &= m_output.Create(device, width, height, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
+	isCreated &= m_skyCube.Create(device, SKY_CUBE_SIZE, SKY_CUBE_SIZE, DXGI_FORMAT_R16G16B16A16_FLOAT, 0, true);
+
+	isCreated &= m_frameBuffer.Create(device, sizeof(FrameConstants));
+	isCreated &= m_objectBuffer.Create(device, sizeof(ObjectConstants));
+	isCreated &= m_passBuffer.Create(device, sizeof(PassConstants));
+	return isCreated && CreateStates();
+}
+
+bool SceneRenderer::CreateStates()
+{
+	D3D11_RASTERIZER_DESC rasterizer{};
+	rasterizer.FillMode = D3D11_FILL_SOLID;
+	rasterizer.CullMode = D3D11_CULL_BACK;
+	rasterizer.DepthClipEnable = TRUE;
+	if (FAILED(m_device->CreateRasterizerState(&rasterizer, &m_rasterizerState)))
+	{
+		return false;
+	}
+
+	// 影の画像では、面が傾いているほど奥へずらして描く。面が自分自身の影に入る縞模様を防ぐため
+	rasterizer.SlopeScaledDepthBias = 1.5f;
+	if (FAILED(m_device->CreateRasterizerState(&rasterizer, &m_shadowRasterizerState)))
+	{
+		return false;
+	}
+
+	D3D11_DEPTH_STENCIL_DESC depth{};
+	depth.DepthEnable = TRUE;
+	depth.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+	depth.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
+	if (FAILED(m_device->CreateDepthStencilState(&depth, &m_depthWriteState)))
+	{
+		return false;
+	}
+	depth.DepthEnable = FALSE;
+	depth.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+	if (FAILED(m_device->CreateDepthStencilState(&depth, &m_depthDisabledState)))
+	{
+		return false;
+	}
+
+	D3D11_SAMPLER_DESC sampler{};
+	sampler.Filter = D3D11_FILTER_ANISOTROPIC;
+	sampler.MaxAnisotropy = 8;
+	sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+	sampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
+	sampler.MaxLOD = D3D11_FLOAT32_MAX;
+	if (FAILED(m_device->CreateSamplerState(&sampler, &m_linearWrapSampler)))
+	{
+		return false;
+	}
+
+	sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+	sampler.MaxAnisotropy = 1;
+	sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+	if (FAILED(m_device->CreateSamplerState(&sampler, &m_linearClampSampler)))
+	{
+		return false;
+	}
+
+	sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+	if (FAILED(m_device->CreateSamplerState(&sampler, &m_pointClampSampler)))
+	{
+		return false;
+	}
+
+	// 影用：読んだ奥行きと比べた結果（影かどうか）を、まわり4点でなめらかに混ぜて返す
+	sampler.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
+	sampler.ComparisonFunc = D3D11_COMPARISON_LESS_EQUAL;
+	sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_BORDER;
+	sampler.BorderColor[0] = sampler.BorderColor[1] = sampler.BorderColor[2] = sampler.BorderColor[3] = 1.0f;
+	return SUCCEEDED(m_device->CreateSamplerState(&sampler, &m_shadowSampler));
+}
+
+void SceneRenderer::Render(const RenderWorld& world, const Camera& camera)
+{
+	ID3D11SamplerState* samplers[] = { m_linearWrapSampler.Get(), m_linearClampSampler.Get(), m_pointClampSampler.Get(), m_shadowSampler.Get() };
+	m_context->PSSetSamplers(0, static_cast<UINT>(std::size(samplers)), samplers);
+
+	ID3D11Buffer* buffers[] = { m_frameBuffer.GetBuffer(), m_objectBuffer.GetBuffer(), m_passBuffer.GetBuffer() };
+	m_context->VSSetConstantBuffers(0, static_cast<UINT>(std::size(buffers)), buffers);
+	m_context->PSSetConstantBuffers(0, static_cast<UINT>(std::size(buffers)), buffers);
+
+	UpdateFrameConstants(world, camera);
+	BakeSkyIfNeeded(world);
+	RenderShadowMap(world);
+	RenderGBuffer(world);
+	RenderAmbientOcclusion();
+	RenderLighting();
+	RenderBloom();
+	RenderTonemapAndAntialias();
+}
+
+void SceneRenderer::SetSurfaceTextures(ID3D11ShaderResourceView* floorA, ID3D11ShaderResourceView* floorB,
+	ID3D11ShaderResourceView* wallA, ID3D11ShaderResourceView* wallB)
+{
+	m_surfaceTextures[0] = floorA;
+	m_surfaceTextures[1] = floorB;
+	m_surfaceTextures[2] = wallA;
+	m_surfaceTextures[3] = wallB;
+}
+
+void SceneRenderer::SetShadowBounds(const XMFLOAT3& center, float radius)
+{
+	m_shadowCenter = center;
+	m_shadowRadius = radius;
+}
+
+void SceneRenderer::SetDebugView(const std::string& name)
+{
+	const char* names[] = { "final", "albedo", "normal", "roughness", "ao", "shadow", "metallic" };
+	m_debugView = 0;
+	for (int i = 0; i < static_cast<int>(std::size(names)); i++)
+	{
+		if (name == names[i])
+		{
+			m_debugView = i;
+		}
+	}
+}
+
+void SceneRenderer::SetExposure(float exposure)
+{
+	m_exposure = exposure;
+}
+
+const RenderTexture& SceneRenderer::GetOutput() const
+{
+	return m_output;
+}
+
+void SceneRenderer::UpdateFrameConstants(const RenderWorld& world, const Camera& camera)
+{
+	const XMMATRIX view = camera.GetViewMatrix();
+	const XMMATRIX proj = camera.GetProjectionMatrix();
+	const XMMATRIX viewProj = view * proj;
+
+	// 影用のカメラ：太陽の向きから、ステージ全体が入る箱をまっすぐ（遠近なしで）見下ろす
+	const XMFLOAT3 sunDirectionValue = world.GetSunDirection();
+	const XMVECTOR sunDirection = XMLoadFloat3(&sunDirectionValue);
+	const XMVECTOR shadowCenter = XMLoadFloat3(&m_shadowCenter);
+	const XMVECTOR shadowEye = shadowCenter + sunDirection * (m_shadowRadius * 2.0f);
+	const XMMATRIX shadowView = XMMatrixLookAtLH(shadowEye, shadowCenter, XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f));
+	const XMMATRIX shadowProj = XMMatrixOrthographicLH(m_shadowRadius * 2.0f, m_shadowRadius * 2.0f, 0.1f, m_shadowRadius * 4.0f);
+
+	FrameConstants constants{};
+	XMStoreFloat4x4(&constants.view, view);
+	XMStoreFloat4x4(&constants.proj, proj);
+	XMStoreFloat4x4(&constants.viewProj, viewProj);
+	XMStoreFloat4x4(&constants.invViewProj, XMMatrixInverse(nullptr, viewProj));
+	XMStoreFloat4x4(&constants.shadowViewProj, shadowView * shadowProj);
+
+	const XMFLOAT3 cameraPosition = camera.GetPosition();
+	const XMFLOAT3 sunColor = world.GetSunColor();
+	const float shadowTexelSize = m_shadowRadius * 2.0f / static_cast<float>(SHADOW_MAP_SIZE);
+	constants.cameraPos = XMFLOAT4(cameraPosition.x, cameraPosition.y, cameraPosition.z, world.GetTimeSec());
+	constants.sunDirection = XMFLOAT4(sunDirectionValue.x, sunDirectionValue.y, sunDirectionValue.z, shadowTexelSize);
+	constants.sunColor = XMFLOAT4(sunColor.x, sunColor.y, sunColor.z, 0.0f);
+	constants.screenSize = XMFLOAT4(static_cast<float>(m_width), static_cast<float>(m_height), 1.0f / static_cast<float>(m_width), 1.0f / static_cast<float>(m_height));
+	constants.fogParams = XMFLOAT4(FOG_DENSITY, FOG_HEIGHT_FALLOFF, FOG_START_DISTANCE, 0.0f);
+
+	const std::vector<PointLight>& lights = world.GetPointLights();
+	const uint32_t lightCount = std::min(static_cast<uint32_t>(lights.size()), MAX_POINT_LIGHTS);
+	for (uint32_t i = 0; i < lightCount; i++)
+	{
+		constants.lightPosRadius[i] = XMFLOAT4(lights[i].position.x, lights[i].position.y, lights[i].position.z, lights[i].radius);
+		constants.lightColor[i] = XMFLOAT4(lights[i].color.x, lights[i].color.y, lights[i].color.z, 0.0f);
+	}
+	constants.misc = XMFLOAT4(static_cast<float>(m_debugView), m_exposure, static_cast<float>(lightCount), static_cast<float>(m_skyCube.GetMipCount()));
+
+	m_frameBuffer.Update(m_context, &constants, sizeof(constants));
+}
+
+void SceneRenderer::UpdateObjectConstants(const DrawItem& item)
+{
+	const XMMATRIX world = XMLoadFloat4x4(&item.world);
+
+	// 面の向きは、形をつぶす拡大縮小があると位置と同じ行列では正しく直せない。逆行列を転置したもので直す
+	const XMMATRIX worldInverseTranspose = XMMatrixTranspose(XMMatrixInverse(nullptr, world));
+
+	ObjectConstants constants{};
+	constants.world = item.world;
+	XMStoreFloat4x4(&constants.worldInverseTranspose, worldInverseTranspose);
+	const Material& material = item.material;
+	constants.baseColor = XMFLOAT4(material.baseColor.x, material.baseColor.y, material.baseColor.z, 1.0f);
+	constants.materialParams = XMFLOAT4(material.roughness, material.metallic, static_cast<float>(material.kind), material.textureScale);
+	constants.emissive = XMFLOAT4(material.emissive.x, material.emissive.y, material.emissive.z, material.animationPhase);
+	m_objectBuffer.Update(m_context, &constants, sizeof(constants));
+}
+
+void SceneRenderer::BakeSkyIfNeeded(const RenderWorld& world)
+{
+	// 空の画像は太陽の向きで決まる。向きが変わっていなければ、前に焼いたものをそのまま使う
+	const XMFLOAT3 sunDirection = world.GetSunDirection();
+	if (sunDirection.x == m_bakedSunDirection.x && sunDirection.y == m_bakedSunDirection.y && sunDirection.z == m_bakedSunDirection.z)
+	{
+		return;
+	}
+	m_bakedSunDirection = sunDirection;
+
+	constexpr uint32_t CUBE_FACE_COUNT = 6;
+	for (uint32_t face = 0; face < CUBE_FACE_COUNT; face++)
+	{
+		SetPassConstants(static_cast<float>(face), 0.0f, 0.0f, 0.0f);
+		DrawFullscreen(SKY_BAKE_SHADER_FILE, "PSSkyCube", m_skyCube.GetRenderTargetView(0, face), SKY_CUBE_SIZE, SKY_CUBE_SIZE, nullptr, 0);
+	}
+
+	// 縮小版（ぼけた空）を作る。ざらざらな面ほど、ぼけたほうを読む
+	m_context->OMSetRenderTargets(0, nullptr, nullptr);
+	m_skyCube.GenerateMips(m_context);
+}
+
+void SceneRenderer::RenderShadowMap(const RenderWorld& world)
+{
+	m_context->OMSetRenderTargets(0, nullptr, m_shadowMap.GetDepthStencilView());
+	m_context->ClearDepthStencilView(m_shadowMap.GetDepthStencilView(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+	SetViewport(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+	m_context->RSSetState(m_shadowRasterizerState.Get());
+	m_context->OMSetDepthStencilState(m_depthWriteState.Get(), 0);
+	m_context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+
+	// 奥行きだけ書けばよいので、色を計算するシェーダーは付けない
+	m_context->IASetInputLayout(m_shaders->GetMeshInputLayout());
+	m_context->VSSetShader(m_shaders->GetVertexShader(MESH_SHADER_FILE, "VSShadow"), nullptr, 0);
+	m_context->PSSetShader(nullptr, nullptr, 0);
+
+	for (const DrawItem& item : world.GetDrawItems())
+	{
+		if (!item.castsShadow)
+		{
+			continue;
+		}
+		UpdateObjectConstants(item);
+		item.mesh->Draw(m_context);
+	}
+	m_context->OMSetRenderTargets(0, nullptr, nullptr);
+}
+
+void SceneRenderer::RenderGBuffer(const RenderWorld& world)
+{
+	ID3D11RenderTargetView* targets[] =
+	{
+		m_albedoMetallic.GetRenderTargetView(),
+		m_normalRoughness.GetRenderTargetView(),
+		m_emissiveOcclusion.GetRenderTargetView(),
+	};
+	const float clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	for (ID3D11RenderTargetView* target : targets)
+	{
+		m_context->ClearRenderTargetView(target, clearColor);
+	}
+	m_context->ClearDepthStencilView(m_depth.GetDepthStencilView(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+	m_context->OMSetRenderTargets(static_cast<UINT>(std::size(targets)), targets, m_depth.GetDepthStencilView());
+
+	SetViewport(m_width, m_height);
+	m_context->RSSetState(m_rasterizerState.Get());
+	m_context->OMSetDepthStencilState(m_depthWriteState.Get(), 0);
+	m_context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+
+	m_context->IASetInputLayout(m_shaders->GetMeshInputLayout());
+	m_context->VSSetShader(m_shaders->GetVertexShader(MESH_SHADER_FILE, "VSMain"), nullptr, 0);
+	m_context->PSSetShader(m_shaders->GetPixelShader(MESH_SHADER_FILE, "PSGBuffer"), nullptr, 0);
+	m_context->PSSetShaderResources(0, static_cast<UINT>(std::size(m_surfaceTextures)), m_surfaceTextures);
+
+	for (const DrawItem& item : world.GetDrawItems())
+	{
+		UpdateObjectConstants(item);
+		item.mesh->Draw(m_context);
+	}
+
+	m_context->OMSetRenderTargets(0, nullptr, nullptr);
+	UnbindShaderResources();
+}
+
+void SceneRenderer::RenderAmbientOcclusion()
+{
+	// t2 に面の向き、t3 に奥行きを渡す（Post.hlsl の番号と合わせる）
+	ID3D11ShaderResourceView* occlusionSources[] = { nullptr, nullptr, m_normalRoughness.GetShaderResourceView(), m_depth.GetShaderResourceView() };
+	SetPassConstants(AMBIENT_OCCLUSION_RADIUS, AMBIENT_OCCLUSION_STRENGTH, 0.0f, 0.0f);
+	DrawFullscreen(POST_SHADER_FILE, "PSAmbientOcclusion", m_ambientOcclusion.GetRenderTargetView(), m_width, m_height,
+		occlusionSources, static_cast<uint32_t>(std::size(occlusionSources)));
+
+	// 横にぼかしてから、縦にぼかす
+	ID3D11ShaderResourceView* horizontalSources[] = { m_ambientOcclusion.GetShaderResourceView(), nullptr, nullptr, m_depth.GetShaderResourceView() };
+	SetPassConstants(1.0f / static_cast<float>(m_width), 0.0f, 0.0f, 0.0f);
+	DrawFullscreen(POST_SHADER_FILE, "PSAmbientOcclusionBlur", m_ambientOcclusionBlur.GetRenderTargetView(), m_width, m_height,
+		horizontalSources, static_cast<uint32_t>(std::size(horizontalSources)));
+
+	ID3D11ShaderResourceView* verticalSources[] = { m_ambientOcclusionBlur.GetShaderResourceView(), nullptr, nullptr, m_depth.GetShaderResourceView() };
+	SetPassConstants(0.0f, 1.0f / static_cast<float>(m_height), 0.0f, 0.0f);
+	DrawFullscreen(POST_SHADER_FILE, "PSAmbientOcclusionBlur", m_ambientOcclusion.GetRenderTargetView(), m_width, m_height,
+		verticalSources, static_cast<uint32_t>(std::size(verticalSources)));
+}
+
+void SceneRenderer::RenderLighting()
+{
+	ID3D11ShaderResourceView* sources[] =
+	{
+		m_albedoMetallic.GetShaderResourceView(),
+		m_normalRoughness.GetShaderResourceView(),
+		m_emissiveOcclusion.GetShaderResourceView(),
+		m_depth.GetShaderResourceView(),
+		m_shadowMap.GetShaderResourceView(),
+		m_skyCube.GetShaderResourceView(),
+		m_ambientOcclusion.GetShaderResourceView(),
+	};
+	DrawFullscreen(LIGHTING_SHADER_FILE, "PSMain", m_hdr.GetRenderTargetView(), m_width, m_height,
+		sources, static_cast<uint32_t>(std::size(sources)));
+}
+
+void SceneRenderer::RenderBloom()
+{
+	// 半分・その半分…と縮めていく。小さい段ほど、広い範囲のにじみになる
+	for (uint32_t mip = 0; mip < BLOOM_MIP_COUNT; mip++)
+	{
+		const bool isFirst = (mip == 0);
+		ID3D11ShaderResourceView* source = isFirst ? m_hdr.GetShaderResourceView() : m_bloomDown.GetMipShaderResourceView(mip - 1);
+		const float sourceWidth = static_cast<float>(isFirst ? m_width : m_bloomDown.GetWidth(mip - 1));
+		const float sourceHeight = static_cast<float>(isFirst ? m_height : m_bloomDown.GetHeight(mip - 1));
+		SetPassConstants(1.0f / sourceWidth, 1.0f / sourceHeight, isFirst ? 1.0f : 0.0f, 0.0f);
+		DrawFullscreen(POST_SHADER_FILE, "PSBloomDownsample", m_bloomDown.GetRenderTargetView(mip),
+			m_bloomDown.GetWidth(mip), m_bloomDown.GetHeight(mip), &source, 1);
+	}
+
+	// いちばん小さい段から順に、広げながら足し戻していく
+	const uint32_t lastMip = BLOOM_MIP_COUNT - 1;
+	for (uint32_t step = 1; step <= lastMip; step++)
+	{
+		const uint32_t mip = lastMip - step;
+		const bool isFirst = (step == 1);
+		ID3D11ShaderResourceView* sources[] =
+		{
+			isFirst ? m_bloomDown.GetMipShaderResourceView(lastMip) : m_bloomUp.GetMipShaderResourceView(mip + 1),
+			m_bloomDown.GetMipShaderResourceView(mip),
+		};
+		SetPassConstants(1.0f / static_cast<float>(m_bloomDown.GetWidth(mip + 1)), 1.0f / static_cast<float>(m_bloomDown.GetHeight(mip + 1)), 0.0f, 0.0f);
+		DrawFullscreen(POST_SHADER_FILE, "PSBloomUpsample", m_bloomUp.GetRenderTargetView(mip),
+			m_bloomUp.GetWidth(mip), m_bloomUp.GetHeight(mip), sources, static_cast<uint32_t>(std::size(sources)));
+	}
+}
+
+void SceneRenderer::RenderTonemapAndAntialias()
+{
+	// 足し合わせた段の数だけ明るくなっているので、段の数で割って平均にする
+	const float bloomStrength = BLOOM_STRENGTH / static_cast<float>(BLOOM_MIP_COUNT);
+	ID3D11ShaderResourceView* tonemapSources[] = { m_hdr.GetShaderResourceView(), m_bloomUp.GetMipShaderResourceView(0) };
+	SetPassConstants(bloomStrength, VIGNETTE_STRENGTH, 0.0f, 0.0f);
+	DrawFullscreen(POST_SHADER_FILE, "PSTonemap", m_tonemapped.GetRenderTargetView(), m_width, m_height,
+		tonemapSources, static_cast<uint32_t>(std::size(tonemapSources)));
+
+	ID3D11ShaderResourceView* antialiasSource = m_tonemapped.GetShaderResourceView();
+	DrawFullscreen(POST_SHADER_FILE, "PSFxaa", m_output.GetRenderTargetView(), m_width, m_height, &antialiasSource, 1);
+}
+
+void SceneRenderer::DrawFullscreen(const std::string& shaderFile, const std::string& entryPoint, ID3D11RenderTargetView* target,
+	uint32_t targetWidth, uint32_t targetHeight, ID3D11ShaderResourceView* const* sources, uint32_t sourceCount)
+{
+	m_context->OMSetRenderTargets(1, &target, nullptr);
+	SetViewport(targetWidth, targetHeight);
+	m_context->RSSetState(m_rasterizerState.Get());
+	m_context->OMSetDepthStencilState(m_depthDisabledState.Get(), 0);
+	m_context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+
+	// 頂点データを使わず、頂点の番号だけで三角形を作る（Fullscreen.hlsl）
+	m_context->IASetInputLayout(nullptr);
+	m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	m_context->VSSetShader(m_shaders->GetVertexShader(FULLSCREEN_SHADER_FILE, "VSMain"), nullptr, 0);
+	m_context->PSSetShader(m_shaders->GetPixelShader(shaderFile, entryPoint), nullptr, 0);
+	if (sourceCount > 0)
+	{
+		m_context->PSSetShaderResources(0, sourceCount, sources);
+	}
+
+	constexpr UINT FULLSCREEN_TRIANGLE_VERTEX_COUNT = 3;
+	m_context->Draw(FULLSCREEN_TRIANGLE_VERTEX_COUNT, 0);
+
+	m_context->OMSetRenderTargets(0, nullptr, nullptr);
+	UnbindShaderResources();
+}
+
+void SceneRenderer::SetPassConstants(float x0, float y0, float z0, float w0)
+{
+	PassConstants constants{};
+	constants.params0 = XMFLOAT4(x0, y0, z0, w0);
+	m_passBuffer.Update(m_context, &constants, sizeof(constants));
+}
+
+void SceneRenderer::SetViewport(uint32_t width, uint32_t height)
+{
+	D3D11_VIEWPORT viewport{};
+	viewport.Width = static_cast<float>(width);
+	viewport.Height = static_cast<float>(height);
+	viewport.MaxDepth = 1.0f;
+	m_context->RSSetViewports(1, &viewport);
+}
+
+void SceneRenderer::UnbindShaderResources()
+{
+	ID3D11ShaderResourceView* empty[SHADER_RESOURCE_SLOT_COUNT] = {};
+	m_context->PSSetShaderResources(0, SHADER_RESOURCE_SLOT_COUNT, empty);
+}

@@ -1,0 +1,153 @@
+#pragma once
+#include <cstdint>
+#include <string>
+#include <d3d11.h>
+#include <DirectXMath.h>
+#include <wrl/client.h>
+#include "render/Camera.h"
+#include "render/ConstantBuffer.h"
+#include "render/DepthTexture.h"
+#include "render/RenderTexture.h"
+#include "render/RenderWorld.h"
+#include "render/ShaderLibrary.h"
+
+// 1フレームの絵を作る手順をまとめたクラス。次の順番で描く。
+//   1. 影の画像（太陽から見た奥行き）
+//   2. G バッファ（表面の色・向き・ざらつき）
+//   3. SSAO（くぼみの暗さ）
+//   4. ライティング（太陽・空・点光源・霧）
+//   5. ブルーム（光のにじみ）
+//   6. トーンマップ（画面に出せる色へ）
+//   7. FXAA（ギザギザ消し）
+// できあがった絵は GetOutput で受け取り、ウィンドウに映すか png に保存する。
+class SceneRenderer
+{
+public:
+	bool Initialize(ID3D11Device* device, ID3D11DeviceContext* context, ShaderLibrary* shaders, uint32_t width, uint32_t height);
+	void Render(const RenderWorld& world, const Camera& camera);
+
+	// 起動時に焼き込んだ床と壁の模様を受け取る（TextureBaker が作る）
+	void SetSurfaceTextures(ID3D11ShaderResourceView* floorA, ID3D11ShaderResourceView* floorB,
+		ID3D11ShaderResourceView* wallA, ID3D11ShaderResourceView* wallB);
+
+	// 影を落とす範囲。小さいステージなので、ステージ全体が入る球を1つ決めて、その中だけ影を作る
+	void SetShadowBounds(const DirectX::XMFLOAT3& center, float radius);
+
+	// "final" 以外を選ぶと、途中の情報をそのまま表示する（albedo / normal / roughness / ao / shadow / metallic）
+	void SetDebugView(const std::string& name);
+	void SetExposure(float exposure);
+
+	const RenderTexture& GetOutput() const;
+
+private:
+	// Common.hlsli の FrameConstants と同じ並びにすること
+	struct FrameConstants
+	{
+		DirectX::XMFLOAT4X4 view;
+		DirectX::XMFLOAT4X4 proj;
+		DirectX::XMFLOAT4X4 viewProj;
+		DirectX::XMFLOAT4X4 invViewProj;
+		DirectX::XMFLOAT4X4 shadowViewProj;
+		DirectX::XMFLOAT4 cameraPos;
+		DirectX::XMFLOAT4 sunDirection;
+		DirectX::XMFLOAT4 sunColor;
+		DirectX::XMFLOAT4 screenSize;
+		DirectX::XMFLOAT4 fogParams;
+		DirectX::XMFLOAT4 misc;
+		DirectX::XMFLOAT4 lightPosRadius[16];
+		DirectX::XMFLOAT4 lightColor[16];
+	};
+
+	// Mesh.hlsl の ObjectConstants と同じ並びにすること
+	struct ObjectConstants
+	{
+		DirectX::XMFLOAT4X4 world;
+		DirectX::XMFLOAT4X4 worldInverseTranspose;
+		DirectX::XMFLOAT4 baseColor;
+		DirectX::XMFLOAT4 materialParams;
+		DirectX::XMFLOAT4 emissive;
+	};
+
+	// Post.hlsl の PassConstants と同じ並びにすること
+	struct PassConstants
+	{
+		DirectX::XMFLOAT4 params0;
+		DirectX::XMFLOAT4 params1;
+	};
+
+	ID3D11Device* m_device = nullptr;
+	ID3D11DeviceContext* m_context = nullptr;
+	ShaderLibrary* m_shaders = nullptr;
+	uint32_t m_width = 0;
+	uint32_t m_height = 0;
+
+	// --- 描き込み先 ---
+	RenderTexture m_albedoMetallic;
+	RenderTexture m_normalRoughness;
+	RenderTexture m_emissiveOcclusion;
+	DepthTexture m_depth;
+	DepthTexture m_shadowMap;
+	RenderTexture m_ambientOcclusion;
+	RenderTexture m_ambientOcclusionBlur;
+	RenderTexture m_hdr;
+	RenderTexture m_bloomDown;
+	RenderTexture m_bloomUp;
+	RenderTexture m_tonemapped;
+	RenderTexture m_output;
+	RenderTexture m_skyCube;
+
+	// --- 設定のかたまり ---
+	ConstantBuffer m_frameBuffer;
+	ConstantBuffer m_objectBuffer;
+	ConstantBuffer m_passBuffer;
+	Microsoft::WRL::ComPtr<ID3D11RasterizerState> m_rasterizerState;
+	Microsoft::WRL::ComPtr<ID3D11RasterizerState> m_shadowRasterizerState;
+	Microsoft::WRL::ComPtr<ID3D11DepthStencilState> m_depthWriteState;
+	Microsoft::WRL::ComPtr<ID3D11DepthStencilState> m_depthDisabledState;
+	Microsoft::WRL::ComPtr<ID3D11SamplerState> m_linearWrapSampler;
+	Microsoft::WRL::ComPtr<ID3D11SamplerState> m_linearClampSampler;
+	Microsoft::WRL::ComPtr<ID3D11SamplerState> m_pointClampSampler;
+	Microsoft::WRL::ComPtr<ID3D11SamplerState> m_shadowSampler;
+
+	ID3D11ShaderResourceView* m_surfaceTextures[4] = {};
+	DirectX::XMFLOAT3 m_shadowCenter = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
+	float m_shadowRadius = DEFAULT_SHADOW_RADIUS;
+	DirectX::XMFLOAT3 m_bakedSunDirection = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
+	int m_debugView = 0;
+	float m_exposure = DEFAULT_EXPOSURE;
+
+	bool CreateStates();
+	void UpdateFrameConstants(const RenderWorld& world, const Camera& camera);
+	void UpdateObjectConstants(const DrawItem& item);
+	void BakeSkyIfNeeded(const RenderWorld& world);
+	void RenderShadowMap(const RenderWorld& world);
+	void RenderGBuffer(const RenderWorld& world);
+	void RenderAmbientOcclusion();
+	void RenderLighting();
+	void RenderBloom();
+	void RenderTonemapAndAntialias();
+
+	// 画面全体を1回描く。sources は t0 から順に読ませる画像
+	void DrawFullscreen(const std::string& shaderFile, const std::string& entryPoint, ID3D11RenderTargetView* target,
+		uint32_t targetWidth, uint32_t targetHeight, ID3D11ShaderResourceView* const* sources, uint32_t sourceCount);
+	void SetPassConstants(float x0, float y0, float z0, float w0);
+	void SetViewport(uint32_t width, uint32_t height);
+
+	// 描き込み先にする画像を、読むほうにも付けたままにすると D3D11 のエラーになるので、パスの終わりに毎回外す
+	void UnbindShaderResources();
+
+	static constexpr uint32_t SHADOW_MAP_SIZE = 4096;
+	static constexpr uint32_t SKY_CUBE_SIZE = 256;
+	static constexpr uint32_t BLOOM_MIP_COUNT = 6;
+	static constexpr uint32_t MAX_POINT_LIGHTS = 16;
+	static constexpr uint32_t SHADER_RESOURCE_SLOT_COUNT = 8;
+	static constexpr float DEFAULT_SHADOW_RADIUS = 24.0f;
+	static constexpr float DEFAULT_EXPOSURE = 1.0f;
+	static constexpr float AMBIENT_OCCLUSION_RADIUS = 0.7f;
+	static constexpr float AMBIENT_OCCLUSION_STRENGTH = 1.6f;
+	static constexpr float BLOOM_STRENGTH = 0.12f;
+	static constexpr float VIGNETTE_STRENGTH = 0.55f;
+	static constexpr float FOG_DENSITY = 0.012f;
+	static constexpr float FOG_HEIGHT_FALLOFF = 0.12f;
+	static constexpr float FOG_START_DISTANCE = 8.0f;
+};

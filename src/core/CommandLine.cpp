@@ -1,0 +1,71 @@
+#include "core/CommandLine.h"
+#include <cstdlib>
+
+void CommandLine::Parse(int argc, char** argv)
+{
+	for (int i = 1; i < argc; i++)
+	{
+		const std::string option = argv[i];
+
+		// どの引数も「名前 値」の2つ1組なので、値が無ければ読み飛ばす
+		if (i + 1 >= argc)
+		{
+			break;
+		}
+		const std::string value = argv[i + 1];
+		i++;
+
+		if (option == "--capture") { m_captureScene = value; }
+		else if (option == "--view") { m_debugView = value; }
+		else if (option == "--out") { m_outputPath = value; }
+		else if (option == "--width") { m_width = static_cast<uint32_t>(std::atoi(value.c_str())); }
+		else if (option == "--height") { m_height = static_cast<uint32_t>(std::atoi(value.c_str())); }
+		else if (option == "--time") { m_simulateSec = static_cast<float>(std::atof(value.c_str())); }
+		else if (option == "--benchmark") { m_benchmarkFrames = static_cast<uint32_t>(std::atoi(value.c_str())); }
+	}
+}
+
+bool CommandLine::IsCaptureMode() const
+{
+	return !m_captureScene.empty() && m_benchmarkFrames == 0;
+}
+
+bool CommandLine::IsBenchmarkMode() const
+{
+	return m_benchmarkFrames > 0;
+}
+
+const std::string& CommandLine::GetCaptureScene() const
+{
+	return m_captureScene;
+}
+
+const std::string& CommandLine::GetDebugView() const
+{
+	return m_debugView;
+}
+
+const std::string& CommandLine::GetOutputPath() const
+{
+	return m_outputPath;
+}
+
+uint32_t CommandLine::GetWidth() const
+{
+	return m_width;
+}
+
+uint32_t CommandLine::GetHeight() const
+{
+	return m_height;
+}
+
+float CommandLine::GetSimulateSec() const
+{
+	return m_simulateSec;
+}
+
+uint32_t CommandLine::GetBenchmarkFrames() const
+{
+	return m_benchmarkFrames;
+}
