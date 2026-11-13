@@ -37,6 +37,7 @@ GameInput DemoPilot::Update(const Game& game) const
 	const Vec2 middle = Vec2::Lerp(game.GetPlayer(0).position, game.GetPlayer(1).position, 0.5f);
 	Vec2 target(0.0f, 0.0f);
 	float nearestDistanceSq = -1.0f;
+	float targetRadius = 0.0f;
 	for (const Enemy& enemy : game.GetEnemies())
 	{
 		if (enemy.IsDying())
@@ -48,12 +49,15 @@ GameInput DemoPilot::Update(const Game& game) const
 		{
 			nearestDistanceSq = distanceSq;
 			target = enemy.GetPosition();
+			targetRadius = enemy.GetSpec().radius;
 		}
 	}
 
 	const float angle = game.GetElapsedSec() * ORBIT_SPEED;
 	const Vec2 axis(std::cos(angle), std::sin(angle));
-	const Vec2 goals[Game::PLAYER_COUNT] = { target - axis * FLANK_DISTANCE, target + axis * FLANK_DISTANCE };
+	// 体の大きい敵（ボス）は、そのぶん離れてはさむ
+	const float flankDistance = FLANK_DISTANCE + targetRadius;
+	const Vec2 goals[Game::PLAYER_COUNT] = { target - axis * flankDistance, target + axis * flankDistance };
 
 	for (int i = 0; i < Game::PLAYER_COUNT; i++)
 	{

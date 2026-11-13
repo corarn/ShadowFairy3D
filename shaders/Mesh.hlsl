@@ -20,6 +20,25 @@
 #define GLOW_MARKER 16
 #define GLOW_BLAST 17
 #define GLOW_BOLT 18
+#define GLOW_SECTOR 19
+#define GLOW_DONUT 20
+#define GLOW_RECT 21
+
+// 舞台の半分の大きさ（m）。Game.h の ARENA_HALF_WIDTH・ARENA_HALF_DEPTH と同じ値にすること。
+// ボスの予告は舞台より大きく描くことがあるので、壁の外にはみ出したぶんをここで切り落とす
+#define ARENA_HALF_WIDTH 13.0f
+#define ARENA_HALF_DEPTH 7.5f
+
+// ボスの予告（扇・輪・直線）の、共通の塗り方。
+//   inside       … 形の中なら 1、外なら 0
+//   edgePixels   … 形のふちまでの距離（画面のピクセル数）。ふちの線を、形の大きさに関係なく同じ太さで描くのに使う
+//   isFilled     … 「埋まった」所なら 1。時間とともに広がって、全部埋まったら攻撃が出る
+float ZoneIntensity(float inside, float edgePixels, float isFilled, float time)
+{
+	const float outline = 1.0f - smoothstep(2.0f, 4.5f, edgePixels);
+	const float pulse = 0.85f + 0.15f * sin(time * 14.0f);
+	return inside * (outline * 1.6f + isFilled * 0.42f + 0.10f) * pulse;
+}
 
 // SceneRenderer.h の ObjectConstants と同じ並びにすること
 cbuffer ObjectConstants : register(b1)
@@ -356,6 +375,39 @@ float4 PSGlow(VSOutput input) : SV_Target
 
 		// 空の側の端は、すっと消す（板のふちで急に切れて見えないように）
 		intensity = (core * 2.2f + halo) * param * (1.0f - smoothstep(0.85f, 1.0f, input.uv.x));
+	}
+	else if (kind == GLOW_SECTOR)
+	{
+		// 扇形。板の奥側（uv.y が 0 の側）が扇の真ん中の向きで、phase が開きの半分の角度（ラジアン）。
+		// 向きは板を回して合わせる。param（0～1）が進むほど、中心から外へ向かって埋まっていく
+		const float angle = atan2(abs(centered.x), -centered.y);
+		const float inside = step(radius, 1.0f) * step(angle, phase);
+
+		// ふちは、外側の弧と、左右のまっすぐな辺。近いほうまでの距離を、ピクセル数に直す
+		const float toArc = (1.0f - radius) / max(fwidth(radius), 0.00001f);
+		const float toSide = (phase - angle) * radius / max(fwidth(radius), 0.00001f);
+		const float edgePixels = (phase >= PI - 0.01f) ? toArc : min(toArc, toSide);
+		intensity = ZoneIntensity(inside, edgePixels, step(radius, param), time);
+	}
+	else if (kind == GLOW_DONUT)
+	{
+		// 輪。phase が内側の穴の半径（板の半分を 1 としたときの割合）。穴の中は安全。穴のふちから外へ向かって埋まる
+		const float inside = step(phase, radius) * step(radius, 1.0f);
+		const float edgePixels = min(radius - phase, 1.0f - radius) / max(fwidth(radius), 0.00001f);
+		const float fillFront = lerp(phase, 1.0f, param);
+		intensity = ZoneIntensity(inside, edgePixels, step(radius, fillFront), time);
+	}
+	else if (kind == GLOW_RECT)
+	{
+		// 直線（長方形）。板そのものが形。板の手前側（uv.y が 1 の側）がボスの位置で、奥へ向かって埋まる
+		const float2 toEdge = (0.5f - abs(input.uv - 0.5f)) / max(fwidth(input.uv), 0.00001f);
+		intensity = ZoneIntensity(1.0f, min(toEdge.x, toEdge.y), step(1.0f - input.uv.y, param), time);
+	}
+
+	// 舞台より大きい予告は、壁の外を描かない
+	if (kind >= GLOW_SECTOR)
+	{
+		intensity *= step(abs(input.worldPosition.x), ARENA_HALF_WIDTH) * step(abs(input.worldPosition.z), ARENA_HALF_DEPTH);
 	}
 
 	return float4(g_emissive.rgb * intensity * input.color.rgb, 1.0f);

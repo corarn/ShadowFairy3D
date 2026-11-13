@@ -46,6 +46,45 @@ namespace
 	constexpr float UPGRADE_DESCRIPTION_SIZE = 17.0f;
 	constexpr float UPGRADE_CURSOR_SIZE = 26.0f;
 
+	// --- ボス戦 ---
+	const wchar_t* const BOSS_NAME_TEXT = L"おおネズミ王";
+	const wchar_t* const BOSS_INTRO_TEXT = L"おおネズミ王が あらわれた！";
+	const wchar_t* const BOSS_BREAK_TEXT = L"ブレイク！　今がチャンス";
+	const wchar_t* const BOSS_RETRY_TEXT = L"R / Enter / × でボス戦をもう一度　　　Esc / OPTIONS：タイトルへ";
+	constexpr float BOSS_NAME_SIZE = 20.0f;
+	constexpr float BOSS_CAST_SIZE = 22.0f;
+	constexpr float BOSS_HINT_SIZE = 26.0f;
+	constexpr float BOSS_BANNER_SIZE = 40.0f;
+
+	// 攻撃の名前と、ギミックの案内。並び順は BossAttack と同じにすること。案内が無い攻撃は nullptr
+	struct BossAttackText
+	{
+		const wchar_t* name;
+		const wchar_t* hint;
+	};
+	const BossAttackText BOSS_ATTACK_TEXTS[static_cast<int>(BossAttack::Count)] =
+	{
+		{ L"", nullptr },
+		{ L"ねずみパンチ", nullptr },
+		{ L"かみつき", nullptr },
+		{ L"しっぽなぎ払い", nullptr },
+		{ L"右うでなぎ払い", nullptr },
+		{ L"左うでなぎ払い", nullptr },
+		{ L"のしかかり", nullptr },
+		{ L"大声の輪", nullptr },
+		{ L"とっしん", nullptr },
+		{ L"チーズの雨", nullptr },
+		{ L"あつまれの術", L"ふたりで同じ円に入れ！" },
+		{ L"ちらばれの術", L"はなれろ！" },
+		{ L"色あわせの術", L"自分の色の円に入れ！（黒猫＝紫　白猫＝水色）" },
+		{ L"ため咆哮", nullptr },
+	};
+
+	std::wstring MakeBarrierText(int remaining)
+	{
+		return L"リングを当てて止めろ！　あと " + std::to_wstring(remaining) + L" 回";
+	}
+
 	std::wstring MakeLevelText(int level)
 	{
 		return L"Lv " + std::to_wstring(level) + L" → " + std::to_wstring(level + 1);
@@ -76,6 +115,10 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const Camera& ca
 		return;
 	}
 	AddStatus(game, images, hud, width, scale);
+	if (game.GetState() == GameState::Playing)
+	{
+		AddBossStatus(game, hud, width, height, scale);
+	}
 
 	switch (game.GetState())
 	{
@@ -104,6 +147,24 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 	{
 		hud.PrepareText(label.name, ToPixels(UPGRADE_NAME_SIZE, scale));
 		hud.PrepareText(label.description, ToPixels(UPGRADE_DESCRIPTION_SIZE, scale));
+	}
+
+	// ボス戦の文字。攻撃の名前は、予備動作が始まった瞬間に出すので、作るのが遅れると最初の1フレームが遅くなる
+	hud.PrepareText(BOSS_NAME_TEXT, ToPixels(BOSS_NAME_SIZE, scale));
+	hud.PrepareText(BOSS_INTRO_TEXT, ToPixels(BOSS_BANNER_SIZE, scale));
+	hud.PrepareText(BOSS_BREAK_TEXT, ToPixels(BOSS_BANNER_SIZE, scale));
+	hud.PrepareText(BOSS_RETRY_TEXT, ToPixels(24.0f, scale));
+	for (const BossAttackText& text : BOSS_ATTACK_TEXTS)
+	{
+		hud.PrepareText(text.name, ToPixels(BOSS_CAST_SIZE, scale));
+		if (text.hint != nullptr)
+		{
+			hud.PrepareText(text.hint, ToPixels(BOSS_HINT_SIZE, scale));
+		}
+	}
+	for (int remaining = 1; remaining <= Boss::BARRIER_HIT_COUNT; remaining++)
+	{
+		hud.PrepareText(MakeBarrierText(remaining), ToPixels(BOSS_HINT_SIZE, scale));
 	}
 
 	// 「Lv 1 → 2」のような段階の表示。ステージは 5 までなので、選べる回数ぶんだけ用意すれば足りる
@@ -228,16 +289,101 @@ void GameHud::AddStatus(const Game& game, const HudImages& images, HudRenderer& 
 	const float platePadding = 14.0f * scale;
 	const float plateHeight = 40.0f * scale;
 
-	// 真ん中上：ステージ
-	const int stage = std::min(game.GetStage(), Game::CLEAR_STAGE);
-	const float stageWidth = images.MeasureLine(&images.GetStage(), stage, Game::CLEAR_STAGE, statusHeight);
-	hud.AddRect((width - stageWidth) / 2.0f - platePadding, margin, stageWidth + platePadding * 2.0f, plateHeight, PANEL, 10.0f * scale);
-	images.AddLine(hud, &images.GetStage(), stage, Game::CLEAR_STAGE, width / 2.0f, statusTop, statusHeight, WHITE, TextAlign::Center);
+	// 真ん中上：ステージ。ボス戦では、同じ場所にボスの HP を出すので、こちらは出さない
+	if (!game.IsBossStage())
+	{
+		const int stage = std::min(game.GetStage(), Game::CLEAR_STAGE);
+		const float stageWidth = images.MeasureLine(&images.GetStage(), stage, Game::CLEAR_STAGE, statusHeight);
+		hud.AddRect((width - stageWidth) / 2.0f - platePadding, margin, stageWidth + platePadding * 2.0f, plateHeight, PANEL, 10.0f * scale);
+		images.AddLine(hud, &images.GetStage(), stage, Game::CLEAR_STAGE, width / 2.0f, statusTop, statusHeight, WHITE, TextAlign::Center);
+	}
 
 	// 右上：スコア
 	const float scoreWidth = images.MeasureLine(&images.GetScore(), game.GetScore(), NO_NUMBER, statusHeight);
 	hud.AddRect(width - margin - scoreWidth - platePadding, margin, scoreWidth + platePadding * 2.0f, plateHeight, PANEL, 10.0f * scale);
 	images.AddLine(hud, &images.GetScore(), game.GetScore(), NO_NUMBER, width - margin, statusTop, statusHeight, WHITE, TextAlign::Right);
+}
+
+// ボス戦の表示。MMORPG のボス戦と同じように、名前と HP を画面の上に、今ためている攻撃の名前と進み具合をその下に出す。
+// 攻撃の名前が見えるので、何度か戦えば「この名前のときはこう動く」と覚えられる
+void GameHud::AddBossStatus(const Game& game, HudRenderer& hud, float width, float height, float scale)
+{
+	const Boss& boss = game.GetBoss();
+	const Enemy* body = game.GetBossEnemy();
+	if (!boss.IsActive() || body == nullptr)
+	{
+		return;
+	}
+	const float centerX = width / 2.0f;
+	const float margin = MARGIN * scale;
+
+	// 名前と HP
+	const float barWidth = BOSS_BAR_WIDTH * scale;
+	const float barHeight = 16.0f * scale;
+	const float barLeft = centerX - barWidth / 2.0f;
+	const float barTop = margin + 24.0f * scale;
+	const float ratio = static_cast<float>(body->GetHp()) / static_cast<float>(body->GetMaxHp());
+	hud.AddRect(barLeft - 14.0f * scale, margin - 6.0f * scale, barWidth + 28.0f * scale, 56.0f * scale, PANEL, 10.0f * scale);
+	hud.AddText(BOSS_NAME_TEXT, centerX, margin - 4.0f * scale, ToPixels(BOSS_NAME_SIZE, scale), WHITE, TextAlign::Center);
+	hud.AddRect(barLeft, barTop, barWidth, barHeight, EMPTY_SEGMENT, 5.0f * scale);
+	hud.AddRect(barLeft, barTop, barWidth * ratio, barHeight, XMFLOAT4(0.95f, 0.22f, 0.14f, 1.0f), 5.0f * scale);
+
+	// 段階が変わる所（ここまで減らすと「ため咆哮」が来る）に、目印の線を入れる
+	for (const float phaseRatio : Boss::PHASE_HP_RATIOS)
+	{
+		hud.AddRect(barLeft + barWidth * phaseRatio - 1.0f * scale, barTop - 3.0f * scale, 2.0f * scale, barHeight + 6.0f * scale, WithAlpha(WHITE, 0.85f));
+	}
+
+	const float progress = boss.GetStateProgress();
+	const float bannerY = height * 0.27f;
+	switch (boss.GetState())
+	{
+	case BossState::Intro:
+		// 着地してから名前を出す
+		if (progress >= Boss::INTRO_LANDING_RATIO)
+		{
+			hud.AddText(BOSS_INTRO_TEXT, centerX, bannerY, ToPixels(BOSS_BANNER_SIZE, scale), GOLD, TextAlign::Center);
+		}
+		break;
+
+	case BossState::Casting:
+	{
+		// 詠唱バー：攻撃の名前と、出るまでの進み具合
+		const BossAttackText& text = BOSS_ATTACK_TEXTS[static_cast<int>(boss.GetAttack())];
+		const float castWidth = BOSS_CAST_BAR_WIDTH * scale;
+		const float castLeft = centerX - castWidth / 2.0f;
+		const float castTop = barTop + 34.0f * scale;
+		hud.AddRect(castLeft - 12.0f * scale, castTop, castWidth + 24.0f * scale, 50.0f * scale, PANEL, 10.0f * scale);
+		hud.AddText(text.name, centerX, castTop + 2.0f * scale, ToPixels(BOSS_CAST_SIZE, scale), GOLD, TextAlign::Center);
+		hud.AddRect(castLeft, castTop + 34.0f * scale, castWidth, 8.0f * scale, EMPTY_SEGMENT, 4.0f * scale);
+		hud.AddRect(castLeft, castTop + 34.0f * scale, castWidth * progress, 8.0f * scale, XMFLOAT4(1.0f, 0.55f, 0.12f, 1.0f), 4.0f * scale);
+
+		// ギミックは、何をすればよいかを言葉でも出す（初めての人は、円の色だけでは分からないため）
+		const float pulse = 0.75f + 0.25f * std::sin(game.GetElapsedSec() * 9.0f);
+		if (boss.GetAttack() == BossAttack::BigRoar || text.hint != nullptr)
+		{
+			// 明るい床や予告の色の上でも読めるように、暗い板を敷く
+			const float plateWidth = BOSS_HINT_PLATE_WIDTH * scale;
+			hud.AddRect(centerX - plateWidth / 2.0f, bannerY - 8.0f * scale, plateWidth, 48.0f * scale, PANEL, 12.0f * scale);
+		}
+		if (boss.GetAttack() == BossAttack::BigRoar)
+		{
+			hud.AddText(MakeBarrierText(boss.GetBarrierRemaining()), centerX, bannerY, ToPixels(BOSS_HINT_SIZE, scale), WithAlpha(GOLD, pulse), TextAlign::Center);
+		}
+		else if (text.hint != nullptr)
+		{
+			hud.AddText(text.hint, centerX, bannerY, ToPixels(BOSS_HINT_SIZE, scale), WithAlpha(WHITE, pulse), TextAlign::Center);
+		}
+		break;
+	}
+
+	case BossState::Stunned:
+		hud.AddText(BOSS_BREAK_TEXT, centerX, bannerY, ToPixels(BOSS_BANNER_SIZE, scale), GOLD, TextAlign::Center);
+		break;
+
+	default:
+		break;
+	}
 }
 
 void GameHud::AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer& hud, float width, float height, float scale)
@@ -247,9 +393,9 @@ void GameHud::AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer
 
 	for (const Enemy& enemy : game.GetEnemies())
 	{
-		// 無傷の敵と、倒れかけの敵には出さない（画面がバーだらけになるのを防ぐ）
+		// 無傷の敵と、倒れかけの敵には出さない（画面がバーだらけになるのを防ぐ）。ボスの HP は、画面の上に大きく出す
 		const int maxHp = enemy.GetSpec().maxHp;
-		if (enemy.IsDying() || enemy.GetHp() >= maxHp)
+		if (enemy.IsDying() || enemy.GetHp() >= maxHp || enemy.GetKind() == EnemyKind::Boss)
 		{
 			continue;
 		}
@@ -362,7 +508,10 @@ void GameHud::AddResult(const Game& game, const HudImages& images, HudRenderer& 
 	// 演出が落ち着いてから、操作の案内を出す（ルールの側も、この時間までは受け付けない）
 	if (elapsedSec >= RETRY_HINT_DELAY_SEC)
 	{
-		hud.AddText(L"R / Enter / × でもう一度　　　Esc / OPTIONS：タイトルへ", width / 2.0f, height * 0.62f, ToPixels(24.0f, scale), SOFT_WHITE, TextAlign::Center);
+		// ボス戦で倒れたときは、ボス戦の最初からやり直せる
+		const bool isBossRetry = (!isCleared && game.IsBossStage());
+		hud.AddText(isBossRetry ? BOSS_RETRY_TEXT : L"R / Enter / × でもう一度　　　Esc / OPTIONS：タイトルへ",
+			width / 2.0f, height * 0.62f, ToPixels(24.0f, scale), SOFT_WHITE, TextAlign::Center);
 	}
 }
 

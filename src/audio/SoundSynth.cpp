@@ -23,6 +23,11 @@ std::vector<float> SoundSynth::Generate(SoundId id)
 	case SoundId::Lightning:		return MakeLightning();
 	case SoundId::Shockwave:		return MakeShockwave();
 	case SoundId::CursorMoved:		return MakeCursorMoved();
+	case SoundId::BossWindup:		return MakeBossWindup();
+	case SoundId::BossSlam:			return MakeBossSlam();
+	case SoundId::BossRoar:			return MakeBossRoar();
+	case SoundId::BossBreak:		return MakeBossBreak();
+	case SoundId::GimmickCleared:	return MakeGimmickCleared();
 	default:						return std::vector<float>();
 	}
 }
@@ -61,6 +66,11 @@ const char* SoundSynth::GetName(SoundId id)
 	case SoundId::Lightning:		return "lightning";
 	case SoundId::Shockwave:		return "shockwave";
 	case SoundId::CursorMoved:		return "cursor_moved";
+	case SoundId::BossWindup:		return "boss_windup";
+	case SoundId::BossSlam:			return "boss_slam";
+	case SoundId::BossRoar:			return "boss_roar";
+	case SoundId::BossBreak:		return "boss_break";
+	case SoundId::GimmickCleared:	return "gimmick_cleared";
 	default:						return "unknown";
 	}
 }
@@ -416,6 +426,141 @@ std::vector<float> SoundSynth::MakeCursorMoved()
 	AddTone(buffer, tick);
 
 	FinishEffect(buffer, CURSOR_MOVED_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeBossWindup()
+{
+	std::vector<float> buffer;
+
+	// 低い所から、うなりながら上がっていく。「何か来る」と気づかせる合図で、攻撃のたびに鳴るので小さくしてある
+	Tone growl;
+	growl.lengthSec = 0.42f;
+	growl.frequency = NoteFrequency(NOTE_A2);
+	growl.endFrequency = NoteFrequency(NOTE_E3);
+	growl.attackSec = 0.05f;
+	growl.releaseSec = 0.16f;
+	growl.fmRatio = 0.5f;
+	growl.fmDepth = 1.8f;
+	AddTone(buffer, growl);
+
+	// 少し高さをずらした音を重ねて、のどを鳴らすような「グルル」という波打ちを作る
+	Tone rattle = growl;
+	rattle.frequency *= 1.03f;
+	rattle.endFrequency *= 1.03f;
+	rattle.amplitude = 0.8f;
+	AddTone(buffer, rattle);
+
+	FinishEffect(buffer, BOSS_WINDUP_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeBossSlam()
+{
+	std::vector<float> buffer;
+	Random random(NOISE_SEED);
+
+	// 地面に響く低音。敵の小さな爆発よりずっと低く、長く残す
+	Tone thud = MakeTone(0.0f, 110.0f, 1.0f, 0.22f);
+	thud.endFrequency = 38.0f;
+	thud.glideSec = 0.2f;
+	thud.attackSec = 0.001f;
+	AddTone(buffer, thud);
+
+	// 砕けた石が飛び散るような、こもっていくノイズ
+	Noise debris;
+	debris.amplitude = 0.8f;
+	debris.decaySec = 0.16f;
+	debris.lowpassHz = 3200.0f;
+	debris.endLowpassHz = 120.0f;
+	AddNoise(buffer, debris, random);
+
+	// 当たった瞬間の「ガッ」
+	Noise crack;
+	crack.amplitude = 0.5f;
+	crack.decaySec = 0.012f;
+	crack.lowpassHz = 7000.0f;
+	crack.highpassHz = 1200.0f;
+	AddNoise(buffer, crack, random);
+
+	SoftClip(buffer, 2.2f);
+	FinishEffect(buffer, BOSS_SLAM_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeBossRoar()
+{
+	std::vector<float> buffer;
+	Random random(NOISE_SEED);
+
+	// ネズミなので、低い声ではなく「高い所から下がっていく、にごった声」にする。FM を深く掛けて、ざらついた声にする
+	Tone voice;
+	voice.lengthSec = 0.9f;
+	voice.frequency = 520.0f;
+	voice.endFrequency = 170.0f;
+	voice.attackSec = 0.04f;
+	voice.releaseSec = 0.3f;
+	voice.fmRatio = 0.53f;
+	voice.fmDepth = 3.2f;
+	AddTone(buffer, voice);
+
+	// 1オクターブ下を重ねて、体の大きさを感じさせる
+	Tone chest = voice;
+	chest.frequency *= 0.5f;
+	chest.endFrequency *= 0.5f;
+	chest.amplitude = 0.8f;
+	chest.fmRatio = 1.47f;
+	AddTone(buffer, chest);
+
+	// 息の音
+	Noise breath;
+	breath.amplitude = 0.35f;
+	breath.attackSec = 0.05f;
+	breath.decaySec = 0.22f;
+	breath.lowpassHz = 2400.0f;
+	breath.endLowpassHz = 500.0f;
+	AddNoise(buffer, breath, random);
+
+	SoftClip(buffer, 1.8f);
+	FinishEffect(buffer, BOSS_ROAR_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeBossBreak()
+{
+	std::vector<float> buffer;
+	Random random(NOISE_SEED);
+
+	// ガラスが割れるような、高い成分だけのノイズ
+	Noise shatter;
+	shatter.amplitude = 0.7f;
+	shatter.decaySec = 0.07f;
+	shatter.lowpassHz = 12000.0f;
+	shatter.highpassHz = 3500.0f;
+	AddNoise(buffer, shatter, random);
+
+	// 明るい和音を、下から順に。「やった」と分かる音にする
+	static constexpr int NOTES[] = { NOTE_D5, NOTE_A5, NOTE_D6, NOTE_F6 };
+	constexpr float NOTE_INTERVAL_SEC = 0.06f;
+	for (int i = 0; i < static_cast<int>(std::size(NOTES)); i++)
+	{
+		AddChime(buffer, 0.03f + NOTE_INTERVAL_SEC * static_cast<float>(i), NoteFrequency(NOTES[i]), 0.9f, 0.22f);
+	}
+
+	AddEcho(buffer, 0.16f, 0.3f, false);
+	FinishEffect(buffer, BOSS_BREAK_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeGimmickCleared()
+{
+	std::vector<float> buffer;
+
+	// ド → 上のソ の2音。短くて明るい「ピロン」
+	AddChime(buffer, 0.0f, NoteFrequency(NOTE_C6), 0.8f, 0.10f);
+	AddChime(buffer, 0.08f, NoteFrequency(NOTE_G5) * 2.0f, 1.0f, 0.16f);
+
+	FinishEffect(buffer, GIMMICK_CLEARED_PEAK);
 	return buffer;
 }
 

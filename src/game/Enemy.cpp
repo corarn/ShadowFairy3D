@@ -12,6 +12,10 @@ namespace
 		{ 0.6f, 0.62f, 300, EnemyAttack::AoeAtSelf,              2.2f, 1.45f, 0.0f },	// Tank
 		{ 1.3f, 0.42f, 75,  EnemyAttack::BulletAtNearestPlayer,  1.8f, 0.0f,  5.5f },	// Ranged
 		{ 0.0f, 0.50f, 200, EnemyAttack::AoeAtNearestPlayer,     2.0f, 1.10f, 0.0f },	// Turret
+
+		// ボス。攻撃は Boss クラスが出すので、ここの攻撃の欄は使わない（いつも SetPassive(true) にして使う）。
+		// HP は、リングと弾を当て続けて 2 分くらいで倒せる量
+		{ 0.0f, 2.00f, 9000,  EnemyAttack::AoeAtSelf,            0.0f, 0.0f,  0.0f },	// Boss
 	};
 }
 
@@ -139,7 +143,7 @@ bool Enemy::IsDying() const
 
 bool Enemy::IsGone() const
 {
-	return m_isDying && m_deathElapsedSec >= DEATH_DURATION_SEC;
+	return m_isDying && m_deathElapsedSec >= GetDeathDurationSec();
 }
 
 float Enemy::GetHurtProgress() const
@@ -149,12 +153,22 @@ float Enemy::GetHurtProgress() const
 
 float Enemy::GetDeathProgress() const
 {
-	return m_isDying ? std::min(m_deathElapsedSec / DEATH_DURATION_SEC, 1.0f) : 0.0f;
+	return m_isDying ? std::min(m_deathElapsedSec / GetDeathDurationSec(), 1.0f) : 0.0f;
 }
 
 float Enemy::GetSpawnProgress() const
 {
 	return std::min(m_ageSec / SPAWN_DURATION_SEC, 1.0f);
+}
+
+int Enemy::GetMaxHp() const
+{
+	return GetSpec().maxHp;
+}
+
+float Enemy::GetDeathDurationSec() const
+{
+	return (m_kind == EnemyKind::Boss) ? BOSS_DEATH_DURATION_SEC : DEATH_DURATION_SEC;
 }
 
 float Enemy::GetAnimationPhase() const

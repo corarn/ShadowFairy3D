@@ -57,6 +57,9 @@
     <ClCompile Include="src\core\Window.cpp">
       <Filter>src\core</Filter>
     </ClCompile>
+    <ClCompile Include="src\game\Boss.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
     <ClCompile Include="src\game\DemoPilot.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
@@ -129,6 +132,9 @@
     <ClCompile Include="src\scene\ArenaScene.cpp">
       <Filter>src\scene</Filter>
     </ClCompile>
+    <ClCompile Include="src\scene\BossView.cpp">
+      <Filter>src\scene</Filter>
+    </ClCompile>
     <ClCompile Include="src\scene\GameHud.cpp">
       <Filter>src\scene</Filter>
     </ClCompile>
@@ -183,6 +189,9 @@
     <ClInclude Include="src\core\Window.h">
       <Filter>src\core</Filter>
     </ClInclude>
+    <ClInclude Include="src\game\Boss.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
     <ClInclude Include="src\game\DemoPilot.h">
       <Filter>src\game</Filter>
     </ClInclude>
@@ -190,6 +199,9 @@
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\Game.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\GameEvent.h">
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\GameInput.h">
@@ -253,6 +265,9 @@
       <Filter>src\render</Filter>
     </ClInclude>
     <ClInclude Include="src\scene\ArenaScene.h">
+      <Filter>src\scene</Filter>
+    </ClInclude>
+    <ClInclude Include="src\scene\BossView.h">
       <Filter>src\scene</Filter>
     </ClInclude>
     <ClInclude Include="src\scene\GameHud.h">

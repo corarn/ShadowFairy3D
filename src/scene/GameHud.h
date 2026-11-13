@@ -33,6 +33,7 @@ private:
 	static void AddStatus(const Game& game, const HudImages& images, HudRenderer& hud, float width, float scale);
 	static void AddTutorial(const Tutorial& tutorial, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
 	static void AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer& hud, float width, float height, float scale);
+	static void AddBossStatus(const Game& game, HudRenderer& hud, float width, float height, float scale);
 	static void AddControlsHint(const Game& game, HudRenderer& hud, float width, float height, float scale);
 	static void AddUpgradeChoice(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
 	static void AddResult(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale, bool isCleared);
@@ -56,6 +57,9 @@ private:
 	static constexpr float HP_SEGMENT_GAP = 4.0f;
 	static constexpr float ENEMY_BAR_WIDTH = 52.0f;
 	static constexpr float ENEMY_BAR_HEIGHT = 6.0f;
+	static constexpr float BOSS_BAR_WIDTH = 520.0f;
+	static constexpr float BOSS_CAST_BAR_WIDTH = 340.0f;
+	static constexpr float BOSS_HINT_PLATE_WIDTH = 640.0f;
 	static constexpr float CONTROLS_HINT_SEC = 9.0f;
 	// 強化の選択で、カーソルが合っているカードを持ち上げる高さ
 	static constexpr float UPGRADE_SELECTED_LIFT = 14.0f;

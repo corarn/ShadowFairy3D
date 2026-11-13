@@ -1,7 +1,9 @@
 #pragma once
 #include <cstdint>
 #include <vector>
+#include "game/Boss.h"
 #include "game/Enemy.h"
+#include "game/GameEvent.h"
 #include "game/GameInput.h"
 #include "game/Random.h"
 #include "game/Vec2.h"
@@ -25,36 +27,6 @@ enum class UpgradeKind
 	Shockwave,	// リングが猫に届くたびに、その猫のまわりへ衝撃波が出る
 
 	Count,		// 種類の数。配列の大きさを決めるための印で、選べる強化ではない
-};
-
-// そのフレームに起きた出来事。音と演出（光の粒・画面の揺れ）は、これを見て出す。
-// ルールの側は「何が起きたか」だけを伝え、どう見せるか・どんな音にするかは知らない。
-enum class GameEventKind
-{
-	RingHit,
-	BulletHit,
-	EnemyKilled,
-	PlayerHurt,
-	PlayerShot,
-	EnemyShot,
-	AoeStarted,
-	AoeExploded,
-	StageCleared,
-	UpgradeCursorMoved,
-	UpgradeChosen,
-	LightningStruck,
-	ShockwaveBurst,
-	GameOver,
-	GameCleared,
-};
-
-struct GameEvent
-{
-	GameEventKind kind;
-	Vec2 position;
-
-	// 広がりのある出来事（爆発・衝撃波）の半径。それ以外は 0
-	float radius = 0.0f;
 };
 
 struct PlayerState
@@ -109,6 +81,10 @@ public:
 	// ふつうに遊ぶときは、起動した時刻を入れて、毎回違う展開にする
 	void SetRandomSeed(uint32_t seed);
 
+	// ステージを飛ばして、いきなりボス戦から始める（ボスだけ練習したいとき・撮影モード用）。
+	// isInvincible が true なら HP が減らない（撮影モードで、自動操縦が倒されずに最後まで撮れるように）
+	void StartBossFight(bool isInvincible);
+
 	// 強化を1段階、すぐに付ける（撮影モードで、雷や衝撃波の見た目を確かめる用）
 	void GrantUpgrade(UpgradeKind kind);
 	void Update(const GameInput& input, uint64_t deltaUs);
@@ -130,6 +106,11 @@ public:
 	const std::vector<Bullet>& GetBullets() const;
 	const std::vector<AoeWarning>& GetAoeWarnings() const;
 	const std::vector<GameEvent>& GetEvents() const;
+
+	// ボスの頭脳（今の攻撃・予告・向き）と、ボスの体（HP・位置）。体は、ボス戦でなければ nullptr
+	const Boss& GetBoss() const;
+	const Enemy* GetBossEnemy() const;
+	bool IsBossStage() const;
 	int GetPartyHp() const;
 	int GetPartyMaxHp() const;
 	int GetStage() const;
@@ -151,6 +132,9 @@ public:
 	// 直前まで動かしていたスティックやボタンで、読む前に決まってしまうのを防ぐ
 	static constexpr float UPGRADE_ACCEPT_DELAY_SEC = 0.5f;
 	static constexpr int CLEAR_STAGE = 5;
+
+	// ふつうのステージを全部終えた後の、ボス戦のステージ番号
+	static constexpr int BOSS_STAGE = CLEAR_STAGE + 1;
 	static constexpr float PLAYER_RADIUS = 0.50f;
 	static constexpr float RING_RADIUS = 0.42f;
 	static constexpr float BULLET_RADIUS = 0.22f;
@@ -159,6 +143,10 @@ public:
 private:
 	GameState m_state = GameState::Playing;
 	bool m_isTutorial = false;
+
+	// true の間は HP が減らない（撮影モードのボス戦用）
+	bool m_isInvincible = false;
+	Boss m_boss;
 	PlayerState m_players[PLAYER_COUNT];
 	std::vector<Enemy> m_enemies;
 	std::vector<Bullet> m_bullets;
@@ -207,6 +195,10 @@ private:
 	void UpdateShooting(const GameInput& input, float deltaSec);
 	void UpdateBullets(float deltaSec);
 	void UpdateAoeWarnings(float deltaSec);
+	void UpdateBoss(float deltaSec);
+	void CollectBossEvents();
+	void BeginBossFight();
+	Enemy* FindBossEnemy();
 	void UpdateAim();
 	void UpdateLightning(float deltaSec);
 	void UpdateUpgradeChoice(const GameInput& input);
@@ -234,6 +226,10 @@ private:
 	static constexpr int   START_MAX_HP = 10;
 	static constexpr float PLAYER_MOVE_SPEED = 5.0f;
 	static constexpr float PLAYER_SPAWN_OFFSET_X = 1.7f;
+
+	// ボス戦を始めるときに立たせる場所
+	static constexpr float BOSS_START_OFFSET_X = 3.5f;
+	static constexpr float BOSS_START_Y = -4.5f;
 	static constexpr float FACING_INPUT_THRESHOLD = 0.3f;
 
 	// --- リング ---
@@ -257,6 +253,7 @@ private:
 	static constexpr int   ENEMY_MAX_ALIVE = 15;
 	static constexpr int   AOE_DAMAGE = 1;
 	static constexpr int   SCORE_PER_KILL = 100;
+	static constexpr int   SCORE_PER_BOSS = 5000;
 	static constexpr float ENEMY_SPAWN_INTERVAL_SEC = 1.5f;
 	static constexpr float MELEE_SPAWN_MIN_DISTANCE = 5.0f;
 	static constexpr float MELEE_SPAWN_MAX_DISTANCE = 8.0f;

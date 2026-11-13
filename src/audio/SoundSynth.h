@@ -84,6 +84,11 @@ private:
 	static std::vector<float> MakeLightning();
 	static std::vector<float> MakeShockwave();
 	static std::vector<float> MakeCursorMoved();
+	static std::vector<float> MakeBossWindup();
+	static std::vector<float> MakeBossSlam();
+	static std::vector<float> MakeBossRoar();
+	static std::vector<float> MakeBossBreak();
+	static std::vector<float> MakeGimmickCleared();
 
 	// BGM の2つのパート。パッド＝長く伸ばす、やわらかい和音。アルペジオ＝和音を1音ずつ順に鳴らすこと
 	static void AddMusicPad(std::vector<float>& buffer);
@@ -162,6 +167,11 @@ private:
 	static constexpr float LIGHTNING_PEAK = 0.42f;
 	static constexpr float SHOCKWAVE_PEAK = 0.40f;
 	static constexpr float CURSOR_MOVED_PEAK = 0.30f;
+	static constexpr float BOSS_WINDUP_PEAK = 0.26f;
+	static constexpr float BOSS_SLAM_PEAK = 0.62f;
+	static constexpr float BOSS_ROAR_PEAK = 0.55f;
+	static constexpr float BOSS_BREAK_PEAK = 0.60f;
+	static constexpr float GIMMICK_CLEARED_PEAK = 0.42f;
 	static constexpr float MUSIC_PEAK = 0.50f;
 
 	// --- 音の高さ（鍵盤の番号。数字は「何オクターブ目か」で、A4 が 440Hz のラ） ---

@@ -14,6 +14,7 @@
 //   --volume <0～1>     全体の音量。0 にすると音をまったく鳴らさない（既定は 0.8）
 //   --dump-audio <フォルダ>  計算で作った効果音と BGM を wav に書き出して終了する（音は鳴らさない）
 //   --pad-test <秒>     見えないウィンドウで、PS5 のコントローラーから届いたデータを指定の秒数だけログに出す
+//   --start boss        ステージを飛ばして、ボス戦から始める（ボスだけ練習したいとき）
 class CommandLine
 {
 public:
@@ -31,6 +32,7 @@ public:
 	uint32_t GetSmokeFrames() const;
 	float GetVolume() const;
 	float GetPadTestSec() const;
+	bool StartsAtBoss() const;
 	const std::string& GetAudioDumpFolder() const;
 
 private:
@@ -45,6 +47,7 @@ private:
 	float m_volume = DEFAULT_VOLUME;
 	float m_padTestSec = 0.0f;
 	std::string m_audioDumpFolder;
+	std::string m_startScene;
 
 	static constexpr uint32_t DEFAULT_WIDTH = 1280;
 	static constexpr uint32_t DEFAULT_HEIGHT = 720;

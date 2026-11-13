@@ -26,6 +26,7 @@ void CommandLine::Parse(int argc, char** argv)
 		else if (option == "--volume") { m_volume = static_cast<float>(std::atof(value.c_str())); }
 		else if (option == "--dump-audio") { m_audioDumpFolder = value; }
 		else if (option == "--pad-test") { m_padTestSec = static_cast<float>(std::atof(value.c_str())); }
+		else if (option == "--start") { m_startScene = value; }
 	}
 }
 
@@ -87,6 +88,11 @@ float CommandLine::GetVolume() const
 float CommandLine::GetPadTestSec() const
 {
 	return m_padTestSec;
+}
+
+bool CommandLine::StartsAtBoss() const
+{
+	return m_startScene == "boss";
 }
 
 const std::string& CommandLine::GetAudioDumpFolder() const

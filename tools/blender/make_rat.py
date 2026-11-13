@@ -1,0 +1,1036 @@
+# -*- coding: utf-8 -*-
+"""ボス「おおネズミ」の部品モデルと、チーズのモデルを作って、独自形式 .sfm に書き出す。
+
+使い方（ShadowFairy3D フォルダで。ウィンドウは出ない）:
+    blender -b -P tools/blender/make_rat.py
+    blender -b -P tools/blender/make_rat.py -- --only rat_head,rat_eyes   … 一部だけ作り直す
+    blender -b -P tools/blender/make_rat.py -- --preview                  … 確認用の画像も出す（captures/rat/）
+
+形の作り方は make_models.py と同じ（距離の式 → surface nets → 頂点色 → export_sfm）。道具もそこから借りる。
+
+ネズミは、エンジンが部品を別々の行列で動かす（腕を振り上げる・頭を引く・尻尾を巻く）。
+だから部品ごとに別のファイルにして、どの部品も「原点 = 関節（回転の中心）」で作ってある。
+    rat_body          原点 = 体の真下の地面の中心（足の裏が高さ 0）
+    rat_head          原点 = 首の関節。rat_eyes・rat_crown も同じ座標なので、頭と同じ行列で重ねて置けばよい
+    rat_arm_right     原点 = 肩の関節。真下へまっすぐ下ろした形（rat_arm_left は左右を逆にした形）
+    rat_tail_segment  原点 = 節の付け根。前（エンジンの +Z）へ長さ 1.0。10 個ほどつないで使う
+    cheese            原点 = 底面の中心
+
+関節には、動く側に「玉」、体の側にそれより少し大きい「受け」を作ってある。
+玉は受けの中で回るだけなので、部品をどの向きへ回しても隙間が見えない。
+
+座標は Blender のもの（X = 左右、Y = 前、Z = 上）で書く。エンジン（Y が上、+Z が前）への変換は export_sfm がやる。
+"""
+import math
+import os
+import sys
+import time
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+
+# make_models.py を道具として読み込む。読み込みの控え（__pycache__ フォルダ）は作らせない
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import make_models as mm
+from make_models import (FLOAT, Noise3D, build_object, build_tubes, center_on_ground, compute_occlusion, export_sfm,
+                         get_positions, get_vertex_normals, length, normalized, rotation, sd_box, sd_ellipsoid,
+                         sd_polygon, sd_round_cone, sd_sphere, set_colors, set_positions, smooth_intersect,
+                         smooth_subtract, smooth_union, smoothstep, vec)
+
+# ---------- 設定 ----------
+
+PREVIEW_DIR = os.path.join(mm.PROJECT_DIR, "captures", "rat")
+
+# 乱数の種。ここを変えると、毛のでこぼこの出方が変わる
+RAT_SEED = 20261114
+
+
+def engine_point(x, y, z):
+    """エンジンの座標（Y が上、Z が前）で書いた点を、Blender の座標（Z が上、Y が前）に直す。"""
+    return vec(x, z, y)
+
+
+# 関節の位置（体の座標）。エンジン側はこの数字で部品を置くので、変えるときはエンジン側も直すこと
+NECK_JOINT = engine_point(0.0, 2.35, 0.75)
+SHOULDER_JOINT_RIGHT = engine_point(0.95, 2.05, 0.55)
+TAIL_JOINT = engine_point(0.0, 0.55, -1.25)
+
+# 関節の「玉」（動く側）と「受け」（体の側）の半径。受けのほうを大きくしておくと、回しても隙間が出ない
+NECK_BALL_RADIUS = 0.50
+NECK_SOCKET_RADIUS = 0.60
+SHOULDER_BALL_RADIUS = 0.38
+SHOULDER_SOCKET_RADIUS = 0.47
+TAIL_SOCKET_RADIUS = 0.58
+
+# 尻尾の1節の大きさ（エンジン側が、この数字を前提に節を縮めながらつなぐ）
+TAIL_SEGMENT_LENGTH = 1.0
+TAIL_RADIUS_ROOT = 0.50
+TAIL_RADIUS_TIP = 0.42
+
+def display_color(red, green, blue):
+    """画面で見せたい色（sRGB）を、頂点色に入れる値に直す。
+
+    エンジンは頂点色を「光の計算に使う値（リニア）」として扱い、画面に出すときに明るく直す。
+    だから、見せたい色をそのまま入れると、白っぽく色あせて見えてしまう。
+    """
+    color = np.array([red, green, blue], dtype=np.float64)
+    linear = np.where(color <= 0.04045, color / 12.92, ((color + 0.055) / 1.055) ** 2.4)
+    return linear.astype(FLOAT)
+
+
+# 色（display_color の中の数字が、画面で見える色。エンジン側の材質の色は白）
+COLOR_FUR = display_color(0.60, 0.51, 0.44)
+COLOR_FUR_DARK = display_color(0.37, 0.30, 0.26)
+COLOR_FUR_CREAM = display_color(0.93, 0.85, 0.68)
+COLOR_SKIN_PINK = display_color(0.95, 0.64, 0.66)
+COLOR_SKIN_DEEP = display_color(0.80, 0.44, 0.50)
+COLOR_NOSE = display_color(0.97, 0.55, 0.60)
+COLOR_TOOTH = display_color(0.97, 0.93, 0.78)
+COLOR_CLAW = display_color(0.24, 0.23, 0.25)
+COLOR_SOCKET = display_color(0.12, 0.08, 0.08)
+COLOR_WHISKER = display_color(0.95, 0.92, 0.85)
+COLOR_CHEESE = display_color(0.99, 0.82, 0.25)
+COLOR_CHEESE_HOLE = display_color(0.88, 0.58, 0.12)
+COLOR_CHEESE_RIND = display_color(0.96, 0.70, 0.18)
+
+# 陰（AO）を調べるときに、面からどれだけ離れた点を見るか。猫（全長 0.76m）のときの数字を、体の大きさに合わせて大きくした
+OCCLUSION_RADII = (0.05, 0.13, 0.28)
+
+# 陰のいちばん暗い所の明るさ（1 で陰なし）
+OCCLUSION_FLOOR = 0.48
+
+
+# ---------- 小さな道具 ----------
+
+def mix(rgb, color, weight):
+    """rgb（N×3）を、weight（N 個、0～1）のぶんだけ color に近づける。"""
+    weight = np.clip(weight, 0.0, 1.0)[:, None]
+    return rgb * (1.0 - weight) + np.asarray(color, dtype=FLOAT) * weight
+
+
+def trace_surface(distance_function, origin, direction):
+    """形の中の点 origin から direction へ進んで、表面に出るまでの距離を返す。"""
+    origin = np.asarray(origin, dtype=FLOAT)
+    reach = 0.05
+    for _ in range(40):
+        reach -= float(distance_function((origin + direction * reach)[None, :])[0])
+    return reach
+
+
+def tufts_union(distance, points, tufts, blend):
+    """毛の房（付け根, 先, 付け根の太さ, 先の太さ）をまとめて、なめらかにつなぐ。"""
+    for start, end, radius_start, radius_end in tufts:
+        distance = smooth_union(distance, sd_round_cone(points, start, end, radius_start, radius_end), blend)
+    return distance
+
+
+def occlusion_shade(distance_function, mesh):
+    """陰の明るさ（OCCLUSION_FLOOR～1）を、頂点ごとに返す。"""
+    occlusion = compute_occlusion(distance_function, get_positions(mesh), get_vertex_normals(mesh), OCCLUSION_RADII)
+    return OCCLUSION_FLOOR + (1.0 - OCCLUSION_FLOOR) * occlusion
+
+
+def mesh_object(name, vertices, faces, recalc_normals=False):
+    """頂点と面の並びから、Blender のオブジェクトを作る。recalc_normals = 閉じた形のとき、面を外向きにそろえる。"""
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([np.asarray(vertex, dtype=FLOAT).tolist() for vertex in vertices], [], faces)
+    mesh.update()
+    if recalc_normals:
+        work = bmesh.new()
+        work.from_mesh(mesh)
+        bmesh.ops.recalc_face_normals(work, faces=work.faces)
+        work.to_mesh(mesh)
+        work.free()
+        mesh.update()
+    mesh.shade_smooth()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def get_colors(mesh):
+    flat = np.empty(len(mesh.vertices) * 4, dtype=FLOAT)
+    mesh.color_attributes["Col"].data.foreach_get("color", flat)
+    return flat.reshape(-1, 4)[:, :3]
+
+
+def join_objects(name, objects):
+    """いくつかのオブジェクトを、頂点色を保ったまま1つにまとめる（元のオブジェクトは消す）。"""
+    vertices = []
+    colors = []
+    faces = []
+    offset = 0
+    for obj in objects:
+        mesh = obj.data
+        vertices.append(get_positions(mesh))
+        colors.append(get_colors(mesh))
+        for polygon in mesh.polygons:
+            faces.append([offset + index for index in polygon.vertices])
+        offset += len(mesh.vertices)
+    for obj in objects:
+        mesh = obj.data
+        bpy.data.objects.remove(obj)
+        bpy.data.meshes.remove(mesh)
+    joined = mesh_object(name, np.vstack(vertices), faces)
+    set_colors(joined.data, np.vstack(colors))
+    return joined
+
+
+# ---------- 胴体 ----------
+
+class RatBodyShape:
+    """胴体（丸いおなか・丸めた背中・腰）と、後ろ足・足先。後ろ足で立って背中を丸めた、ずんぐりした姿勢。"""
+
+    # 毛のでこぼこの深さと、1m あたりの繰り返しの回数
+    FUR_DEPTH = 0.05
+    FUR_FREQUENCY = 2.8
+
+    # おなか・胸・丸めた背中（中心, 半径）。おなかの横幅が約 3.0m になる
+    BELLY = ((0.0, -0.10, 1.12), (1.45, 1.25, 1.10))
+    CHEST = ((0.0, 0.18, 1.95), (1.02, 0.85, 0.80))
+    HUNCH = ((0.0, -0.42, 2.10), (0.95, 0.85, 0.85))
+
+    # もも（片側の中心, 半径）
+    THIGH_CENTER = (0.92, -0.05, 0.64)
+    THIGH_RADIUS = 0.62
+
+    # おなかの明るい毛の範囲（中心, 半径）
+    CREAM = ((0.0, 0.85, 1.22), (0.98, 0.95, 1.18))
+
+    def __init__(self, seed):
+        self.noise = Noise3D(seed)
+
+        # 首まわりの毛（えり巻き）。首の受けのふちから外・下へ流れる房で、頭を回したときの境目を隠す
+        self.tufts = []
+        for angle_deg in (-125.0, -85.0, -45.0, 0.0, 45.0, 85.0, 125.0):
+            angle = math.radians(angle_deg)
+            outward = normalized((math.sin(angle), math.cos(angle), -0.30))
+            start = NECK_JOINT + outward * (NECK_SOCKET_RADIUS - 0.14)
+            end = start + normalized(outward + vec(0.0, 0.0, -0.75)) * 0.27
+            self.tufts.append((start, end, 0.25, 0.15))
+
+        # 背骨に沿った毛の房。上から見下ろしたときに、背中の向きが分かる手がかりになる
+        for center, angles in ((self.HUNCH[0], (98.0, 120.0, 142.0, 164.0)), (self.BELLY[0], (183.0, 199.0, 215.0))):
+            for angle_deg in angles:
+                angle = math.radians(angle_deg)
+                outward = vec(0.0, math.cos(angle), math.sin(angle))
+                surface = vec(*center) + outward * trace_surface(self.torso_distance, center, outward)
+                end = surface + normalized(outward * 0.7 + vec(0.0, -0.55, -0.45)) * 0.20
+                self.tufts.append((surface - outward * 0.12, end, 0.23, 0.13))
+
+    def shoulder_joint(self, side):
+        return SHOULDER_JOINT_RIGHT * vec(side, 1.0, 1.0)
+
+    def foot_distance(self, points, side):
+        """足先（かかとから指まで）。ネズミの後ろ足は細長い。"""
+        heel = vec(side * 0.82, 0.25, 0.21)
+        toe_base = vec(side * 1.00, 1.22, 0.15)
+        d = sd_round_cone(points, heel, toe_base, 0.30, 0.24)
+        for spread in (-0.33, -0.11, 0.11, 0.33):
+            tip = toe_base + vec(side * 0.02 + spread, 0.50 - abs(spread) * 0.35, -0.05)
+            d = smooth_union(d, sd_round_cone(points, toe_base + vec(spread * 0.5, 0.0, 0.0), tip, 0.105, 0.075), 0.04)
+        return d
+
+    def torso_distance(self, points):
+        """おなか・胸・背中だけ（毛の房の付け根を決めるのに使う）。"""
+        d = sd_ellipsoid(points - vec(*self.BELLY[0]), self.BELLY[1])
+        d = smooth_union(d, sd_ellipsoid(points - vec(*self.CHEST[0]), self.CHEST[1]), 0.35)
+        return smooth_union(d, sd_ellipsoid(points - vec(*self.HUNCH[0]), self.HUNCH[1]), 0.35)
+
+    def smooth_distance(self, points):
+        """毛のでこぼこを入れる前の、なめらかな体。"""
+        d = self.torso_distance(points)
+        for side in (1.0, -1.0):
+            thigh = vec(side * self.THIGH_CENTER[0], self.THIGH_CENTER[1], self.THIGH_CENTER[2])
+            d = smooth_union(d, sd_sphere(points, thigh, self.THIGH_RADIUS), 0.25)
+            # すね（ももから、かかとへ）
+            d = smooth_union(d, sd_round_cone(points, (side * 0.95, 0.02, 0.55), (side * 0.82, 0.25, 0.24), 0.42, 0.30), 0.14)
+            d = smooth_union(d, self.foot_distance(points, side), 0.10)
+            # 肩の受け
+            d = smooth_union(d, sd_sphere(points, self.shoulder_joint(side), SHOULDER_SOCKET_RADIUS), 0.18)
+        # 首の受けと、尻尾の付け根の受け
+        d = smooth_union(d, sd_sphere(points, NECK_JOINT, NECK_SOCKET_RADIUS), 0.25)
+        d = smooth_union(d, sd_sphere(points, TAIL_JOINT, TAIL_SOCKET_RADIUS), 0.22)
+        return tufts_union(d, points, self.tufts, 0.10)
+
+    def feet_only(self, points):
+        return np.minimum(self.foot_distance(points, 1.0), self.foot_distance(points, -1.0))
+
+    def distance(self, points):
+        clumps = self.noise.fbm(points, self.FUR_FREQUENCY, 2)
+        # 足先と、尻尾の付け根は肌なので、でこぼこさせない
+        bare = np.maximum(smoothstep(0.20, 0.03, self.feet_only(points)),
+                          smoothstep(0.80, 0.55, length(points - TAIL_JOINT)))
+        d = self.smooth_distance(points) - self.FUR_DEPTH * (1.0 - bare) * clumps
+        # 足の裏は地面で平らにする
+        return smooth_intersect(d, -points[:, 2], 0.04)
+
+    def occluder_distance(self, points):
+        """陰を調べるための形。地面も入れて、地面に近い所が暗くなるようにする。"""
+        return np.minimum(self.smooth_distance(points), np.abs(points[:, 2]))
+
+    def colors(self, mesh):
+        positions = get_positions(mesh)
+        normals = get_vertex_normals(mesh)
+        patch_noise = self.noise.fbm(positions + 7.0, 1.6, 3)
+
+        rgb = np.tile(COLOR_FUR, (len(positions), 1))
+        # 背中側と、上を向いた面は濃い
+        rgb = mix(rgb, COLOR_FUR_DARK, smoothstep(0.10, 0.85, -normals[:, 1] * 0.75 + normals[:, 2] * 0.45 + patch_noise * 0.5))
+        # おなかは明るいクリーム色。境目はノイズでぼかして、毛の生えぎわらしくする
+        cream = sd_ellipsoid(positions - vec(*self.CREAM[0]), self.CREAM[1])
+        rgb = mix(rgb, COLOR_FUR_CREAM, smoothstep(0.14, -0.16, cream + patch_noise * 0.45))
+        # 毛の色むら
+        rgb = rgb * (1.0 + 0.16 * self.noise.fbm(positions + 3.0, 3.1, 2))[:, None]
+
+        # 尻尾の付け根と足先はピンク
+        behind_tail = smoothstep(0.05, -0.20, positions[:, 1] - TAIL_JOINT[1])
+        rgb = mix(rgb, COLOR_SKIN_PINK, smoothstep(0.70, 0.52, length(positions - TAIL_JOINT)) * behind_tail)
+        rgb = mix(rgb, COLOR_SKIN_PINK, smoothstep(0.07, 0.01, self.feet_only(positions)))
+        return rgb * occlusion_shade(self.occluder_distance, mesh)[:, None]
+
+
+def build_rat_body(seed):
+    shape = RatBodyShape(seed)
+    obj = build_object("rat_body", shape.distance, (-1.85, -2.05, -0.15), (1.85, 2.00, 3.25), 0.030, 11600, smooth_iterations=2)
+    mesh = obj.data
+    set_colors(mesh, shape.colors(mesh))
+    # 足の裏をぴったり高さ 0 に合わせる（面を張るときに、格子の半分ほどずれるため）
+    positions = get_positions(mesh)
+    positions[:, 2] -= positions[:, 2].min()
+    set_positions(mesh, positions)
+    return obj
+
+
+# ---------- 頭 ----------
+
+class RatHeadShape:
+    """頭。原点 = 首の関節、鼻先が前（+Y）。目玉と王冠も同じ座標で作る。"""
+
+    FUR_DEPTH = 0.035
+    FUR_FREQUENCY = 3.4
+
+    SKULL_CENTER = (0.0, 0.32, 0.58)
+    SKULL_RADII = (0.70, 0.72, 0.62)
+
+    # 目の中心（X がプラス側の目。反対側は X の符号を逆にする）・半径・向き
+    EYE_CENTER = (0.34, 0.78, 0.78)
+    EYE_RADIUS = 0.15
+    EYE_LOOK = (0.30, 0.85, 0.30)
+    EYE_SOCKET_RADIUS = 0.19
+
+    NOSE_CENTER = (0.0, 1.38, 0.38)
+    NOSE_RADIUS = 0.13
+
+    # 出っ歯（片側の中心, 中心から面までの距離）
+    TOOTH_CENTER = (0.062, 1.19, 0.07)
+    TOOTH_HALF_SIZE = (0.055, 0.040, 0.15)
+
+    # 耳（片側の中心・半径・厚みの半分・耳の穴が向く向き）。大きな丸い耳は、遠目に「ネズミだ」と分かるいちばんの手がかり
+    EAR_CENTER = (0.76, 0.10, 1.18)
+    EAR_RADIUS = 0.47
+    EAR_HALF_THICKNESS = 0.075
+    EAR_FACING = (0.35, 0.93, 0.10)
+    # 耳の皿のくぼみを作る大きな球（耳の中心からの距離, 半径）
+    EAR_DISH_OFFSET = 1.225
+    EAR_DISH_RADIUS = 1.205
+
+    # まゆ（片側の、内側の端 → 外側の端）。内側を低くして、眉間の寄った悪そうな顔にする
+    BROW_INNER = (0.09, 1.04, 0.80)
+    BROW_OUTER = (0.52, 0.66, 0.97)
+
+    # ひげの付け根のふくらみ（片側の中心）
+    WHISKER_PAD = (0.16, 1.12, 0.27)
+
+    WHISKER_SEGMENT_COUNT = 6
+    WHISKER_RADIUS_START = 0.030
+    WHISKER_RADIUS_END = 0.010
+
+    def __init__(self, seed):
+        self.noise = Noise3D(seed)
+        # ほおの毛の房（片側ぶん。付け根, 先, 付け根の太さ, 先の太さ）
+        self.tufts = []
+        for side in (1.0, -1.0):
+            for start, end, radius_start, radius_end in (
+                    ((0.52, 0.48, 0.34), (0.80, 0.30, 0.40), 0.20, 0.11),
+                    ((0.52, 0.46, 0.18), (0.82, 0.28, 0.12), 0.21, 0.11),
+                    ((0.44, 0.46, 0.02), (0.68, 0.30, -0.12), 0.19, 0.10)):
+                self.tufts.append((vec(side * start[0], start[1], start[2]), vec(side * end[0], end[1], end[2]), radius_start, radius_end))
+
+    @staticmethod
+    def mirrored(point, side):
+        return vec(side * point[0], point[1], point[2])
+
+    def ear_fields(self, points, side):
+        """耳の距離を返す。disc = 丸い円盤、dish = 皿のくぼみを作る球、radial = 耳の中心からの横の距離、depth = 穴の向きへの距離。"""
+        facing = normalized((side * self.EAR_FACING[0], self.EAR_FACING[1], self.EAR_FACING[2]))
+        offset = points - self.mirrored(self.EAR_CENTER, side)
+        depth = offset @ facing
+        radial = np.sqrt(np.maximum(np.einsum("ij,ij->i", offset, offset) - depth * depth, 0.0))
+        corner = 0.06
+        q_radial = radial - (self.EAR_RADIUS - corner)
+        q_depth = np.abs(depth) - (self.EAR_HALF_THICKNESS - corner)
+        disc = (np.sqrt(np.maximum(q_radial, 0.0) ** 2 + np.maximum(q_depth, 0.0) ** 2)
+                + np.minimum(np.maximum(q_radial, q_depth), 0.0) - corner)
+        dish = length(offset - facing * self.EAR_DISH_OFFSET) - self.EAR_DISH_RADIUS
+        return disc, dish, radial, depth
+
+    def teeth_distance(self, points):
+        d = np.full(len(points), 1.0, dtype=FLOAT)
+        for side in (1.0, -1.0):
+            d = np.minimum(d, sd_box(points - self.mirrored(self.TOOTH_CENTER, side), self.TOOTH_HALF_SIZE, 0.03))
+        return d
+
+    def brows_distance(self, points):
+        d = np.full(len(points), 1.0, dtype=FLOAT)
+        for side in (1.0, -1.0):
+            d = np.minimum(d, sd_round_cone(points, self.mirrored(self.BROW_INNER, side), self.mirrored(self.BROW_OUTER, side), 0.10, 0.075))
+        return d
+
+    def sockets_distance(self, points):
+        d = np.full(len(points), 1.0, dtype=FLOAT)
+        for side in (1.0, -1.0):
+            d = np.minimum(d, sd_sphere(points, self.mirrored(self.EYE_CENTER, side), self.EYE_SOCKET_RADIUS))
+        return d
+
+    def smooth_distance(self, points):
+        """毛のでこぼこを入れる前の、なめらかな頭。"""
+        d = sd_ellipsoid(points - vec(*self.SKULL_CENTER), self.SKULL_RADII)
+        # 首。原点の玉が、体の「受け」の中で回る
+        d = smooth_union(d, sd_round_cone(points, (0.0, 0.0, 0.0), (0.0, 0.22, 0.42), NECK_BALL_RADIUS, 0.58), 0.15)
+        # 長い鼻づら
+        d = smooth_union(d, sd_round_cone(points, (0.0, 0.72, 0.47), (0.0, 1.25, 0.36), 0.40, 0.19), 0.16)
+        for side in (1.0, -1.0):
+            # ほおと、ひげの付け根のふくらみ
+            d = smooth_union(d, sd_sphere(points, (side * 0.40, 0.62, 0.30), 0.34), 0.14)
+            d = smooth_union(d, sd_sphere(points, self.mirrored(self.WHISKER_PAD, side), 0.16), 0.07)
+        # 下あご。鼻づらとは浅くつないで、口の線を残す
+        d = smooth_union(d, sd_ellipsoid(points - vec(0.0, 0.78, 0.0), (0.26, 0.36, 0.15)), 0.05)
+        d = smooth_union(d, sd_sphere(points, self.NOSE_CENTER, self.NOSE_RADIUS), 0.04)
+        d = smooth_union(d, self.teeth_distance(points), 0.015)
+        # 目のくぼみと、その上にかぶさる、まゆ
+        d = smooth_subtract(d, self.sockets_distance(points), 0.05)
+        d = smooth_union(d, self.brows_distance(points), 0.05)
+        d = tufts_union(d, points, self.tufts, 0.08)
+        for side in (1.0, -1.0):
+            disc, dish, _, _ = self.ear_fields(points, side)
+            d = smooth_union(d, smooth_subtract(disc, dish, 0.03), 0.09)
+        return d
+
+    def fur_strength(self, points):
+        """毛のでこぼこの深さ。鼻・歯・目のまわり・耳は平らにする（部品の形がくずれないように）。"""
+        bare = smoothstep(0.12, 0.02, sd_sphere(points, self.NOSE_CENTER, self.NOSE_RADIUS))
+        bare = np.maximum(bare, smoothstep(0.08, 0.02, self.teeth_distance(points)))
+        bare = np.maximum(bare, smoothstep(0.16, 0.05, self.sockets_distance(points)))
+        for side in (1.0, -1.0):
+            disc, _, _, _ = self.ear_fields(points, side)
+            bare = np.maximum(bare, smoothstep(0.08, 0.0, disc))
+        return self.FUR_DEPTH * (1.0 - bare)
+
+    def distance(self, points):
+        return self.smooth_distance(points) - self.fur_strength(points) * self.noise.fbm(points, self.FUR_FREQUENCY, 2)
+
+    def colors(self, mesh):
+        positions = get_positions(mesh)
+        normals = get_vertex_normals(mesh)
+        patch_noise = self.noise.fbm(positions + 7.0, 2.2, 3)
+
+        rgb = np.tile(COLOR_FUR, (len(positions), 1))
+        # 頭のてっぺんと後ろは濃い
+        rgb = mix(rgb, COLOR_FUR_DARK, smoothstep(0.25, 0.95, normals[:, 2] * 0.65 - normals[:, 1] * 0.45 + patch_noise * 0.5))
+        # あごの下・ほおの下・口もとは明るいクリーム色
+        low = smoothstep(0.36, 0.06, positions[:, 2] + patch_noise * 0.25) * smoothstep(0.0, 0.5, positions[:, 1])
+        muzzle = 0.0
+        for side in (1.0, -1.0):
+            muzzle = np.maximum(muzzle, smoothstep(0.30, 0.12, length(positions - self.mirrored(self.WHISKER_PAD, side))))
+        rgb = mix(rgb, COLOR_FUR_CREAM, np.maximum(low, muzzle * 0.8))
+        rgb = rgb * (1.0 + 0.16 * self.noise.fbm(positions + 3.0, 4.2, 2))[:, None]
+
+        # まゆは濃くして、目つきをはっきりさせる
+        rgb = mix(rgb, COLOR_FUR_DARK * 0.7, smoothstep(0.05, 0.0, self.brows_distance(positions)))
+        # 目のくぼみは暗く（目玉を重ねたときに、ふちが引き締まる）
+        rgb = mix(rgb, COLOR_SOCKET, smoothstep(0.035, 0.0, self.sockets_distance(positions)))
+        # 耳の内側はピンク。奥ほど濃い
+        for side in (1.0, -1.0):
+            disc, dish, radial, depth = self.ear_fields(positions, side)
+            inner = (smoothstep(0.03, 0.0, dish) * smoothstep(self.EAR_RADIUS - 0.05, self.EAR_RADIUS - 0.11, radial)
+                     * smoothstep(0.0, 0.02, depth) * smoothstep(0.06, 0.03, disc))
+            pink = mix(np.tile(COLOR_SKIN_PINK, (len(positions), 1)), COLOR_SKIN_DEEP, smoothstep(0.34, 0.05, radial))
+            rgb = rgb * (1.0 - inner[:, None]) + pink * inner[:, None]
+        rgb = mix(rgb, COLOR_NOSE, smoothstep(0.03, 0.0, sd_sphere(positions, self.NOSE_CENTER, self.NOSE_RADIUS)))
+        rgb = mix(rgb, COLOR_TOOTH, smoothstep(0.025, 0.005, self.teeth_distance(positions)))
+        return rgb * occlusion_shade(self.smooth_distance, mesh)[:, None]
+
+    def whisker_paths(self):
+        """ひげ1本ごとの通り道。ひげの付け根のふくらみから外へ伸び、先は少し後ろ・下へしなる。"""
+        paths = []
+        for side in (1.0, -1.0):
+            for rise, whisker_length in ((0.30, 0.80), (0.04, 0.92), (-0.24, 0.78)):
+                start = self.mirrored(self.WHISKER_PAD, side) + vec(side * 0.05, -0.02, 0.0)
+                direction = normalized((side * 0.90, 0.22, rise))
+                points = []
+                for step in range(self.WHISKER_SEGMENT_COUNT + 1):
+                    t = step / self.WHISKER_SEGMENT_COUNT
+                    sag = vec(0.0, -0.14, -0.10) * whisker_length * t * t
+                    points.append(start + direction * whisker_length * t + sag)
+                paths.append(np.array(points, dtype=FLOAT))
+        return paths
+
+
+def build_rat_head(seed):
+    shape = RatHeadShape(seed)
+    head = build_object("rat_head_fur", shape.distance, (-1.40, -0.75, -0.70), (1.40, 1.70, 1.85), 0.018, 9400, smooth_iterations=2)
+    set_colors(head.data, shape.colors(head.data))
+    # ひげは細すぎて格子では作れないので、管を直接作って頭にまとめる
+    whiskers = build_tubes("rat_head_whiskers", shape.whisker_paths(), shape.WHISKER_RADIUS_START, shape.WHISKER_RADIUS_END)
+    set_colors(whiskers.data, np.tile(COLOR_WHISKER, (len(whiskers.data.vertices), 1)))
+    return join_objects("rat_head", [head, whiskers])
+
+
+# ---------- 目玉 ----------
+
+# 目玉の球を、見ている向きを軸にして輪切りにする角度（度）。ひとみのふちは、すぐとなりに輪を2つ置いて、色の境目をくっきりさせる
+EYE_PUPIL_EDGE_DEG = 27.0
+EYE_RING_ANGLES_DEG = (13.0, EYE_PUPIL_EDGE_DEG, EYE_PUPIL_EDGE_DEG + 2.5, 46.0, 66.0, 88.0, 110.0, 132.0)
+EYE_SIDE_COUNT = 16
+
+
+def build_rat_eyes(seed):
+    """目玉2つ。エンジン側で赤く光らせるので、頂点色は白（ひとみだけ黒）。頭にもぐる裏側は作らない。"""
+    vertices = []
+    faces = []
+    shades = []
+    for side in (1.0, -1.0):
+        center = RatHeadShape.mirrored(RatHeadShape.EYE_CENTER, side)
+        look = normalized((side * RatHeadShape.EYE_LOOK[0], RatHeadShape.EYE_LOOK[1], RatHeadShape.EYE_LOOK[2]))
+        across = normalized(np.cross((0.0, 0.0, 1.0), look))
+        upward = np.cross(look, across)
+        base = len(vertices)
+        vertices.append(center + look * RatHeadShape.EYE_RADIUS)
+        shades.append(0.0)
+        for polar_deg in EYE_RING_ANGLES_DEG:
+            polar = math.radians(polar_deg)
+            for corner in range(EYE_SIDE_COUNT):
+                angle = 2.0 * math.pi * corner / EYE_SIDE_COUNT
+                direction = look * math.cos(polar) + (across * math.cos(angle) + upward * math.sin(angle)) * math.sin(polar)
+                vertices.append(center + direction * RatHeadShape.EYE_RADIUS)
+                shades.append(0.0 if polar_deg <= EYE_PUPIL_EDGE_DEG else 1.0)
+        for corner in range(EYE_SIDE_COUNT):
+            following = (corner + 1) % EYE_SIDE_COUNT
+            faces.append((base, base + 1 + corner, base + 1 + following))
+            for ring in range(len(EYE_RING_ANGLES_DEG) - 1):
+                inner = base + 1 + ring * EYE_SIDE_COUNT
+                outer = inner + EYE_SIDE_COUNT
+                faces.append((inner + corner, outer + corner, outer + following, inner + following))
+    obj = mesh_object("rat_eyes", vertices, faces)
+    set_colors(obj.data, np.repeat(np.array(shades, dtype=FLOAT)[:, None], 3, axis=1))
+    return obj
+
+
+# ---------- 王冠 ----------
+
+CROWN_POINT_COUNT = 5
+CROWN_SEGMENTS_PER_POINT = 8
+CROWN_RADIUS = 0.25
+CROWN_PEAK_HEIGHT = 0.34
+CROWN_VALLEY_HEIGHT = 0.17
+CROWN_WALL_THICKNESS = 0.030
+# 上へ行くほど外へ開く割合
+CROWN_FLARE = 0.22
+# 下のふちの帯（出っぱり, 高さ）
+CROWN_BAND_DEPTH = 0.028
+CROWN_BAND_HEIGHT = 0.065
+CROWN_BALL_RADIUS = 0.048
+# 王冠を置く場所（頭の座標。底の中心）と、傾ける角度
+CROWN_BASE = (0.02, 0.42, 1.08)
+CROWN_TILT_DEG = (-12.0, 13.0, 0.0)
+# 王冠の内側の面の明るさ（陰の代わり）
+CROWN_INNER_SHADE = 0.55
+
+
+def build_rat_crown(seed):
+    """小さな王冠。耳の間に、少し傾けて乗せる。エンジン側で金属の金にするので、頂点色は白。
+
+    形が単純で角を立てたいので、格子を使わずに頂点を直接並べる。
+    """
+    work = bmesh.new()
+    segment_count = CROWN_POINT_COUNT * CROWN_SEGMENTS_PER_POINT
+    shade_layer = work.verts.layers.float.new("shade")
+    rings = []
+    for segment in range(segment_count):
+        angle = 2.0 * math.pi * segment / segment_count
+        # とがりの真ん中で 1、谷で 0
+        phase = (segment % CROWN_SEGMENTS_PER_POINT) / CROWN_SEGMENTS_PER_POINT
+        top = CROWN_VALLEY_HEIGHT + (CROWN_PEAK_HEIGHT - CROWN_VALLEY_HEIGHT) * (1.0 - abs(phase * 2.0 - 1.0))
+        top_radius = CROWN_RADIUS + CROWN_FLARE * top
+        # 断面（半径, 高さ, 明るさ）を、外側の下からぐるりと一周
+        profile = [(CROWN_RADIUS + CROWN_BAND_DEPTH, 0.0, 0.85), (CROWN_RADIUS + CROWN_BAND_DEPTH, CROWN_BAND_HEIGHT, 1.0),
+                   (CROWN_RADIUS + CROWN_FLARE * CROWN_BAND_HEIGHT, CROWN_BAND_HEIGHT + 0.012, 0.85), (top_radius, top, 1.0),
+                   (top_radius - CROWN_WALL_THICKNESS, top, 0.9),
+                   (CROWN_RADIUS - CROWN_WALL_THICKNESS, 0.0, CROWN_INNER_SHADE)]
+        ring = []
+        for radius, height, shade in profile:
+            vertex = work.verts.new((radius * math.cos(angle), radius * math.sin(angle), height))
+            vertex[shade_layer] = shade
+            ring.append(vertex)
+        rings.append(ring)
+    for segment in range(segment_count):
+        ring = rings[segment]
+        following = rings[(segment + 1) % segment_count]
+        for index in range(len(ring)):
+            after = (index + 1) % len(ring)
+            work.faces.new((ring[index], following[index], following[after], ring[after]))
+
+    # とがりの先に、小さな玉を付ける
+    for point in range(CROWN_POINT_COUNT):
+        angle = 2.0 * math.pi * (point + 0.5) / CROWN_POINT_COUNT
+        radius = CROWN_RADIUS + CROWN_FLARE * CROWN_PEAK_HEIGHT - CROWN_WALL_THICKNESS / 2.0
+        center = Vector((radius * math.cos(angle), radius * math.sin(angle), CROWN_PEAK_HEIGHT + CROWN_BALL_RADIUS * 0.55))
+        ball = bmesh.ops.create_icosphere(work, subdivisions=2, radius=CROWN_BALL_RADIUS, matrix=Matrix.Translation(center))
+        for vertex in ball["verts"]:
+            vertex[shade_layer] = 1.0
+    bmesh.ops.recalc_face_normals(work, faces=work.faces)
+    bmesh.ops.triangulate(work, faces=work.faces)
+
+    mesh = bpy.data.meshes.new("rat_crown")
+    work.to_mesh(mesh)
+    shades = np.array([vertex[shade_layer] for vertex in work.verts], dtype=FLOAT)
+    work.free()
+
+    # 頭の上の置き場所へ動かす
+    positions = get_positions(mesh) @ rotation(*CROWN_TILT_DEG).T + vec(*CROWN_BASE)
+    set_positions(mesh, positions)
+    mesh.shade_smooth()
+    mesh.set_sharp_from_angle(angle=math.radians(40.0))
+    set_colors(mesh, np.repeat(shades[:, None], 3, axis=1))
+    obj = bpy.data.objects.new("rat_crown", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+# ---------- 腕 ----------
+
+class RatArmShape:
+    """腕（上腕・前腕・大きめの手・つめ4本）。原点 = 肩の関節。真下へまっすぐ下ろした形。
+
+    side = 1 が右、-1 が左。左は右を鏡に映した形。
+    手のひらは後ろ（-Y）を向いている。腕を前へ振り上げると、手のひらが下（たたきつける向き）になる。
+    """
+
+    FUR_DEPTH = 0.035
+    FUR_FREQUENCY = 3.6
+
+    HAND_RADII = (0.35, 0.30, 0.33)
+
+    def __init__(self, seed, side):
+        self.noise = Noise3D(seed)
+        self.side = side
+        # 関節は上から順に、肩（原点）→ ひじ → 手首 → 手
+        self.elbow = vec(side * 0.05, -0.05, -0.66)
+        self.wrist = vec(side * 0.03, 0.03, -1.08)
+        self.hand = vec(side * 0.02, 0.05, -1.28)
+        # 指4本の横の位置。親指は内側（体の側）に付ける
+        self.finger_x = [side * (0.02 + shift) for shift in (-0.24, -0.08, 0.08, 0.24)]
+        self.thumb = (vec(side * -0.24, 0.02, -1.20), vec(side * -0.36, -0.05, -1.38))
+
+    def hand_distance(self, points):
+        d = sd_ellipsoid(points - self.hand, self.HAND_RADII)
+        d = smooth_union(d, self.fingers_distance(points), 0.05)
+        return smooth_union(d, sd_round_cone(points, self.thumb[0], self.thumb[1], 0.13, 0.10), 0.05)
+
+    def fingers_distance(self, points):
+        """握りこぶし気味の指（手の下に並ぶ、4つのふくらみ）。"""
+        d = np.full(len(points), 1.0, dtype=FLOAT)
+        for x in self.finger_x:
+            d = np.minimum(d, sd_round_cone(points, (x, 0.10, -1.40), (x, 0.07, -1.50), 0.125, 0.115))
+        return d
+
+    def claws_distance(self, points):
+        """つめ4本。指先から下へ伸びて、手のひらの側へ少し曲がる。"""
+        d = np.full(len(points), 1.0, dtype=FLOAT)
+        for x in self.finger_x:
+            d = np.minimum(d, sd_round_cone(points, (x, 0.07, -1.54), (x * 1.04, -0.05, -1.76), 0.080, 0.024))
+        return d
+
+    def smooth_distance(self, points):
+        # 肩の玉。体の「受け」の中で回る
+        d = sd_sphere(points, (0.0, 0.0, 0.0), SHOULDER_BALL_RADIUS)
+        d = smooth_union(d, sd_round_cone(points, (0.0, 0.0, 0.0), self.elbow, 0.33, 0.27), 0.08)
+        d = smooth_union(d, sd_round_cone(points, self.elbow, self.wrist, 0.28, 0.23), 0.08)
+        # ひじの後ろの毛の房
+        d = smooth_union(d, sd_round_cone(points, self.elbow + vec(0.0, -0.12, 0.04), self.elbow + vec(0.0, -0.36, -0.10), 0.17, 0.06), 0.08)
+        d = smooth_union(d, self.hand_distance(points), 0.10)
+        return smooth_union(d, self.claws_distance(points), 0.02)
+
+    def distance(self, points):
+        # 毛のでこぼこも左右で鏡に映した形にするので、ノイズは「右腕の座標」で調べる
+        clumps = self.noise.fbm(points * vec(self.side, 1.0, 1.0), self.FUR_FREQUENCY, 2)
+        bare = smoothstep(0.14, 0.03, self.hand_distance(points))
+        bare = np.maximum(bare, smoothstep(0.10, 0.02, self.claws_distance(points)))
+        return self.smooth_distance(points) - self.FUR_DEPTH * (1.0 - bare) * clumps
+
+    def colors(self, mesh):
+        positions = get_positions(mesh)
+        normals = get_vertex_normals(mesh)
+        mirrored = positions * vec(self.side, 1.0, 1.0)
+        patch_noise = self.noise.fbm(mirrored + 7.0, 2.2, 3)
+
+        rgb = np.tile(COLOR_FUR, (len(positions), 1))
+        # 外側と後ろは濃い
+        rgb = mix(rgb, COLOR_FUR_DARK, smoothstep(0.15, 0.95, normals[:, 0] * self.side * 0.55 - normals[:, 1] * 0.45 + patch_noise * 0.6))
+        rgb = rgb * (1.0 + 0.16 * self.noise.fbm(mirrored + 3.0, 4.2, 2))[:, None]
+        # 手のひらと指はピンク。手の甲（前を向いた側）は毛のまま
+        palm = np.maximum(smoothstep(0.35, -0.15, normals[:, 1]), smoothstep(0.03, 0.0, self.fingers_distance(positions)))
+        rgb = mix(rgb, COLOR_SKIN_PINK, smoothstep(0.06, 0.01, self.hand_distance(positions)) * palm)
+        # つめは濃い灰色
+        rgb = mix(rgb, COLOR_CLAW, smoothstep(0.02, 0.0, self.claws_distance(positions)) * smoothstep(-1.50, -1.56, positions[:, 2]))
+        return rgb * occlusion_shade(self.smooth_distance, mesh)[:, None]
+
+
+def build_arm(name, seed, side):
+    shape = RatArmShape(seed, side)
+    obj = build_object(name, shape.distance, (-0.62, -0.62, -1.92), (0.62, 0.62, 0.52), 0.016, 3900, smooth_iterations=2)
+    set_colors(obj.data, shape.colors(obj.data))
+    return obj
+
+
+def build_rat_arm_right(seed):
+    return build_arm("rat_arm_right", seed, 1.0)
+
+
+def build_rat_arm_left(seed):
+    # 右腕を X の反転で左に使うと面の裏表がひっくり返るので、左は左で作っておく（猫の羽と同じ）
+    return build_arm("rat_arm_left", seed, -1.0)
+
+
+# ---------- 尻尾の1節 ----------
+
+TAIL_SIDE_COUNT = 14
+# 1節に入れる横じまのしわの数
+TAIL_WRINKLE_COUNT = 7
+TAIL_WRINKLE_DEPTH = 0.016
+# 両端を閉じる半球を、何段に分けるか
+TAIL_CAP_RING_COUNT = 2
+
+
+def build_rat_tail_segment(seed):
+    """尻尾の1節。原点 = 節の付け根。前（+Y。エンジンの +Z）へ長さ 1.0 の、両端が丸い筒。
+
+    エンジン側で 10 個ほどつないで、節ごとに縮めて曲げる。両端は半球で閉じてあるので、曲げてもつなぎ目に穴があかない。
+    """
+    # 断面（前後の位置, 半径, しわの谷なら 1）を、付け根の半球のてっぺんから先の半球のてっぺんまで並べる
+    rings = []
+    for step in range(TAIL_CAP_RING_COUNT, 0, -1):
+        polar = math.pi / 2.0 * step / (TAIL_CAP_RING_COUNT + 1)
+        rings.append((-TAIL_RADIUS_ROOT * math.sin(polar), TAIL_RADIUS_ROOT * math.cos(polar), 0.0))
+    body_ring_count = TAIL_WRINKLE_COUNT * 2 + 1
+    for step in range(body_ring_count):
+        along = step / (body_ring_count - 1)
+        valley = float(step % 2)
+        radius = TAIL_RADIUS_ROOT + (TAIL_RADIUS_TIP - TAIL_RADIUS_ROOT) * along - TAIL_WRINKLE_DEPTH * valley
+        rings.append((along * TAIL_SEGMENT_LENGTH, radius, valley))
+    for step in range(1, TAIL_CAP_RING_COUNT + 1):
+        polar = math.pi / 2.0 * step / (TAIL_CAP_RING_COUNT + 1)
+        rings.append((TAIL_SEGMENT_LENGTH + TAIL_RADIUS_TIP * math.sin(polar), TAIL_RADIUS_TIP * math.cos(polar), 0.0))
+
+    vertices = [vec(0.0, -TAIL_RADIUS_ROOT, 0.0)]
+    shades = [0.0]
+    for along, radius, valley in rings:
+        for corner in range(TAIL_SIDE_COUNT):
+            angle = 2.0 * math.pi * corner / TAIL_SIDE_COUNT
+            vertices.append(vec(radius * math.cos(angle), along, radius * math.sin(angle)))
+            shades.append(valley)
+    tip = len(vertices)
+    vertices.append(vec(0.0, TAIL_SEGMENT_LENGTH + TAIL_RADIUS_TIP, 0.0))
+    shades.append(0.0)
+
+    faces = []
+    last_ring = 1 + (len(rings) - 1) * TAIL_SIDE_COUNT
+    for corner in range(TAIL_SIDE_COUNT):
+        following = (corner + 1) % TAIL_SIDE_COUNT
+        faces.append((0, 1 + corner, 1 + following))
+        faces.append((tip, last_ring + following, last_ring + corner))
+        for ring in range(len(rings) - 1):
+            near = 1 + ring * TAIL_SIDE_COUNT
+            far = near + TAIL_SIDE_COUNT
+            faces.append((near + corner, far + corner, far + following, near + following))
+    obj = mesh_object("rat_tail_segment", vertices, faces, recalc_normals=True)
+
+    # ピンク。しわの谷は濃く、下側（地面に近い側）は少し暗い
+    positions = get_positions(obj.data)
+    rgb = mix(np.tile(COLOR_SKIN_PINK, (len(positions), 1)), COLOR_SKIN_DEEP, np.array(shades, dtype=FLOAT))
+    rgb = rgb * (0.80 + 0.20 * smoothstep(-TAIL_RADIUS_ROOT, TAIL_RADIUS_ROOT * 0.4, positions[:, 2]))[:, None]
+    set_colors(obj.data, rgb)
+    return obj
+
+
+# ---------- チーズ ----------
+
+CHEESE_HEIGHT = 0.60
+# 上から見た三角形の角（反時計回り）。後ろの辺が、丸いチーズの外側（皮）だった所
+CHEESE_CORNERS = [(-0.50, -0.40), (0.50, -0.40), (0.0, 0.50)]
+# 穴（中心, 半径）。どれも面にかかる位置に置いて、表面に丸いくぼみを作る
+CHEESE_HOLES = [
+    ((-0.15, -0.14, 0.62), 0.115), ((0.19, -0.22, 0.61), 0.075), ((0.02, 0.17, 0.61), 0.060),
+    ((0.31, -0.02, 0.34), 0.120), ((0.15, 0.25, 0.14), 0.070), ((0.41, -0.23, 0.12), 0.065),
+    ((-0.25, 0.06, 0.22), 0.105), ((-0.39, -0.19, 0.46), 0.070), ((-0.10, 0.31, 0.44), 0.055),
+    ((-0.12, -0.41, 0.25), 0.105), ((0.25, -0.40, 0.42), 0.080), ((0.14, -0.40, 0.11), 0.050),
+]
+# 穴をくり抜く球の細かさ（2 で三角形 80 枚の球）
+CHEESE_HOLE_SUBDIVISIONS = 2
+# 頂点が平らな面からこの距離より近ければ、「面の上の頂点」とみなす
+CHEESE_FACE_TOLERANCE = 0.002
+
+
+def cheese_planes():
+    """チーズの平らな面（上・下・横3つ）を、「外向きの向き」と「原点からの距離」で返す。"""
+    planes = [(vec(0.0, 0.0, 1.0), CHEESE_HEIGHT), (vec(0.0, 0.0, -1.0), 0.0)]
+    corner_count = len(CHEESE_CORNERS)
+    for index in range(corner_count):
+        start = np.array(CHEESE_CORNERS[index], dtype=FLOAT)
+        edge = np.array(CHEESE_CORNERS[(index + 1) % corner_count], dtype=FLOAT) - start
+        outward = normalized((edge[1], -edge[0], 0.0))
+        planes.append((outward, float(outward[0:2] @ start)))
+    return planes
+
+
+def cheese_distance(points):
+    """チーズの距離の式。形そのものは下の build_cheese で直接作るので、これは穴の中の陰を調べるためだけに使う。"""
+    solid = np.maximum(sd_polygon(points[:, 0:2], CHEESE_CORNERS), np.abs(points[:, 2] - CHEESE_HEIGHT / 2.0) - CHEESE_HEIGHT / 2.0)
+    for center, radius in CHEESE_HOLES:
+        solid = np.maximum(solid, -sd_sphere(points, center, radius))
+    return solid
+
+
+def build_cheese(seed):
+    """三角に切った、穴あきのチーズ。原点 = 底面の中心。
+
+    平らな面と、くっきりした角だけの形なので、格子は使わない（格子から作ると、平らな面が波打って光の筋が出る）。
+    三角柱を直接作り、Blender の「ブーリアン」で球の形にくり抜く。
+    """
+    # 三角柱
+    work = bmesh.new()
+    bottom = [work.verts.new((x, y, 0.0)) for x, y in CHEESE_CORNERS]
+    top = [work.verts.new((x, y, CHEESE_HEIGHT)) for x, y in CHEESE_CORNERS]
+    work.faces.new(bottom[::-1])
+    work.faces.new(top)
+    for index in range(len(CHEESE_CORNERS)):
+        following = (index + 1) % len(CHEESE_CORNERS)
+        work.faces.new((bottom[index], bottom[following], top[following], top[index]))
+    bmesh.ops.recalc_face_normals(work, faces=work.faces)
+    wedge_mesh = bpy.data.meshes.new("cheese_wedge")
+    work.to_mesh(wedge_mesh)
+    work.free()
+
+    # くり抜く球（全部を1つのオブジェクトにまとめる）
+    work = bmesh.new()
+    for center, radius in CHEESE_HOLES:
+        bmesh.ops.create_icosphere(work, subdivisions=CHEESE_HOLE_SUBDIVISIONS, radius=radius, matrix=Matrix.Translation(Vector(center)))
+    cutter_mesh = bpy.data.meshes.new("cheese_cutter")
+    work.to_mesh(cutter_mesh)
+    work.free()
+    cutter = bpy.data.objects.new("cheese_cutter", cutter_mesh)
+    bpy.context.scene.collection.objects.link(cutter)
+
+    obj = bpy.data.objects.new("cheese", wedge_mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    boolean = obj.modifiers.new("holes", "BOOLEAN")
+    boolean.operation = "DIFFERENCE"
+    boolean.solver = "EXACT"
+    boolean.object = cutter
+    obj.modifiers.new("triangulate", "TRIANGULATE")
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph))
+    mesh.name = "cheese"
+    obj.modifiers.clear()
+    obj.data = mesh
+    bpy.data.objects.remove(cutter)
+    bpy.data.meshes.remove(cutter_mesh)
+    bpy.data.meshes.remove(wedge_mesh)
+    # 穴の中はなめらかに、穴のふちと角はくっきり
+    mesh.shade_smooth()
+    mesh.set_sharp_from_angle(angle=math.radians(35.0))
+
+    positions = get_positions(mesh)
+    gaps = np.stack([np.abs(positions @ outward - offset) for outward, offset in cheese_planes()], axis=1)
+    on_face = gaps.min(axis=1) < CHEESE_FACE_TOLERANCE
+    # 平らな面は1色にする。後ろの面だけは皮の色
+    rgb = np.tile(COLOR_CHEESE, (len(positions), 1))
+    rgb[gaps[:, 2] < CHEESE_FACE_TOLERANCE] = COLOR_CHEESE_RIND
+    # 穴の中は少し濃く、奥ほど暗い
+    occlusion = compute_occlusion(cheese_distance, positions, get_vertex_normals(mesh), (0.02, 0.05))
+    rgb[~on_face] = COLOR_CHEESE_HOLE * (0.55 + 0.45 * occlusion[~on_face])[:, None]
+    set_colors(mesh, rgb)
+    center_on_ground(mesh)
+    return obj
+
+
+# ---------- 確認用の画像 ----------
+
+PREVIEW_VIEW_SIZE = 800
+# 見る向き（名前, モデルからカメラへ向かう向き）。top50 がゲームのカメラ（斜め上 約50度から見下ろす）に近い
+PREVIEW_VIEWS = {
+    "front": (0.0, 1.0, 0.10), "side": (1.0, 0.0, 0.08), "top50": (0.20, 0.62, 0.77), "back50": (-0.45, -0.55, 0.77),
+    "quarter": (0.70, 0.70, 0.25),
+}
+# 確認用の画像で、エンジン側が色を決める部品に付ける色。書き出すファイルには影響しない
+PREVIEW_TINTS = {"rat_eyes": (1.00, 0.16, 0.10), "rat_crown": (1.00, 0.76, 0.24)}
+
+# 確認用の画像での、ふだんの腕の向き（度）。前へ上げる角度と、外へ開く角度。
+# 真下のままだと手が丸いおなかにもぐるので、エンジン側でも、ふだんはこのくらい前へ出しておくとよい
+PREVIEW_ARM_FORWARD_DEG = 35.0
+PREVIEW_ARM_SPREAD_DEG = 6.0
+PREVIEW_ARM_RAISED_DEG = 120.0
+
+PREVIEW_TAIL_COUNT = 10
+PREVIEW_TAIL_YAW_STEP_DEG = 15.0
+
+
+def render_views(objects, camera, file_prefix, view_names, focus_low=None, focus_high=None):
+    """objects だけを、指定の向きから1枚ずつ描く。focus_low / focus_high を渡すと、その箱の中だけに寄る。"""
+    scene = bpy.context.scene
+    for other in scene.objects:
+        if other.type == "MESH":
+            other.hide_render = other not in objects
+    bpy.context.view_layer.update()
+    positions = np.vstack([mm.get_world_positions(obj) for obj in objects])
+    if focus_low is not None:
+        inside = np.all((positions >= np.asarray(focus_low, dtype=FLOAT)) & (positions <= np.asarray(focus_high, dtype=FLOAT)), axis=1)
+        positions = positions[inside]
+    for view_name in view_names:
+        offset = Vector(PREVIEW_VIEWS[view_name]).normalized()
+        orientation = (-offset).to_track_quat("-Z", "Y")
+        camera.rotation_euler = orientation.to_euler()
+        # カメラから見た横と縦の広がりを測って、その真ん中を写す
+        right = np.array(orientation @ Vector((1.0, 0.0, 0.0)), dtype=FLOAT)
+        upward = np.array(orientation @ Vector((0.0, 1.0, 0.0)), dtype=FLOAT)
+        across = positions @ right
+        height = positions @ upward
+        center = right * (across.min() + across.max()) / 2.0 + upward * (height.min() + height.max()) / 2.0
+        camera.location = Vector(center.tolist()) + offset * 30.0
+        camera.data.ortho_scale = float(max(np.ptp(across), np.ptp(height))) * 1.08
+        scene.render.filepath = os.path.join(PREVIEW_DIR, f"{file_prefix}_{view_name}.png")
+        bpy.ops.render.render(write_still=True)
+        print(f"[preview] {file_prefix}_{view_name}.png")
+
+
+def arm_matrix(side, forward_deg, spread_deg):
+    """腕を置く行列。forward_deg = 前へ振り上げる角度、spread_deg = 外へ開く角度。"""
+    joint = SHOULDER_JOINT_RIGHT * vec(side, 1.0, 1.0)
+    return (Matrix.Translation(Vector(joint.tolist())) @ Matrix.Rotation(math.radians(-side * spread_deg), 4, "Y")
+            @ Matrix.Rotation(math.radians(forward_deg), 4, "X"))
+
+
+def place_tail(segment):
+    """尻尾の節を 10 個つないで、地面に沿わせながら横へ曲げる。エンジン側の置き方の見本。"""
+    objects = []
+    position = TAIL_JOINT.copy()
+    scale = 1.0
+    yaw = math.radians(180.0)
+    for index in range(PREVIEW_TAIL_COUNT):
+        obj = segment if index == 0 else bpy.data.objects.new(f"rat_tail_{index}", segment.data)
+        if index > 0:
+            bpy.context.scene.collection.objects.link(obj)
+        # 節の先が、次の節の太さぶんだけ地面から浮く高さになるように、下へ傾ける
+        segment_length = TAIL_SEGMENT_LENGTH * scale
+        drop = max(min(TAIL_RADIUS_TIP * scale + 0.02 - position[2], segment_length * 0.6), -segment_length * 0.6)
+        flat = math.sqrt(segment_length ** 2 - drop ** 2)
+        direction = vec(math.sin(yaw) * flat, math.cos(yaw) * flat, drop) / segment_length
+        across = normalized(np.cross(direction, (0.0, 0.0, 1.0)))
+        upward = np.cross(across, direction)
+        matrix = Matrix.Identity(4)
+        for row in range(3):
+            matrix[row][0] = float(across[row]) * scale
+            matrix[row][1] = float(direction[row]) * scale
+            matrix[row][2] = float(upward[row]) * scale
+            matrix[row][3] = float(position[row])
+        obj.matrix_world = matrix
+        objects.append(obj)
+        position = position + direction * segment_length
+        # 次の節の付け根の太さを、この節の先の太さに合わせる
+        scale *= TAIL_RADIUS_TIP / TAIL_RADIUS_ROOT
+        yaw += math.radians(PREVIEW_TAIL_YAW_STEP_DEG)
+    return objects
+
+
+def render_rat_preview(built, camera):
+    """部品を関節の位置に組み立てて描く。エンジン側で組み立てたときの見え方を確かめる。"""
+    for name, tint in PREVIEW_TINTS.items():
+        mesh = built[name].data
+        set_colors(mesh, get_colors(mesh) * vec(*tint))
+
+    neck = Matrix.Translation(Vector(NECK_JOINT.tolist()))
+    for name in ("rat_head", "rat_eyes", "rat_crown"):
+        built[name].matrix_world = neck
+    built["rat_arm_right"].matrix_world = arm_matrix(1.0, PREVIEW_ARM_FORWARD_DEG, PREVIEW_ARM_SPREAD_DEG)
+    built["rat_arm_left"].matrix_world = arm_matrix(-1.0, PREVIEW_ARM_FORWARD_DEG, PREVIEW_ARM_SPREAD_DEG)
+    tail = place_tail(built["rat_tail_segment"])
+    rat = [built[name] for name in ("rat_body", "rat_head", "rat_eyes", "rat_crown", "rat_arm_right", "rat_arm_left")] + tail
+
+    render_views(rat, camera, "rat", ("front", "side", "top50", "back50", "quarter"))
+    render_views(rat, camera, "rat_face", ("front", "top50", "quarter"), focus_low=(-1.6, 0.3, 2.0), focus_high=(1.6, 3.0, 4.6))
+
+    # 腕を真下に下ろしたまま（モデルの基本の姿勢そのまま）
+    built["rat_arm_right"].matrix_world = arm_matrix(1.0, 0.0, 0.0)
+    built["rat_arm_left"].matrix_world = arm_matrix(-1.0, 0.0, 0.0)
+    render_views(rat, camera, "rat_arms_down", ("front", "quarter"))
+
+    # 右腕を前へ、左腕を横へ、それぞれ 120 度振り上げる（肩に隙間が出ないかを見る）
+    built["rat_arm_right"].matrix_world = arm_matrix(1.0, PREVIEW_ARM_RAISED_DEG, 0.0)
+    built["rat_arm_left"].matrix_world = arm_matrix(-1.0, 0.0, PREVIEW_ARM_RAISED_DEG)
+    render_views(rat, camera, "rat_arms_up", ("front", "side", "top50", "quarter"))
+
+
+# ---------- ここから実行 ----------
+
+# 名前 → 作る関数。並び順がそのまま乱数の種の番号になるので、新しいモデルは必ず最後に足すこと
+RAT_BUILDERS = [
+    ("rat_body", build_rat_body),
+    ("rat_head", build_rat_head),
+    ("rat_eyes", build_rat_eyes),
+    ("rat_crown", build_rat_crown),
+    ("rat_arm_right", build_rat_arm_right),
+    ("rat_arm_left", build_rat_arm_left),
+    ("rat_tail_segment", build_rat_tail_segment),
+    ("cheese", build_cheese),
+]
+
+# 左腕は右腕を鏡に映した形にするので、右腕と同じ種を使う
+SHARED_SEED_NAMES = {"rat_arm_left": "rat_arm_right"}
+
+
+def main():
+    only, preview = mm.parse_arguments()
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    camera = None
+    if preview:
+        os.makedirs(PREVIEW_DIR, exist_ok=True)
+        camera = mm.setup_preview_scene()
+        bpy.context.scene.render.resolution_x = PREVIEW_VIEW_SIZE
+        bpy.context.scene.render.resolution_y = PREVIEW_VIEW_SIZE
+
+    names = [name for name, _ in RAT_BUILDERS]
+    built = {}
+    for name, builder in RAT_BUILDERS:
+        if only is not None and name not in only:
+            continue
+        start = time.time()
+        obj = builder([RAT_SEED, names.index(SHARED_SEED_NAMES.get(name, name))])
+        built[name] = obj
+        export_sfm(obj.data, os.path.join(mm.MODEL_DIR, name + ".sfm"))
+        print(f"[build] {name} done in {time.time() - start:.1f} s")
+
+    if preview:
+        if all(name in built for name in names if name.startswith("rat_")):
+            render_rat_preview(built, camera)
+        for name in ("cheese", "rat_tail_segment"):
+            if name in built:
+                built[name].matrix_world = Matrix.Identity(4)
+                render_views([built[name]], camera, name, ("quarter", "top50"))
+
+
+if __name__ == "__main__":
+    main()

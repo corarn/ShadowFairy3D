@@ -23,6 +23,11 @@ enum class MaterialKind
 	GlowMarker = 16,	// 猫の足元の目印（輪と、弾が飛ぶ向きを指す三角）
 	GlowBlast = 17,	// 地面の爆発。effectParam（0～1）が進むほど、輪が外へ広がって消える
 	GlowBolt = 18,	// 雷。effectParam（1～0）は残りの強さ
+
+	// ボスの予告。effectParam（0～1）が進むほど埋まり、全部埋まったら攻撃が出る。舞台の外にはみ出した所は描かれない
+	GlowSector = 19,	// 扇形。animationPhase に、開きの半分の角度（ラジアン）を入れる
+	GlowDonut = 20,	// 輪。animationPhase に、内側の穴の半径（板の半分を 1 とした割合）を入れる
+	GlowRect = 21,	// 直線（長方形）。板そのものが形になる
 };
 
 struct Material

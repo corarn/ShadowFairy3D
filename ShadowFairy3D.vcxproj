@@ -81,6 +81,7 @@
     <ClCompile Include="src\core\KeyboardInput.cpp" />
     <ClCompile Include="src\core\PngWriter.cpp" />
     <ClCompile Include="src\core\Window.cpp" />
+    <ClCompile Include="src\game\Boss.cpp" />
     <ClCompile Include="src\game\DemoPilot.cpp" />
     <ClCompile Include="src\game\Enemy.cpp" />
     <ClCompile Include="src\game\Game.cpp" />
@@ -105,6 +106,7 @@
     <ClCompile Include="src\render\TextRenderer.cpp" />
     <ClCompile Include="src\render\TextureBaker.cpp" />
     <ClCompile Include="src\scene\ArenaScene.cpp" />
+    <ClCompile Include="src\scene\BossView.cpp" />
     <ClCompile Include="src\scene\GameHud.cpp" />
     <ClCompile Include="src\scene\GameView.cpp" />
     <ClCompile Include="src\scene\HudImages.cpp" />
@@ -123,9 +125,11 @@
     <ClInclude Include="src\core\KeyboardInput.h" />
     <ClInclude Include="src\core\PngWriter.h" />
     <ClInclude Include="src\core\Window.h" />
+    <ClInclude Include="src\game\Boss.h" />
     <ClInclude Include="src\game\DemoPilot.h" />
     <ClInclude Include="src\game\Enemy.h" />
     <ClInclude Include="src\game\Game.h" />
+    <ClInclude Include="src\game\GameEvent.h" />
     <ClInclude Include="src\game\GameInput.h" />
     <ClInclude Include="src\game\Random.h" />
     <ClInclude Include="src\game\Tutorial.h" />
@@ -147,6 +151,7 @@
     <ClInclude Include="src\render\TextRenderer.h" />
     <ClInclude Include="src\render\TextureBaker.h" />
     <ClInclude Include="src\scene\ArenaScene.h" />
+    <ClInclude Include="src\scene\BossView.h" />
     <ClInclude Include="src\scene\GameHud.h" />
     <ClInclude Include="src\scene\GameView.h" />
     <ClInclude Include="src\scene\HudImages.h" />

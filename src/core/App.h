@@ -32,6 +32,7 @@
 //   game_over        … 何も操作せずに HP が尽きた後（ゲームオーバー画面）
 //   game_close       … game と同じだが、カメラをぐっと近づける（猫の見た目の確認用）
 //   game_powers      … game と同じだが、雷・衝撃波・リング拡大の強化を最初から持たせる（その演出の確認用）
+//   game_boss        … ボス戦を最初から、自動操縦で --time 秒だけ進めた所（HP が減らない設定で撮る）
 //   title            … タイトル画面（--time 秒だけ進めた所）
 //   tutorial         … 自動操縦で --time 秒だけ進めたチュートリアル
 //   arena / arena_low … 舞台だけ（ゲームと同じ見下ろし / 地面に近い高さ）
@@ -74,6 +75,9 @@ private:
 	// 画面を切り替えた直後に、黒い幕をすっと消すための残り時間と、今の画面になってからの時間
 	float m_fadeRemainingSec = 0.0f;
 	float m_screenElapsedSec = 0.0f;
+
+	// true なら、ステージを飛ばしてボス戦から始める（--start boss）
+	bool m_startsAtBoss = false;
 	AudioPlayer m_audio;
 	GamepadInput m_gamepad;
 	RenderWorld m_world;

@@ -8,6 +8,7 @@
 #include "render/Camera.h"
 #include "render/Mesh.h"
 #include "render/RenderWorld.h"
+#include "scene/BossView.h"
 #include "scene/ParticleSystem.h"
 
 // カメラの置き方
@@ -99,6 +100,9 @@ private:
 	Mesh m_catWing[WING_COUNT];
 	Mesh m_catWingTrim[WING_COUNT];
 	ParticleSystem m_particles;
+
+	// ボス（おおネズミ）の見た目は量が多いので、別のクラスに分けてある
+	BossView m_bossView;
 	std::vector<Flash> m_flashes;
 	std::vector<Blast> m_blasts;
 	std::vector<Bolt> m_bolts;
@@ -177,6 +181,9 @@ private:
 	static constexpr float YAW_MAX_STEP_SEC = 1.0f / 30.0f;
 	static constexpr float SHAKE_DURATION_SEC = 0.35f;
 	static constexpr float SHAKE_AMPLITUDE = 0.22f;
+
+	// ボスの攻撃のうち、この半径より大きいものが出たときは画面を揺らす
+	static constexpr float SHAKE_BLAST_RADIUS = 5.0f;
 
 	// --- 見た目 ---
 	static constexpr float CAT_HOVER_HEIGHT = 0.90f;

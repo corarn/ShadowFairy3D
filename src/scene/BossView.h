@@ -1,0 +1,124 @@
+#pragma once
+#include <string>
+#include <vector>
+#include <d3d11.h>
+#include <DirectXMath.h>
+#include "game/Game.h"
+#include "game/Random.h"
+#include "render/Camera.h"
+#include "render/Mesh.h"
+#include "render/RenderWorld.h"
+#include "scene/ParticleSystem.h"
+
+// ボス（おおネズミ）の見た目。体の部品を組み立てて動かすのと、地面の予告・落ちてくるチーズ・攻撃が出た瞬間の光を受け持つ。
+//
+// ネズミは、部品（胴体・頭・腕・尻尾の節）を別々のモデルにしてあり、関節の位置で回して動かす。
+// 「今どの攻撃の、どこまで進んだか」は Boss から聞き、それを姿勢（腕の角度・頭の角度・しゃがみ具合…）に直す。
+// 攻撃の前には必ず予備動作があるので、プレイヤーは地面の予告とネズミの構えの両方から、次に来る攻撃を読める。
+class BossView
+{
+public:
+	// modelDirectory は、Blender で作ったモデル（.sfm）の入っているフォルダ
+	bool Initialize(ID3D11Device* device, const std::wstring& modelDirectory);
+
+	// 演出を進める。Game を1回進めるたびに、その後で呼ぶ。光の粒は GameView のものに出す
+	void Update(const Game& game, float deltaSec, ParticleSystem& particles, Random& random);
+
+	void AddToWorld(const Game& game, RenderWorld& world, const Camera& camera) const;
+
+private:
+	// ネズミの姿勢。角度はラジアン、長さは m
+	struct Pose
+	{
+		float height = 0.0f;		// 地面からの高さ（跳んでいる間）
+		float squash = 1.0f;		// 縦の縮み具合（1 = ふつう、小さいほどしゃがむ）
+		float inflate = 1.0f;		// 全体のふくらみ（息を吸い込む）
+		float lean = 0.0f;			// 前のめり（＋で前、－でのけぞる）
+		float roll = 0.0f;			// 横倒し（倒されたとき）
+		float twist = 0.0f;			// 体のひねり（＋で右を向く）
+		float headPitch = 0.0f;		// 頭の上下（＋で下、－で上）
+		float headYaw = 0.0f;		// 頭の左右
+		float armPitch[2] = {};		// 腕の前後。[0] が右、[1] が左。0 で真下、－で前から上へ振り上げる
+		float armSpread[2] = {};	// 腕を横へ開く角度（0 で体に沿う）
+		float tailSwing = 0.0f;		// 尻尾の振り（＋で右へ）
+		float tailCurl = 0.0f;		// 尻尾の巻き
+		float shake = 0.0f;			// 体の細かいふるえ（m）
+		float eyeGlow = 1.0f;		// 目の光の強さ（倍率）
+		float aura = 0.0f;			// 体のまわりの光（ため咆哮）
+	};
+
+	// 判定が済んだ予告。少しの間だけ、形ぜんたいを強く光らせる
+	struct ZoneFlash
+	{
+		BossZone zone;
+		float ageSec;
+	};
+
+	Mesh m_body;
+	Mesh m_head;
+	Mesh m_eyes;
+	Mesh m_crown;
+
+	// [0] が右、[1] が左。肩がモデルの原点になっているので、回すだけで振れる
+	Mesh m_arms[2];
+	Mesh m_tailSegment;
+	Mesh m_cheese;
+	Mesh m_quad;
+
+	std::vector<ZoneFlash> m_zoneFlashes;
+
+	// 体の向き（ラジアン）。Boss の向きは攻撃のたびに一瞬で変わるので、見た目はなめらかに追いかけさせる
+	float m_yawRad = 3.14159265f;
+	bool m_isYawSnapped = false;
+	float m_timeSec = 0.0f;
+
+	Pose MakePose(const Boss& boss, const Enemy& body) const;
+	static void ApplyCastPose(Pose& pose, BossAttack attack, int phase, float progress, float timeSec);
+	static void ApplyStrikePose(Pose& pose, BossAttack attack, float progress);
+
+	void AddRat(const Game& game, RenderWorld& world, const Camera& camera) const;
+	void AddTail(const Pose& pose, const DirectX::XMMATRIX& bodyMatrix, float bodyYawRad, const Material& material, RenderWorld& world) const;
+	void AddZones(const Game& game, RenderWorld& world, const Camera& camera) const;
+	void AddZoneGlow(const BossZone& zone, float progress, const DirectX::XMFLOAT3& color, RenderWorld& world) const;
+	void AddCheese(const Vec2& center, float height, float squash, float spinRad, RenderWorld& world) const;
+	void EmitZoneSparks(const BossZone& zone, const DirectX::XMFLOAT3& color, ParticleSystem& particles, Random& random) const;
+
+	static DirectX::XMFLOAT3 ZoneColor(const BossZone& zone);
+	static DirectX::XMFLOAT3 Scale(const DirectX::XMFLOAT3& color, float scale);
+
+	// --- 関節の位置（胴体のモデルの座標。tools/blender/make_rat.py と同じ値にすること） ---
+	static constexpr float NECK_Y = 2.35f;
+	static constexpr float NECK_Z = 0.75f;
+	static constexpr float SHOULDER_X = 0.95f;
+	static constexpr float SHOULDER_Y = 2.05f;
+	static constexpr float SHOULDER_Z = 0.55f;
+	static constexpr float TAIL_ROOT_Y = 0.55f;
+	static constexpr float TAIL_ROOT_Z = -1.25f;
+
+	// --- 尻尾 ---
+	// 節のモデルは長さ 1・付け根の半径 0.5。これを TAIL_ROOT_SCALE 倍にしたものから始めて、先へ行くほど細くする
+	static constexpr int   TAIL_SEGMENT_COUNT = 13;
+	static constexpr float TAIL_ROOT_SCALE = 0.62f;
+
+	// 節1つごとに、太さをこの割合に細くする。節のモデルの「先の半径 ÷ 付け根の半径」（0.42 ÷ 0.5）と同じ値にすると、
+	// 前の節の先と次の節の付け根がぴったり同じ太さになって、つなぎ目が段にならない
+	static constexpr float TAIL_TAPER_RATIO = 0.84f;
+
+	// 次の節を、前の節の長さの何倍進んだ所に置くか。節のモデルは、付け根と先に同じ中心の玉が付いているので、
+	// ちょうど 1 倍の所に置けば、前の節の先の玉と次の節の付け根の玉が重なって、曲げてもすき間ができない
+	static constexpr float TAIL_OVERLAP = 1.0f;
+
+	// --- 演出 ---
+	static constexpr float INTRO_FALL_HEIGHT = 24.0f;
+	static constexpr float SLAM_JUMP_HEIGHT = 7.0f;
+	static constexpr float YAW_FOLLOW_SPEED = 9.0f;
+	static constexpr float ZONE_FLASH_SEC = 0.4f;
+	static constexpr float ZONE_HEIGHT = 0.04f;
+	static constexpr float LARGE_ZONE_RADIUS = 10.0f;
+	static constexpr float LARGE_ZONE_BRIGHTNESS = 0.6f;
+	static constexpr float CHEESE_FALL_HEIGHT = 18.0f;
+	static constexpr float CHEESE_SIZE = 1.9f;
+
+	// 攻撃を受けた瞬間に白く光る強さ。弾が当たり続けるので、ごく弱くしてある
+	static constexpr float HURT_FLASH_STRENGTH = 0.04f;
+};

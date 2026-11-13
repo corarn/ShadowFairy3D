@@ -7,6 +7,7 @@ C++17 と DirectX11 だけで作ってあります（外部ライブラリは Di
 
 フォルダの中の **`遊ぶ.bat`** をダブルクリックします（音を出したくないときは **`遊ぶ（音なし）.bat`**）。
 実行ファイルがまだ無いときは、自動でビルドしてから起動します。
+ボスだけ練習したいときは **`ボスと戦う.bat`**（5つのステージを飛ばして、強化なしでボス戦から始まります）。
 
 | 操作 | キーボード | PS5 コントローラー |
 |---|---|---|
@@ -22,6 +23,31 @@ C++17 と DirectX11 だけで作ってあります（外部ライブラリは Di
 - 弾は、いちばん近い敵へ自動で飛びます（どの角度へも飛ぶ）。猫の足元の輪が「体のある場所」、三角が「弾の飛ぶ向き」です。
 - ステージの合間に出る強化は 6 種類（最大HP・移動・リング速度・リング拡大・雷・衝撃波）で、毎回そのうちの 3 つが出ます。
   雷と衝撃波は、取ると自動で攻撃してくれます。
+
+## ボス戦（ステージ 5 の後）
+
+5つのステージを終えると、最後に **おおネズミ王** が落ちてきます。MMORPG のボス戦をまねた作りです。
+
+- 攻撃は決まった順番で出ます。画面の上に、今ためている攻撃の名前と進み具合（詠唱バー）が出ます。
+- どの攻撃にも予備動作があり、地面に予告（赤い形）が出ます。予告が埋まりきった瞬間に攻撃が出るので、その前に外へ出ます。
+- HP が 66%・33% まで減ると **ため咆哮** が来ます。2体でボスをはさんで **リングを 4 回当てる** と止められて、ボスがしばらく動けなくなります。
+  止められないと、どこにいても大きなダメージを受けます。その後は攻撃の種類が増えて、予備動作も短くなります。
+- ボス戦で倒れても、ステージ 1 には戻りません。強化を持ったまま、ボス戦の最初からやり直せます。
+
+| 攻撃 | 予備動作 | 危ない所 → よけ方 |
+|---|---|---|
+| ねずみパンチ | 腕を頭の後ろまで振りかぶる | 猫の足元の円 → 円の外へ（後半は2体とも狙われる） |
+| かみつき | 頭を後ろへ引いてのけぞる | 正面の扇形 → 横か後ろへ |
+| しっぽなぎ払い | 尻尾を片側へ巻き込む | 後ろ側の広い扇形 → 正面へ |
+| 右うで・左うでなぎ払い | 片方の腕を高く上げる | 上げた腕の側ぜんぶ → 反対側へ |
+| のしかかり | しゃがんでから高く跳ぶ | 舞台の真ん中の大きな円 → 左右の端へ |
+| 大声の輪 | 胸をふくらませてのけぞる | ボスから離れた所ぜんぶ → ボスの近くへ |
+| とっしん | 前のめりになって足ぶみ | ボスから伸びる太い直線 → 線の外へ |
+| チーズの雨 | 両腕を上げて投げる | 次々に落ちる円（3個に1個は猫を狙う） → 止まらず動き続ける |
+| あつまれの術 | 両腕を前に出して目が光る | 片方の猫に付いた金色の円 → **2体とも同じ円に入る** |
+| ちらばれの術 | 同上 | 2体それぞれに付いた赤紫の円 → **円が重ならないよう離れる** |
+| 色あわせの術 | 同上 | 紫と水色の円 → **黒猫は紫、白猫は水色に入る**（相手のいる辺りに出るので、場所を入れ替える） |
+| ため咆哮 | 息を吸ってふくらんでいく | 舞台ぜんぶ → **リングを 4 回当てて止める** |
 
 ## ビルドする（PowerShell）
 
@@ -50,6 +76,7 @@ python tools\update_project.py
 .\shot.ps1 tutorial -Time 20        # 自動操縦で 20 秒進めたチュートリアル
 .\shot.ps1 game -View normal        # 途中の情報を表示（albedo / normal / roughness / ao / shadow / metallic）
 .\shot.ps1 game_powers -Time 8      # 雷・衝撃波・リング拡大を最初から持たせた画面
+.\shot.ps1 game_boss -Time 18.4     # ボス戦を自動操縦で 18.4 秒進めた所（HP が減らない設定で撮る）
 
 .\bin\Release\ShadowFairy3D.exe --benchmark 600 --time 20    # 1フレームの時間を測る（60fps の予算は 16667 us）
 .\bin\Debug\ShadowFairy3D.exe --smoke 1500                   # 見えないウィンドウで タイトル → チュートリアル → 本番 を通す
@@ -61,12 +88,13 @@ python tools\check_audio.py captures\audio                    # 書き出した 
 爆発・雷・衝撃波のような一瞬の演出は、撮影のログに起きた時刻（`[capture] lightning at 7.43 sec` など）が出るので、
 その少し後の時刻を `-Time` に指定すると撮れます。
 
-撮影できる画面：`title` `tutorial` `game` `game_close` `game_powers` `game_upgrade` `game_over` `arena` `arena_low` `materials` `floorA` `floorB` `wallA` `wallB`
+撮影できる画面：`title` `tutorial` `game` `game_close` `game_powers` `game_boss` `game_upgrade` `game_over` `arena` `arena_low` `materials` `floorA` `floorB` `wallA` `wallB`
 
 ## モデルを作り直す
 
 ```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_models.py
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_models.py   # 猫・スライム・舞台
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_rat.py      # ボスのネズミとチーズ
 ```
 
 ## 文字の画像を作り直す
@@ -93,7 +121,7 @@ python tools\convert_text_images.py
 | `src/audio` | 効果音と BGM を計算で作って XAudio2 で鳴らす |
 | `src/core` | 起動・ウィンドウ・キーボード・撮影モード |
 | `shaders` | HLSL（起動時に読み込む。模様と空もここで計算して焼き込む） |
-| `assets/models` | Blender で作ったモデル（独自の `.sfm` 形式） |
+| `assets/models` | Blender で作ったモデル（独自の `.sfm` 形式）。`rat_*.sfm` と `cheese.sfm` はボス用 |
 | `assets/text_source` | Cool Text で作った文字の画像（PNG。元データ） |
 | `assets/text` | 上を変換したもの（独自の `.sft` 形式。ゲームが読むのはこちら） |
 | `tools` | モデルを作るスクリプト、文字の画像の変換、音の検査、計測 |

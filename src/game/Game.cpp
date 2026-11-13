@@ -29,6 +29,8 @@ void Game::Reset()
 {
 	m_state = GameState::Playing;
 	m_isTutorial = false;
+	m_isInvincible = false;
+	m_boss.Stop();
 	m_enemies.clear();
 	m_bullets.clear();
 	m_aoeWarnings.clear();
@@ -97,6 +99,14 @@ void Game::GrantUpgrade(UpgradeKind kind)
 	ApplyUpgrade(kind);
 }
 
+void Game::StartBossFight(bool isInvincible)
+{
+	Reset();
+	m_isInvincible = isInvincible;
+	m_stage = BOSS_STAGE;
+	BuildSpawnQueue();
+}
+
 void Game::Update(const GameInput& input, uint64_t deltaUs)
 {
 	m_events.clear();
@@ -124,7 +134,17 @@ void Game::Update(const GameInput& input, uint64_t deltaUs)
 		UpdateBullets(slowDeltaSec);
 		if (input.isRetryPressed && m_stateElapsedSec >= RETRY_ACCEPT_DELAY_SEC)
 		{
-			Reset();
+			// ボス戦で倒れたときは、ステージ 1 まで戻さずに、ボス戦の最初からやり直す（強化もそのまま）。
+			// 何度も挑んで攻撃を覚える戦いなので、毎回 5 ステージをやり直させない
+			if (m_state == GameState::GameOver && IsBossStage())
+			{
+				ChangeState(GameState::Playing);
+				BeginBossFight();
+			}
+			else
+			{
+				Reset();
+			}
 		}
 		break;
 	}
@@ -173,6 +193,7 @@ void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 	UpdateRing(deltaSec);
 	UpdateSpawning(deltaSec);
 	UpdateEnemies(deltaSec);
+	UpdateBoss(deltaSec);
 	UpdateRingHits();
 	UpdateEnemyAttacks();
 	UpdateAim();
@@ -180,6 +201,7 @@ void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 	UpdateLightning(deltaSec);
 	UpdateBullets(deltaSec);
 	UpdateAoeWarnings(deltaSec);
+	CollectBossEvents();
 
 	// しぼむ演出が終わった敵を消す
 	m_enemies.erase(std::remove_if(m_enemies.begin(), m_enemies.end(),
@@ -225,7 +247,9 @@ void Game::UpdatePlayers(const GameInput& input, float deltaSec)
 		// 敵の体に入り込めないよう、重なっているぶんだけ敵の中心から外へ押し出す
 		for (const Enemy& enemy : m_enemies)
 		{
-			if (enemy.IsDying())
+			// 倒れかけの敵と、空中にいるボス（真下を通り抜けられる）には押されない
+			const bool isAirborneBoss = (enemy.GetKind() == EnemyKind::Boss && m_boss.IsAirborne());
+			if (enemy.IsDying() || isAirborneBoss)
 			{
 				continue;
 			}
@@ -309,6 +333,11 @@ void Game::UpdateRingHits()
 		const bool isTouching = AreCirclesTouching(ringPosition, GetRingRadius(), enemy.GetPosition(), enemy.GetSpec().radius);
 		if (enemy.NotifyRingTouch(isTouching, RING_DAMAGE))
 		{
+			// ボスの「ため咆哮」は、リングを当てた回数で止める
+			if (enemy.GetKind() == EnemyKind::Boss)
+			{
+				m_boss.NotifyRingHit();
+			}
 			OnEnemyDamaged(enemy, GameEventKind::RingHit);
 		}
 	}
@@ -544,6 +573,75 @@ void Game::UpdateAoeWarnings(float deltaSec)
 	}
 }
 
+// ボスの頭脳（Boss）を1回進めて、その結果をゲームに写す。
+// 位置は体（Enemy）へ、与えたダメージは HP へ。出来事は、リングの判定の後で CollectBossEvents がまとめて拾う
+void Game::UpdateBoss(float deltaSec)
+{
+	if (!m_boss.IsActive())
+	{
+		return;
+	}
+
+	Enemy* bossEnemy = FindBossEnemy();
+	const float hpRatio = (bossEnemy != nullptr) ? static_cast<float>(bossEnemy->GetHp()) / static_cast<float>(bossEnemy->GetMaxHp()) : 0.0f;
+	const Vec2 playerPositions[PLAYER_COUNT] = { m_players[0].position, m_players[1].position };
+	m_boss.Update(deltaSec, playerPositions, hpRatio, m_random);
+
+	if (bossEnemy != nullptr && !bossEnemy->IsDying())
+	{
+		bossEnemy->SetPosition(m_boss.GetPosition());
+	}
+	for (const BossHit& hit : m_boss.GetHits())
+	{
+		DamageParty(hit.damage, hit.position);
+	}
+}
+
+void Game::CollectBossEvents()
+{
+	if (!m_boss.IsActive())
+	{
+		return;
+	}
+	const std::vector<GameEvent>& bossEvents = m_boss.GetEvents();
+	m_events.insert(m_events.end(), bossEvents.begin(), bossEvents.end());
+}
+
+void Game::BeginBossFight()
+{
+	m_enemies.clear();
+	m_bullets.clear();
+	m_aoeWarnings.clear();
+	m_spawnQueue.clear();
+
+	// 長い戦いになるので、HP を満タンに戻してから始める
+	m_partyHp = m_partyMaxHp;
+
+	// ボスが落ちてくる真ん中を空けて、手前の左右に立たせる
+	m_players[0].position = Vec2(-BOSS_START_OFFSET_X, BOSS_START_Y);
+	m_players[1].position = Vec2(BOSS_START_OFFSET_X, BOSS_START_Y);
+	m_ringDistanceFromPlayer1 = 0.0f;
+	m_isRingHeadingToPlayer2 = true;
+
+	// 体（HP と当たり判定）は、ほかの敵と同じ仕組みに乗せる。動きと攻撃は Boss が決めるので、自分では何もさせない
+	m_boss.Start(ARENA_HALF_WIDTH, ARENA_HALF_DEPTH);
+	m_enemies.emplace_back(EnemyKind::Boss, m_boss.GetPosition());
+	m_enemies.back().SetPassive(true);
+	AddEvent(GameEventKind::BossAppeared, m_boss.GetPosition());
+}
+
+Enemy* Game::FindBossEnemy()
+{
+	for (Enemy& enemy : m_enemies)
+	{
+		if (enemy.GetKind() == EnemyKind::Boss)
+		{
+			return &enemy;
+		}
+	}
+	return nullptr;
+}
+
 void Game::CheckStageClear()
 {
 	// しぼんでいる最中の敵も数える。消えきるまで次へ進まない
@@ -553,7 +651,8 @@ void Game::CheckStageClear()
 	}
 
 	const Vec2 center = Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f);
-	if (m_stage >= CLEAR_STAGE)
+	// 最後はボス戦。ボスが倒れきったら（倒れる演出が終わって消えたら）クリア
+	if (m_stage >= BOSS_STAGE)
 	{
 		ChangeState(GameState::Cleared);
 		AddEvent(GameEventKind::GameCleared, center);
@@ -572,6 +671,13 @@ void Game::CheckStageClear()
 void Game::BuildSpawnQueue()
 {
 	m_spawnQueue.clear();
+
+	// ふつうのステージを全部終えたら、ボス戦
+	if (m_stage >= BOSS_STAGE)
+	{
+		BeginBossFight();
+		return;
+	}
 
 	// ステージ2～4は、その敵の倒し方を覚えてもらうためのステージなので、主役の1種類だけを出す。
 	// 5からは、今まで出てきた全種類を混ぜる
@@ -667,7 +773,7 @@ void Game::ApplyUpgrade(UpgradeKind kind)
 void Game::DamageParty(int amount, const Vec2& position)
 {
 	// 練習中は HP を減らさない。ただし「当たった」ことは伝える（音と画面の揺れで、失敗したと分かるように）
-	if (!m_isTutorial)
+	if (!m_isTutorial && !m_isInvincible)
 	{
 		m_partyHp = std::max(m_partyHp - amount, 0);
 	}
@@ -677,11 +783,21 @@ void Game::DamageParty(int amount, const Vec2& position)
 void Game::OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind)
 {
 	AddEvent(hitKind, enemy.GetPosition());
-	if (enemy.IsDying())
+	if (!enemy.IsDying())
 	{
-		m_score += SCORE_PER_KILL;
-		AddEvent(GameEventKind::EnemyKilled, enemy.GetPosition());
+		return;
 	}
+
+	if (enemy.GetKind() == EnemyKind::Boss)
+	{
+		// 出ている予告をすぐ消す（倒した後に、残っていた攻撃でやられるのを防ぐ）
+		m_score += SCORE_PER_BOSS;
+		m_boss.NotifyDefeated();
+		AddEvent(GameEventKind::BossDefeated, enemy.GetPosition());
+		return;
+	}
+	m_score += SCORE_PER_KILL;
+	AddEvent(GameEventKind::EnemyKilled, enemy.GetPosition());
 }
 
 void Game::AddEvent(GameEventKind kind, const Vec2& position, float radius)
@@ -798,6 +914,28 @@ const std::vector<AoeWarning>& Game::GetAoeWarnings() const
 const std::vector<GameEvent>& Game::GetEvents() const
 {
 	return m_events;
+}
+
+const Boss& Game::GetBoss() const
+{
+	return m_boss;
+}
+
+const Enemy* Game::GetBossEnemy() const
+{
+	for (const Enemy& enemy : m_enemies)
+	{
+		if (enemy.GetKind() == EnemyKind::Boss)
+		{
+			return &enemy;
+		}
+	}
+	return nullptr;
+}
+
+bool Game::IsBossStage() const
+{
+	return m_stage >= BOSS_STAGE;
 }
 
 int Game::GetPartyHp() const

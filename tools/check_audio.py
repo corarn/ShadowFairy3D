@@ -61,6 +61,11 @@ LENGTH_RANGE_MS = {
     "lightning": (300, 1500),
     "shockwave": (200, 1200),
     "cursor_moved": (30, 300),
+    "boss_windup": (200, 800),
+    "boss_slam": (400, 2200),
+    "boss_roar": (500, 1500),
+    "boss_break": (500, 3000),
+    "gimmick_cleared": (200, 1500),
     MUSIC_NAME: (16000, 32000),
 }
 

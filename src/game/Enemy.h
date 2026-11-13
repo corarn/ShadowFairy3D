@@ -7,6 +7,7 @@ enum class EnemyKind
 	Tank,		// 遅くて大きく、HP が高い。範囲攻撃も広い
 	Ranged,		// 距離を保って弾を撃ってくる
 	Turret,		// 動かず、近いほうの足元に範囲攻撃を出す
+	Boss,		// ボス（おおネズミ）。HP と当たり判定だけをここに持ち、動きと攻撃は Boss クラスが決める
 };
 
 enum class EnemyAttack
@@ -66,6 +67,8 @@ public:
 	// 0 = 出てきた瞬間、1 = 出てくる演出が終わった。地面からふくらんで出てくるように見せるのに使う
 	float GetSpawnProgress() const;
 
+	int GetMaxHp() const;
+
 	// 同じ形の敵が同じ動きにならないよう、個体ごとに違う値
 	float GetAnimationPhase() const;
 
@@ -84,9 +87,14 @@ private:
 	float m_ageSec = 0.0f;
 	bool m_isPassive = false;
 
+	float GetDeathDurationSec() const;
+
 	// 白く光る長さ。弾が続けて当たっても、合間に元の色が見える短さにしてある
 	static constexpr float HURT_DURATION_SEC = 0.2f;
 	static constexpr float DEATH_DURATION_SEC = 0.6f;
+
+	// ボスは、倒れる演出をゆっくり見せてから消す
+	static constexpr float BOSS_DEATH_DURATION_SEC = 3.0f;
 	static constexpr float SPAWN_DURATION_SEC = 0.45f;
 	static constexpr float DISTANCE_TOLERANCE = 0.35f;
 };

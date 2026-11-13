@@ -74,6 +74,7 @@ bool GameView::Initialize(ID3D11Device* device, const std::wstring& modelDirecto
 	isCreated &= MeshFactory::CreatePlane(device, m_quad, 1.0f, 1.0f);
 	isCreated &= MeshFactory::CreateSphere(device, m_sphere, 1.0f, 40, 20);
 	isCreated &= MeshFactory::CreateTorus(device, m_ringMesh, Game::RING_RADIUS, 0.07f, 48, 14);
+	isCreated &= m_bossView.Initialize(device, modelDirectory);
 	return isCreated;
 }
 
@@ -86,6 +87,7 @@ void GameView::Update(const Game& game, float deltaSec)
 		EmitRingTrail(game);
 	}
 	UpdateCamera(game, deltaSec);
+	m_bossView.Update(game, deltaSec, m_particles, m_random);
 	m_particles.Update(deltaSec);
 	m_shakeRemainingSec = std::max(m_shakeRemainingSec - deltaSec, 0.0f);
 
@@ -138,8 +140,20 @@ void GameView::UpdateCamera(const Game& game, float deltaSec)
 	// 奥行きは、斜めから見ているぶん縮んで映る（sin を掛ける）
 	constexpr float ASPECT_RATIO = 16.0f / 9.0f;
 	const float halfTan = std::tan(CAMERA_FOV_Y_RAD / 2.0f);
-	const float neededWidth = std::abs(fromPlayer1ToPlayer2.Dot(GetScreenRight())) + CAMERA_MARGIN_X;
-	const float neededHeight = std::abs(fromPlayer1ToPlayer2.Dot(GetScreenForward())) * std::sin(CAMERA_PITCH_RAD) + CAMERA_MARGIN_Z;
+	float spreadRight = std::abs(fromPlayer1ToPlayer2.Dot(GetScreenRight()));
+	float spreadForward = std::abs(fromPlayer1ToPlayer2.Dot(GetScreenForward()));
+
+	// ボス戦では、ボスも画面に入るようにする。カメラは2体の真ん中を見ているので、
+	// 真ん中からボスまでの開きの2倍（＋体の大きさ）が映る幅なら、ボスが端に収まる
+	const Enemy* bossEnemy = game.GetBossEnemy();
+	if (bossEnemy != nullptr)
+	{
+		const Vec2 toBoss = bossEnemy->GetPosition() - middle;
+		spreadRight = std::max(spreadRight, (std::abs(toBoss.Dot(GetScreenRight())) + Boss::BODY_RADIUS) * 2.0f - CAMERA_MARGIN_X * 0.5f);
+		spreadForward = std::max(spreadForward, (std::abs(toBoss.Dot(GetScreenForward())) + Boss::BODY_RADIUS) * 2.0f - CAMERA_MARGIN_Z * 0.5f);
+	}
+	const float neededWidth = spreadRight + CAMERA_MARGIN_X;
+	const float neededHeight = spreadForward * std::sin(CAMERA_PITCH_RAD) + CAMERA_MARGIN_Z;
 	const float distanceForWidth = neededWidth / (2.0f * halfTan * ASPECT_RATIO);
 	const float distanceForHeight = neededHeight / (2.0f * halfTan);
 	const float goalDistance = std::clamp(std::max(distanceForWidth, distanceForHeight), CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE);
@@ -238,6 +252,37 @@ void GameView::HandleEvents(const Game& game)
 			m_bolts.push_back({ event.position, 0.0f, BOLT_LIFE_SEC, m_random.NextRange(0.0f, 10.0f) });
 			m_particles.EmitBurst(ToWorld(event.position, 0.6f), Scale(LIGHTNING_COLOR, 0.9f), 22, 7.5f, 0.45f, 0.14f, m_random);
 			AddFlash(event.position, 1.2f, Scale(LIGHTNING_COLOR, 2.0f), 8.0f, 0.22f);
+			break;
+		case GameEventKind::BossLanded:
+			// 着地の衝撃。土ぼこりの色の輪を広げて、画面を揺らす
+			m_blasts.push_back({ event.position, event.radius, XMFLOAT3(1.6f, 1.3f, 0.9f), 0.0f, BLAST_LIFE_SEC });
+			m_particles.EmitBurst(ToWorld(event.position, 0.3f), XMFLOAT3(3.0f, 2.4f, 1.6f), 40, 9.0f, 0.7f, 0.22f, m_random);
+			m_shakeRemainingSec = SHAKE_DURATION_SEC;
+			break;
+		case GameEventKind::BossRoared:
+			m_shakeRemainingSec = SHAKE_DURATION_SEC;
+			break;
+		case GameEventKind::BossStruck:
+			// 大きな攻撃ほど、当たっていなくても画面を揺らして重さを伝える
+			if (event.radius >= SHAKE_BLAST_RADIUS)
+			{
+				m_shakeRemainingSec = SHAKE_DURATION_SEC;
+			}
+			AddFlash(event.position, 1.0f, Scale(AOE_COLOR, 2.4f), std::min(event.radius * 2.0f, 14.0f), 0.3f);
+			break;
+		case GameEventKind::BossGimmickCleared:
+			AddFlash(event.position, 1.0f, XMFLOAT3(5.0f, 14.0f, 12.0f), event.radius * 3.0f, 0.35f);
+			break;
+		case GameEventKind::BossBroken:
+			// ため咆哮を止めた。金色の粒を大きく散らす
+			m_particles.EmitBurst(ToWorld(event.position, 2.2f), Scale(RING_COLOR, 1.2f), 70, 12.0f, 1.0f, 0.24f, m_random);
+			AddFlash(event.position, 2.5f, Scale(RING_COLOR, 2.0f), 16.0f, 0.5f);
+			m_shakeRemainingSec = SHAKE_DURATION_SEC;
+			break;
+		case GameEventKind::BossDefeated:
+			m_particles.EmitBurst(ToWorld(event.position, 2.0f), XMFLOAT3(9.0f, 8.0f, 6.0f), 90, 13.0f, 1.4f, 0.26f, m_random);
+			AddFlash(event.position, 2.5f, XMFLOAT3(16.0f, 14.0f, 10.0f), 18.0f, 0.7f);
+			m_shakeRemainingSec = SHAKE_DURATION_SEC;
 			break;
 		case GameEventKind::ShockwaveBurst:
 			m_blasts.push_back({ event.position, event.radius, Scale(RING_COLOR, SHOCKWAVE_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC });
@@ -341,6 +386,7 @@ void GameView::AddToWorld(const Game& game, RenderWorld& world, const Camera& ca
 	AddEnemies(game, world);
 	AddBullets(game, world, camera);
 	AddAoeWarnings(game, world);
+	m_bossView.AddToWorld(game, world, camera);
 	AddBlasts(world);
 	AddBolts(world, camera);
 	AddFlashes(world);
@@ -523,6 +569,11 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 {
 	for (const Enemy& enemy : game.GetEnemies())
 	{
+		// ボスはスライムではないので、BossView が描く
+		if (enemy.GetKind() == EnemyKind::Boss)
+		{
+			continue;
+		}
 		const float radius = enemy.GetSpec().radius;
 
 		// 出てくるときは、地面からふくらんで、少し行き過ぎてから元の大きさに戻る（ぽん、と出た感じになる）

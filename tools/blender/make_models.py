@@ -2019,4 +2019,6 @@ def main():
         render_cat_preview(built, camera)
 
 
-main()
+# ほかのスクリプト（make_rat.py）から道具として読み込まれたときは、何も作らない
+if __name__ == "__main__":
+    main()

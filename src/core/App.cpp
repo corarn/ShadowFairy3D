@@ -43,6 +43,7 @@ bool App::Initialize(const CommandLine& commandLine)
 {
 	m_width = commandLine.GetWidth();
 	m_height = commandLine.GetHeight();
+	m_startsAtBoss = commandLine.StartsAtBoss();
 
 	const std::wstring root = FindProjectRoot();
 	if (root.empty())
@@ -178,7 +179,14 @@ void App::StartTutorial()
 void App::StartGame()
 {
 	m_screen = AppScreen::Game;
-	m_game.Reset();
+	if (m_startsAtBoss)
+	{
+		m_game.StartBossFight(false);
+	}
+	else
+	{
+		m_game.Reset();
+	}
 	m_gameView.SetCameraMode(CameraMode::Follow);
 	m_gameView.SnapCamera();
 	m_fadeRemainingSec = FADE_SEC;
@@ -239,6 +247,9 @@ void App::PlayEventSounds()
 	// 予告円は敵の数だけ次々に出るので、ほかの音より控えめに鳴らす
 	constexpr float AOE_VOLUME = 0.6f;
 
+	// ボスの攻撃のうち、この半径以上のものは重い音で鳴らす
+	constexpr float BOSS_HEAVY_SOUND_RADIUS = 4.0f;
+
 	for (const GameEvent& event : m_game.GetEvents())
 	{
 		switch (event.kind)
@@ -256,6 +267,18 @@ void App::PlayEventSounds()
 		case GameEventKind::UpgradeChosen:	m_audio.Play(SoundId::UpgradeChosen); break;
 		case GameEventKind::LightningStruck:	m_audio.Play(SoundId::Lightning); break;
 		case GameEventKind::ShockwaveBurst:	m_audio.Play(SoundId::Shockwave); break;
+		case GameEventKind::BossAppeared:	break;
+		case GameEventKind::BossLanded:		m_audio.Play(SoundId::BossSlam); break;
+		case GameEventKind::BossRoared:		m_audio.Play(SoundId::BossRoar); break;
+		case GameEventKind::BossCastStarted:	m_audio.Play(SoundId::BossWindup); break;
+		case GameEventKind::BossStruck:
+			// 小さい攻撃（チーズ・パンチ）は続けて出るので、軽い音にする。大きい攻撃だけ、重い音を鳴らす
+			if (event.radius >= BOSS_HEAVY_SOUND_RADIUS) { m_audio.Play(SoundId::BossSlam); }
+			else { m_audio.Play(SoundId::AoeExploded, AOE_VOLUME); }
+			break;
+		case GameEventKind::BossGimmickCleared:	m_audio.Play(SoundId::GimmickCleared); break;
+		case GameEventKind::BossBroken:		m_audio.Play(SoundId::BossBreak); break;
+		case GameEventKind::BossDefeated:	m_audio.Play(SoundId::BossRoar); break;
 		case GameEventKind::GameOver:		m_audio.Play(SoundId::GameOver); break;
 		case GameEventKind::GameCleared:	m_audio.Play(SoundId::GameCleared); break;
 		}
@@ -316,6 +339,16 @@ void App::LogShortLivedEvents(float timeSec) const
 		if (event.kind == GameEventKind::AoeExploded) { name = "aoe exploded"; }
 		if (event.kind == GameEventKind::LightningStruck) { name = "lightning"; }
 		if (event.kind == GameEventKind::ShockwaveBurst) { name = "shockwave"; }
+		if (event.kind == GameEventKind::BossLanded) { name = "boss landed"; }
+		if (event.kind == GameEventKind::BossStruck) { name = "boss struck"; }
+		if (event.kind == GameEventKind::BossGimmickCleared) { name = "boss gimmick cleared"; }
+		if (event.kind == GameEventKind::BossBroken) { name = "boss broken"; }
+		if (event.kind == GameEventKind::BossDefeated) { name = "boss defeated"; }
+		if (event.kind == GameEventKind::BossCastStarted)
+		{
+			// どの攻撃の予備動作かは番号で出す（BossAttack の並び順。1 = Punch、2 = Bite …）
+			std::cout << "[capture] boss cast " << static_cast<int>(m_game.GetBoss().GetAttack()) << " at " << timeSec << " sec" << std::endl;
+		}
 		if (name != nullptr)
 		{
 			std::cout << "[capture] " << name << " at " << timeSec << " sec" << std::endl;
@@ -381,6 +414,13 @@ int App::RunCapture(const CommandLine& commandLine)
 	{
 		m_gameView.SetCameraMode((scene == "game_close") ? CameraMode::CloseUp : CameraMode::Follow);
 
+		// ボス戦の確認用。自動操縦は攻撃をよけないので、HP が減らない設定にして最後まで撮れるようにする
+		if (scene == "game_boss")
+		{
+			m_game.StartBossFight(true);
+			m_gameView.SnapCamera();
+		}
+
 		// 雷・衝撃波・大きいリングの見た目を確かめる画面では、最初から強化を持たせておく
 		if (scene == "game_powers")
 		{
@@ -442,6 +482,13 @@ int App::RunBenchmark(const CommandLine& commandLine)
 	constexpr uint32_t WARM_UP_FRAME_COUNT = 10;
 	FrameTimer timer;
 	timer.SetLogEnabled(false);
+
+	// --capture game_boss と一緒に指定されたら、ボス戦で測る
+	if (commandLine.GetCaptureScene() == "game_boss")
+	{
+		m_game.StartBossFight(true);
+		m_gameView.SnapCamera();
+	}
 
 	// ゲームを少し進めて、敵や弾が出そろった重い場面から測り始める
 	const uint64_t preRollStepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
@@ -635,5 +682,5 @@ std::wstring App::FindProjectRoot()
 bool App::IsGameScene(const std::string& sceneName)
 {
 	return sceneName.empty() || sceneName == "game" || sceneName == "game_upgrade" || sceneName == "game_over" || sceneName == "game_close"
-		|| sceneName == "game_powers" || sceneName == "title" || sceneName == "tutorial";
+		|| sceneName == "game_powers" || sceneName == "game_boss" || sceneName == "title" || sceneName == "tutorial";
 }
