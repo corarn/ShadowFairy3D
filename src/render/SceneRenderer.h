@@ -149,6 +149,7 @@ private:
 	static constexpr uint32_t SHADER_RESOURCE_SLOT_COUNT = 8;
 	static constexpr float DEFAULT_SHADOW_RADIUS = 24.0f;
 	static constexpr float DEFAULT_EXPOSURE = 0.85f;
+	static constexpr uint32_t AMBIENT_OCCLUSION_DOWNSCALE = 2;
 	static constexpr float AMBIENT_OCCLUSION_RADIUS = 0.7f;
 	static constexpr float AMBIENT_OCCLUSION_STRENGTH = 1.6f;
 	static constexpr float BLOOM_STRENGTH = 0.12f;

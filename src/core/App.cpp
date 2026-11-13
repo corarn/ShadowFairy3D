@@ -351,6 +351,13 @@ int App::RunBenchmark(const CommandLine& commandLine)
 		StepGame(m_demoPilot.Update(m_game), FIXED_STEP_US);
 	}
 
+	uint64_t worstTotalUs = 0;
+	uint64_t worstStepUs = 0;
+	uint64_t worstSubmitUs = 0;
+	uint64_t worstGpuWaitUs = 0;
+	uint32_t worstFrame = 0;
+	size_t worstEventCount = 0;
+
 	const uint32_t frameCount = commandLine.GetBenchmarkFrames();
 	for (uint32_t frame = 0; frame < frameCount + WARM_UP_FRAME_COUNT; frame++)
 	{
@@ -361,15 +368,30 @@ int App::RunBenchmark(const CommandLine& commandLine)
 			timer.SetLogEnabled(false);
 		}
 
+		const uint64_t frameStartUs = FrameTimer::GetNowUs();
 		StepGame(m_demoPilot.Update(m_game), FIXED_STEP_US);
+		const uint64_t steppedUs = FrameTimer::GetNowUs();
 		RenderGameFrame();
+		const uint64_t submittedUs = FrameTimer::GetNowUs();
 
 		context->End(finishedQuery.Get());
 		BOOL isFinished = FALSE;
 		while (context->GetData(finishedQuery.Get(), &isFinished, sizeof(isFinished), 0) != S_OK)
 		{
 		}
+		const uint64_t finishedUs = FrameTimer::GetNowUs();
 		timer.Tick();
+
+		// いちばん遅かったフレームについて、どこに時間がかかったかの内訳を覚えておく
+		if (frame >= WARM_UP_FRAME_COUNT && finishedUs - frameStartUs > worstTotalUs)
+		{
+			worstTotalUs = finishedUs - frameStartUs;
+			worstFrame = frame - WARM_UP_FRAME_COUNT;
+			worstStepUs = steppedUs - frameStartUs;
+			worstSubmitUs = submittedUs - steppedUs;
+			worstGpuWaitUs = finishedUs - submittedUs;
+			worstEventCount = m_game.GetEvents().size();
+		}
 	}
 
 	const int messageCount = m_graphics.ReportDebugMessages();
@@ -378,6 +400,8 @@ int App::RunBenchmark(const CommandLine& commandLine)
 	std::cout << "[benchmark] " << frameCount << " frames at " << m_width << "x" << m_height
 		<< ": avg " << averageUs << " us, worst " << worstUs << " us  (60fps budget = " << TARGET_FRAME_US << " us) -> "
 		<< ((worstUs <= TARGET_FRAME_US) ? "OK" : "OVER BUDGET") << std::endl;
+	std::cout << "[benchmark] worst frame #" << worstFrame << ": game rules " << worstStepUs << " us, draw calls (CPU) " << worstSubmitUs
+		<< " us, waiting for GPU " << worstGpuWaitUs << " us, game events " << worstEventCount << std::endl;
 	std::cout << "[benchmark] d3d11 warnings/errors: " << messageCount << std::endl;
 	return (messageCount > 0) ? EXIT_GRAPHICS_ERRORS : EXIT_OK;
 }

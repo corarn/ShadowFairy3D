@@ -130,22 +130,28 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 	occlusion = lerp(occlusion, 1.0f, puddle);
 }
 
-// 中庭の外の地面：土と、まばらな草
+// 中庭の外の地面：土と、まばらな草。
+// 画面の広い範囲に映るのに、目が行く場所ではない。ノイズの計算は必要なぶんだけに絞ってある
 void ShadeGround(VSOutput input, inout float3 albedo, inout float3 normal, inout float roughness)
 {
 	const float2 p = input.worldPosition.xz;
-	const float patches = Fbm(p * 0.13f + 3.0f, 1024.0f, 5);
+	const float patches = Fbm(p * 0.13f + 3.0f, 1024.0f, 3);
 	const float detail = Fbm(p * 2.1f, 1024.0f, 4);
 	const float3 dirt = float3(0.17f, 0.125f, 0.085f);
 	const float3 grass = float3(0.085f, 0.125f, 0.040f);
 	albedo = lerp(dirt, grass, smoothstep(0.42f, 0.58f, patches + (detail - 0.5f) * 0.35f)) * (0.65f + detail * 0.7f) * g_baseColor.rgb;
 	roughness = 0.93f;
 
-	// となりの点との明暗の差から、でこぼこの向きを作る
-	const float offset = 0.09f;
-	const float detailX = Fbm((p + float2(offset, 0.0f)) * 2.1f, 1024.0f, 4);
-	const float detailZ = Fbm((p + float2(0.0f, offset)) * 2.1f, 1024.0f, 4);
-	normal = normalize(normal + float3(detail - detailX, 0.0f, detail - detailZ) * 2.2f);
+	// でこぼこの向きは、となりのピクセルとの差（GPU がただで出してくれる）から作る。
+	// 前は「少しずらした場所でノイズをもう2回計算」していたが、それをやめて計算を半分以下にした
+	const float3 positionDx = ddx(input.worldPosition);
+	const float3 positionDy = ddy(input.worldPosition);
+	const float3 surfaceNormal = normalize(input.normal);
+	const float3 tangentX = cross(positionDy, surfaceNormal);
+	const float3 tangentY = cross(surfaceNormal, positionDx);
+	const float area = dot(positionDx, tangentX);
+	const float3 slope = sign(area) * (ddx(detail) * tangentX + ddy(detail) * tangentY);
+	normal = normalize(abs(area) * surfaceNormal - slope * 0.20f);
 }
 
 void ShadeStoneWall(VSOutput input, inout float3 albedo, inout float3 normal, inout float roughness, inout float occlusion)

@@ -1,0 +1,14 @@
+# ビルドの結果
+bin/
+obj/
+.vs/
+*.user
+
+# 撮影モードで出した確認用の画像・音
+captures/
+
+# 変換前の元モデル（Tripo などからダウンロードした glb）。変換後の .sfm だけを git に入れる
+assets/source/
+
+# Claude Code の作業用コピー
+.claude/

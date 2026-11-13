@@ -28,8 +28,10 @@ bool SceneRenderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* contex
 	isCreated &= m_emissiveOcclusion.Create(device, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT);
 	isCreated &= m_depth.Create(device, width, height);
 	isCreated &= m_shadowMap.Create(device, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
-	isCreated &= m_ambientOcclusion.Create(device, width, height, DXGI_FORMAT_R8_UNORM);
-	isCreated &= m_ambientOcclusionBlur.Create(device, width, height, DXGI_FORMAT_R8_UNORM);
+	// SSAO は縦横半分の大きさで計算する。ぼんやりした暗さなので粗くても目立たず、計算するピクセルは 1/4 で済む
+	// （フル HD では、ここが1フレームの半分を占めていた）
+	isCreated &= m_ambientOcclusion.Create(device, width / AMBIENT_OCCLUSION_DOWNSCALE, height / AMBIENT_OCCLUSION_DOWNSCALE, DXGI_FORMAT_R8_UNORM);
+	isCreated &= m_ambientOcclusionBlur.Create(device, width / AMBIENT_OCCLUSION_DOWNSCALE, height / AMBIENT_OCCLUSION_DOWNSCALE, DXGI_FORMAT_R8_UNORM);
 	isCreated &= m_hdr.Create(device, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT);
 	isCreated &= m_bloomDown.Create(device, width / 2, height / 2, DXGI_FORMAT_R16G16B16A16_FLOAT, BLOOM_MIP_COUNT);
 	isCreated &= m_bloomUp.Create(device, width / 2, height / 2, DXGI_FORMAT_R16G16B16A16_FLOAT, BLOOM_MIP_COUNT);
@@ -346,21 +348,24 @@ void SceneRenderer::RenderGBuffer(const RenderWorld& world)
 
 void SceneRenderer::RenderAmbientOcclusion()
 {
+	const uint32_t occlusionWidth = m_ambientOcclusion.GetWidth();
+	const uint32_t occlusionHeight = m_ambientOcclusion.GetHeight();
+
 	// t2 に面の向き、t3 に奥行きを渡す（Post.hlsl の番号と合わせる）
 	ID3D11ShaderResourceView* occlusionSources[] = { nullptr, nullptr, m_normalRoughness.GetShaderResourceView(), m_depth.GetShaderResourceView() };
 	SetPassConstants(AMBIENT_OCCLUSION_RADIUS, AMBIENT_OCCLUSION_STRENGTH, 0.0f, 0.0f);
-	DrawFullscreen(POST_SHADER_FILE, "PSAmbientOcclusion", m_ambientOcclusion.GetRenderTargetView(), m_width, m_height,
+	DrawFullscreen(POST_SHADER_FILE, "PSAmbientOcclusion", m_ambientOcclusion.GetRenderTargetView(), occlusionWidth, occlusionHeight,
 		occlusionSources, static_cast<uint32_t>(std::size(occlusionSources)));
 
 	// 横にぼかしてから、縦にぼかす
 	ID3D11ShaderResourceView* horizontalSources[] = { m_ambientOcclusion.GetShaderResourceView(), nullptr, nullptr, m_depth.GetShaderResourceView() };
-	SetPassConstants(1.0f / static_cast<float>(m_width), 0.0f, 0.0f, 0.0f);
-	DrawFullscreen(POST_SHADER_FILE, "PSAmbientOcclusionBlur", m_ambientOcclusionBlur.GetRenderTargetView(), m_width, m_height,
+	SetPassConstants(1.0f / static_cast<float>(occlusionWidth), 0.0f, 0.0f, 0.0f);
+	DrawFullscreen(POST_SHADER_FILE, "PSAmbientOcclusionBlur", m_ambientOcclusionBlur.GetRenderTargetView(), occlusionWidth, occlusionHeight,
 		horizontalSources, static_cast<uint32_t>(std::size(horizontalSources)));
 
 	ID3D11ShaderResourceView* verticalSources[] = { m_ambientOcclusionBlur.GetShaderResourceView(), nullptr, nullptr, m_depth.GetShaderResourceView() };
-	SetPassConstants(0.0f, 1.0f / static_cast<float>(m_height), 0.0f, 0.0f);
-	DrawFullscreen(POST_SHADER_FILE, "PSAmbientOcclusionBlur", m_ambientOcclusion.GetRenderTargetView(), m_width, m_height,
+	SetPassConstants(0.0f, 1.0f / static_cast<float>(occlusionHeight), 0.0f, 0.0f);
+	DrawFullscreen(POST_SHADER_FILE, "PSAmbientOcclusionBlur", m_ambientOcclusion.GetRenderTargetView(), occlusionWidth, occlusionHeight,
 		verticalSources, static_cast<uint32_t>(std::size(verticalSources)));
 }
 

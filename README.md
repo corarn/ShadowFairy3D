@@ -1,0 +1,62 @@
+# ShadowFairy 3D
+
+2体の妖精猫を同時にあやつり、2体の間を往復するリングで敵をたおす、小さな3Dアクション。
+C++17 と DirectX11 だけで作ってあります（外部ライブラリは DirectXMath と XAudio2 のみ）。
+
+## 遊ぶ
+
+フォルダの中の **`遊ぶ.bat`** をダブルクリックします（音を出したくないときは **`遊ぶ（音なし）.bat`**）。
+実行ファイルがまだ無いときは、自動でビルドしてから起動します。
+
+| 操作 | キー |
+|---|---|
+| 1P（黒猫）の移動・弾 | W A S D ・ 左 Shift |
+| 2P（白猫）の移動・弾 | 矢印キー ・ 右 Shift |
+| タイトル：あそぶ／チュートリアル／おわる | Enter ／ T ／ Esc |
+| 強化を選ぶ | 1 ／ 2 ／ 3 |
+| もう一度 | R か Enter |
+| タイトルへ戻る | Esc |
+
+## ビルドする（PowerShell）
+
+```powershell
+.\build.ps1            # Debug（D3D11 デバッグレイヤー付き）
+.\build.ps1 Release    # Release（遊ぶ・速さを測るとき）
+```
+
+Visual Studio で開くときは `ShadowFairy3D.vcxproj` を開きます。
+
+## 確かめる（ウィンドウを出さない）
+
+```powershell
+.\shot.ps1 title                    # タイトル画面を captures\title.png に保存
+.\shot.ps1 game -Time 12            # 自動操縦で 12 秒遊ばせた画面
+.\shot.ps1 tutorial -Time 20        # 自動操縦で 20 秒進めたチュートリアル
+.\shot.ps1 game -View normal        # 途中の情報を表示（albedo / normal / roughness / ao / shadow / metallic）
+
+.\bin\Release\ShadowFairy3D.exe --benchmark 600 --time 20    # 1フレームの時間を測る（60fps の予算は 16667 us）
+.\bin\Debug\ShadowFairy3D.exe --smoke 1500                   # 見えないウィンドウで タイトル → チュートリアル → 本番 を通す
+.\bin\Debug\ShadowFairy3D.exe --dump-audio captures\audio    # 効果音と BGM を wav に書き出す（鳴らさない）
+python tools\check_audio.py captures\audio                    # 書き出した wav を数値で検査する
+```
+
+撮影できる画面：`title` `tutorial` `game` `game_close` `game_upgrade` `game_over` `arena` `arena_low` `materials` `floorA` `floorB` `wallA` `wallB`
+
+## モデルを作り直す
+
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_models.py
+```
+
+## フォルダ
+
+| 場所 | 中身 |
+|---|---|
+| `src/game` | ゲームのルール（描画・音・キーボードを知らない） |
+| `src/scene` | ルールの状態を、描くものと画面の表示に直す |
+| `src/render` | 描画（影・G バッファ・ライティング・ブルームなど） |
+| `src/audio` | 効果音と BGM を計算で作って XAudio2 で鳴らす |
+| `src/core` | 起動・ウィンドウ・キーボード・撮影モード |
+| `shaders` | HLSL（起動時に読み込む。模様と空もここで計算して焼き込む） |
+| `assets/models` | Blender で作ったモデル（独自の `.sfm` 形式） |
+| `tools` | モデルを作るスクリプト、音の検査、計測 |
