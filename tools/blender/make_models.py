@@ -810,7 +810,7 @@ def build_slime(seed):
         # 底は地面で平らにつぶれる。ふちは丸く巻き込む
         return smooth_intersect(d, -points[:, 2], 0.16)
 
-    obj = build_object("slime", distance, (-1.25, -1.25, -0.15), (1.25, 1.25, 1.5), 0.022, 7000, smooth_iterations=3)
+    obj = build_object("slime", distance, (-1.25, -1.25, -0.15), (1.25, 1.25, 1.5), 0.022, 4000, smooth_iterations=3)
     mesh = obj.data
     positions = get_positions(mesh)
 
@@ -917,7 +917,7 @@ def build_pillar(seed):
         # 上と下は、ぴったり平らに切る（下は地面、上はかがり火の器を載せる面）
         return np.maximum(np.maximum(d, -points[:, 2]), points[:, 2] - PILLAR_HEIGHT)
 
-    obj = build_object("pillar", distance, (-0.56, -0.56, -0.05), (0.56, 0.56, 2.66), 0.009, 28000, sharp_angle_deg=42.0)
+    obj = build_object("pillar", distance, (-0.56, -0.56, -0.05), (0.56, 0.56, 2.66), 0.009, 16000, sharp_angle_deg=42.0)
     stone_colors(distance, obj.data, noise)
     return obj
 
@@ -973,7 +973,7 @@ def build_brazier(seed):
         # たたいた跡の浅いへこみ
         return d + noise.fbm(points, 15.0, 2) * 0.004 + noise.fbm(points + 7.0, 4.0, 2) * 0.006
 
-    obj = build_object("brazier", distance, (-0.56, -0.56, -0.03), (0.56, 0.56, 0.50), 0.0045, 24000, smooth_iterations=1, sharp_angle_deg=55.0)
+    obj = build_object("brazier", distance, (-0.56, -0.56, -0.03), (0.56, 0.56, 0.50), 0.0045, 14000, smooth_iterations=1, sharp_angle_deg=55.0)
     mesh = obj.data
     positions = get_positions(mesh)
     normals = get_vertex_normals(mesh)
@@ -1020,7 +1020,7 @@ def build_brazier_coals(seed):
         # 見えない下側は切り落とす
         return np.maximum(d, 0.240 - points[:, 2])
 
-    obj = build_object("brazier_coals", distance, (-0.50, -0.50, 0.20), (0.50, 0.50, 0.46), 0.005, 10000, sharp_angle_deg=62.0)
+    obj = build_object("brazier_coals", distance, (-0.50, -0.50, 0.20), (0.50, 0.50, 0.46), 0.005, 6000, sharp_angle_deg=62.0)
     mesh = obj.data
     positions = get_positions(mesh)
     occlusion = compute_occlusion(distance, positions, get_vertex_normals(mesh), (0.01, 0.025))
@@ -1089,7 +1089,7 @@ def build_rubble_a(seed):
     rocks = [((0.00, 0.00, 0.17), (0.40, 0.25, 0.20), 3, (9.0, -14.0, 18.0)),
              ((0.36, -0.26, 0.09), (0.17, 0.13, 0.11), 3, (20.0, 12.0, 70.0)),
              ((-0.33, 0.27, 0.06), (0.11, 0.09, 0.08), 2, (-15.0, 25.0, 130.0))]
-    return build_rubble("rubble_a", seed, rocks, (-0.62, -0.55, -0.04), (0.66, 0.52, 0.50), 0.006, 9000)
+    return build_rubble("rubble_a", seed, rocks, (-0.62, -0.55, -0.04), (0.66, 0.52, 0.50), 0.006, 5000)
 
 
 def build_rubble_b(seed):
@@ -1097,7 +1097,7 @@ def build_rubble_b(seed):
     rocks = [((-0.10, 0.02, 0.12), (0.22, 0.17, 0.14), 3, (-8.0, 10.0, 40.0)),
              ((0.19, -0.06, 0.09), (0.16, 0.13, 0.10), 3, (16.0, -8.0, 100.0)),
              ((0.03, 0.05, 0.27), (0.13, 0.11, 0.08), 2, (24.0, 14.0, 10.0))]
-    return build_rubble("rubble_b", seed, rocks, (-0.46, -0.36, -0.04), (0.48, 0.36, 0.44), 0.005, 7000)
+    return build_rubble("rubble_b", seed, rocks, (-0.46, -0.36, -0.04), (0.48, 0.36, 0.44), 0.005, 4000)
 
 
 def build_rubble_c(seed):
@@ -1105,7 +1105,7 @@ def build_rubble_c(seed):
     rocks = [((0.00, 0.00, 0.07), (0.13, 0.10, 0.09), 3, (12.0, -18.0, 30.0)),
              ((0.15, 0.09, 0.03), (0.05, 0.04, 0.035), 2, (30.0, 10.0, 80.0)),
              ((-0.14, -0.08, 0.025), (0.04, 0.035, 0.03), 2, (-20.0, 15.0, 150.0))]
-    return build_rubble("rubble_c", seed, rocks, (-0.24, -0.20, -0.03), (0.26, 0.20, 0.22), 0.0035, 3500)
+    return build_rubble("rubble_c", seed, rocks, (-0.24, -0.20, -0.03), (0.26, 0.20, 0.22), 0.0035, 2000)
 
 
 # ---------- 倒れて割れた柱 ----------
@@ -1141,7 +1141,7 @@ def build_broken_column(seed):
         d = apply_chips(d, points, chips, chip_noise(points, noise))
         return np.maximum(d, -points[:, 2])
 
-    obj = build_object("broken_column", distance, (-0.72, -0.50, -0.04), (0.72, 0.50, 0.80), 0.0075, 14000, sharp_angle_deg=42.0)
+    obj = build_object("broken_column", distance, (-0.72, -0.50, -0.04), (0.72, 0.50, 0.80), 0.0075, 8000, sharp_angle_deg=42.0)
     stone_colors(distance, obj.data, noise)
     center_on_ground(obj.data)
     return obj
@@ -1177,7 +1177,7 @@ def build_wall_cap(seed):
         d = apply_chips(d, points, chips, chip_noise(points, noise), 0.005)
         return np.maximum(d, -points[:, 2])
 
-    obj = build_object("wall_cap", distance, (-0.53, -0.45, -0.03), (0.53, 0.45, 0.18), 0.0045, 3600, sharp_angle_deg=35.0)
+    obj = build_object("wall_cap", distance, (-0.53, -0.45, -0.03), (0.53, 0.45, 0.18), 0.0045, 2000, sharp_angle_deg=35.0)
     stone_colors(distance, obj.data, noise, ground_contact=False)
     return obj
 
