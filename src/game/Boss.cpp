@@ -317,7 +317,10 @@ void Boss::BeginNextAttack(const Vec2 playerPositions[PLAYER_COUNT], float hpRat
 	// HP が決まった割合まで減っていたら、順番を止めて「ため咆哮」をはさむ（段階の変わり目）
 	if (m_phase < PHASE_COUNT - 1 && hpRatio <= PHASE_HP_RATIOS[m_phase])
 	{
-		BeginAttack(BossAttack::BigRoar, playerPositions, random);
+		// ため咆哮は、2体でボスをはさんでリングを当てて止める。壁ぎわにいると後ろへ回り込めないので、
+		// 真ん中から離れていたら、先に「のしかかり」で真ん中へ戻らせてから始める
+		const bool isNearCenter = (m_position.Length() <= BIG_ROAR_MAX_DISTANCE_FROM_CENTER);
+		BeginAttack(isNearCenter ? BossAttack::BigRoar : BossAttack::BodySlam, playerPositions, random);
 		return;
 	}
 

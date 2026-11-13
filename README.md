@@ -88,7 +88,7 @@ python tools\check_audio.py captures\audio                    # 書き出した 
 爆発・雷・衝撃波のような一瞬の演出は、撮影のログに起きた時刻（`[capture] lightning at 7.43 sec` など）が出るので、
 その少し後の時刻を `-Time` に指定すると撮れます。
 
-撮影できる画面：`title` `tutorial` `game` `game_close` `game_powers` `game_boss` `game_upgrade` `game_over` `arena` `arena_low` `materials` `floorA` `floorB` `wallA` `wallB`
+撮影できる画面：`title` `tutorial` `game` `game_close` `game_powers` `game_boss` `game_boss_over` `game_boss_retry` `game_upgrade` `game_over` `arena` `arena_low` `materials` `floorA` `floorB` `wallA` `wallB`
 
 ## モデルを作り直す
 

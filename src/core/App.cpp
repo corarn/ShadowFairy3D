@@ -396,6 +396,28 @@ int App::RunCapture(const CommandLine& commandLine)
 		SimulateUntil(GameState::GameOver, false, HOLD_STEP_COUNT);
 		RenderGameFrame();
 	}
+	else if (scene == "game_boss_over" || scene == "game_boss_retry")
+	{
+		// ボス戦で、何も操作せずに倒れた所。game_boss_retry は、そこから「もう一度」を押して少し進めた所まで撮る
+		m_game.StartBossFight(false);
+		m_gameView.SnapCamera();
+		SimulateUntil(GameState::GameOver, false, HOLD_STEP_COUNT);
+		if (scene == "game_boss_retry")
+		{
+			GameInput retry;
+			retry.isRetryPressed = true;
+			StepGame(retry, FIXED_STEP_US);
+			for (uint64_t step = 0; step < HOLD_STEP_COUNT; step++)
+			{
+				StepGame(GameInput(), FIXED_STEP_US);
+			}
+			const Enemy* bossEnemy = m_game.GetBossEnemy();
+			std::cout << "[capture] after retry: playing " << ((m_game.GetState() == GameState::Playing) ? "yes" : "no")
+				<< ", stage " << m_game.GetStage() << ", party hp " << m_game.GetPartyHp() << " / " << m_game.GetPartyMaxHp()
+				<< ", boss hp " << ((bossEnemy != nullptr) ? bossEnemy->GetHp() : -1) << std::endl;
+		}
+		RenderGameFrame();
+	}
 	else if (scene == "title" || scene == "tutorial")
 	{
 		// タイトルは何も操作せず、チュートリアルは自動操縦で、指定された秒数だけ進めてから撮る
@@ -682,5 +704,6 @@ std::wstring App::FindProjectRoot()
 bool App::IsGameScene(const std::string& sceneName)
 {
 	return sceneName.empty() || sceneName == "game" || sceneName == "game_upgrade" || sceneName == "game_over" || sceneName == "game_close"
-		|| sceneName == "game_powers" || sceneName == "game_boss" || sceneName == "title" || sceneName == "tutorial";
+		|| sceneName == "game_powers" || sceneName == "game_boss" || sceneName == "game_boss_over" || sceneName == "game_boss_retry"
+		|| sceneName == "title" || sceneName == "tutorial";
 }

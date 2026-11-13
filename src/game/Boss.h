@@ -215,6 +215,9 @@ private:
 	static constexpr float IDLE_SEC = 1.3f;
 	static constexpr float STUN_SEC = 5.0f;
 
+	// ため咆哮を始めてよい、舞台の真ん中からの距離。これより離れていたら、先に真ん中へ戻る
+	static constexpr float BIG_ROAR_MAX_DISTANCE_FROM_CENTER = 2.5f;
+
 	// 段階が進むごとに、予備動作と間をこの割合ずつ短くする
 	static constexpr float PHASE_SPEED_STEP = 0.12f;
 
