@@ -191,7 +191,8 @@ GBufferOutput PSGBuffer(VSOutput input)
 	float roughness = g_materialParams.x;
 	float metallic = g_materialParams.y;
 	float occlusion = 1.0f;
-	float3 emissive = g_emissive.rgb;
+	// 頂点の色を掛けておくと、1つのモデルの中で「光る所・光らない所」を塗り分けられる（目のひとみ・白い照り返しなど）
+	float3 emissive = g_emissive.rgb * input.color.rgb;
 
 	const int kind = (int)g_materialParams.z;
 	if (kind == MATERIAL_STONE_FLOOR)
