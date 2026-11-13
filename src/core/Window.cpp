@@ -55,6 +55,15 @@ bool Window::PumpMessages()
 	return true;
 }
 
+void Window::Close()
+{
+	if (m_handle != nullptr)
+	{
+		DestroyWindow(m_handle);
+		m_handle = nullptr;
+	}
+}
+
 HWND Window::GetHandle() const
 {
 	return m_handle;
@@ -65,11 +74,6 @@ LRESULT CALLBACK Window::HandleMessage(HWND window, UINT message, WPARAM wParam,
 	if (message == WM_DESTROY)
 	{
 		PostQuitMessage(0);
-		return 0;
-	}
-	if (message == WM_KEYDOWN && wParam == VK_ESCAPE)
-	{
-		DestroyWindow(window);
 		return 0;
 	}
 	return DefWindowProcW(window, message, wParam, lParam);

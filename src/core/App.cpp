@@ -88,6 +88,73 @@ bool App::Initialize(const CommandLine& commandLine)
 	return !m_shaders.HasErrors();
 }
 
+void App::ShowTitle()
+{
+	// タイトルの後ろでは、練習用の状態（敵が出ない）のゲームを動かして、猫とリングを見せておく
+	m_screen = AppScreen::Title;
+	m_game.StartTutorial();
+	m_gameView.SetCameraMode(CameraMode::Title);
+	m_fadeRemainingSec = FADE_SEC;
+	m_screenElapsedSec = 0.0f;
+}
+
+void App::StartTutorial()
+{
+	m_screen = AppScreen::Tutorial;
+	m_tutorial.Start(m_game);
+	m_gameView.SetCameraMode(CameraMode::Follow);
+	m_fadeRemainingSec = FADE_SEC;
+	m_screenElapsedSec = 0.0f;
+}
+
+void App::StartGame()
+{
+	m_screen = AppScreen::Game;
+	m_game.Reset();
+	m_gameView.SetCameraMode(CameraMode::Follow);
+	m_fadeRemainingSec = FADE_SEC;
+	m_screenElapsedSec = 0.0f;
+}
+
+void App::HandleMenu(const MenuInput& menu, Window& window)
+{
+	// 押しっぱなしで何度も反応しないよう、「前は離れていて、今は押されている」ときだけ動かす
+	const bool isConfirmPressed = menu.isConfirmDown && !m_previousMenu.isConfirmDown;
+	const bool isTutorialPressed = menu.isTutorialDown && !m_previousMenu.isTutorialDown;
+	const bool isBackPressed = menu.isBackDown && !m_previousMenu.isBackDown;
+	m_previousMenu = menu;
+
+	switch (m_screen)
+	{
+	case AppScreen::Title:
+		if (isConfirmPressed) { StartGame(); }
+		else if (isTutorialPressed) { StartTutorial(); }
+		else if (isBackPressed) { window.Close(); }
+		break;
+	case AppScreen::Tutorial:
+		if (isBackPressed) { ShowTitle(); }
+		else if (isConfirmPressed && m_tutorial.IsFinished()) { StartGame(); }
+		break;
+	case AppScreen::Game:
+		if (isBackPressed) { ShowTitle(); }
+		break;
+	}
+}
+
+void App::StepScreen(const GameInput& input, uint64_t deltaUs)
+{
+	const float deltaSec = static_cast<float>(deltaUs) / US_PER_SEC;
+	m_screenElapsedSec += deltaSec;
+	m_fadeRemainingSec = (m_fadeRemainingSec > deltaSec) ? (m_fadeRemainingSec - deltaSec) : 0.0f;
+
+	// タイトルでは猫を動かさない（キーを押しても、後ろの猫が動いてしまわないように）
+	StepGame((m_screen == AppScreen::Title) ? GameInput() : input, deltaUs);
+	if (m_screen == AppScreen::Tutorial)
+	{
+		m_tutorial.Update(m_game, deltaSec);
+	}
+}
+
 void App::StepGame(const GameInput& input, uint64_t deltaUs)
 {
 	const float deltaSec = static_cast<float>(deltaUs) / US_PER_SEC;
@@ -138,7 +205,21 @@ void App::RenderGameFrame()
 	BuildGameFrame();
 	m_renderer.Render(m_world, m_camera);
 
-	GameHud::Build(m_game, m_camera, m_hud, m_width, m_height);
+	if (m_screen == AppScreen::Title)
+	{
+		GameHud::BuildTitle(m_hud, m_width, m_height, m_screenElapsedSec);
+	}
+	else
+	{
+		GameHud::Build(m_game, (m_screen == AppScreen::Tutorial) ? &m_tutorial : nullptr, m_camera, m_hud, m_width, m_height);
+	}
+
+	// 画面を切り替えた直後は、黒い幕をかぶせてからすっと消す（急に絵が変わると目が疲れるため）
+	if (m_fadeRemainingSec > 0.0f)
+	{
+		m_hud.AddRect(0.0f, 0.0f, static_cast<float>(m_width), static_cast<float>(m_height),
+			DirectX::XMFLOAT4(0.0f, 0.0f, 0.0f, m_fadeRemainingSec / FADE_SEC));
+	}
 	m_hud.Render(m_graphics.GetContext(), m_renderer.GetOutput().GetRenderTargetView(), m_width, m_height);
 }
 
@@ -194,9 +275,23 @@ int App::RunCapture(const CommandLine& commandLine)
 		SimulateUntil(GameState::GameOver, false, HOLD_STEP_COUNT);
 		RenderGameFrame();
 	}
+	else if (scene == "title" || scene == "tutorial")
+	{
+		// タイトルは何も操作せず、チュートリアルは自動操縦で、指定された秒数だけ進めてから撮る
+		if (scene == "title") { ShowTitle(); }
+		else { StartTutorial(); }
+		m_fadeRemainingSec = 0.0f;
+
+		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
+		for (uint64_t step = 0; step <= stepCount; step++)
+		{
+			StepScreen(m_demoPilot.Update(m_game), FIXED_STEP_US);
+		}
+		RenderGameFrame();
+	}
 	else if (IsGameScene(scene))
 	{
-		m_gameView.SetCloseUp(scene == "game_close");
+		m_gameView.SetCameraMode((scene == "game_close") ? CameraMode::CloseUp : CameraMode::Follow);
 
 		// 自動操縦で、指定された秒数だけ遊ばせてから撮る
 		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
@@ -308,6 +403,8 @@ int App::RunWindowed(uint32_t smokeFrameCount, float volume)
 		return EXIT_INITIALIZE_FAILED;
 	}
 
+	ShowTitle();
+
 	FrameTimer timer;
 	uint32_t frameCount = 0;
 	int messageCount = 0;
@@ -317,13 +414,30 @@ int App::RunWindowed(uint32_t smokeFrameCount, float volume)
 
 		if (isSmokeTest)
 		{
-			StepGame(m_demoPilot.Update(m_game), FIXED_STEP_US);
+			// 画面に出さない確認では、タイトル → チュートリアル → 本番 を自動で順番に通す
+			if (frameCount == SMOKE_TITLE_FRAME_COUNT)
+			{
+				StartTutorial();
+			}
+			const bool isTutorialOver = (m_screen == AppScreen::Tutorial) && (m_tutorial.IsFinished() || frameCount >= smokeFrameCount / 2);
+			if (isTutorialOver)
+			{
+				StartGame();
+			}
+			StepScreen(m_demoPilot.Update(m_game), FIXED_STEP_US);
 		}
 		else
 		{
 			// 他のウィンドウを触っている間は、キーを拾わない（別のアプリへの入力で猫が動かないように）
 			const bool isFocused = (GetForegroundWindow() == window.GetHandle());
-			StepGame(isFocused ? KeyboardInput::Read() : GameInput(), deltaUs);
+			HandleMenu(isFocused ? KeyboardInput::ReadMenu() : MenuInput(), window);
+
+			// タイトルで Esc が押されてウィンドウを閉じた。もう映す先が無いので、このフレームは描かずに終わる
+			if (window.GetHandle() == nullptr)
+			{
+				continue;
+			}
+			StepScreen(isFocused ? KeyboardInput::Read() : GameInput(), deltaUs);
 		}
 		RenderGameFrame();
 
@@ -380,5 +494,5 @@ std::wstring App::FindProjectRoot()
 
 bool App::IsGameScene(const std::string& sceneName)
 {
-	return sceneName.empty() || sceneName == "game" || sceneName == "game_upgrade" || sceneName == "game_over" || sceneName == "game_close";
+	return sceneName.empty() || sceneName == "game" || sceneName == "game_upgrade" || sceneName == "game_over" || sceneName == "game_close" || sceneName == "title" || sceneName == "tutorial";
 }

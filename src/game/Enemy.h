@@ -41,6 +41,9 @@ public:
 	bool NotifyRingTouch(bool isTouchingNow, int damage);
 	void TakeDamage(int damage);
 
+	// true にすると、動かず攻撃もしない練習台になる（チュートリアルで、リングを当てる練習だけをさせる用）
+	void SetPassive(bool isPassive);
+
 	bool WantsToCast() const;
 	void ResetCastTimer();
 
@@ -79,6 +82,7 @@ private:
 	float m_deathElapsedSec = 0.0f;
 	float m_animationPhase = 0.0f;
 	float m_ageSec = 0.0f;
+	bool m_isPassive = false;
 
 	static constexpr float HURT_DURATION_SEC = 0.35f;
 	static constexpr float DEATH_DURATION_SEC = 0.6f;

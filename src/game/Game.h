@@ -81,6 +81,14 @@ public:
 	Game();
 
 	void Reset();
+
+	// 練習用の状態で始める。敵は勝手に出てこない・HP は減らない・ステージは進まない。
+	// チュートリアルと、タイトル画面の後ろで猫を飛ばしておくのに使う
+	void StartTutorial();
+	bool IsTutorial() const;
+
+	// 指定した場所に敵を1体出す（チュートリアル用）。isPassive が true なら、動かず攻撃もしない練習台になる
+	void SpawnEnemyAt(EnemyKind kind, const Vec2& position, bool isPassive);
 	void Update(const GameInput& input, uint64_t deltaUs);
 
 	GameState GetState() const;
@@ -113,6 +121,7 @@ public:
 
 private:
 	GameState m_state = GameState::Playing;
+	bool m_isTutorial = false;
 	PlayerState m_players[PLAYER_COUNT];
 	std::vector<Enemy> m_enemies;
 	std::vector<Bullet> m_bullets;

@@ -10,6 +10,14 @@
 #include "render/RenderWorld.h"
 #include "scene/ParticleSystem.h"
 
+// カメラの置き方
+enum class CameraMode
+{
+	Follow,		// 遊ぶとき。2体が両方映るように、斜め上から追いかける
+	CloseUp,	// Follow と同じ向きで、ぐっと近づく（猫の見た目を撮影モードで確かめる用）
+	Title,		// タイトル画面。猫の正面へ回り込み、低い位置からゆっくり左右に振る
+};
+
 // ゲームの状態（Game）を、描くものの一覧（RenderWorld）に直す。
 // 猫・スライム・リング・弾・予告円の見た目と、光の粒・一瞬の光・カメラの動きといった演出は、全部ここが決める。
 // Game は見た目を知らず、GameView はルールを変えない。この分け方のおかげで、見た目だけを安心して作り直せる。
@@ -25,8 +33,7 @@ public:
 	// 2体が両方映るようにカメラを置く。AddToWorld の前に呼ぶ（光る板をカメラへ向けるのに、カメラの向きが要るため）
 	void SetupCamera(Camera& camera, float aspectRatio) const;
 
-	// true にすると、カメラをぐっと近づける。猫の見た目を撮影モードで確かめる用（遊ぶときは使わない）
-	void SetCloseUp(bool isCloseUp);
+	void SetCameraMode(CameraMode mode);
 	void AddToWorld(const Game& game, RenderWorld& world, const Camera& camera) const;
 
 private:
@@ -70,7 +77,7 @@ private:
 	Vec2 m_cameraTarget;
 	float m_cameraDistance = CAMERA_MIN_DISTANCE;
 	bool m_isCameraSnapped = false;
-	bool m_isCloseUp = false;
+	CameraMode m_cameraMode = CameraMode::Follow;
 	float m_shakeRemainingSec = 0.0f;
 	float m_timeSec = 0.0f;
 
@@ -97,6 +104,15 @@ private:
 	static constexpr float CAMERA_MIN_DISTANCE = 15.0f;
 	static constexpr float CAMERA_MAX_DISTANCE = 30.0f;
 	static constexpr float CAMERA_CLOSE_UP_DISTANCE = 5.5f;
+
+	// --- タイトル画面のカメラ ---
+	static constexpr float TITLE_DISTANCE = 6.8f;
+	static constexpr float TITLE_PITCH_RAD = 0.10f;
+
+	// 猫より上を見ることで、猫を画面の下半分に置く（上半分にタイトルの文字を出すため）
+	static constexpr float TITLE_TARGET_HEIGHT = 1.95f;
+	static constexpr float TITLE_SWAY_ANGLE_RAD = 0.38f;
+	static constexpr float TITLE_SWAY_SPEED = 0.22f;
 
 	// 2体のまわりに、最低これだけの余白（m）を映す
 	static constexpr float CAMERA_MARGIN_X = 9.0f;

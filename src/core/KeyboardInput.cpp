@@ -32,6 +32,15 @@ GameInput KeyboardInput::Read()
 	return input;
 }
 
+MenuInput KeyboardInput::ReadMenu()
+{
+	MenuInput input;
+	input.isConfirmDown = IsKeyDown(VK_RETURN) || IsKeyDown(VK_SPACE);
+	input.isTutorialDown = IsKeyDown('T');
+	input.isBackDown = IsKeyDown(VK_ESCAPE);
+	return input;
+}
+
 bool KeyboardInput::IsKeyDown(int virtualKey)
 {
 	// いちばん上のビットが立っていれば、今押されている

@@ -1,5 +1,6 @@
 #include "scene/GameHud.h"
 #include <algorithm>
+#include <cmath>
 
 using namespace DirectX;
 
@@ -31,17 +32,27 @@ namespace
 	};
 }
 
-void GameHud::Build(const Game& game, const Camera& camera, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight)
+void GameHud::Build(const Game& game, const Tutorial* tutorial, const Camera& camera, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight)
 {
 	const float width = static_cast<float>(screenWidth);
 	const float height = static_cast<float>(screenHeight);
 	const float scale = height / REFERENCE_HEIGHT;
+	const bool isTutorial = (tutorial != nullptr);
 
 	// 強化を選んでいる間や演出中は、敵の HP バーを出さない（選択肢の文字と重なって読みにくいため）
 	if (game.GetState() == GameState::Playing)
 	{
 		AddEnemyHpBars(game, camera, hud, width, height, scale);
-		AddControlsHint(game, hud, width, height, scale);
+		if (!isTutorial)
+		{
+			AddControlsHint(game, hud, width, height, scale);
+		}
+	}
+	// 練習中は HP が減らないので、HP・ステージ・スコアは出さず、同じ場所に練習の説明を出す
+	if (isTutorial)
+	{
+		AddTutorial(*tutorial, hud, width, height, scale);
+		return;
 	}
 	AddStatus(game, hud, width, scale);
 
@@ -59,6 +70,86 @@ void GameHud::Build(const Game& game, const Camera& camera, HudRenderer& hud, ui
 	default:
 		break;
 	}
+}
+
+void GameHud::BuildTitle(HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight, float timeSec)
+{
+	const float width = static_cast<float>(screenWidth);
+	const float height = static_cast<float>(screenHeight);
+	const float scale = height / REFERENCE_HEIGHT;
+	const float centerX = width / 2.0f;
+
+	// 上のほうを少し暗くして、明るい空の上でも文字が読めるようにする
+	hud.AddRect(0.0f, 0.0f, width, height * 0.50f, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.38f));
+	hud.AddRect(0.0f, height * 0.50f, width, height * 0.06f, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.19f));
+
+	hud.AddText(L"SHADOW FAIRY", centerX, height * 0.07f, ToPixels(104.0f, scale), GOLD, TextAlign::Center);
+	hud.AddText(L"ふたりの妖精猫を同時にあやつり、往復するリングで敵をたおす", centerX, height * 0.26f, ToPixels(24.0f, scale), WHITE, TextAlign::Center);
+
+	// 「押してね」の行は、ゆっくり明るくなったり暗くなったりさせて目を引く
+	const float pulse = 0.70f + 0.30f * std::sin(timeSec * 3.0f);
+	hud.AddText(L"Enter：あそぶ", centerX, height * 0.345f, ToPixels(34.0f, scale), WithAlpha(WHITE, pulse), TextAlign::Center);
+	hud.AddText(L"T：チュートリアル（はじめての人はこちら）", centerX, height * 0.415f, ToPixels(24.0f, scale), GOLD, TextAlign::Center);
+	hud.AddText(L"Esc：おわる", centerX, height * 0.465f, ToPixels(18.0f, scale), SOFT_WHITE, TextAlign::Center);
+
+	// 下の帯：操作の早見表
+	const float bandHeight = 44.0f * scale;
+	hud.AddRect(0.0f, height - bandHeight, width, bandHeight, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.55f));
+	hud.AddText(L"1P（黒猫）：W A S D ＋ 左 Shift　　　2P（白猫）：矢印キー ＋ 右 Shift",
+		centerX, height - bandHeight + 10.0f * scale, ToPixels(18.0f, scale), SOFT_WHITE, TextAlign::Center);
+}
+
+void GameHud::AddTutorial(const Tutorial& tutorial, HudRenderer& hud, float width, float height, float scale)
+{
+	// 手順ごとの説明。並び順は TutorialStep と同じにすること
+	struct StepText
+	{
+		const wchar_t* instruction;
+		const wchar_t* hint;
+	};
+	static const StepText STEP_TEXTS[] =
+	{
+		{ L"1P（黒猫）を W A S D で動かそう", L"まずは左手だけ。ゲージがいっぱいになるまで動かしてみよう" },
+		{ L"2P（白猫）を 矢印キー で動かそう", L"こんどは右手だけ" },
+		{ L"2体で敵をはさんで、リングを当てよう", L"リングは、2体の間をいつも往復している。4回当てると倒せる" },
+		{ L"赤い円は攻撃の予告。埋まる前に外へ逃げよう", L"逃げながら、リングを当てて倒そう（練習中は HP が減らない）" },
+		{ L"遠い敵には弾。左 Shift（1P）・右 Shift（2P）", L"弾は、猫が向いているほうへ飛ぶ。リングでも倒せる" },
+		{ L"準備完了！", L"Enter：本番をはじめる　　　Esc：タイトルへもどる" },
+	};
+	const int stepIndex = static_cast<int>(tutorial.GetStep());
+	const StepText& stepText = STEP_TEXTS[stepIndex];
+	const float centerX = width / 2.0f;
+
+	const float panelWidth = 860.0f * scale;
+	const float panelHeight = 132.0f * scale;
+	const float top = 14.0f * scale;
+	hud.AddRect(centerX - panelWidth / 2.0f, top, panelWidth, panelHeight, PANEL, 14.0f * scale);
+
+	if (!tutorial.IsFinished())
+	{
+		const std::wstring counter = L"チュートリアル  " + std::to_wstring(stepIndex + 1) + L" / " + std::to_wstring(Tutorial::STEP_COUNT);
+		hud.AddText(counter, centerX, top + 8.0f * scale, ToPixels(17.0f, scale), GOLD, TextAlign::Center);
+	}
+	hud.AddText(stepText.instruction, centerX, top + 32.0f * scale, ToPixels(30.0f, scale), WHITE, TextAlign::Center);
+	hud.AddText(stepText.hint, centerX, top + 76.0f * scale, ToPixels(18.0f, scale), SOFT_WHITE, TextAlign::Center);
+
+	// 進み具合のゲージ。できたら緑にして「できた！」と出す
+	if (!tutorial.IsFinished())
+	{
+		const float barWidth = 520.0f * scale;
+		const float barHeight = 10.0f * scale;
+		const float barLeft = centerX - barWidth / 2.0f;
+		const float barTop = top + 110.0f * scale;
+		const XMFLOAT4 doneColor(0.35f, 1.0f, 0.45f, 1.0f);
+		hud.AddRect(barLeft, barTop, barWidth, barHeight, EMPTY_SEGMENT, 5.0f * scale);
+		hud.AddRect(barLeft, barTop, barWidth * tutorial.GetProgress(), barHeight, tutorial.IsShowingCleared() ? doneColor : GOLD, 5.0f * scale);
+		if (tutorial.IsShowingCleared())
+		{
+			hud.AddText(L"できた！", centerX, height * 0.36f, ToPixels(72.0f, scale), doneColor, TextAlign::Center);
+		}
+	}
+
+	hud.AddText(L"Esc：タイトルへ", width - MARGIN * scale, height - 40.0f * scale, ToPixels(17.0f, scale), SOFT_WHITE, TextAlign::Right);
 }
 
 void GameHud::AddStatus(const Game& game, HudRenderer& hud, float width, float scale)
@@ -182,7 +273,7 @@ void GameHud::AddResult(const Game& game, HudRenderer& hud, float width, float h
 	// 演出が落ち着いてから、操作の案内を出す（ルールの側も、この時間までは受け付けない）
 	if (elapsedSec >= RETRY_HINT_DELAY_SEC)
 	{
-		hud.AddText(L"R か Enter でもう一度", width / 2.0f, height * 0.62f, ToPixels(24.0f, scale), SOFT_WHITE, TextAlign::Center);
+		hud.AddText(L"R か Enter でもう一度　　　Esc：タイトルへ", width / 2.0f, height * 0.62f, ToPixels(24.0f, scale), SOFT_WHITE, TextAlign::Center);
 	}
 }
 

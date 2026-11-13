@@ -176,13 +176,28 @@ void GameView::AddFlash(const Vec2& position, float height, const XMFLOAT3& colo
 	m_flashes.push_back({ ToWorld(position, height), color, radius, 0.0f, lifeSec });
 }
 
-void GameView::SetCloseUp(bool isCloseUp)
+void GameView::SetCameraMode(CameraMode mode)
 {
-	m_isCloseUp = isCloseUp;
+	m_cameraMode = mode;
 }
 
 void GameView::SetupCamera(Camera& camera, float aspectRatio) const
 {
+	if (m_cameraMode == CameraMode::Title)
+	{
+		// 猫は奥（+Z）を向いているので、奥の側へ回り込んで顔を映す。角度をゆっくり振って、止まった絵に見えないようにする
+		const float yaw = XM_PI + std::sin(m_timeSec * TITLE_SWAY_SPEED) * TITLE_SWAY_ANGLE_RAD;
+		const XMFLOAT3 titleTarget = ToWorld(m_cameraTarget, TITLE_TARGET_HEIGHT);
+		const float flat = TITLE_DISTANCE * std::cos(TITLE_PITCH_RAD);
+		const XMFLOAT3 titlePosition(
+			titleTarget.x + std::sin(yaw) * flat,
+			titleTarget.y + TITLE_DISTANCE * std::sin(TITLE_PITCH_RAD),
+			titleTarget.z - std::cos(yaw) * flat);
+		camera.SetLookAt(titlePosition, titleTarget);
+		camera.SetPerspective(CAMERA_FOV_Y_RAD, aspectRatio, 0.5f, 300.0f);
+		return;
+	}
+
 	XMFLOAT3 target = ToWorld(m_cameraTarget, 0.4f);
 
 	// ダメージを受けたときの揺れ。だんだん弱くなる
@@ -193,7 +208,7 @@ void GameView::SetupCamera(Camera& camera, float aspectRatio) const
 		target.z += std::sin(m_timeSec * 53.0f + 1.3f) * strength;
 	}
 
-	const float distance = m_isCloseUp ? CAMERA_CLOSE_UP_DISTANCE : m_cameraDistance;
+	const float distance = (m_cameraMode == CameraMode::CloseUp) ? CAMERA_CLOSE_UP_DISTANCE : m_cameraDistance;
 
 	// 注視点から手前へ下がり、そこから上へ持ち上げた所にカメラを置く
 	const XMFLOAT3 position(

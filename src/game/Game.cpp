@@ -28,6 +28,7 @@ Game::Game()
 void Game::Reset()
 {
 	m_state = GameState::Playing;
+	m_isTutorial = false;
 	m_enemies.clear();
 	m_bullets.clear();
 	m_aoeWarnings.clear();
@@ -53,6 +54,26 @@ void Game::Reset()
 	m_players[1].position = Vec2(PLAYER_SPAWN_OFFSET_X, 0.0f);
 
 	BuildSpawnQueue();
+}
+
+void Game::StartTutorial()
+{
+	Reset();
+	m_isTutorial = true;
+
+	// 敵は Tutorial が1体ずつ出すので、ステージ用の出現の予定は空にしておく
+	m_spawnQueue.clear();
+}
+
+bool Game::IsTutorial() const
+{
+	return m_isTutorial;
+}
+
+void Game::SpawnEnemyAt(EnemyKind kind, const Vec2& position, bool isPassive)
+{
+	m_enemies.emplace_back(kind, ClampInsideArena(position, ENEMY_SPAWN_WALL_MARGIN));
+	m_enemies.back().SetPassive(isPassive);
 }
 
 void Game::Update(const GameInput& input, uint64_t deltaUs)
@@ -111,6 +132,12 @@ void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 	// しぼむ演出が終わった敵を消す
 	m_enemies.erase(std::remove_if(m_enemies.begin(), m_enemies.end(),
 		[](const Enemy& enemy) { return enemy.IsGone(); }), m_enemies.end());
+
+	// 練習中は、ステージクリアもゲームオーバーも起こさない
+	if (m_isTutorial)
+	{
+		return;
+	}
 
 	CheckStageClear();
 
@@ -443,7 +470,11 @@ void Game::ApplyUpgrade(UpgradeKind kind)
 
 void Game::DamageParty(int amount, const Vec2& position)
 {
-	m_partyHp = std::max(m_partyHp - amount, 0);
+	// 練習中は HP を減らさない。ただし「当たった」ことは伝える（音と画面の揺れで、失敗したと分かるように）
+	if (!m_isTutorial)
+	{
+		m_partyHp = std::max(m_partyHp - amount, 0);
+	}
 	AddEvent(GameEventKind::PlayerHurt, position);
 }
 

@@ -12,6 +12,9 @@ public:
 	// たまっている操作（閉じる・キー入力など）を処理する。閉じられたら false
 	bool PumpMessages();
 
+	// ウィンドウを閉じる（次の PumpMessages が false を返して、アプリが終わる）
+	void Close();
+
 	HWND GetHandle() const;
 
 private:

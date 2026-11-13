@@ -35,6 +35,10 @@ void Enemy::Update(float deltaSec, const Vec2& target, float targetRadius)
 		m_deathElapsedSec += deltaSec;
 		return;
 	}
+	if (m_isPassive)
+	{
+		return;
+	}
 	m_castRemainingSec -= deltaSec;
 
 	const EnemySpec& spec = GetSpec();
@@ -88,9 +92,14 @@ void Enemy::TakeDamage(int damage)
 	}
 }
 
+void Enemy::SetPassive(bool isPassive)
+{
+	m_isPassive = isPassive;
+}
+
 bool Enemy::WantsToCast() const
 {
-	return !m_isDying && m_castRemainingSec <= 0.0f;
+	return !m_isDying && !m_isPassive && m_castRemainingSec <= 0.0f;
 }
 
 void Enemy::ResetCastTimer()

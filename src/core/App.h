@@ -3,8 +3,11 @@
 #include <string>
 #include "audio/AudioPlayer.h"
 #include "core/CommandLine.h"
+#include "core/KeyboardInput.h"
+#include "core/Window.h"
 #include "game/DemoPilot.h"
 #include "game/Game.h"
+#include "game/Tutorial.h"
 #include "render/Camera.h"
 #include "render/GraphicsDevice.h"
 #include "render/HudRenderer.h"
@@ -26,9 +29,19 @@
 //   game_upgrade     … 自動操縦でステージ1を終わらせた直後（強化の選択画面）
 //   game_over        … 何も操作せずに HP が尽きた後（ゲームオーバー画面）
 //   game_close       … game と同じだが、カメラをぐっと近づける（猫の見た目の確認用）
+//   title            … タイトル画面（--time 秒だけ進めた所）
+//   tutorial         … 自動操縦で --time 秒だけ進めたチュートリアル
 //   arena / arena_low … 舞台だけ（ゲームと同じ見下ろし / 地面に近い高さ）
 //   materials        … 球を並べた、光と材質の確認画面
 //   floorA / floorB / wallA / wallB … 起動時に焼き込んだ模様そのもの
+// 今どの画面を出しているか
+enum class AppScreen
+{
+	Title,
+	Tutorial,
+	Game,
+};
+
 class App
 {
 public:
@@ -46,6 +59,17 @@ private:
 	GameView m_gameView;
 	Game m_game;
 	DemoPilot m_demoPilot;
+	Tutorial m_tutorial;
+
+	// 撮影・計測モードは、タイトルを通らずに直接ゲームから始める
+	AppScreen m_screen = AppScreen::Game;
+
+	// 前のフレームのメニュー用のキー。「押した瞬間」を見分けるために覚えておく
+	MenuInput m_previousMenu;
+
+	// 画面を切り替えた直後に、黒い幕をすっと消すための残り時間と、今の画面になってからの時間
+	float m_fadeRemainingSec = 0.0f;
+	float m_screenElapsedSec = 0.0f;
 	AudioPlayer m_audio;
 	RenderWorld m_world;
 	Camera m_camera;
@@ -53,6 +77,17 @@ private:
 	uint32_t m_height = 0;
 
 	bool Initialize(const CommandLine& commandLine);
+
+	// --- 画面の切り替え ---
+	void ShowTitle();
+	void StartTutorial();
+	void StartGame();
+
+	// メニュー用のキーが「押された瞬間」に、今の画面に合った切り替えをする
+	void HandleMenu(const MenuInput& menu, Window& window);
+
+	// 今の画面を1回進める（タイトルでは操作を渡さず、チュートリアルでは手順も進める）
+	void StepScreen(const GameInput& input, uint64_t deltaUs);
 
 	// ゲームを1回進める（ルール → 演出の順）
 	void StepGame(const GameInput& input, uint64_t deltaUs);
@@ -96,6 +131,11 @@ private:
 
 	// SimulateUntil が、目的の状態にならなくてもあきらめる回数（60fps で 5 分ぶん）
 	static constexpr uint64_t MAX_SIMULATE_STEP_COUNT = 60 * 300;
+
+	static constexpr float FADE_SEC = 0.45f;
+
+	// 確認モード（--smoke）で、タイトルを何フレーム見せてからチュートリアルへ進むか
+	static constexpr uint32_t SMOKE_TITLE_FRAME_COUNT = 45;
 
 	// ステージ全体（柱の先まで）が入る球の半径。この中だけ影を作る
 	static constexpr float ARENA_SHADOW_RADIUS = 18.0f;
