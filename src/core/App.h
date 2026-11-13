@@ -33,6 +33,7 @@
 //   game_upgrade     … 自動操縦でステージ1を終わらせた直後（強化の選択画面）
 //   game_over        … 何も操作せずに HP が尽きた後（ゲームオーバー画面）
 //   game_close       … game と同じだが、カメラをぐっと近づける（猫の見た目の確認用）
+//   game_wide        … game と同じだが、舞台のまわりの浮き島や滝まで入る、高くて遠いカメラ
 //   game_powers      … game と同じだが、雷・衝撃波・リング拡大の強化を最初から持たせる（その演出の確認用）
 //   game_boss        … ボス戦を最初から、自動操縦で --time 秒だけ進めた所（HP が減らない設定で撮る）
 //   game_fusion      … 最初から合体させた所（game_fusion_close は、カメラをぐっと近づける。合体した姿の確認用）
@@ -88,6 +89,9 @@ private:
 	// 画面を切り替えた直後に、黒い幕をすっと消すための残り時間と、今の画面になってからの時間
 	float m_fadeRemainingSec = 0.0f;
 	float m_screenElapsedSec = 0.0f;
+
+	// 選んでいる難しさ。タイトル画面で、左右で選ぶ（--difficulty でも決められる）
+	Difficulty m_difficulty = Difficulty::Normal;
 
 	// true なら、ステージを飛ばしてボス戦から始める（--start boss）
 	bool m_startsAtBoss = false;

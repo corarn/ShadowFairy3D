@@ -8,6 +8,16 @@
 #include "game/Random.h"
 #include "game/Vec2.h"
 
+// 難しさ。敵の HP は変えずに、「敵の数と混ざり方」「予告を見てから動ける時間」「受けられるダメージ」で変える
+enum class Difficulty
+{
+	Easy,
+	Normal,
+	Hard,
+
+	Count,	// 種類の数。配列の大きさを決めるための印
+};
+
 enum class GameState
 {
 	Playing,
@@ -72,6 +82,9 @@ struct AoeWarning
 	Vec2 center;
 	float radius = 0.0f;
 	float elapsedSec = 0.0f;
+
+	// 予告が出ている間に、1度でも猫が中にいたら true（中にいたのに逃げきったら「よけた」ごほうびを出すため）
+	bool hadPlayerInside = false;
 };
 
 // ゲームのルール全部。2体でリングを往復させて、ステージごとに出てくる敵を全部倒す。
@@ -99,6 +112,13 @@ public:
 	// ステージを飛ばして、いきなりボス戦から始める（ボスだけ練習したいとき・撮影モード用）。
 	// isInvincible が true なら HP が減らない（撮影モードで、自動操縦が倒されずに最後まで撮れるように）
 	void StartBossFight(bool isInvincible);
+
+	// 難しさを選ぶ。次に Reset・StartTutorial・StartBossFight したときから効く
+	void SetDifficulty(Difficulty difficulty);
+	Difficulty GetDifficulty() const;
+
+	// 敵の範囲攻撃の予告が、出てから爆発するまでの秒数（難しさで変わる）
+	float GetAoeWarningSec() const;
 
 	// 猫が動ける範囲を、舞台より狭くする（控室用。中心は原点）。Reset・StartTutorial で、舞台いっぱいに戻る
 	void SetPlayerBounds(float halfWidth, float halfDepth);
@@ -175,7 +195,6 @@ public:
 	static constexpr float PLAYER_RADIUS = 0.50f;
 	static constexpr float RING_RADIUS = 0.42f;
 	static constexpr float BULLET_RADIUS = 0.22f;
-	static constexpr float AOE_WARNING_SEC = 1.0f;
 
 	// 合体に必要なかけらの数・合体していられる秒数・かけらが消えるまでの秒数
 	static constexpr int   FUSION_SHARD_COST = 5;
@@ -189,6 +208,8 @@ public:
 private:
 	GameState m_state = GameState::Playing;
 	bool m_isTutorial = false;
+
+	Difficulty m_difficulty = Difficulty::Normal;
 
 	// true の間は HP が減らない（撮影モードのボス戦用）
 	bool m_isInvincible = false;
@@ -325,14 +346,13 @@ private:
 
 	// --- 敵 ---
 	static constexpr int   FIRST_STAGE = 1;
-	static constexpr int   STAGE_ENEMY_COUNT = 5;
-	static constexpr int   MIXED_STAGE_BASIC_COUNT = 4;
-	static constexpr int   MIXED_STAGE_OTHER_COUNT = 2;
 	static constexpr int   ENEMY_MAX_ALIVE = 15;
 	static constexpr int   AOE_DAMAGE = 1;
 	static constexpr int   SCORE_PER_KILL = 100;
+
+	// 予告の中から、攻撃が出る前に逃げきったときの得点
+	static constexpr int   DODGE_SCORE = 50;
 	static constexpr int   SCORE_PER_BOSS = 5000;
-	static constexpr float ENEMY_SPAWN_INTERVAL_SEC = 1.5f;
 	static constexpr float MELEE_SPAWN_MIN_DISTANCE = 5.0f;
 	static constexpr float MELEE_SPAWN_MAX_DISTANCE = 8.0f;
 	static constexpr float RANGED_SPAWN_MIN_DISTANCE = 9.0f;

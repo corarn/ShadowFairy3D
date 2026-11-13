@@ -61,7 +61,7 @@ void ParticleSystem::Update(float deltaSec)
 		[](const Particle& particle) { return particle.ageSec >= particle.lifeSec; }), m_particles.end());
 }
 
-void ParticleSystem::AddToWorld(RenderWorld& world, const Mesh* quad, const Camera& camera) const
+void ParticleSystem::AddToWorld(RenderWorld& world) const
 {
 	for (const Particle& particle : m_particles)
 	{
@@ -69,9 +69,18 @@ void ParticleSystem::AddToWorld(RenderWorld& world, const Mesh* quad, const Came
 		const float remaining = 1.0f - particle.ageSec / particle.lifeSec;
 		const float size = particle.size * (0.4f + 0.6f * remaining);
 
-		const XMMATRIX matrix = camera.MakeBillboard(particle.position, size, size);
+		// 明るさを細かくゆらして、きらきらさせる（粒ごとにずらすため、寿命の長さをゆれの始まりに使う）
+		const float twinkle = 0.78f + 0.22f * std::sin(particle.ageSec * 42.0f + particle.lifeSec * 97.0f);
+		const float brightness = remaining * remaining * twinkle;
 
-		const float brightness = remaining * remaining;
-		world.AddGlow(quad, matrix, XMFLOAT3(particle.color.x * brightness, particle.color.y * brightness, particle.color.z * brightness), MaterialKind::GlowSoft);
+		// 速い粒は、進んできた道のりのぶんだけ後ろへ尾を引かせる
+		XMFLOAT3 tail(0.0f, 0.0f, 0.0f);
+		const float speed = std::sqrt(particle.velocity.x * particle.velocity.x + particle.velocity.y * particle.velocity.y + particle.velocity.z * particle.velocity.z);
+		if (speed > TAIL_MIN_SPEED)
+		{
+			const float tailScale = std::min(speed * TAIL_SEC, MAX_TAIL_LENGTH) / speed;
+			tail = XMFLOAT3(-particle.velocity.x * tailScale, -particle.velocity.y * tailScale, -particle.velocity.z * tailScale);
+		}
+		world.AddParticle(particle.position, size, XMFLOAT3(particle.color.x * brightness, particle.color.y * brightness, particle.color.z * brightness), tail);
 	}
 }

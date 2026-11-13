@@ -15,6 +15,7 @@ C++17 と DirectX11 だけで作ってあります（外部ライブラリは Di
 | 2P（白猫）の移動・弾 | 矢印キー ・ 右 Shift | 右スティック ・ R1 か R2 |
 | あそぶ・決定・もう一度 | Enter（もう一度は R でも） | × |
 | チュートリアル（タイトルで） | T | △ |
+| むずかしさを選ぶ（タイトルで） | A ／ D か ← ／ → | 十字キーかスティックの左右 |
 | タイトルへ戻る（タイトルでは終了） | Esc | OPTIONS（終了はキーボードの Esc） |
 | 合体（ボス戦でかけらを 5 個集めたとき） | Space | △ |
 | 強化を選ぶ | A ／ D か ← ／ → で選んで、Enter で決定 | 十字キーかスティックの左右で選んで、× で決定 |
@@ -24,6 +25,27 @@ C++17 と DirectX11 だけで作ってあります（外部ライブラリは Di
 - 弾は、いちばん近い敵へ自動で飛びます（どの角度へも飛ぶ）。猫の足元の輪が「体のある場所」、三角が「弾の飛ぶ向き」です。
 - ステージの合間に出る強化は 6 種類（最大HP・移動・リング速度・リング拡大・雷・衝撃波）で、毎回そのうちの 3 つが出ます。
   雷と衝撃波は、取ると自動で攻撃してくれます。
+
+## むずかしさ
+
+タイトル画面で、左右で選びます（選んでから「あそぶ」で決定）。敵の HP は変えずに、**敵の数と混ざり方・予告を見てから動ける時間・受けられるダメージ**で変えています。
+
+| | やさしい | ふつう | むずかしい |
+|---|---|---|---|
+| 最初の最大 HP | 12 | 10 | 8 |
+| ステージ 1～4 の敵の数 | 4 体 | 5 体 | 6 体 ＋ 1つ前のステージの敵 2 体が混ざる |
+| ステージ 5 の敵の数 | 6 体 | 10 体 | 14 体 |
+| 敵が出てくる間隔 | 1.9 秒 | 1.5 秒 | 1.1 秒 |
+| 範囲攻撃の予告の長さ | 1.35 秒 | 1.0 秒 | 0.78 秒 |
+| ボスの予備動作の長さ | 1.25 倍 | 1 倍 | 0.85 倍 |
+| ため咆哮を止めるリングの回数 | 3 回 | 4 回 | 5 回 |
+
+起動するときに `--difficulty easy`（`normal` ／ `hard`）を付けても選べます。
+
+## 舞台（月の広場）
+
+夜の崖の上にある石の広場です。まわりには、松の生えた浮き島・滝・紫の水晶・石の橋とアーチがあり、遠くに城と大きな月が見えます。
+床の魔法陣・手すり・ランタンの内側が、猫の動ける範囲です。舞台のモデルは `tools\blender\make_stage.py` で作っています。
 
 ## 控室（ひかえの庭）
 
@@ -37,6 +59,10 @@ Esc ／ OPTIONS でタイトルへ戻れます。`ボスと戦う.bat` で始め
   敵の体はぷるんとゆれ、倒すとその敵の色のしぶきが飛びます。弾は数が多いので、数字は出さず小さな火花だけです。
 - **猫が食らったとき**：食らった猫が跳ね上がって、のけぞりながら1回転します。画面が一瞬赤くなり、HP の板がゆれます。
   食らってから 0.8 秒は点滅していて、その間は次の攻撃を食らいません。
+- **攻撃をよけたとき**：予告（赤い円や形）の中にいたのに、攻撃が出る前に外へ逃げきると、猫の足元から水色の輪と光の粒が広がって、
+  得点が 50 入ります（よけるのが上手いほど得点が伸びます）。最初から予告の外にいた場合は出ません。
+- **光の粒**：リングの尾・猫の羽のきらめき（速く動くほど多い）・弾の尾・予告のふちから昇る火の粉（攻撃が近づくほど増える）が、
+  いつも出ています。速く飛ぶ粒は、進む向きに伸びて火花になります。粒は全部まとめて1回で描いています（最大 6000 個）。
 - **敵が出てくるとき**：出てくる場所に、その敵の色の輪が広がります。初めて出てくる種類のときは、カメラが寄って名前と特徴を紹介します
   （寄りきっている約 1 秒だけ、ゲームが止まります）。ボスは、空から落ちてくる所をカメラが見上げます。
 
@@ -46,7 +72,7 @@ Esc ／ OPTIONS でタイトルへ戻れます。`ボスと戦う.bat` で始め
 
 - 攻撃は決まった順番で出ます。画面の上に、今ためている攻撃の名前と進み具合（詠唱バー）が出ます。
 - どの攻撃にも予備動作があり、地面に予告（赤い形）が出ます。予告が埋まりきった瞬間に攻撃が出るので、その前に外へ出ます。
-- HP が 66%・33% まで減ると **ため咆哮** が来ます。2体でボスをはさんで **リングを 4 回当てる** と止められて、ボスがしばらく動けなくなります。
+- HP が 66%・33% まで減ると **ため咆哮** が来ます。2体でボスをはさんで **リングを 4 回当てる**（やさしいは 3 回、むずかしいは 5 回）と止められて、ボスがしばらく動けなくなります。
   止められないと、どこにいても大きなダメージを受けます。その後は攻撃の種類が増えて、予備動作も短くなります。
 - ボス戦で倒れても、ステージ 1 には戻りません。強化を持ったまま、ボス戦の最初からやり直せます。
 - **合体**：ため咆哮を止めてボスが動けなくなると、まわりに **合体のかけら** が 6 個落ちます（14 秒で消える）。
@@ -99,6 +125,7 @@ python tools\update_project.py
 .\shot.ps1 game -View normal        # 途中の情報を表示（albedo / normal / roughness / ao / shadow / metallic）
 .\shot.ps1 game_powers -Time 8      # 雷・衝撃波・リング拡大を最初から持たせた画面
 .\shot.ps1 game_boss -Time 18.4     # ボス戦を自動操縦で 18.4 秒進めた所（HP が減らない設定で撮る）
+.\shot.ps1 game -Time 30 -Difficulty hard   # むずかしさを変えて撮る（easy / normal / hard）
 
 .\bin\Release\ShadowFairy3D.exe --benchmark 600 --time 20    # 1フレームの時間を測る（60fps の予算は 16667 us）
 .\bin\Debug\ShadowFairy3D.exe --smoke 1500                   # 見えないウィンドウで タイトル → チュートリアル → 本番 を通す
@@ -107,10 +134,10 @@ python tools\update_project.py
 python tools\check_audio.py captures\audio                    # 書き出した wav を数値で検査する
 ```
 
-爆発・雷・衝撃波のような一瞬の演出は、撮影のログに起きた時刻（`[capture] lightning at 7.43 sec` など）が出るので、
+爆発・雷・衝撃波・よけた瞬間のような一瞬の演出は、撮影のログに起きた時刻（`[capture] lightning at 7.43 sec`・`[capture] dodged at 6.12 sec` など）が出るので、
 その少し後の時刻を `-Time` に指定すると撮れます。
 
-撮影できる画面：`title` `tutorial` `game` `game_close` `lobby` `lobby_wide` `lobby_portal` `game_powers` `game_fusion` `game_fusion_close` `game_fusion_front` `game_boss` `game_boss_over` `game_boss_retry` `game_upgrade` `game_over` `arena` `arena_low` `materials` `floorA` `floorB` `wallA` `wallB`
+撮影できる画面：`title` `tutorial` `game` `game_close` `game_wide` `lobby` `lobby_wide` `lobby_portal` `game_powers` `game_fusion` `game_fusion_close` `game_fusion_front` `game_boss` `game_boss_over` `game_boss_retry` `game_upgrade` `game_over` `arena` `arena_low` `materials` `floorA` `floorB` `wallA` `wallB`
 
 ## モデルを作り直す
 
@@ -119,6 +146,7 @@ python tools\check_audio.py captures\audio                    # 書き出した 
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_rat.py      # ボスのネズミとチーズ
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_fusion.py   # 合体した猫と、合体のかけら
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_lobby.py    # 控室の小物（ランタン・アーチ・本棚など 19 個）
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_stage.py    # 戦う舞台（崖・浮き島・松・塔・アーチ・橋・城・月の像の 11 個）
 ```
 
 ## 文字の画像を作り直す

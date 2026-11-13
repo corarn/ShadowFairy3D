@@ -75,6 +75,9 @@ private:
 	bool m_isYawSnapped = false;
 	float m_timeSec = 0.0f;
 
+	// 予告の火の粉を出すための、たまった時間（フレームの速さで量が変わらないようにする）
+	float m_emberCarrySec = 0.0f;
+
 	Pose MakePose(const Boss& boss, const Enemy& body) const;
 	static void ApplyCastPose(Pose& pose, BossAttack attack, int phase, float progress, float timeSec);
 	static void ApplyStrikePose(Pose& pose, BossAttack attack, float progress);
@@ -84,7 +87,8 @@ private:
 	void AddZones(const Game& game, RenderWorld& world, const Camera& camera) const;
 	void AddZoneGlow(const BossZone& zone, float progress, const DirectX::XMFLOAT3& color, RenderWorld& world) const;
 	void AddCheese(const Vec2& center, float height, float squash, float spinRad, RenderWorld& world) const;
-	void EmitZoneSparks(const BossZone& zone, const DirectX::XMFLOAT3& color, ParticleSystem& particles, Random& random) const;
+	// 形の中の、でたらめな場所から、火の粉を count 個上げる
+	void EmitZoneSparks(const BossZone& zone, const DirectX::XMFLOAT3& color, int count, ParticleSystem& particles, Random& random) const;
 
 	static DirectX::XMFLOAT3 ZoneColor(const BossZone& zone);
 	static DirectX::XMFLOAT3 Scale(const DirectX::XMFLOAT3& color, float scale);
@@ -116,6 +120,13 @@ private:
 	static constexpr float SLAM_JUMP_HEIGHT = 7.0f;
 	static constexpr float YAW_FOLLOW_SPEED = 9.0f;
 	static constexpr float ZONE_FLASH_SEC = 0.4f;
+
+	// 予告の火の粉：1/60 秒を1回ぶんとして出す。フレームが大きく飛んでも、まとめて出すのは 3 回ぶんまで
+	static constexpr float EMBER_STEP_SEC = 1.0f / 60.0f;
+	static constexpr int   MAX_EMBER_STEPS = 3;
+
+	// 判定の瞬間に、形の中から上げる火の粉の数
+	static constexpr int   STRIKE_SPARK_COUNT = 110;
 	static constexpr float ZONE_HEIGHT = 0.04f;
 	static constexpr float LARGE_ZONE_RADIUS = 10.0f;
 	static constexpr float LARGE_ZONE_BRIGHTNESS = 0.6f;

@@ -62,6 +62,19 @@ namespace
 	constexpr float CAPTION_NAME_SIZE = 36.0f;
 	constexpr float CAPTION_DESCRIPTION_SIZE = 22.0f;
 
+	// --- 難しさ（並び順は Difficulty と同じにすること） ---
+	struct DifficultyText
+	{
+		const wchar_t* name;
+		const wchar_t* description;
+	};
+	const DifficultyText DIFFICULTY_TEXTS[static_cast<int>(Difficulty::Count)] =
+	{
+		{ L"やさしい", L"予告がゆっくり ・ 敵は少なめ ・ HP 12" },
+		{ L"ふつう", L"標準の難しさ ・ HP 10" },
+		{ L"むずかしい", L"予告が速い ・ 敵が多く、混ざって出る ・ HP 8" },
+	};
+
 	// --- 控室 ---
 	const wchar_t* const LOBBY_TITLE_TEXT = L"ひかえの庭";
 	const wchar_t* const LOBBY_GUIDE_TEXT = L"ふたりで奥のポータルの前に立つと、戦いが始まる";
@@ -278,7 +291,7 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 			hud.PrepareText(text.hint, ToPixels(BOSS_HINT_SIZE, scale));
 		}
 	}
-	for (int remaining = 1; remaining <= Boss::BARRIER_HIT_COUNT; remaining++)
+	for (int remaining = 1; remaining <= Boss::MAX_BARRIER_HIT_COUNT; remaining++)
 	{
 		hud.PrepareText(MakeBarrierText(remaining), ToPixels(BOSS_HINT_SIZE, scale));
 	}
@@ -290,7 +303,7 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 	}
 }
 
-void GameHud::BuildLobby(const Lobby& lobby, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight, float timeSec)
+void GameHud::BuildLobby(const Lobby& lobby, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight, float timeSec, Difficulty difficulty)
 {
 	const float width = static_cast<float>(screenWidth);
 	const float height = static_cast<float>(screenHeight);
@@ -303,6 +316,11 @@ void GameHud::BuildLobby(const Lobby& lobby, HudRenderer& hud, uint32_t screenWi
 	hud.AddRect(centerX - panelWidth / 2.0f, top, panelWidth, 84.0f * scale, PANEL, 14.0f * scale);
 	hud.AddText(LOBBY_TITLE_TEXT, centerX, top + 8.0f * scale, ToPixels(28.0f, scale), GOLD, TextAlign::Center);
 	hud.AddText(LOBBY_GUIDE_TEXT, centerX, top + 48.0f * scale, ToPixels(19.0f, scale), WHITE, TextAlign::Center);
+
+	// 左上：選んだ難しさ
+	const std::wstring difficultyText = std::wstring(L"むずかしさ：") + DIFFICULTY_TEXTS[static_cast<int>(difficulty)].name;
+	hud.AddRect(MARGIN * scale, top, 230.0f * scale, 38.0f * scale, PANEL, 10.0f * scale);
+	hud.AddText(difficultyText, MARGIN * scale + 14.0f * scale, top + 8.0f * scale, ToPixels(18.0f, scale), SOFT_WHITE, TextAlign::Left);
 
 	// 1体だけ円に入っているときは、もう1体を呼ぶ。2体そろったら、出発までの進み具合を棒で出す
 	const float bannerY = height * 0.74f;
@@ -331,7 +349,7 @@ void GameHud::BuildLobby(const Lobby& lobby, HudRenderer& hud, uint32_t screenWi
 	hud.AddText(LOBBY_BACK_TEXT, width - MARGIN * scale, height - bandHeight + 11.0f * scale, ToPixels(16.0f, scale), SOFT_WHITE, TextAlign::Right);
 }
 
-void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight, float timeSec)
+void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight, float timeSec, Difficulty difficulty)
 {
 	const float width = static_cast<float>(screenWidth);
 	const float height = static_cast<float>(screenHeight);
@@ -339,17 +357,35 @@ void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t scr
 	const float centerX = width / 2.0f;
 
 	// 上のほうを少し暗くして、明るい空の上でも文字が読めるようにする
-	hud.AddRect(0.0f, 0.0f, width, height * 0.50f, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.38f));
-	hud.AddRect(0.0f, height * 0.50f, width, height * 0.06f, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.19f));
+	hud.AddRect(0.0f, 0.0f, width, height * 0.56f, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.38f));
+	hud.AddRect(0.0f, height * 0.56f, width, height * 0.06f, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.19f));
 
 	images.AddWord(hud, images.GetTitle(), centerX, height * 0.045f, 150.0f * scale, WHITE, TextAlign::Center);
 	hud.AddText(L"ふたりの妖精猫を同時にあやつり、往復するリングで敵をたおす", centerX, height * 0.26f, ToPixels(24.0f, scale), WHITE, TextAlign::Center);
 
 	// 「押してね」の行は、ゆっくり明るくなったり暗くなったりさせて目を引く
 	const float pulse = 0.70f + 0.30f * std::sin(timeSec * 3.0f);
-	hud.AddText(L"Enter ／ ×：あそぶ", centerX, height * 0.345f, ToPixels(34.0f, scale), WithAlpha(WHITE, pulse), TextAlign::Center);
-	hud.AddText(L"T ／ △：チュートリアル（はじめての人はこちら）", centerX, height * 0.415f, ToPixels(24.0f, scale), GOLD, TextAlign::Center);
-	hud.AddText(L"Esc：おわる", centerX, height * 0.465f, ToPixels(18.0f, scale), SOFT_WHITE, TextAlign::Center);
+	hud.AddText(L"Enter ／ ×：あそぶ", centerX, height * 0.330f, ToPixels(34.0f, scale), WithAlpha(WHITE, pulse), TextAlign::Center);
+
+	// 難しさ。左右で選ぶ。選べる向きにだけ、三角を出す
+	const int difficultyIndex = static_cast<int>(difficulty);
+	const DifficultyText& difficultyText = DIFFICULTY_TEXTS[difficultyIndex];
+	const float rowY = height * 0.400f;
+	const float arrowOffset = 150.0f * scale;
+	hud.AddText(std::wstring(L"むずかしさ：") + difficultyText.name, centerX, rowY, ToPixels(26.0f, scale), GOLD, TextAlign::Center);
+	if (difficultyIndex > 0)
+	{
+		hud.AddText(L"◀", centerX - arrowOffset - 40.0f * scale, rowY, ToPixels(26.0f, scale), WithAlpha(GOLD, pulse), TextAlign::Center);
+	}
+	if (difficultyIndex < static_cast<int>(Difficulty::Count) - 1)
+	{
+		hud.AddText(L"▶", centerX + arrowOffset + 40.0f * scale, rowY, ToPixels(26.0f, scale), WithAlpha(GOLD, pulse), TextAlign::Center);
+	}
+	hud.AddText(difficultyText.description, centerX, rowY + 36.0f * scale, ToPixels(17.0f, scale), SOFT_WHITE, TextAlign::Center);
+	hud.AddText(L"← → ／ 十字キー：むずかしさを変える", centerX, rowY + 62.0f * scale, ToPixels(15.0f, scale), SOFT_WHITE, TextAlign::Center);
+
+	hud.AddText(L"T ／ △：チュートリアル（はじめての人はこちら）", centerX, height * 0.525f, ToPixels(22.0f, scale), GOLD, TextAlign::Center);
+	hud.AddText(L"Esc：おわる", centerX, height * 0.572f, ToPixels(17.0f, scale), SOFT_WHITE, TextAlign::Center);
 
 	// 下の帯：操作の早見表
 	const float bandHeight = 44.0f * scale;

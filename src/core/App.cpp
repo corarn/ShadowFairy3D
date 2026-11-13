@@ -44,6 +44,9 @@ bool App::Initialize(const CommandLine& commandLine)
 	m_width = commandLine.GetWidth();
 	m_height = commandLine.GetHeight();
 	m_startsAtBoss = commandLine.StartsAtBoss();
+	if (commandLine.GetDifficultyName() == "easy") { m_difficulty = Difficulty::Easy; }
+	if (commandLine.GetDifficultyName() == "hard") { m_difficulty = Difficulty::Hard; }
+	m_game.SetDifficulty(m_difficulty);
 
 	const std::wstring root = FindProjectRoot();
 	if (root.empty())
@@ -211,7 +214,21 @@ void App::HandleMenu(const MenuInput& menu, Window& window)
 	const bool isTutorialPressed = menu.isTutorialDown && !m_previousMenu.isTutorialDown;
 	const bool isBackPressed = menu.isBackDown && !m_previousMenu.isBackDown;
 	const bool isQuitPressed = menu.isQuitDown && !m_previousMenu.isQuitDown;
+	const bool isDirectionPressed = (menu.direction != 0) && (menu.direction != m_previousMenu.direction);
 	m_previousMenu = menu;
+
+	// タイトルでは、左右で難しさを選ぶ。端では止まる
+	if (m_screen == AppScreen::Title && isDirectionPressed)
+	{
+		const int lastIndex = static_cast<int>(Difficulty::Count) - 1;
+		const int nextIndex = static_cast<int>(m_difficulty) + menu.direction;
+		if (nextIndex >= 0 && nextIndex <= lastIndex)
+		{
+			m_difficulty = static_cast<Difficulty>(nextIndex);
+			m_game.SetDifficulty(m_difficulty);
+			m_audio.Play(SoundId::CursorMoved);
+		}
+	}
 
 	switch (m_screen)
 	{
@@ -297,6 +314,7 @@ void App::PlayEventSounds()
 		case GameEventKind::LightningStruck:	m_audio.Play(SoundId::Lightning); break;
 		case GameEventKind::ShockwaveBurst:	m_audio.Play(SoundId::Shockwave); break;
 		case GameEventKind::EnemySpawned:	break;
+		case GameEventKind::Dodged:		m_audio.Play(SoundId::Dodged); break;
 		case GameEventKind::ShardsDropped:	break;
 		case GameEventKind::ShardCollected:	m_audio.Play(SoundId::ShardCollected); break;
 		case GameEventKind::FusionReady:	m_audio.Play(SoundId::FusionReady); break;
@@ -327,7 +345,13 @@ void App::BuildGameFrame()
 
 	// 光る板をカメラへ向けて置くので、先にカメラを決める
 	m_gameView.SetupCamera(m_camera, GetAspectRatio());
-	if (m_usesOverviewCamera)
+	if (m_usesOverviewCamera && m_screen != AppScreen::Lobby)
+	{
+		// 戦いの舞台は広いので、まわりの浮き島や滝まで入るよう、高く・遠くから見る
+		m_camera.SetLookAt(DirectX::XMFLOAT3(0.0f, 30.0f, -40.0f), DirectX::XMFLOAT3(0.0f, -3.0f, 0.0f));
+		m_camera.SetPerspective(DirectX::XMConvertToRadians(46.0f), GetAspectRatio(), 0.5f, 400.0f);
+	}
+	else if (m_usesOverviewCamera)
 	{
 		m_camera.SetLookAt(DirectX::XMFLOAT3(0.0f, 15.5f, -16.5f), DirectX::XMFLOAT3(0.0f, 0.0f, 1.2f));
 		m_camera.SetPerspective(DirectX::XMConvertToRadians(44.0f), GetAspectRatio(), 0.5f, 300.0f);
@@ -352,11 +376,11 @@ void App::RenderGameFrame()
 
 	if (m_screen == AppScreen::Title)
 	{
-		GameHud::BuildTitle(m_hudImages, m_hud, m_width, m_height, m_screenElapsedSec);
+		GameHud::BuildTitle(m_hudImages, m_hud, m_width, m_height, m_screenElapsedSec, m_difficulty);
 	}
 	else if (m_screen == AppScreen::Lobby)
 	{
-		GameHud::BuildLobby(m_lobby, m_hud, m_width, m_height, m_screenElapsedSec);
+		GameHud::BuildLobby(m_lobby, m_hud, m_width, m_height, m_screenElapsedSec, m_difficulty);
 	}
 	else
 	{
@@ -396,6 +420,7 @@ void App::LogShortLivedEvents(float timeSec) const
 		if (event.kind == GameEventKind::EnemyKilled) { name = "enemy killed"; }
 		if (event.kind == GameEventKind::EnemySpawned) { name = "enemy spawned"; }
 		if (event.kind == GameEventKind::PlayerHurt) { name = "player hurt"; }
+		if (event.kind == GameEventKind::Dodged) { name = "dodged"; }
 		if (event.kind == GameEventKind::ShardsDropped) { name = "shards dropped"; }
 		if (event.kind == GameEventKind::ShardCollected) { name = "shard collected"; }
 		if (event.kind == GameEventKind::FusionStarted) { name = "fusion started"; }
@@ -539,6 +564,7 @@ int App::RunCapture(const CommandLine& commandLine)
 	else if (IsGameScene(scene))
 	{
 		const bool isCloseUp = (scene == "game_close" || scene == "game_fusion_close");
+		m_usesOverviewCamera = (scene == "game_wide");
 		m_gameView.SetCameraMode(isCloseUp ? CameraMode::CloseUp : CameraMode::Follow);
 
 		// 合体した姿の確認用。かけらを持たせておくと、自動操縦がすぐに合体のボタンを押す
@@ -837,6 +863,6 @@ bool App::IsGameScene(const std::string& sceneName)
 	return sceneName.empty() || sceneName == "game" || sceneName == "game_upgrade" || sceneName == "game_over" || sceneName == "game_close"
 		|| sceneName == "game_powers" || sceneName == "game_boss" || sceneName == "game_boss_over" || sceneName == "game_boss_retry"
 		|| sceneName == "game_fusion" || sceneName == "game_fusion_close" || sceneName == "game_fusion_front"
-		|| sceneName == "lobby" || sceneName == "lobby_wide" || sceneName == "lobby_portal"
+		|| sceneName == "lobby" || sceneName == "lobby_wide" || sceneName == "lobby_portal" || sceneName == "game_wide"
 		|| sceneName == "title" || sceneName == "tutorial";
 }

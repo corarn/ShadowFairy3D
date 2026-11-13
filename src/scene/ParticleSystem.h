@@ -17,8 +17,8 @@ public:
 	void EmitOne(const DirectX::XMFLOAT3& position, const DirectX::XMFLOAT3& velocity, const DirectX::XMFLOAT3& color, float lifeSec, float size, float gravityScale);
 	void Update(float deltaSec);
 
-	// quad は 1×1 の板。粒はいつもカメラのほうを向くように置く
-	void AddToWorld(RenderWorld& world, const Mesh* quad, const Camera& camera) const;
+	// 粒を、描くものの一覧に足す（カメラのほうへ向けるのは、描く側がやる）
+	void AddToWorld(RenderWorld& world) const;
 
 private:
 	struct Particle
@@ -34,8 +34,15 @@ private:
 
 	std::vector<Particle> m_particles;
 
-	// 粒が多すぎると重くなるので、これ以上は新しく出さない
-	static constexpr size_t MAX_PARTICLE_COUNT = 400;
+	// これ以上は新しく出さない。粒は全部まとめて1回で描くので、数千あっても軽い
+	static constexpr size_t MAX_PARTICLE_COUNT = 6000;
+
+	// 速い粒は、進む向きの後ろへ尾を引かせて、火花に見せる。尾の長さ ＝ 速さ × この秒数（＝この秒数の間に進んだ道のり）
+	static constexpr float TAIL_SEC = 0.045f;
+	static constexpr float MAX_TAIL_LENGTH = 0.8f;
+
+	// これより遅い粒（m/秒）は、丸いままにする（ただよう粒まで伸びると、きらめきに見えなくなる）
+	static constexpr float TAIL_MIN_SPEED = 1.8f;
 	static constexpr float GRAVITY = 6.0f;
 
 	// 空気で減速する速さ（1秒あたりに残る速度の割合を決める）

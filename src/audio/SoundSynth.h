@@ -93,6 +93,7 @@ private:
 	static std::vector<float> MakeFusionReady();
 	static std::vector<float> MakeFusionStarted();
 	static std::vector<float> MakeFusionEnded();
+	static std::vector<float> MakeDodged();
 
 	// BGM の2つのパート。パッド＝長く伸ばす、やわらかい和音。アルペジオ＝和音を1音ずつ順に鳴らすこと
 	static void AddMusicPad(std::vector<float>& buffer);
@@ -180,6 +181,7 @@ private:
 	static constexpr float FUSION_READY_PEAK = 0.50f;
 	static constexpr float FUSION_STARTED_PEAK = 0.65f;
 	static constexpr float FUSION_ENDED_PEAK = 0.40f;
+	static constexpr float DODGED_PEAK = 0.34f;
 	static constexpr float MUSIC_PEAK = 0.50f;
 
 	// --- 音の高さ（鍵盤の番号。数字は「何オクターブ目か」で、A4 が 440Hz のラ） ---

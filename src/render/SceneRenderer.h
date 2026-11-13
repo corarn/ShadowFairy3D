@@ -105,6 +105,15 @@ private:
 	Microsoft::WRL::ComPtr<ID3D11RasterizerState> m_noCullRasterizerState;
 	Microsoft::WRL::ComPtr<ID3D11DepthStencilState> m_depthReadState;
 	Microsoft::WRL::ComPtr<ID3D11BlendState> m_additiveBlendState;
+
+	// 光の粒をまとめて描くための入れ物。頂点は毎フレーム書き換える（粒1つにつき、四角の角 4 つ）。
+	// 頂点をつなぐ順番は、どの粒でも同じ形なので、最初に1回だけ作っておく
+	Microsoft::WRL::ComPtr<ID3D11Buffer> m_particleVertexBuffer;
+	Microsoft::WRL::ComPtr<ID3D11Buffer> m_particleIndexBuffer;
+
+	// カメラの右と上の向き。粒の四角を、カメラのほうへ向けるのに使う
+	DirectX::XMFLOAT3 m_cameraRight = DirectX::XMFLOAT3(1.0f, 0.0f, 0.0f);
+	DirectX::XMFLOAT3 m_cameraUp = DirectX::XMFLOAT3(0.0f, 1.0f, 0.0f);
 	Microsoft::WRL::ComPtr<ID3D11DepthStencilState> m_depthWriteState;
 	Microsoft::WRL::ComPtr<ID3D11DepthStencilState> m_depthDisabledState;
 	Microsoft::WRL::ComPtr<ID3D11SamplerState> m_linearWrapSampler;
@@ -131,6 +140,10 @@ private:
 
 	// 光るもの（羽・炎・光の粒）を、光の計算が済んだ絵の上に足す
 	void RenderGlow(const RenderWorld& world);
+
+	// 光の粒を、全部まとめて1回で描く（RenderGlow の中から呼ぶ）
+	bool CreateParticleBuffers();
+	void RenderParticles(const RenderWorld& world);
 	void RenderBloom();
 	void RenderTonemapAndAntialias();
 
@@ -147,6 +160,11 @@ private:
 	static constexpr uint32_t SKY_CUBE_SIZE = 256;
 	static constexpr uint32_t BLOOM_MIP_COUNT = 6;
 	static constexpr uint32_t MAX_POINT_LIGHTS = 16;
+
+	// 1フレームに描ける光の粒の数。これを超えたぶんは描かない
+	static constexpr uint32_t MAX_PARTICLE_COUNT = 8000;
+	static constexpr uint32_t VERTICES_PER_PARTICLE = 4;
+	static constexpr uint32_t INDICES_PER_PARTICLE = 6;
 	static constexpr uint32_t SHADER_RESOURCE_SLOT_COUNT = 8;
 	static constexpr float DEFAULT_SHADOW_RADIUS = 24.0f;
 	static constexpr float DEFAULT_EXPOSURE = 0.85f;

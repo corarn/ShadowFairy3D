@@ -178,10 +178,27 @@ private:
 	CameraMode m_cameraMode = CameraMode::Follow;
 	float m_timeSec = 0.0f;
 
+	// 出しっぱなしの粒を出すための、たまった時間（フレームの速さで量が変わらないようにする）
+	float m_emitCarrySec = 0.0f;
+
 	void UpdateCamera(const Game& game, float deltaSec);
 	void UpdateCameraYaw(const Vec2& fromPlayer1ToPlayer2, float deltaSec);
 	void HandleEvents(const Game& game);
+	// 出しっぱなしの粒を、1回ぶん（1/60 秒ぶん）出す。下の4つをまとめて呼ぶ
+	void EmitAmbient(const Game& game);
 	void EmitRingTrail(const Game& game);
+	void EmitCatSparkles(const Game& game);
+	void EmitBulletTrails(const Game& game);
+	void EmitAoeEmbers(const Game& game);
+
+	// 高さ height の、半径 spread の範囲のどこかから、ゆっくりただよう粒を1つ出す
+	void EmitSparkle(const Vec2& position, float height, float spread, const DirectX::XMFLOAT3& color);
+
+	// 地面すれすれを、輪になって外へ走る粒を出す。radius は輪の最初の半径、speed は広がる速さ（m/秒）
+	void EmitGroundRing(const Vec2& center, float radius, float speed, const DirectX::XMFLOAT3& color, int count, float lifeSec, float size);
+
+	// 真上へ噴き上がって、放物線で落ちてくる粒を出す
+	void EmitFountain(const Vec2& center, float height, const DirectX::XMFLOAT3& color, int count, float speed);
 	void UpdateCutscene(const Game& game, float deltaSec);
 	void StartEnemyIntroduction(EnemyKind kind, const Vec2& position, float radius);
 	void AddFlash(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float radius, float lifeSec);
@@ -334,6 +351,27 @@ private:
 	static constexpr float BOLT_LIFE_SEC = 0.28f;
 	static constexpr float BOLT_HEIGHT = 11.0f;
 	static constexpr float BOLT_WIDTH = 2.6f;
+
+	// --- 出しっぱなしの粒 ---
+	// 1/60 秒を1回ぶんとして出す。フレームが大きく飛んでも、まとめて出すのは 3 回ぶんまで
+	static constexpr float EMIT_STEP_SEC = 1.0f / 60.0f;
+	static constexpr int   MAX_EMIT_STEPS = 3;
+
+	// リングの尾：1回に出す数
+	static constexpr int   RING_TRAIL_COUNT = 3;
+
+	// 猫の羽のきらめき：1回に出す数の期待値。止まっているときと、全速で動いているときに足す分。
+	// 速く動くほど多く出るので、よけた道筋が光の帯になって残る
+	static constexpr float SPARKLE_IDLE_RATE = 0.35f;
+	static constexpr float SPARKLE_MOVE_RATE = 2.2f;
+	static constexpr float SPARKLE_BRIGHTNESS = 1.5f;
+	static constexpr int   FUSED_SPARKLE_COUNT = 4;
+
+	// 弾の尾：弾1つが、1回に粒を出す確率
+	static constexpr float BULLET_TRAIL_CHANCE = 0.6f;
+
+	// よけたときに地面を走る輪の明るさ（よけた色に掛ける）
+	static constexpr float DODGE_BLAST_BRIGHTNESS = 0.16f;
 
 	// 点光源は全部で 16 個までなので、弾に使う数を絞る
 	static constexpr size_t MAX_BULLET_LIGHT_COUNT = 4;

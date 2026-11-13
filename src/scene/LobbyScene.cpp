@@ -195,7 +195,7 @@ void LobbyScene::AddToWorld(RenderWorld& world, const Camera& camera, float time
 	AddProps(world, timeSec);
 	AddLights(world, camera, timeSec);
 	AddPortal(world, camera, timeSec, portalProgress);
-	m_fireflies.AddToWorld(world, &m_quad, camera);
+	m_fireflies.AddToWorld(world);
 }
 
 void LobbyScene::AddFloor(RenderWorld& world) const

@@ -11,12 +11,14 @@ namespace
 	const XMFLOAT3 LIGHTNING_SPARK_COLOR(5.0f, 7.5f, 12.0f);
 	const XMFLOAT3 KILL_SPARK_COLOR(10.0f, 9.5f, 8.0f);
 	const XMFLOAT3 HURT_SPARK_COLOR(10.0f, 1.2f, 0.8f);
+	const XMFLOAT3 DODGE_SPARK_COLOR(2.2f, 8.5f, 10.0f);
 
 	// 数字に掛ける色。数字の画像は金色なので、白を掛けるとそのまま金色、ほかの色を掛けるとその色みになる
 	const XMFLOAT3 RING_POPUP_TINT(1.0f, 1.0f, 1.0f);
 	const XMFLOAT3 LIGHTNING_POPUP_TINT(0.55f, 0.90f, 1.0f);
 	const XMFLOAT3 SHOCKWAVE_POPUP_TINT(1.0f, 0.70f, 0.45f);
 	const XMFLOAT3 SCORE_POPUP_TINT(1.0f, 1.0f, 0.75f);
+	const XMFLOAT3 DODGE_POPUP_TINT(0.50f, 1.0f, 1.0f);
 
 	// 敵の頭の少し上（数字と火花を出す高さ）
 	constexpr float HIT_HEIGHT = 0.8f;
@@ -85,6 +87,12 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 			Shake(SHAKE_HURT);
 			AddSpark(event.position, 1.0f, HURT_SPARK_COLOR, 4.4f, random);
 			m_hurtFlashRemainingSec = HURT_FLASH_SEC;
+			break;
+
+		case GameEventKind::Dodged:
+			// よけた瞬間。ゲームは止めない（よけた流れを切らないため）。水色の星と、入った得点だけ出す
+			AddSpark(event.position, 1.0f, DODGE_SPARK_COLOR, 4.2f, random);
+			AddPopup(event.position, POPUP_HEIGHT + 0.3f, event.value, DODGE_POPUP_TINT, 1.0f, random);
 			break;
 
 		case GameEventKind::ShardCollected:

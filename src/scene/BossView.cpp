@@ -119,7 +119,23 @@ void BossView::Update(const Game& game, float deltaSec, ParticleSystem& particle
 		{
 			m_zoneFlashes.push_back({ zone, 0.0f });
 			const bool isGimmickCleared = (zone.rule != ZoneRule::Danger && zone.wasAvoided);
-			EmitZoneSparks(zone, isGimmickCleared ? CLEARED_COLOR : Scale(ZoneColor(zone), 1.2f), particles, random);
+			EmitZoneSparks(zone, isGimmickCleared ? CLEARED_COLOR : Scale(ZoneColor(zone), 1.2f), STRIKE_SPARK_COUNT, particles, random);
+		}
+
+		// 予告が出ている間は、形の中から火の粉を上げ続ける。判定が近づくほど増やして、「もうすぐ来る」と目で分かるようにする
+		m_emberCarrySec = std::min(m_emberCarrySec + deltaSec, EMBER_STEP_SEC * static_cast<float>(MAX_EMBER_STEPS));
+		while (m_emberCarrySec >= EMBER_STEP_SEC)
+		{
+			m_emberCarrySec -= EMBER_STEP_SEC;
+			for (const BossZone& zone : boss.GetZones())
+			{
+				if (zone.elapsedSec < 0.0f)
+				{
+					continue;
+				}
+				const float progress = std::clamp(zone.elapsedSec / zone.durationSec, 0.0f, 1.0f);
+				EmitZoneSparks(zone, Scale(ZoneColor(zone), 0.7f), 1 + static_cast<int>(progress * 2.99f), particles, random);
+			}
 		}
 	}
 }
@@ -674,11 +690,13 @@ void BossView::AddCheese(const Vec2& center, float height, float squash, float s
 		* XMMatrixRotationY(spinRad) * XMMatrixTranslation(center.x, height, center.y), cheese);
 }
 
-void BossView::EmitZoneSparks(const BossZone& zone, const XMFLOAT3& color, ParticleSystem& particles, Random& random) const
+void BossView::EmitZoneSparks(const BossZone& zone, const XMFLOAT3& color, int count, ParticleSystem& particles, Random& random) const
 {
-	// 形の中の、でたらめな場所から火の粉を上げる。舞台の中の点をでたらめに選び、形の中に入ったものだけを使う
-	constexpr int MAX_SPARK_COUNT = 24;
-	constexpr int MAX_TRY_COUNT = 90;
+	// 形の中の、でたらめな場所から火の粉を上げる。舞台の中の点をでたらめに選び、形の中に入ったものだけを使う。
+	// 細い形（扇・帯）は外れることが多いので、欲しい数の 4 倍まで試す
+	constexpr int TRIES_PER_SPARK = 4;
+	const int MAX_SPARK_COUNT = count;
+	const int MAX_TRY_COUNT = count * TRIES_PER_SPARK;
 
 	const float reach = std::min(zone.radius, Game::ARENA_HALF_WIDTH * 2.0f);
 	int sparkCount = 0;

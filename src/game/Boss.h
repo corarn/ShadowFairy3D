@@ -80,6 +80,9 @@ struct BossZone
 	// 判定の結果（判定が済んだ予告にだけ意味がある）。true ならダメージを受けずに済んだ
 	bool wasAvoided = false;
 
+	// 予告が出ている間に、1度でも猫が中にいたら true（中にいたのに逃げきったら「よけた」ごほうびを出すため）
+	bool hadPlayerInside = false;
+
 	static constexpr int NO_OWNER = -1;
 };
 
@@ -110,6 +113,9 @@ public:
 	// ため咆哮を止めるのに必要な、リングを当てる回数
 	static constexpr int BARRIER_HIT_COUNT = 4;
 
+	// 難しさを上げたときの、上の回数のいちばん大きい値（画面の文字を先に作っておくのに使う）
+	static constexpr int MAX_BARRIER_HIT_COUNT = 5;
+
 	// 登場（落ちてきて、ほえ終わるまで）の秒数。この間、カメラはボスに寄る
 	static constexpr float INTRO_SEC = 3.0f;
 
@@ -123,7 +129,9 @@ public:
 	static constexpr float PHASE_HP_RATIOS[PHASE_COUNT - 1] = { 0.66f, 0.33f };
 
 	// ボス戦を始める。arenaHalfWidth・arenaHalfDepth は舞台の半分の大きさ
-	void Start(float arenaHalfWidth, float arenaHalfDepth);
+	// castScale は予備動作の長さの倍率（大きいほど、見てから動ける時間が長い）。
+	// barrierHitCount は、ため咆哮を止めるのに必要なリングの回数。どちらも難しさで変わる
+	void Start(float arenaHalfWidth, float arenaHalfDepth, float castScale, int barrierHitCount);
 	void Stop();
 
 	// playerPositions は2体の位置、hpRatio はボスの残り HP の割合（0～1）
@@ -180,6 +188,8 @@ private:
 	// ボスが向く相手。攻撃のたびに入れ替えて、2体とも狙われるようにする
 	int m_targetPlayer = 0;
 	int m_barrierRemaining = 0;
+	float m_castScale = 1.0f;
+	int m_barrierHitCount = BARRIER_HIT_COUNT;
 	bool m_hasLanded = false;
 
 	// とっしん・のしかかりで動くときの、始めと終わりの位置

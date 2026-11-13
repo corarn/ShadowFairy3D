@@ -117,6 +117,10 @@ void GamepadInput::AddTo(MenuInput& menu) const
 	menu.isConfirmDown = menu.isConfirmDown || m_state.isCrossDown;
 	menu.isTutorialDown = menu.isTutorialDown || m_state.isTriangleDown;
 	menu.isBackDown = menu.isBackDown || m_state.isOptionsDown;
+
+	const float stickX = (std::fabs(m_state.leftStick.x) >= std::fabs(m_state.rightStick.x)) ? m_state.leftStick.x : m_state.rightStick.x;
+	if (m_state.isDpadLeftDown || stickX <= -MENU_STICK_THRESHOLD) { menu.direction = -1; }
+	if (m_state.isDpadRightDown || stickX >= MENU_STICK_THRESHOLD) { menu.direction = 1; }
 }
 
 uint32_t GamepadInput::GetLastReportId() const

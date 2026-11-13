@@ -37,8 +37,14 @@ float3 FresnelSchlick(float cosine, float3 f0)
 	return f0 + (1.0f - f0) * pow(1.0f - cosine, 5.0f);
 }
 
+// 映り込み（鏡のような反射）の強さの上限。
+// 月（太陽）は舞台ぜんたいを照らす強い光なので、低くする（ぬれた床に、白く飛んだ楕円ができるのを防ぐ。やわらかい照り返しは残る）。
+// 点光源（リング・弾・ランタン）は、きらっと光るほうが気持ちいいので、高いままにする
+static const float MAX_SUN_SPECULAR = 0.3f;
+static const float MAX_POINT_SPECULAR = 3.0f;
+
 // 1つの光から来た光が、目のほうへどれだけ跳ね返るか
-float3 EvaluateLight(float3 normal, float3 viewDirection, float3 lightDirection, float3 diffuseColor, float3 f0, float roughness)
+float3 EvaluateLight(float3 normal, float3 viewDirection, float3 lightDirection, float3 diffuseColor, float3 f0, float roughness, float maxSpecular)
 {
 	const float3 halfVector = normalize(viewDirection + lightDirection);
 	const float nDotL = saturate(dot(normal, lightDirection));
@@ -47,7 +53,8 @@ float3 EvaluateLight(float3 normal, float3 viewDirection, float3 lightDirection,
 	const float vDotH = saturate(dot(viewDirection, halfVector));
 
 	const float3 fresnel = FresnelSchlick(vDotH, f0);
-	const float3 specular = DistributionGGX(nDotH, roughness) * VisibilitySmith(nDotV, nDotL, roughness) * fresnel;
+	// つるつるの面（水たまり・金属）は、光の映り込みの強さが何千倍にもなる。そのままだと白い点や楕円になって飛ぶので、上限を付ける
+	const float3 specular = min(DistributionGGX(nDotH, roughness) * VisibilitySmith(nDotV, nDotL, roughness) * fresnel, maxSpecular);
 	const float3 diffuse = diffuseColor / PI;
 	return (diffuse + specular) * nDotL;
 }
@@ -137,7 +144,7 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 
 	// 太陽
 	const float shadow = SampleSunShadow(worldPosition, normal, input.svPosition.xy);
-	float3 color = EvaluateLight(normal, viewDirection, sunDirection, diffuseColor, f0, roughness) * g_sunColor.rgb * shadow;
+	float3 color = EvaluateLight(normal, viewDirection, sunDirection, diffuseColor, f0, roughness, MAX_SUN_SPECULAR) * g_sunColor.rgb * shadow;
 
 	// 空からの光。ぼかした空の画像を、面の向きで読むと「まわりからの明るさ」、反射の向きで読むと「映り込み」になる
 	const float mipCount = g_misc.w;
@@ -165,7 +172,7 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 		// 距離の2乗で弱まり、届く距離のところでなめらかに 0 になる
 		const float falloff = saturate(1.0f - pow(distanceToLight / radius, 4.0f));
 		const float attenuation = falloff * falloff / (distanceToLight * distanceToLight + 0.05f);
-		color += EvaluateLight(normal, viewDirection, toLight / distanceToLight, diffuseColor, f0, roughness)
+		color += EvaluateLight(normal, viewDirection, toLight / distanceToLight, diffuseColor, f0, roughness, MAX_POINT_SPECULAR)
 			* g_lightColor[i].rgb * attenuation * lerp(1.0f, occlusion, 0.5f);
 	}
 

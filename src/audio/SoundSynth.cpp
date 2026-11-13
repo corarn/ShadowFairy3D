@@ -32,6 +32,7 @@ std::vector<float> SoundSynth::Generate(SoundId id)
 	case SoundId::FusionReady:		return MakeFusionReady();
 	case SoundId::FusionStarted:	return MakeFusionStarted();
 	case SoundId::FusionEnded:		return MakeFusionEnded();
+	case SoundId::Dodged:			return MakeDodged();
 	default:						return std::vector<float>();
 	}
 }
@@ -79,6 +80,7 @@ const char* SoundSynth::GetName(SoundId id)
 	case SoundId::FusionReady:		return "fusion_ready";
 	case SoundId::FusionStarted:	return "fusion_started";
 	case SoundId::FusionEnded:		return "fusion_ended";
+	case SoundId::Dodged:			return "dodged";
 	default:						return "unknown";
 	}
 }
@@ -656,6 +658,29 @@ std::vector<float> SoundSynth::MakeFusionEnded()
 	AddChime(buffer, 0.1f, NoteFrequency(NOTE_A5), 0.9f, 0.2f);
 
 	FinishEffect(buffer, FUSION_ENDED_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeDodged()
+{
+	std::vector<float> buffer;
+	Random random(NOISE_SEED);
+
+	// 風を切る「シュッ」。こもった所から一気に明るくなるノイズ
+	Noise swish;
+	swish.amplitude = 0.55f;
+	swish.attackSec = 0.015f;
+	swish.decaySec = 0.045f;
+	swish.lowpassHz = 900.0f;
+	swish.endLowpassHz = 7000.0f;
+	swish.highpassHz = 500.0f;
+	AddNoise(buffer, swish, random);
+
+	// 続けて、小さなきらめき（高い2音）。「うまくよけた」と分かる、明るい音にする
+	AddChime(buffer, 0.05f, NoteFrequency(NOTE_C6), 0.6f, 0.07f);
+	AddChime(buffer, 0.10f, NoteFrequency(NOTE_F6), 0.8f, 0.10f);
+
+	FinishEffect(buffer, DODGED_PEAK);
 	return buffer;
 }
 

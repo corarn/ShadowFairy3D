@@ -85,6 +85,10 @@ bool SceneRenderer::CreateStates()
 	{
 		return false;
 	}
+	if (!CreateParticleBuffers())
+	{
+		return false;
+	}
 
 	D3D11_DEPTH_STENCIL_DESC depth{};
 	depth.DepthEnable = TRUE;
@@ -149,6 +153,9 @@ void SceneRenderer::Render(const RenderWorld& world, const Camera& camera)
 	ID3D11Buffer* buffers[] = { m_frameBuffer.GetBuffer(), m_objectBuffer.GetBuffer(), m_passBuffer.GetBuffer() };
 	m_context->VSSetConstantBuffers(0, static_cast<UINT>(std::size(buffers)), buffers);
 	m_context->PSSetConstantBuffers(0, static_cast<UINT>(std::size(buffers)), buffers);
+
+	m_cameraRight = camera.GetRightAxis();
+	m_cameraUp = camera.GetUpAxis();
 
 	UpdateFrameConstants(world, camera);
 	BakeSkyIfNeeded(world);
@@ -411,8 +418,114 @@ void SceneRenderer::RenderGlow(const RenderWorld& world)
 		item.mesh->Draw(m_context);
 	}
 
+	RenderParticles(world);
+
 	m_context->OMSetRenderTargets(0, nullptr, nullptr);
 	m_context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+}
+
+bool SceneRenderer::CreateParticleBuffers()
+{
+	// 頂点：毎フレーム CPU から書き込むので、「書き込める」設定で作る
+	D3D11_BUFFER_DESC vertexDescription{};
+	vertexDescription.ByteWidth = MAX_PARTICLE_COUNT * VERTICES_PER_PARTICLE * sizeof(MeshVertex);
+	vertexDescription.Usage = D3D11_USAGE_DYNAMIC;
+	vertexDescription.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+	vertexDescription.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+	if (FAILED(m_device->CreateBuffer(&vertexDescription, nullptr, &m_particleVertexBuffer)))
+	{
+		return false;
+	}
+
+	// つなぐ順番：四角1つを三角形2つで描く。角の番号は 0 = 左上、1 = 右上、2 = 右下、3 = 左下
+	std::vector<uint32_t> indices(MAX_PARTICLE_COUNT * INDICES_PER_PARTICLE);
+	for (uint32_t i = 0; i < MAX_PARTICLE_COUNT; i++)
+	{
+		const uint32_t base = i * VERTICES_PER_PARTICLE;
+		uint32_t* target = &indices[static_cast<size_t>(i) * INDICES_PER_PARTICLE];
+		target[0] = base;
+		target[1] = base + 1;
+		target[2] = base + 2;
+		target[3] = base;
+		target[4] = base + 2;
+		target[5] = base + 3;
+	}
+	D3D11_BUFFER_DESC indexDescription{};
+	indexDescription.ByteWidth = static_cast<UINT>(indices.size() * sizeof(uint32_t));
+	indexDescription.Usage = D3D11_USAGE_IMMUTABLE;
+	indexDescription.BindFlags = D3D11_BIND_INDEX_BUFFER;
+	D3D11_SUBRESOURCE_DATA indexData{};
+	indexData.pSysMem = indices.data();
+	return SUCCEEDED(m_device->CreateBuffer(&indexDescription, &indexData, &m_particleIndexBuffer));
+}
+
+void SceneRenderer::RenderParticles(const RenderWorld& world)
+{
+	const std::vector<ParticleSprite>& particles = world.GetParticles();
+	const uint32_t count = std::min(static_cast<uint32_t>(particles.size()), MAX_PARTICLE_COUNT);
+	if (count == 0)
+	{
+		return;
+	}
+
+	// 前の中身は捨てて、今回の粒の四角を書き込む
+	D3D11_MAPPED_SUBRESOURCE mapped{};
+	if (FAILED(m_context->Map(m_particleVertexBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+	{
+		return;
+	}
+	MeshVertex* vertices = static_cast<MeshVertex*>(mapped.pData);
+	const XMVECTOR right = XMLoadFloat3(&m_cameraRight);
+	const XMVECTOR up = XMLoadFloat3(&m_cameraUp);
+	const XMVECTOR forward = XMVector3Cross(right, up);
+
+	// 尾がこれより短い（またはカメラの奥行きの向きにしか伸びていない）粒は、丸いまま描く
+	constexpr float MIN_TAIL_LENGTH = 0.02f;
+	const XMFLOAT2 corners[VERTICES_PER_PARTICLE] = { XMFLOAT2(-0.5f, 0.5f), XMFLOAT2(0.5f, 0.5f), XMFLOAT2(0.5f, -0.5f), XMFLOAT2(-0.5f, -0.5f) };
+	for (uint32_t i = 0; i < count; i++)
+	{
+		const ParticleSprite& particle = particles[i];
+		const XMVECTOR center = XMLoadFloat3(&particle.position);
+
+		// 四角の横の辺と縦の辺。丸い粒は、カメラの右と上をそのまま使う。
+		// 尾のある粒は、縦の辺を尾の向きにそろえ、後ろ側だけ尾の長さぶん伸ばす（横の辺は、尾とカメラの奥行きの両方に垂直な向き）
+		XMVECTOR side = right;
+		XMVECTOR along = up;
+		float tailLength = 0.0f;
+		const XMVECTOR tail = XMLoadFloat3(&particle.tail);
+		const XMVECTOR tailSide = XMVector3Cross(tail, forward);
+		if (XMVectorGetX(XMVector3Length(tailSide)) > MIN_TAIL_LENGTH)
+		{
+			tailLength = XMVectorGetX(XMVector3Length(tail));
+			side = XMVector3Normalize(tailSide);
+			along = -XMVector3Normalize(tail);
+		}
+		for (uint32_t corner = 0; corner < VERTICES_PER_PARTICLE; corner++)
+		{
+			// 粒の中心から、横と縦の向きへ、大きさの半分ずつずらした点が四角の角になる（後ろ側の2つの角は、尾のぶん遠くへ）
+			MeshVertex& vertex = vertices[i * VERTICES_PER_PARTICLE + corner];
+			const float alongOffset = corners[corner].y * particle.size - ((corners[corner].y < 0.0f) ? tailLength : 0.0f);
+			XMStoreFloat3(&vertex.position, center + side * (corners[corner].x * particle.size) + along * alongOffset);
+			vertex.normal = XMFLOAT3(0.0f, 1.0f, 0.0f);
+			vertex.uv = XMFLOAT2(corners[corner].x + 0.5f, 0.5f - corners[corner].y);
+			vertex.color = XMFLOAT4(particle.color.x, particle.color.y, particle.color.z, 1.0f);
+		}
+	}
+	m_context->Unmap(m_particleVertexBuffer.Get(), 0);
+
+	// 粒はもう置く場所まで計算してあるので、動かさずに描く。色は頂点に入れてあるので、材質の光は白にする
+	DrawItem item;
+	XMStoreFloat4x4(&item.world, XMMatrixIdentity());
+	item.material.kind = MaterialKind::GlowSoft;
+	item.material.emissive = XMFLOAT3(1.0f, 1.0f, 1.0f);
+	UpdateObjectConstants(item);
+
+	const UINT stride = sizeof(MeshVertex);
+	const UINT offset = 0;
+	m_context->IASetVertexBuffers(0, 1, m_particleVertexBuffer.GetAddressOf(), &stride, &offset);
+	m_context->IASetIndexBuffer(m_particleIndexBuffer.Get(), DXGI_FORMAT_R32_UINT, 0);
+	m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	m_context->DrawIndexed(count * INDICES_PER_PARTICLE, 0, 0);
 }
 
 void SceneRenderer::RenderBloom()

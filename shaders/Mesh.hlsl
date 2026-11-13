@@ -27,6 +27,8 @@
 #define GLOW_CIRCLE 23
 #define GLOW_PAW 24
 #define GLOW_PORTAL 25
+#define GLOW_WATERFALL 26
+#define GLOW_MOON 27
 
 // 舞台の半分の大きさ（m）。Game.h の ARENA_HALF_WIDTH・ARENA_HALF_DEPTH と同じ値にすること。
 // ボスの予告は舞台より大きく描くことがあるので、壁の外にはみ出したぶんをここで切り落とす
@@ -147,7 +149,8 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 	const float damp = smoothstep(0.52f, 0.64f, low);
 	const float puddle = smoothstep(0.635f, 0.665f, low - (a.a - 0.5f) * 0.10f);
 	albedo *= lerp(1.0f, 0.80f, damp);
-	roughness = lerp(roughness, roughness * 0.45f, damp);
+	// （ぬれた石のなめらかさ。0.45 倍まで下げると、月の光がそのまま跳ね返って、床に白い楕円ができた）
+	roughness = lerp(roughness, roughness * 0.72f, damp);
 
 	// 水面は平らなので、凹凸の向きを消して元の面の向きに戻す
 	roughness = lerp(roughness, 0.025f, puddle);
@@ -413,9 +416,10 @@ float4 PSGlow(VSOutput input) : SV_Target
 		// 命中の瞬間の火花。十字に伸びる細い光と、真ん中の丸い光。param は残りの強さ（1 = 出た瞬間、0 = 消える瞬間）。
 		// 「縦と横を、それぞれ 1 より小さい数で累乗して足したもの」が小さい所だけを光らせると、四方へとがった星形になる。
 		// 累乗の数が小さいほど、とがった腕が細くなる（0.5 だと細すぎて見えず、0.72 だと太すぎて白い菱形になった）
+		// 最後に 2.2 乗して、腕から離れた所を急に暗くする（1.2 乗のときは、腕の間まで白く埋まって、夜の舞台では白い四角に見えた）
 		const float star = saturate(1.0f - (pow(abs(centered.x), 0.64f) + pow(abs(centered.y), 0.64f)));
 		const float core = saturate(1.0f - radius * 1.8f);
-		intensity = (pow(star, 1.2f) * 2.6f + core * core * 0.9f) * param;
+		intensity = (pow(star, 2.2f) * 3.0f + core * core * 0.9f) * param;
 	}
 
 	else if (kind == GLOW_CIRCLE)
@@ -453,6 +457,8 @@ float4 PSGlow(VSOutput input) : SV_Target
 		cat = max(cat, 1.0f - smoothstep(0.030f, 0.036f, abs(length(p - (catCenter + float2(0.085f, -0.120f))) - 0.045f) + 0.022f));
 
 		const float pulse = 0.88f + 0.12f * sin(time * 1.6f);
+		// param が 1 のとき（戦いの舞台）は、猫を描かずに三日月だけにする
+		cat *= 1.0f - step(0.5f, param);
 		intensity = (saturate(lines) + spikes * 0.55f + dots * 0.9f + max(moon, cat) * 0.75f) * pulse;
 	}
 	else if (kind == GLOW_PAW)
@@ -481,6 +487,29 @@ float4 PSGlow(VSOutput input) : SV_Target
 		const float clouds = Fbm(fromCenter * 1.8f + float2(time * 0.15f, -time * 0.1f) + 50.0f, 1024.0f, 3);
 		const float core = pow(saturate(1.0f - distanceFromCenter), 3.0f) * 1.8f;
 		intensity = inside * ((0.25f + 0.75f * arms * arms) * (0.45f + 0.9f * clouds) * (1.0f - distanceFromCenter * 0.45f) + core) * (0.75f + 0.75f * param);
+	}
+
+	else if (kind == GLOW_WATERFALL)
+	{
+		// 滝。板は縦に立てて使う（uv.y が 0 = 落ち始める所、1 = 滝つぼ）。param は滝の高さ（m）。
+		// 水のすじ：横には細かく、縦には長くのびた模様を、下へ流す。高さを掛けて、滝が長くても模様が間のびしないようにする
+		const float down = input.uv.y * param;
+		const float streaks = Fbm(float2(input.uv.x * 7.0f + phase * 5.0f, down * 0.22f - time * 1.5f) + 30.0f, 1024.0f, 3);
+		const float fine = Fbm(float2(input.uv.x * 26.0f + phase * 3.0f, down * 0.9f - time * 3.4f) + 80.0f, 1024.0f, 2);
+
+		// 両わきは、すっと消す。落ち始めは白く泡立ち、滝つぼに近づくと水けむりにとけて消える
+		const float sides = pow(saturate(1.0f - abs(centered.x)), 0.7f);
+		const float foam = 1.0f - smoothstep(0.0f, 1.2f, down);
+		const float fade = 1.0f - smoothstep(0.70f, 1.0f, input.uv.y);
+		intensity = sides * ((0.22f + 1.1f * streaks * streaks + 0.6f * fine * fine) * fade + foam * 1.4f);
+	}
+	else if (kind == GLOW_MOON)
+	{
+		// 空の月。くっきりした丸と、うっすらした模様、まわりのにじみ
+		const float disc = 1.0f - smoothstep(0.44f, 0.47f, radius);
+		const float patches = Fbm(centered * 2.4f + 7.0f, 1024.0f, 3);
+		const float halo = pow(saturate(1.0f - radius), 3.0f) * 0.30f;
+		intensity = disc * (0.70f + 0.45f * patches) + halo;
 	}
 
 	// 舞台より大きい予告は、壁の外を描かない

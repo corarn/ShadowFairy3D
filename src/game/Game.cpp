@@ -7,6 +7,32 @@ namespace
 	constexpr float US_PER_SEC = 1000000.0f;
 	constexpr float TWO_PI = 6.2831853f;
 
+	// 難しさごとの数値。並び順は Difficulty と同じにすること。
+	// 敵の HP は変えない。変えるのは「何体・どう混ざって出るか」「予告を見てから動ける時間」「受けられるダメージ」
+	struct DifficultySpec
+	{
+		int startMaxHp;				// 最初の最大 HP
+		int stageEnemyCount;		// ステージ 1～4 で出す、主役の敵の数
+		int extraEnemyCount;		// ステージ 2～4 で、主役に混ぜる「1つ前のステージの敵」の数
+		int mixedBasicCount;		// ステージ 5 の Basic の数
+		int mixedOtherCount;		// ステージ 5 の、ほかの3種類それぞれの数
+		float spawnIntervalSec;		// 敵が出てくる間隔
+		float aoeWarningSec;		// 範囲攻撃の予告の長さ
+		float bossCastScale;		// ボスの予備動作の長さの倍率
+		int bossBarrierHitCount;	// ボスの「ため咆哮」を止めるのに必要な、リングを当てる回数
+	};
+	const DifficultySpec DIFFICULTY_SPECS[static_cast<int>(Difficulty::Count)] =
+	{
+		{ 12, 4, 0, 3, 1, 1.9f, 1.35f, 1.25f, 3 },	// Easy
+		{ 10, 5, 0, 4, 2, 1.5f, 1.00f, 1.00f, 4 },	// Normal
+		{  8, 6, 2, 5, 3, 1.1f, 0.78f, 0.85f, 5 },	// Hard
+	};
+
+	const DifficultySpec& GetSpec(Difficulty difficulty)
+	{
+		return DIFFICULTY_SPECS[static_cast<int>(difficulty)];
+	}
+
 	bool IsRangedAttacker(EnemyKind kind)
 	{
 		return kind == EnemyKind::Ranged || kind == EnemyKind::Turret;
@@ -38,7 +64,7 @@ void Game::Reset()
 
 	// 乱数はここで巻き戻さない。巻き戻すと、遊び直すたびに敵の出方も強化の選択肢もまったく同じになってしまう
 
-	m_partyMaxHp = START_MAX_HP;
+	m_partyMaxHp = GetSpec(m_difficulty).startMaxHp;
 	m_partyHp = m_partyMaxHp;
 	m_stage = FIRST_STAGE;
 	m_score = 0;
@@ -104,6 +130,21 @@ void Game::SetRandomSeed(uint32_t seed)
 void Game::GrantUpgrade(UpgradeKind kind)
 {
 	ApplyUpgrade(kind);
+}
+
+void Game::SetDifficulty(Difficulty difficulty)
+{
+	m_difficulty = difficulty;
+}
+
+Difficulty Game::GetDifficulty() const
+{
+	return m_difficulty;
+}
+
+float Game::GetAoeWarningSec() const
+{
+	return GetSpec(m_difficulty).aoeWarningSec;
 }
 
 void Game::SetPlayerBounds(float halfWidth, float halfDepth)
@@ -370,7 +411,7 @@ void Game::UpdateSpawning(float deltaSec)
 	{
 		return;
 	}
-	m_spawnRemainingSec = ENEMY_SPAWN_INTERVAL_SEC;
+	m_spawnRemainingSec = GetSpec(m_difficulty).spawnIntervalSec;
 
 	// 多すぎると画面が埋まるので、上限に達していたら今回は見送る
 	if (CountAliveEnemies() >= ENEMY_MAX_ALIVE)
@@ -644,7 +685,18 @@ void Game::UpdateAoeWarnings(float deltaSec)
 	{
 		AoeWarning& warning = m_aoeWarnings[i];
 		warning.elapsedSec += deltaSec;
-		if (warning.elapsedSec < AOE_WARNING_SEC)
+
+		// 今、予告の中にいる猫（いなければ nullptr）。1度でも入っていたら、覚えておく
+		const PlayerState* inside = nullptr;
+		for (const PlayerState& player : m_players)
+		{
+			if (inside == nullptr && AreCirclesTouching(warning.center, warning.radius, player.position, PLAYER_RADIUS))
+			{
+				inside = &player;
+			}
+		}
+		warning.hadPlayerInside = warning.hadPlayerInside || (inside != nullptr);
+		if (warning.elapsedSec < GetAoeWarningSec())
 		{
 			i++;
 			continue;
@@ -652,13 +704,15 @@ void Game::UpdateAoeWarnings(float deltaSec)
 
 		// 2体とも入っていても1回ぶんしか減らさない。避けるのが楽しさなので、厳しくしすぎないため
 		AddEvent(GameEventKind::AoeExploded, warning.center, warning.radius);
-		for (const PlayerState& player : m_players)
+		if (inside != nullptr)
 		{
-			if (AreCirclesTouching(warning.center, warning.radius, player.position, PLAYER_RADIUS))
-			{
-				DamageParty(AOE_DAMAGE, player.position);
-				break;
-			}
+			DamageParty(AOE_DAMAGE, inside->position);
+		}
+		else if (warning.hadPlayerInside)
+		{
+			// 中にいたのに、爆発の前に逃げきった。近いほうの猫の所で、ごほうび（得点と演出）を出す
+			m_score += DODGE_SCORE;
+			AddEvent(GameEventKind::Dodged, FindNearestPlayerPosition(warning.center), 0.0f, DODGE_SCORE);
 		}
 		m_aoeWarnings[i] = m_aoeWarnings.back();
 		m_aoeWarnings.pop_back();
@@ -697,6 +751,16 @@ void Game::CollectBossEvents()
 	}
 	const std::vector<GameEvent>& bossEvents = m_boss.GetEvents();
 	m_events.insert(m_events.end(), bossEvents.begin(), bossEvents.end());
+
+	// ボスの攻撃を、中から逃げきってよけたら、得点を入れる（得点はルールのものなので、Boss ではなくここで付ける）
+	for (GameEvent& event : m_events)
+	{
+		if (event.kind == GameEventKind::Dodged && event.value == 0)
+		{
+			event.value = DODGE_SCORE;
+			m_score += DODGE_SCORE;
+		}
+	}
 
 	// ため咆哮を止められて動けなくなったら、「合体のかけら」をばらまく（うまく止めたごほうび）
 	for (const GameEvent& event : bossEvents)
@@ -841,7 +905,7 @@ void Game::BeginBossFight()
 	m_isRingHeadingToPlayer2 = true;
 
 	// 体（HP と当たり判定）は、ほかの敵と同じ仕組みに乗せる。動きと攻撃は Boss が決めるので、自分では何もさせない
-	m_boss.Start(ARENA_HALF_WIDTH, ARENA_HALF_DEPTH);
+	m_boss.Start(ARENA_HALF_WIDTH, ARENA_HALF_DEPTH, GetSpec(m_difficulty).bossCastScale, GetSpec(m_difficulty).bossBarrierHitCount);
 	m_enemies.emplace_back(EnemyKind::Boss, m_boss.GetPosition());
 	m_enemies.back().SetPassive(true);
 	AddEvent(GameEventKind::BossAppeared, m_boss.GetPosition());
@@ -896,28 +960,26 @@ void Game::BuildSpawnQueue()
 		return;
 	}
 
-	// ステージ2～4は、その敵の倒し方を覚えてもらうためのステージなので、主役の1種類だけを出す。
-	// 5からは、今まで出てきた全種類を混ぜる
-	switch (m_stage)
+	// ステージ1～4は、その敵の倒し方を覚えてもらうためのステージなので、主役の1種類を出す（順に Basic・Tank・Ranged・Turret）。
+	// 「むずかしい」では、そこへ1つ前のステージの敵を少し混ぜる（覚えたはずの相手を、新しい相手と同時にさばかせる）。
+	// 5 は、今まで出てきた全種類を混ぜる
+	const DifficultySpec& spec = GetSpec(m_difficulty);
+	const EnemyKind stageKinds[] = { EnemyKind::Basic, EnemyKind::Tank, EnemyKind::Ranged, EnemyKind::Turret };
+	constexpr int SINGLE_KIND_STAGE_COUNT = 4;
+	if (m_stage <= SINGLE_KIND_STAGE_COUNT)
 	{
-	case 1:
-		m_spawnQueue.assign(STAGE_ENEMY_COUNT, EnemyKind::Basic);
-		break;
-	case 2:
-		m_spawnQueue.assign(STAGE_ENEMY_COUNT, EnemyKind::Tank);
-		break;
-	case 3:
-		m_spawnQueue.assign(STAGE_ENEMY_COUNT, EnemyKind::Ranged);
-		break;
-	case 4:
-		m_spawnQueue.assign(STAGE_ENEMY_COUNT, EnemyKind::Turret);
-		break;
-	default:
-		m_spawnQueue.insert(m_spawnQueue.end(), MIXED_STAGE_BASIC_COUNT, EnemyKind::Basic);
-		m_spawnQueue.insert(m_spawnQueue.end(), MIXED_STAGE_OTHER_COUNT, EnemyKind::Tank);
-		m_spawnQueue.insert(m_spawnQueue.end(), MIXED_STAGE_OTHER_COUNT, EnemyKind::Ranged);
-		m_spawnQueue.insert(m_spawnQueue.end(), MIXED_STAGE_OTHER_COUNT, EnemyKind::Turret);
-		break;
+		m_spawnQueue.assign(static_cast<size_t>(spec.stageEnemyCount), stageKinds[m_stage - 1]);
+		if (m_stage >= 2)
+		{
+			m_spawnQueue.insert(m_spawnQueue.end(), static_cast<size_t>(spec.extraEnemyCount), stageKinds[m_stage - 2]);
+		}
+	}
+	else
+	{
+		m_spawnQueue.insert(m_spawnQueue.end(), static_cast<size_t>(spec.mixedBasicCount), EnemyKind::Basic);
+		m_spawnQueue.insert(m_spawnQueue.end(), static_cast<size_t>(spec.mixedOtherCount), EnemyKind::Tank);
+		m_spawnQueue.insert(m_spawnQueue.end(), static_cast<size_t>(spec.mixedOtherCount), EnemyKind::Ranged);
+		m_spawnQueue.insert(m_spawnQueue.end(), static_cast<size_t>(spec.mixedOtherCount), EnemyKind::Turret);
 	}
 
 	// 同じ種類が固まって出てこないよう、順番を混ぜる（後ろから順に、でたらめに選んだ相手と入れ替える）
@@ -925,7 +987,7 @@ void Game::BuildSpawnQueue()
 	{
 		std::swap(m_spawnQueue[i - 1], m_spawnQueue[m_random.NextIndex(static_cast<uint32_t>(i))]);
 	}
-	m_spawnRemainingSec = ENEMY_SPAWN_INTERVAL_SEC * 0.5f;
+	m_spawnRemainingSec = spec.spawnIntervalSec * 0.5f;
 }
 
 void Game::SpawnEnemy(EnemyKind kind)

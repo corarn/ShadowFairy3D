@@ -36,6 +36,8 @@ MenuInput KeyboardInput::ReadMenu()
 	input.isTutorialDown = IsKeyDown('T');
 	input.isBackDown = IsKeyDown(VK_ESCAPE);
 	input.isQuitDown = IsKeyDown(VK_ESCAPE);
+	if (IsKeyDown('A') || IsKeyDown(VK_LEFT)) { input.direction = -1; }
+	if (IsKeyDown('D') || IsKeyDown(VK_RIGHT)) { input.direction = 1; }
 	return input;
 }
 

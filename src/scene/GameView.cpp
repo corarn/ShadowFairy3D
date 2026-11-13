@@ -47,6 +47,10 @@ namespace
 	const XMFLOAT3 SHARD_COLOR(1.0f, 0.86f, 0.42f);
 	const XMFLOAT3 SHARD_GLOW(2.4f, 1.7f, 0.5f);
 
+	// 攻撃をよけたときの色（水色）。敵の赤・リングの金と見分けがつく色にする
+	const XMFLOAT3 DODGE_COLOR(2.0f, 8.0f, 9.5f);
+	const XMFLOAT3 WHITE_SPARK_COLOR(8.0f, 7.5f, 6.0f);
+
 	// 合体した猫に付ける羽（上の組と下の組）。付け根の位置は、合体した猫の体のモデルの座標。
 	// tools/blender/make_fusion.py で作った体に合わせて決めた値
 	struct FusionWing
@@ -133,9 +137,16 @@ void GameView::Update(const Game& game, float deltaSec)
 	HandleEvents(game);
 	m_impact.Update(game, deltaSec, m_random);
 	UpdateCutscene(game, deltaSec);
+	// 出しっぱなしの粒（リングの尾・猫の羽のきらめき・弾の尾・予告円の火の粉）。
+	// フレームの速さで量が変わらないよう、1/60 秒を1回ぶんとして、たまった時間のぶんだけ出す
 	if (game.GetState() == GameState::Playing && deltaSec > 0.0f)
 	{
-		EmitRingTrail(game);
+		m_emitCarrySec = std::min(m_emitCarrySec + deltaSec, EMIT_STEP_SEC * static_cast<float>(MAX_EMIT_STEPS));
+		while (m_emitCarrySec >= EMIT_STEP_SEC)
+		{
+			m_emitCarrySec -= EMIT_STEP_SEC;
+			EmitAmbient(game);
+		}
 	}
 	UpdateCamera(game, deltaSec);
 	m_bossView.Update(game, deltaSec, m_particles, m_random);
@@ -366,11 +377,14 @@ void GameView::HandleEvents(const Game& game)
 		switch (event.kind)
 		{
 		case GameEventKind::RingHit:
-			m_particles.EmitBurst(ToWorld(event.position, 0.7f), Scale(RING_COLOR, 0.9f), 16, 6.0f, 0.5f, 0.16f, m_random);
+			// 金色の火花を大きく散らし、白い芯と、地面を走る輪を足す（いちばん気持ちよくしたい瞬間）
+			m_particles.EmitBurst(ToWorld(event.position, 0.7f), Scale(RING_COLOR, 0.9f), 42, 8.5f, 0.55f, 0.16f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, 0.7f), WHITE_SPARK_COLOR, 14, 4.0f, 0.3f, 0.10f, m_random);
+			EmitGroundRing(event.position, 0.3f, 7.0f, Scale(RING_COLOR, 0.8f), 26, 0.45f, 0.13f);
 			AddFlash(event.position, 0.8f, RING_COLOR, 4.5f, 0.18f);
 			break;
 		case GameEventKind::BulletHit:
-			m_particles.EmitBurst(ToWorld(event.position, 0.7f), Scale(PLAYER_BULLET_COLOR, 0.8f), 8, 4.5f, 0.35f, 0.12f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, 0.7f), Scale(PLAYER_BULLET_COLOR, 0.8f), 16, 5.5f, 0.35f, 0.12f, m_random);
 			break;
 		case GameEventKind::EnemyKilled:
 		{
@@ -383,15 +397,18 @@ void GameView::HandleEvents(const Game& game)
 					bodyColor = EnemyColor(enemy.GetKind());
 				}
 			}
-			m_particles.EmitBurst(ToWorld(event.position, 0.5f), Scale(bodyColor, 9.0f), 34, 9.5f, 0.9f, 0.26f, m_random);
-			m_particles.EmitBurst(ToWorld(event.position, 0.5f), XMFLOAT3(6.0f, 6.0f, 5.0f), 24, 6.0f, 0.6f, 0.16f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, 0.5f), Scale(bodyColor, 9.0f), 80, 11.0f, 0.9f, 0.24f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, 0.5f), XMFLOAT3(6.0f, 6.0f, 5.0f), 50, 7.0f, 0.6f, 0.15f, m_random);
+			EmitGroundRing(event.position, event.radius, 9.0f, Scale(bodyColor, 8.0f), 44, 0.6f, 0.16f);
+			EmitFountain(event.position, 0.4f, Scale(bodyColor, 9.0f), 36, 9.0f);
 			m_blasts.push_back({ event.position, event.radius * 4.0f, Scale(bodyColor, KILL_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC * 0.7f });
 			AddFlash(event.position, 0.9f, XMFLOAT3(14.0f, 12.0f, 9.0f), 7.0f, 0.3f);
 			break;
 		}
 		case GameEventKind::PlayerHurt:
 			// 食らった猫のまわりに、赤い粒と、赤い輪と、赤い光
-			m_particles.EmitBurst(ToWorld(event.position, 0.8f), XMFLOAT3(9.0f, 0.8f, 0.5f), 30, 7.5f, 0.6f, 0.18f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, 0.8f), XMFLOAT3(9.0f, 0.8f, 0.5f), 70, 9.0f, 0.6f, 0.18f, m_random);
+			EmitGroundRing(event.position, 0.4f, 8.0f, XMFLOAT3(8.0f, 0.7f, 0.4f), 32, 0.5f, 0.15f);
 			m_blasts.push_back({ event.position, 1.9f, XMFLOAT3(3.2f, 0.35f, 0.2f), 0.0f, BLAST_LIFE_SEC * 0.7f });
 			AddFlash(event.position, 1.0f, XMFLOAT3(16.0f, 2.0f, 1.2f), 6.0f, 0.3f);
 			break;
@@ -401,7 +418,8 @@ void GameView::HandleEvents(const Game& game)
 			const EnemyKind kind = static_cast<EnemyKind>(event.value);
 			const XMFLOAT3 bodyColor = EnemyColor(kind);
 			m_blasts.push_back({ event.position, event.radius * 3.2f, Scale(bodyColor, SPAWN_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC });
-			EmitRisingSparks(event.position, event.radius * 1.6f, Scale(bodyColor, 7.0f), 14);
+			EmitRisingSparks(event.position, event.radius * 1.6f, Scale(bodyColor, 7.0f), 40);
+			EmitGroundRing(event.position, event.radius * 0.5f, 5.0f, Scale(bodyColor, 6.0f), 28, 0.5f, 0.14f);
 			AddFlash(event.position, 0.6f, Scale(bodyColor, 12.0f), 4.5f, 0.35f);
 
 			// 初めて出てくる種類なら、カメラを寄せて紹介する（練習中は、説明の邪魔になるのでやらない）
@@ -424,22 +442,29 @@ void GameView::HandleEvents(const Game& game)
 		case GameEventKind::AoeExploded:
 			// 予告円が埋まった瞬間。「円の中ぜんぶが攻撃された」と分かるよう、範囲いっぱいに光と火の粉を出す
 			m_blasts.push_back({ event.position, event.radius, Scale(AOE_COLOR, AOE_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC });
-			m_particles.EmitBurst(ToWorld(event.position, 0.2f), Scale(AOE_COLOR, 1.2f), 24, 5.5f, 0.55f, 0.18f, m_random);
-			EmitRisingSparks(event.position, event.radius, Scale(AOE_COLOR, 1.3f), 22);
+			m_particles.EmitBurst(ToWorld(event.position, 0.2f), Scale(AOE_COLOR, 1.2f), 60, 7.0f, 0.55f, 0.18f, m_random);
+			EmitRisingSparks(event.position, event.radius, Scale(AOE_COLOR, 1.3f), 70);
+			EmitGroundRing(event.position, event.radius, 5.0f, Scale(AOE_COLOR, 1.2f), 48, 0.5f, 0.15f);
 			AddFlash(event.position, 0.9f, Scale(AOE_COLOR, 2.6f), event.radius * 3.0f, 0.3f);
 			break;
 		case GameEventKind::LightningStruck:
 			m_bolts.push_back({ event.position, 0.0f, BOLT_LIFE_SEC, m_random.NextRange(0.0f, 10.0f) });
-			m_particles.EmitBurst(ToWorld(event.position, 0.6f), Scale(LIGHTNING_COLOR, 0.9f), 22, 7.5f, 0.45f, 0.14f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, 0.6f), Scale(LIGHTNING_COLOR, 0.9f), 80, 9.5f, 0.45f, 0.14f, m_random);
+			EmitGroundRing(event.position, 0.3f, 8.0f, Scale(LIGHTNING_COLOR, 0.8f), 30, 0.4f, 0.13f);
+			EmitFountain(event.position, 0.3f, Scale(LIGHTNING_COLOR, 0.9f), 30, 8.0f);
 			AddFlash(event.position, 1.2f, Scale(LIGHTNING_COLOR, 2.0f), 8.0f, 0.22f);
 			break;
 		case GameEventKind::BossLanded:
 			// 着地の衝撃。土ぼこりの色の輪を広げて、画面を揺らす
 			m_blasts.push_back({ event.position, event.radius, XMFLOAT3(1.6f, 1.3f, 0.9f), 0.0f, BLAST_LIFE_SEC });
-			m_particles.EmitBurst(ToWorld(event.position, 0.3f), XMFLOAT3(3.0f, 2.4f, 1.6f), 40, 9.0f, 0.7f, 0.22f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, 0.3f), XMFLOAT3(3.0f, 2.4f, 1.6f), 160, 12.0f, 0.8f, 0.22f, m_random);
+			EmitGroundRing(event.position, 2.5f, 13.0f, XMFLOAT3(3.4f, 2.6f, 1.6f), 90, 0.8f, 0.2f);
+			EmitRisingSparks(event.position, event.radius, XMFLOAT3(3.0f, 2.2f, 1.4f), 60);
 			m_impact.Shake(SHAKE_AMPLITUDE);
 			break;
 		case GameEventKind::BossRoared:
+			// 声が地面を走っていくように、輪を広げる
+			EmitGroundRing(event.position, 2.0f, 15.0f, Scale(AOE_COLOR, 1.0f), 80, 0.7f, 0.16f);
 			m_impact.Shake(SHAKE_AMPLITUDE);
 			break;
 		case GameEventKind::BossStruck:
@@ -451,39 +476,51 @@ void GameView::HandleEvents(const Game& game)
 			AddFlash(event.position, 1.0f, Scale(AOE_COLOR, 2.4f), std::min(event.radius * 2.0f, 14.0f), 0.3f);
 			break;
 		case GameEventKind::BossGimmickCleared:
+			m_particles.EmitBurst(ToWorld(event.position, 0.8f), XMFLOAT3(2.4f, 8.5f, 7.0f), 60, 8.0f, 0.7f, 0.16f, m_random);
+			EmitRisingSparks(event.position, std::max(event.radius, 1.0f), XMFLOAT3(2.4f, 8.5f, 7.0f), 40);
 			AddFlash(event.position, 1.0f, XMFLOAT3(5.0f, 14.0f, 12.0f), event.radius * 3.0f, 0.35f);
 			break;
 		case GameEventKind::BossBroken:
 			// ため咆哮を止めた。金色の粒を大きく散らす
-			m_particles.EmitBurst(ToWorld(event.position, 2.2f), Scale(RING_COLOR, 1.2f), 70, 12.0f, 1.0f, 0.24f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, 2.2f), Scale(RING_COLOR, 1.2f), 220, 14.0f, 1.0f, 0.22f, m_random);
+			EmitGroundRing(event.position, 1.5f, 13.0f, Scale(RING_COLOR, 1.0f), 80, 0.8f, 0.18f);
+			EmitFountain(event.position, 2.0f, Scale(RING_COLOR, 1.1f), 80, 12.0f);
 			AddFlash(event.position, 2.5f, Scale(RING_COLOR, 2.0f), 16.0f, 0.5f);
 			m_impact.Shake(SHAKE_AMPLITUDE);
 			break;
 		case GameEventKind::BossDefeated:
-			m_particles.EmitBurst(ToWorld(event.position, 2.0f), XMFLOAT3(9.0f, 8.0f, 6.0f), 90, 13.0f, 1.4f, 0.26f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, 2.0f), XMFLOAT3(9.0f, 8.0f, 6.0f), 260, 15.0f, 1.5f, 0.24f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, 2.0f), Scale(RING_COLOR, 1.1f), 160, 10.0f, 1.2f, 0.2f, m_random);
+			EmitGroundRing(event.position, 2.0f, 15.0f, XMFLOAT3(9.0f, 8.0f, 6.0f), 120, 1.0f, 0.2f);
+			EmitFountain(event.position, 2.0f, Scale(RING_COLOR, 1.2f), 120, 14.0f);
 			AddFlash(event.position, 2.5f, XMFLOAT3(16.0f, 14.0f, 10.0f), 18.0f, 0.7f);
 			m_impact.Shake(SHAKE_AMPLITUDE);
 			break;
 		case GameEventKind::ShardsDropped:
 			// ボスから、金色の粒が四方へ飛び散る
-			m_particles.EmitBurst(ToWorld(event.position, 2.0f), Scale(FUSION_COLOR, 1.0f), 50, 11.0f, 0.9f, 0.22f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, 2.0f), Scale(FUSION_COLOR, 1.0f), 110, 12.0f, 0.9f, 0.2f, m_random);
+			EmitFountain(event.position, 2.0f, Scale(FUSION_COLOR, 1.0f), 50, 10.0f);
 			break;
 		case GameEventKind::ShardCollected:
-			m_particles.EmitBurst(ToWorld(event.position, SHARD_HEIGHT), Scale(FUSION_COLOR, 1.0f), 14, 5.0f, 0.5f, 0.16f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, SHARD_HEIGHT), Scale(FUSION_COLOR, 1.0f), 30, 6.0f, 0.5f, 0.15f, m_random);
+			EmitFountain(event.position, SHARD_HEIGHT, Scale(FUSION_COLOR, 0.9f), 12, 6.0f);
 			AddFlash(event.position, SHARD_HEIGHT, FUSION_COLOR, 4.0f, 0.25f);
 			break;
 		case GameEventKind::FusionReady:
 			// 2体の足元から金色の粒を立ち昇らせて、「合体できる」と知らせる
 			for (int i = 0; i < Game::PLAYER_COUNT; i++)
 			{
-				EmitRisingSparks(game.GetPlayer(i).position, 0.9f, Scale(FUSION_COLOR, 1.0f), 16);
+				EmitRisingSparks(game.GetPlayer(i).position, 0.9f, Scale(FUSION_COLOR, 1.0f), 40);
+				EmitGroundRing(game.GetPlayer(i).position, 0.4f, 5.0f, Scale(FUSION_COLOR, 0.9f), 24, 0.5f, 0.13f);
 			}
 			break;
 		case GameEventKind::FusionStarted:
 			// 2体の色（紫・水色）と金色の粒を大きく散らし、地面に金色の輪を走らせて、カメラを一瞬寄せる
-			m_particles.EmitBurst(ToWorld(event.position, 1.0f), Scale(CAT_PALETTES[0].light, 2.0f), 40, 10.0f, 0.9f, 0.24f, m_random);
-			m_particles.EmitBurst(ToWorld(event.position, 1.0f), Scale(CAT_PALETTES[1].light, 2.0f), 40, 10.0f, 0.9f, 0.24f, m_random);
-			m_particles.EmitBurst(ToWorld(event.position, 1.0f), Scale(FUSION_COLOR, 1.2f), 50, 13.0f, 1.1f, 0.26f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, 1.0f), Scale(CAT_PALETTES[0].light, 2.0f), 90, 11.0f, 0.9f, 0.22f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, 1.0f), Scale(CAT_PALETTES[1].light, 2.0f), 90, 11.0f, 0.9f, 0.22f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, 1.0f), Scale(FUSION_COLOR, 1.2f), 120, 14.0f, 1.1f, 0.24f, m_random);
+			EmitGroundRing(event.position, 0.6f, 12.0f, Scale(FUSION_COLOR, 1.0f), 90, 0.8f, 0.18f);
+			EmitFountain(event.position, 0.6f, Scale(FUSION_COLOR, 1.1f), 80, 12.0f);
 			m_blasts.push_back({ event.position, 6.0f, Scale(FUSION_COLOR, 0.35f), 0.0f, BLAST_LIFE_SEC });
 			AddFlash(event.position, 1.5f, Scale(FUSION_COLOR, 2.0f), 16.0f, 0.5f);
 			m_impact.Shake(SHAKE_AMPLITUDE);
@@ -496,12 +533,24 @@ void GameView::HandleEvents(const Game& game)
 			m_cutscene.durationSec = FUSION_CAMERA_SEC;
 			break;
 		case GameEventKind::FusionEnded:
-			m_particles.EmitBurst(ToWorld(event.position, 1.0f), Scale(FUSION_COLOR, 0.9f), 36, 8.0f, 0.7f, 0.2f, m_random);
+			m_particles.EmitBurst(ToWorld(event.position, 1.0f), Scale(FUSION_COLOR, 0.9f), 80, 9.0f, 0.7f, 0.2f, m_random);
+			EmitGroundRing(event.position, 0.5f, 7.0f, Scale(FUSION_COLOR, 0.8f), 40, 0.5f, 0.14f);
 			m_blasts.push_back({ event.position, 3.0f, Scale(FUSION_COLOR, 0.25f), 0.0f, BLAST_LIFE_SEC * 0.7f });
 			break;
 		case GameEventKind::ShockwaveBurst:
 			m_blasts.push_back({ event.position, event.radius, Scale(RING_COLOR, SHOCKWAVE_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC });
 			AddFlash(event.position, 0.8f, RING_COLOR, event.radius * 2.5f, 0.2f);
+
+			// 輪といっしょに、金色の粒も外へ走らせる。粒は空気で減速するので、輪の端に届くよう、半径の約 3.3 倍の速さで出す
+			EmitGroundRing(event.position, 0.5f, event.radius * 3.3f, Scale(RING_COLOR, 0.7f), 60, 0.5f, 0.14f);
+			break;
+		case GameEventKind::Dodged:
+			// よけた！ 猫の足元から、水色の輪と粒を広げて「今のはうまかった」と伝える
+			m_particles.EmitBurst(ToWorld(event.position, 0.9f), DODGE_COLOR, 46, 7.5f, 0.55f, 0.15f, m_random);
+			EmitGroundRing(event.position, 0.5f, 8.0f, DODGE_COLOR, 40, 0.5f, 0.14f);
+			EmitFountain(event.position, 0.3f, Scale(DODGE_COLOR, 0.8f), 24, 6.5f);
+			m_blasts.push_back({ event.position, 2.4f, Scale(DODGE_COLOR, DODGE_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC * 0.7f });
+			AddFlash(event.position, 1.0f, Scale(DODGE_COLOR, 1.6f), 6.0f, 0.3f);
 			break;
 		default:
 			break;
@@ -522,16 +571,130 @@ void GameView::EmitRisingSparks(const Vec2& center, float radius, const XMFLOAT3
 	}
 }
 
+void GameView::EmitGroundRing(const Vec2& center, float radius, float speed, const XMFLOAT3& color, int count, float lifeSec, float size)
+{
+	for (int i = 0; i < count; i++)
+	{
+		// 輪の上に等間隔で並べて（少しだけずらす）、中心から外へ向かって走らせる
+		const float angle = (static_cast<float>(i) + m_random.NextFloat()) / static_cast<float>(count) * XM_2PI;
+		const Vec2 direction(std::cos(angle), std::sin(angle));
+		const float particleSpeed = speed * m_random.NextRange(0.75f, 1.0f);
+		const XMFLOAT3 position(center.x + direction.x * radius, 0.15f, center.y + direction.y * radius);
+		const XMFLOAT3 velocity(direction.x * particleSpeed, m_random.NextRange(0.3f, 1.6f), direction.y * particleSpeed);
+		m_particles.EmitOne(position, velocity, color, lifeSec * m_random.NextRange(0.7f, 1.0f), size, 0.25f);
+	}
+}
+
+void GameView::EmitFountain(const Vec2& center, float height, const XMFLOAT3& color, int count, float speed)
+{
+	for (int i = 0; i < count; i++)
+	{
+		// ほぼ真上へ。横へは少しだけ広げる
+		const float angle = m_random.NextRange(0.0f, XM_2PI);
+		const float flatSpeed = speed * m_random.NextRange(0.05f, 0.4f);
+		const XMFLOAT3 velocity(std::cos(angle) * flatSpeed, speed * m_random.NextRange(0.6f, 1.0f), std::sin(angle) * flatSpeed);
+		m_particles.EmitOne(ToWorld(center, height), velocity, color, m_random.NextRange(0.6f, 1.1f), 0.16f, 1.0f);
+	}
+}
+
+void GameView::EmitSparkle(const Vec2& position, float height, float spread, const XMFLOAT3& color)
+{
+	const XMFLOAT3 start(
+		position.x + m_random.NextRange(-spread, spread),
+		height + m_random.NextRange(-spread, spread) * 0.6f,
+		position.y + m_random.NextRange(-spread, spread));
+	const XMFLOAT3 velocity(m_random.NextRange(-0.5f, 0.5f), m_random.NextRange(-0.2f, 0.7f), m_random.NextRange(-0.5f, 0.5f));
+	m_particles.EmitOne(start, velocity, color, m_random.NextRange(0.45f, 0.9f), m_random.NextRange(0.07f, 0.13f), 0.12f);
+}
+
+void GameView::EmitAmbient(const Game& game)
+{
+	EmitRingTrail(game);
+	EmitCatSparkles(game);
+	EmitBulletTrails(game);
+	EmitAoeEmbers(game);
+}
+
 // リングが通った後に、ゆっくり落ちる光の粒を残す。リングの動きの速さと向きが、目で追いやすくなる
 void GameView::EmitRingTrail(const Game& game)
 {
 	const Vec2 ringPosition = game.GetRingPosition();
-	const XMFLOAT3 position(
-		ringPosition.x + m_random.NextRange(-0.25f, 0.25f),
-		RING_HEIGHT + m_random.NextRange(-0.3f, 0.3f),
-		ringPosition.y + m_random.NextRange(-0.25f, 0.25f));
-	const XMFLOAT3 velocity(m_random.NextRange(-0.4f, 0.4f), m_random.NextRange(0.0f, 0.6f), m_random.NextRange(-0.4f, 0.4f));
-	m_particles.EmitOne(position, velocity, Scale(RING_COLOR, 0.55f), m_random.NextRange(0.35f, 0.6f), 0.13f, 0.25f);
+	for (int i = 0; i < RING_TRAIL_COUNT; i++)
+	{
+		const XMFLOAT3 position(
+			ringPosition.x + m_random.NextRange(-0.3f, 0.3f),
+			RING_HEIGHT + m_random.NextRange(-0.35f, 0.35f),
+			ringPosition.y + m_random.NextRange(-0.3f, 0.3f));
+		const XMFLOAT3 velocity(m_random.NextRange(-0.5f, 0.5f), m_random.NextRange(0.0f, 0.7f), m_random.NextRange(-0.5f, 0.5f));
+		m_particles.EmitOne(position, velocity, Scale(RING_COLOR, 0.55f), m_random.NextRange(0.35f, 0.7f), m_random.NextRange(0.08f, 0.14f), 0.25f);
+	}
+}
+
+// 猫の羽から、その猫の色のきらめきをこぼす。速く動くほどたくさん出るので、よけた道筋が光の帯になって残る
+void GameView::EmitCatSparkles(const Game& game)
+{
+	if (game.IsFused())
+	{
+		for (int i = 0; i < FUSED_SPARKLE_COUNT; i++)
+		{
+			EmitSparkle(game.GetPlayer(0).position, FUSION_HOVER_HEIGHT + 0.3f, 0.9f, Scale(FUSION_COLOR, 0.7f));
+		}
+		return;
+	}
+
+	constexpr float FULL_SPEED = 5.0f;
+	for (int i = 0; i < Game::PLAYER_COUNT; i++)
+	{
+		// 出す数の期待値（例：1.7 なら、1 粒は必ず出して、もう 1 粒を 70% の確率で出す）
+		const PlayerState& player = game.GetPlayer(i);
+		const float speedRatio = std::min(player.velocity.Length() / FULL_SPEED, 1.0f);
+		const float expected = SPARKLE_IDLE_RATE + speedRatio * SPARKLE_MOVE_RATE;
+		int count = static_cast<int>(expected);
+		if (m_random.NextFloat() < expected - static_cast<float>(count))
+		{
+			count++;
+		}
+		for (int k = 0; k < count; k++)
+		{
+			EmitSparkle(player.position, CAT_HOVER_HEIGHT + 0.25f, 0.45f, Scale(CAT_PALETTES[i].light, SPARKLE_BRIGHTNESS));
+		}
+	}
+}
+
+// 弾の後ろに、短い光の尾を残す。弾の向きと速さが読みやすくなる（敵の弾は赤、自分の弾は水色）
+void GameView::EmitBulletTrails(const Game& game)
+{
+	for (const Bullet& bullet : game.GetBullets())
+	{
+		if (m_random.NextFloat() > BULLET_TRAIL_CHANCE)
+		{
+			continue;
+		}
+		const XMFLOAT3& color = bullet.isEnemyBullet ? ENEMY_BULLET_COLOR : PLAYER_BULLET_COLOR;
+		const XMFLOAT3 position(
+			bullet.position.x + m_random.NextRange(-0.08f, 0.08f),
+			BULLET_HEIGHT + m_random.NextRange(-0.08f, 0.08f),
+			bullet.position.y + m_random.NextRange(-0.08f, 0.08f));
+		const XMFLOAT3 velocity(-bullet.direction.x + m_random.NextRange(-0.4f, 0.4f), m_random.NextRange(-0.2f, 0.4f), -bullet.direction.y + m_random.NextRange(-0.4f, 0.4f));
+		m_particles.EmitOne(position, velocity, Scale(color, 0.5f), m_random.NextRange(0.2f, 0.4f), 0.11f, 0.0f);
+	}
+}
+
+// 予告円のふちから、火の粉を上げ続ける。爆発が近づくほど増やして、「もうすぐ来る」と目で分かるようにする
+void GameView::EmitAoeEmbers(const Game& game)
+{
+	for (const AoeWarning& warning : game.GetAoeWarnings())
+	{
+		const float progress = std::min(warning.elapsedSec / game.GetAoeWarningSec(), 1.0f);
+		const int count = 1 + static_cast<int>(progress * 2.99f);
+		for (int i = 0; i < count; i++)
+		{
+			const float angle = m_random.NextRange(0.0f, XM_2PI);
+			const XMFLOAT3 position(warning.center.x + std::cos(angle) * warning.radius, 0.08f, warning.center.y + std::sin(angle) * warning.radius);
+			const XMFLOAT3 velocity(m_random.NextRange(-0.3f, 0.3f), m_random.NextRange(1.2f, 2.6f + progress * 2.0f), m_random.NextRange(-0.3f, 0.3f));
+			m_particles.EmitOne(position, velocity, Scale(AOE_COLOR, 0.9f), m_random.NextRange(0.35f, 0.7f), 0.13f, 0.1f);
+		}
+	}
 }
 
 void GameView::AddFlash(const Vec2& position, float height, const XMFLOAT3& color, float radius, float lifeSec)
@@ -629,7 +792,7 @@ void GameView::AddToWorld(const Game& game, RenderWorld& world, const Camera& ca
 	AddBlasts(world);
 	AddBolts(world, camera);
 	AddFlashes(world);
-	m_particles.AddToWorld(world, &m_quad, camera);
+	m_particles.AddToWorld(world);
 	m_impact.AddToWorld(world, &m_quad, camera);
 }
 
@@ -1062,7 +1225,7 @@ void GameView::AddAoeWarnings(const Game& game, RenderWorld& world) const
 	for (const AoeWarning& warning : game.GetAoeWarnings())
 	{
 		// 地面のすぐ上に、円を寝かせて置く。進み具合（0～1）は、内側の埋まり方としてシェーダーへ渡す
-		const float progress = std::min(warning.elapsedSec / Game::AOE_WARNING_SEC, 1.0f);
+		const float progress = std::min(warning.elapsedSec / game.GetAoeWarningSec(), 1.0f);
 		const float diameter = warning.radius * 2.0f;
 		world.AddGlow(&m_quad, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(warning.center.x, GROUND_DECAL_HEIGHT, warning.center.y),
 			Scale(AOE_COLOR, 0.6f + progress * 0.6f), MaterialKind::GlowAoe, progress);

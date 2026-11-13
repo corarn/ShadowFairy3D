@@ -6,6 +6,7 @@ void RenderWorld::Clear()
 {
 	m_drawItems.clear();
 	m_pointLights.clear();
+	m_particles.clear();
 	m_isNight = false;
 }
 
@@ -60,6 +61,21 @@ void RenderWorld::AddPointLight(const XMFLOAT3& position, float radius, const XM
 	light.radius = radius;
 	light.color = color;
 	m_pointLights.push_back(light);
+}
+
+void RenderWorld::AddParticle(const XMFLOAT3& position, float size, const XMFLOAT3& color, const XMFLOAT3& tail)
+{
+	ParticleSprite particle;
+	particle.position = position;
+	particle.size = size;
+	particle.color = color;
+	particle.tail = tail;
+	m_particles.push_back(particle);
+}
+
+const std::vector<ParticleSprite>& RenderWorld::GetParticles() const
+{
+	return m_particles;
 }
 
 void RenderWorld::SetSun(const XMFLOAT3& direction, const XMFLOAT3& color)

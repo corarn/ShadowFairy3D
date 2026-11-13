@@ -70,6 +70,7 @@ LENGTH_RANGE_MS = {
     "fusion_ready": (400, 2000),
     "fusion_started": (800, 3500),
     "fusion_ended": (300, 1800),
+    "dodged": (150, 1200),
     MUSIC_NAME: (16000, 32000),
 }
 

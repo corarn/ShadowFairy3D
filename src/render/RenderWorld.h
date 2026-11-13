@@ -33,6 +33,8 @@ enum class MaterialKind
 	// 控室の飾り
 	GlowCircle = 23,	// 床の魔法陣（輪・8方向の星・三日月と猫の紋章）
 	GlowPaw = 24,	// 床の肉球のあと
+	GlowWaterfall = 26,	// 滝。板を縦に立てて使う。effectParam に、滝の高さ（m）を入れる
+	GlowMoon = 27,	// 空の月（丸い月と、まわりのにじみ）
 	GlowPortal = 25,	// ポータルの中のうず。板はアーチ形（下が四角・上が半円）に切り抜かれる。effectParam（0～1）が大きいほど強く光る
 };
 
@@ -71,6 +73,20 @@ struct DrawItem
 	bool isGlow = false;
 };
 
+// 光の粒1つ。いつもカメラのほうを向く、丸くぼんやり光る小さな板として描かれる。
+// 数が多いので、1つずつではなく、全部を1回でまとめて描く（SceneRenderer が、粒の数だけ四角を並べた頂点を毎フレーム作る）
+struct ParticleSprite
+{
+	DirectX::XMFLOAT3 position{};
+	float size = 0.1f;
+
+	// 光の色（明るさ込み）
+	DirectX::XMFLOAT3 color{};
+
+	// 尾を引く向きと長さ（m）。全部 0 なら、ただの丸い粒。速く飛ぶ粒に入れると、流れ星のように伸びた火花になる
+	DirectX::XMFLOAT3 tail{};
+};
+
 struct PointLight
 {
 	DirectX::XMFLOAT3 position{};
@@ -91,6 +107,9 @@ public:
 	void AddGlow(const Mesh* mesh, const DirectX::XMMATRIX& world, const DirectX::XMFLOAT3& color, MaterialKind kind,
 		float effectParam = 0.0f, float animationPhase = 0.0f);
 	void AddPointLight(const DirectX::XMFLOAT3& position, float radius, const DirectX::XMFLOAT3& color);
+	// tail は、粒の後ろへ引く尾（向きと長さ）。丸い粒なら (0, 0, 0)
+	void AddParticle(const DirectX::XMFLOAT3& position, float size, const DirectX::XMFLOAT3& color,
+		const DirectX::XMFLOAT3& tail = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f));
 
 	// direction は「太陽のある向き」（長さ1でなくてよい）。color は明るさ込み
 	void SetSun(const DirectX::XMFLOAT3& direction, const DirectX::XMFLOAT3& color);
@@ -102,6 +121,7 @@ public:
 
 	const std::vector<DrawItem>& GetDrawItems() const;
 	const std::vector<PointLight>& GetPointLights() const;
+	const std::vector<ParticleSprite>& GetParticles() const;
 	DirectX::XMFLOAT3 GetSunDirection() const;
 	DirectX::XMFLOAT3 GetSunColor() const;
 	float GetTimeSec() const;
@@ -109,6 +129,7 @@ public:
 private:
 	std::vector<DrawItem> m_drawItems;
 	std::vector<PointLight> m_pointLights;
+	std::vector<ParticleSprite> m_particles;
 	DirectX::XMFLOAT3 m_sunDirection = DirectX::XMFLOAT3(0.4f, 0.5f, -0.6f);
 	DirectX::XMFLOAT3 m_sunColor = DirectX::XMFLOAT3(4.0f, 3.2f, 2.4f);
 	float m_timeSec = 0.0f;

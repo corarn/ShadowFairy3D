@@ -30,10 +30,11 @@ public:
 	static void Prewarm(HudRenderer& hud, uint32_t screenHeight);
 
 	// タイトル画面の文字。timeSec は、文字をゆっくり明滅させるのに使う
-	static void BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight, float timeSec);
+	// difficulty は、今選んでいる難しさ（左右で選ぶ）
+	static void BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight, float timeSec, Difficulty difficulty);
 
 	// 控室の表示（何をすれば戦いが始まるかの案内と、出発までの進み具合）
-	static void BuildLobby(const Lobby& lobby, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight, float timeSec);
+	static void BuildLobby(const Lobby& lobby, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight, float timeSec, Difficulty difficulty);
 
 private:
 	static void AddStatus(const Game& game, const HudImages& images, HudRenderer& hud, float width, float scale, float hurtFlash);

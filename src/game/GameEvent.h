@@ -21,6 +21,7 @@ enum class GameEventKind
 	GameOver,
 	GameCleared,
 	EnemySpawned,		// 敵が出てきた（value に、敵の種類の番号が入る）
+	Dodged,				// 予告の中にいたのに、攻撃が出る前に外へ逃げきった（value に、入った得点）
 
 	// --- 合体 ---
 	ShardsDropped,		// ボスが動けなくなって、「合体のかけら」をばらまいた

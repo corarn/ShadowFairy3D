@@ -48,10 +48,12 @@ namespace
 	}
 }
 
-void Boss::Start(float arenaHalfWidth, float arenaHalfDepth)
+void Boss::Start(float arenaHalfWidth, float arenaHalfDepth, float castScale, int barrierHitCount)
 {
 	m_arenaHalfWidth = arenaHalfWidth;
 	m_arenaHalfDepth = arenaHalfDepth;
+	m_castScale = castScale;
+	m_barrierHitCount = barrierHitCount;
 	m_attack = BossAttack::None;
 	m_position = Vec2(0.0f, 1.5f);
 	m_facing = Vec2(0.0f, -1.0f);
@@ -341,7 +343,7 @@ void Boss::BeginAttack(BossAttack attack, const Vec2 playerPositions[PLAYER_COUN
 	const Vec2& target = playerPositions[m_targetPlayer];
 
 	// ため咆哮だけは、段階が進んでも短くしない（リングを当てる時間が足りなくなるため）
-	const float castSec = GetCastSec(attack) * ((attack == BossAttack::BigRoar) ? 1.0f : GetSpeedScale());
+	const float castSec = GetCastSec(attack) * ((attack == BossAttack::BigRoar) ? 1.0f : GetSpeedScale() * m_castScale);
 
 	switch (attack)
 	{
@@ -501,7 +503,7 @@ void Boss::BeginAttack(BossAttack attack, const Vec2 playerPositions[PLAYER_COUN
 	}
 
 	case BossAttack::BigRoar:
-		m_barrierRemaining = BARRIER_HIT_COUNT;
+		m_barrierRemaining = m_barrierHitCount;
 		AddEvent(GameEventKind::BossRoared, m_position);
 		break;
 
@@ -550,6 +552,12 @@ void Boss::UpdateZones(float deltaSec, const Vec2 playerPositions[PLAYER_COUNT])
 		const bool wasWaiting = (zone.elapsedSec < 0.0f);
 		zone.elapsedSec += deltaSec;
 
+		// 危ない所に、1度でも猫が入っていたかを覚えておく
+		if (zone.rule == ZoneRule::Danger && zone.elapsedSec >= 0.0f && !zone.hadPlayerInside)
+		{
+			zone.hadPlayerInside = IsInside(zone, playerPositions[0]) || IsInside(zone, playerPositions[1]);
+		}
+
 		// 持ち主のいる予告は、猫に付いて動く。
 		// ・集合と散開：埋まるまでずっと付いていく
 		// ・チーズ（Danger で持ち主あり）：出てきた瞬間の居場所に落ちる。その後は動かない
@@ -592,6 +600,14 @@ void Boss::ResolveZone(BossZone& zone, const Vec2 playerPositions[PLAYER_COUNT])
 			}
 		}
 		AddEvent(GameEventKind::BossStruck, zone.center, zone.radius);
+
+		// 中にいたのに、攻撃が出る前に逃げきった。予告の真ん中に近かったほうの猫の所で、ごほうびを出す
+		if (zone.wasAvoided && zone.hadPlayerInside)
+		{
+			const float distanceSq0 = (playerPositions[0] - zone.center).LengthSquared();
+			const float distanceSq1 = (playerPositions[1] - zone.center).LengthSquared();
+			AddEvent(GameEventKind::Dodged, playerPositions[(distanceSq0 <= distanceSq1) ? 0 : 1]);
+		}
 		break;
 
 	case ZoneRule::Stack:

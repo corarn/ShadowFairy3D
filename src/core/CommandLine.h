@@ -15,6 +15,7 @@
 //   --dump-audio <フォルダ>  計算で作った効果音と BGM を wav に書き出して終了する（音は鳴らさない）
 //   --pad-test <秒>     見えないウィンドウで、PS5 のコントローラーから届いたデータを指定の秒数だけログに出す
 //   --start boss        ステージを飛ばして、ボス戦から始める（ボスだけ練習したいとき）
+//   --difficulty <名前>  難しさ（easy / normal / hard）。タイトル画面でも左右で選べる
 class CommandLine
 {
 public:
@@ -33,6 +34,7 @@ public:
 	float GetVolume() const;
 	float GetPadTestSec() const;
 	bool StartsAtBoss() const;
+	const std::string& GetDifficultyName() const;
 	const std::string& GetAudioDumpFolder() const;
 
 private:
@@ -48,6 +50,7 @@ private:
 	float m_padTestSec = 0.0f;
 	std::string m_audioDumpFolder;
 	std::string m_startScene;
+	std::string m_difficultyName = "normal";
 
 	static constexpr uint32_t DEFAULT_WIDTH = 1280;
 	static constexpr uint32_t DEFAULT_HEIGHT = 720;
