@@ -12,6 +12,10 @@ enum class MaterialKind
 	Slime = 3,		// ぷるぷる揺れる、つやのある半透明っぽい体
 	Fur = 4,		// 細かい毛並みの凹凸を付ける
 	Ground = 5,		// 中庭の外の地面（土と草）
+	Rock = 6,		// 崖・浮き島の岩（頂点の色に、岩と草の色が入っている）
+	Masonry = 7,	// 積んだ石の建物（塔・アーチ・橋・石段・手すり・城）
+	Foliage = 8,	// 松・草・花の葉
+	Water = 9,		// 谷底の水面（見た目は Water.hlsli が決める）
 
 	// ここから下は「光るもの」。光の計算はせず、色をそのまま画面に足す（AddGlow で使う）
 	GlowSoft = 10,	// 真ん中が明るく、ふちへ向かって消える丸い光
@@ -120,6 +124,13 @@ public:
 	bool IsNight() const;
 	void SetTimeSec(float timeSec);
 
+	// 絵作り用の情報。point は、ピントを合わせたい場所。cinematicAmount は「映画らしさ」の度合い
+	// （0 = 遊んでいる最中。見やすさが最優先。1 = タイトルやカットシーン。背景を大きくぼかしてよい）。
+	// Clear では消えないので、毎フレーム入れ直すこと
+	void SetFocus(const DirectX::XMFLOAT3& point, float cinematicAmount);
+	DirectX::XMFLOAT3 GetFocusPoint() const;
+	float GetCinematicAmount() const;
+
 	const std::vector<DrawItem>& GetDrawItems() const;
 	const std::vector<PointLight>& GetPointLights() const;
 	const std::vector<ParticleSprite>& GetParticles() const;
@@ -135,4 +146,6 @@ private:
 	DirectX::XMFLOAT3 m_sunColor = DirectX::XMFLOAT3(4.0f, 3.2f, 2.4f);
 	float m_timeSec = 0.0f;
 	bool m_isNight = false;
+	DirectX::XMFLOAT3 m_focusPoint = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
+	float m_cinematicAmount = 0.0f;
 };

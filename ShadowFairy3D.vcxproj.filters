@@ -96,7 +96,13 @@
     <ClCompile Include="src\render\ConstantBuffer.cpp">
       <Filter>src\render</Filter>
     </ClCompile>
+    <ClCompile Include="src\render\DepthOfFieldPass.cpp">
+      <Filter>src\render</Filter>
+    </ClCompile>
     <ClCompile Include="src\render\DepthTexture.cpp">
+      <Filter>src\render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\FullscreenDrawer.cpp">
       <Filter>src\render</Filter>
     </ClCompile>
     <ClCompile Include="src\render\GraphicsDevice.cpp">
@@ -115,6 +121,9 @@
       <Filter>src\render</Filter>
     </ClCompile>
     <ClCompile Include="src\render\ModelLoader.cpp">
+      <Filter>src\render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\ReflectionPass.cpp">
       <Filter>src\render</Filter>
     </ClCompile>
     <ClCompile Include="src\render\RenderTexture.cpp">
@@ -136,6 +145,9 @@
       <Filter>src\render</Filter>
     </ClCompile>
     <ClCompile Include="src\render\TextureBaker.cpp">
+      <Filter>src\render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\VolumetricPass.cpp">
       <Filter>src\render</Filter>
     </ClCompile>
     <ClCompile Include="src\scene\ArenaScene.cpp">
@@ -246,7 +258,16 @@
     <ClInclude Include="src\render\ConstantBuffer.h">
       <Filter>src\render</Filter>
     </ClInclude>
+    <ClInclude Include="src\render\DepthOfFieldPass.h">
+      <Filter>src\render</Filter>
+    </ClInclude>
     <ClInclude Include="src\render\DepthTexture.h">
+      <Filter>src\render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\FilmSettings.h">
+      <Filter>src\render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\FullscreenDrawer.h">
       <Filter>src\render</Filter>
     </ClInclude>
     <ClInclude Include="src\render\GraphicsDevice.h">
@@ -258,6 +279,9 @@
     <ClInclude Include="src\render\ImageLoader.h">
       <Filter>src\render</Filter>
     </ClInclude>
+    <ClInclude Include="src\render\LightingSettings.h">
+      <Filter>src\render</Filter>
+    </ClInclude>
     <ClInclude Include="src\render\Mesh.h">
       <Filter>src\render</Filter>
     </ClInclude>
@@ -265,6 +289,12 @@
       <Filter>src\render</Filter>
     </ClInclude>
     <ClInclude Include="src\render\ModelLoader.h">
+      <Filter>src\render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\PostPassInputs.h">
+      <Filter>src\render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\ReflectionPass.h">
       <Filter>src\render</Filter>
     </ClInclude>
     <ClInclude Include="src\render\RenderTexture.h">
@@ -286,6 +316,9 @@
       <Filter>src\render</Filter>
     </ClInclude>
     <ClInclude Include="src\render\TextureBaker.h">
+      <Filter>src\render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\VolumetricPass.h">
       <Filter>src\render</Filter>
     </ClInclude>
     <ClInclude Include="src\scene\ArenaScene.h">
@@ -318,13 +351,22 @@
     <ClInclude Include="src\scene\ParticleSystem.h">
       <Filter>src\scene</Filter>
     </ClInclude>
+    <None Include="shaders\AmbientOcclusion.hlsl">
+      <Filter>shaders</Filter>
+    </None>
     <None Include="shaders\Bake.hlsl">
       <Filter>shaders</Filter>
     </None>
     <None Include="shaders\Common.hlsli">
       <Filter>shaders</Filter>
     </None>
+    <None Include="shaders\DepthOfField.hlsl">
+      <Filter>shaders</Filter>
+    </None>
     <None Include="shaders\Fullscreen.hlsl">
+      <Filter>shaders</Filter>
+    </None>
+    <None Include="shaders\GlowShapes.hlsli">
       <Filter>shaders</Filter>
     </None>
     <None Include="shaders\Hud.hlsl">
@@ -342,10 +384,19 @@
     <None Include="shaders\Post.hlsl">
       <Filter>shaders</Filter>
     </None>
+    <None Include="shaders\Reflection.hlsl">
+      <Filter>shaders</Filter>
+    </None>
     <None Include="shaders\Sky.hlsli">
       <Filter>shaders</Filter>
     </None>
     <None Include="shaders\SkyBake.hlsl">
+      <Filter>shaders</Filter>
+    </None>
+    <None Include="shaders\Volumetric.hlsl">
+      <Filter>shaders</Filter>
+    </None>
+    <None Include="shaders\Water.hlsli">
       <Filter>shaders</Filter>
     </None>
   </ItemGroup>

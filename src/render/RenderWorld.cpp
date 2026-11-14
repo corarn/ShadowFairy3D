@@ -84,6 +84,22 @@ void RenderWorld::SetSun(const XMFLOAT3& direction, const XMFLOAT3& color)
 	m_sunColor = color;
 }
 
+void RenderWorld::SetFocus(const XMFLOAT3& point, float cinematicAmount)
+{
+	m_focusPoint = point;
+	m_cinematicAmount = cinematicAmount;
+}
+
+XMFLOAT3 RenderWorld::GetFocusPoint() const
+{
+	return m_focusPoint;
+}
+
+float RenderWorld::GetCinematicAmount() const
+{
+	return m_cinematicAmount;
+}
+
 void RenderWorld::SetTimeSec(float timeSec)
 {
 	m_timeSec = timeSec;

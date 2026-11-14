@@ -158,6 +158,9 @@ private:
 	void PlaceFarIslands(Random& random);
 	void AddProp(const Mesh* mesh, const DirectX::XMFLOAT3& position, float yawRad, float scale = 1.0f, float glow = 0.0f);
 	void AddFlowers(const DirectX::XMFLOAT3& position, Random& random);
+
+	// その物を、どの表面の種類（岩・石積み・葉）で描くか
+	MaterialKind GetPropKind(const Mesh* mesh) const;
 	void AddIsland(int kind, float x, float y, float z, float yawRad, float radius, int pineCount, Random& random);
 
 	void AddGround(RenderWorld& world, float timeSec) const;

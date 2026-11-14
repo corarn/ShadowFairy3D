@@ -99,6 +99,29 @@ void ArenaScene::AddProp(const Mesh* mesh, const XMFLOAT3& position, float yawRa
 	m_props.push_back({ mesh, position, yawRad, scale, glow });
 }
 
+MaterialKind ArenaScene::GetPropKind(const Mesh* mesh) const
+{
+	// 岩：広場の下の崖・庭・浮き島
+	if (mesh == &m_plaza || mesh == &m_garden || mesh == &m_islands[0] || mesh == &m_islands[1] || mesh == &m_islands[2])
+	{
+		return MaterialKind::Rock;
+	}
+
+	// 葉：松と、花の株
+	if (mesh == &m_pine || mesh == &m_flowers)
+	{
+		return MaterialKind::Foliage;
+	}
+
+	// 積んだ石：塔・アーチ・橋・石段・門の柱・水晶の台・あずまや・三日月の像
+	if (mesh == &m_tower || mesh == &m_archway || mesh == &m_bridge || mesh == &m_stairs || mesh == &m_gatepost
+		|| mesh == &m_pedestal || mesh == &m_gazebo || mesh == &m_moonStatue)
+	{
+		return MaterialKind::Masonry;
+	}
+	return MaterialKind::Plain;
+}
+
 // 花の株を1つ置く（葉と茎のモデルに、光る花びらのモデルを重ねる）
 void ArenaScene::AddFlowers(const XMFLOAT3& position, Random& random)
 {
@@ -441,7 +464,9 @@ void ArenaScene::AddToWorld(RenderWorld& world, const Camera& camera, float time
 		}
 		else
 		{
-			world.AddMesh(prop.mesh, matrix, plain);
+			Material material = plain;
+			material.kind = GetPropKind(prop.mesh);
+			world.AddMesh(prop.mesh, matrix, material);
 		}
 	}
 
@@ -459,6 +484,7 @@ void ArenaScene::AddGround(RenderWorld& world, float timeSec) const
 	water.baseColor = XMFLOAT3(0.010f, 0.022f, 0.050f);
 	water.roughness = 0.07f;
 	water.emissive = XMFLOAT3(0.014f, 0.055f, 0.105f);
+	water.kind = MaterialKind::Water;
 	world.AddMesh(&m_water, XMMatrixTranslation(0.0f, WATER_HEIGHT, 0.0f), water, false);
 
 	// 石畳。崖の上の面より、ほんの少し上に敷く（重なった面がちらつかないように）。
@@ -482,6 +508,7 @@ void ArenaScene::AddRailings(RenderWorld& world) const
 	Material stone;
 	stone.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
 	stone.roughness = 0.82f;
+	stone.kind = MaterialKind::Masonry;
 
 	// 手すりのモデルは左右（X）に長い。長さを少しだけ伸ばして、となりとすき間なくつなぐ
 	const XMMATRIX stretch = XMMatrixScaling(m_railScale, 1.0f, 1.0f);
@@ -614,6 +641,7 @@ void ArenaScene::AddBackdrop(RenderWorld& world, const Camera& camera) const
 	Material castleMaterial;
 	castleMaterial.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
 	castleMaterial.roughness = 0.9f;
+	castleMaterial.kind = MaterialKind::Masonry;
 	const XMMATRIX castleMatrix = XMMatrixTranslation(CASTLE_POSITION.x, CASTLE_POSITION.y, CASTLE_POSITION.z);
 	world.AddMesh(&m_castle, castleMatrix, castleMaterial, false);
 

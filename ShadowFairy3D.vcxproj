@@ -94,13 +94,16 @@
     <ClCompile Include="src\Main.cpp" />
     <ClCompile Include="src\render\Camera.cpp" />
     <ClCompile Include="src\render\ConstantBuffer.cpp" />
+    <ClCompile Include="src\render\DepthOfFieldPass.cpp" />
     <ClCompile Include="src\render\DepthTexture.cpp" />
+    <ClCompile Include="src\render\FullscreenDrawer.cpp" />
     <ClCompile Include="src\render\GraphicsDevice.cpp" />
     <ClCompile Include="src\render\HudRenderer.cpp" />
     <ClCompile Include="src\render\ImageLoader.cpp" />
     <ClCompile Include="src\render\Mesh.cpp" />
     <ClCompile Include="src\render\MeshFactory.cpp" />
     <ClCompile Include="src\render\ModelLoader.cpp" />
+    <ClCompile Include="src\render\ReflectionPass.cpp" />
     <ClCompile Include="src\render\RenderTexture.cpp" />
     <ClCompile Include="src\render\RenderWorld.cpp" />
     <ClCompile Include="src\render\SceneRenderer.cpp" />
@@ -108,6 +111,7 @@
     <ClCompile Include="src\render\ShaderLibrary.cpp" />
     <ClCompile Include="src\render\TextRenderer.cpp" />
     <ClCompile Include="src\render\TextureBaker.cpp" />
+    <ClCompile Include="src\render\VolumetricPass.cpp" />
     <ClCompile Include="src\scene\ArenaScene.cpp" />
     <ClCompile Include="src\scene\BossView.cpp" />
     <ClCompile Include="src\scene\GameHud.cpp" />
@@ -144,13 +148,19 @@
     <ClInclude Include="src\game\Vec2.h" />
     <ClInclude Include="src\render\Camera.h" />
     <ClInclude Include="src\render\ConstantBuffer.h" />
+    <ClInclude Include="src\render\DepthOfFieldPass.h" />
     <ClInclude Include="src\render\DepthTexture.h" />
+    <ClInclude Include="src\render\FilmSettings.h" />
+    <ClInclude Include="src\render\FullscreenDrawer.h" />
     <ClInclude Include="src\render\GraphicsDevice.h" />
     <ClInclude Include="src\render\HudRenderer.h" />
     <ClInclude Include="src\render\ImageLoader.h" />
+    <ClInclude Include="src\render\LightingSettings.h" />
     <ClInclude Include="src\render\Mesh.h" />
     <ClInclude Include="src\render\MeshFactory.h" />
     <ClInclude Include="src\render\ModelLoader.h" />
+    <ClInclude Include="src\render\PostPassInputs.h" />
+    <ClInclude Include="src\render\ReflectionPass.h" />
     <ClInclude Include="src\render\RenderTexture.h" />
     <ClInclude Include="src\render\RenderWorld.h" />
     <ClInclude Include="src\render\SceneRenderer.h" />
@@ -158,6 +168,7 @@
     <ClInclude Include="src\render\ShaderLibrary.h" />
     <ClInclude Include="src\render\TextRenderer.h" />
     <ClInclude Include="src\render\TextureBaker.h" />
+    <ClInclude Include="src\render\VolumetricPass.h" />
     <ClInclude Include="src\scene\ArenaScene.h" />
     <ClInclude Include="src\scene\BossView.h" />
     <ClInclude Include="src\scene\GameHud.h" />
@@ -168,16 +179,22 @@
     <ClInclude Include="src\scene\MaterialTestScene.h" />
     <ClInclude Include="src\scene\ModelTestScene.h" />
     <ClInclude Include="src\scene\ParticleSystem.h" />
+    <None Include="shaders\AmbientOcclusion.hlsl" />
     <None Include="shaders\Bake.hlsl" />
     <None Include="shaders\Common.hlsli" />
+    <None Include="shaders\DepthOfField.hlsl" />
     <None Include="shaders\Fullscreen.hlsl" />
+    <None Include="shaders\GlowShapes.hlsli" />
     <None Include="shaders\Hud.hlsl" />
     <None Include="shaders\Lighting.hlsl" />
     <None Include="shaders\Mesh.hlsl" />
     <None Include="shaders\Noise.hlsli" />
     <None Include="shaders\Post.hlsl" />
+    <None Include="shaders\Reflection.hlsl" />
     <None Include="shaders\Sky.hlsli" />
     <None Include="shaders\SkyBake.hlsl" />
+    <None Include="shaders\Volumetric.hlsl" />
+    <None Include="shaders\Water.hlsli" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

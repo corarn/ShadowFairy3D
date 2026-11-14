@@ -6,19 +6,28 @@
 #include <wrl/client.h>
 #include "render/Camera.h"
 #include "render/ConstantBuffer.h"
+#include "render/DepthOfFieldPass.h"
 #include "render/DepthTexture.h"
+#include "render/FilmSettings.h"
+#include "render/FullscreenDrawer.h"
+#include "render/LightingSettings.h"
+#include "render/PostPassInputs.h"
+#include "render/ReflectionPass.h"
 #include "render/RenderTexture.h"
 #include "render/RenderWorld.h"
 #include "render/ShaderLibrary.h"
+#include "render/VolumetricPass.h"
 
 // 1フレームの絵を作る手順をまとめたクラス。次の順番で描く。
 //   1. 影の画像（太陽から見た奥行き）
 //   2. G バッファ（表面の色・向き・ざらつき）
 //   3. SSAO（くぼみの暗さ）
-//   4. ライティング（太陽・空・点光源・霧）
-//   5. ブルーム（光のにじみ）
-//   6. トーンマップ（画面に出せる色へ）
-//   7. FXAA（ギザギザ消し）
+//   4. ライティング（太陽・空・点光源・霧）と、光るもの（羽・炎・光の粒）
+//   5. 後処理のパス：映り込み（ReflectionPass）→ 霧と光のすじ（VolumetricPass）→ ピントのぼけ（DepthOfFieldPass）
+//   6. ブルーム（光のにじみ）
+//   7. トーンマップ（画面に出せる色へ）
+//   8. FXAA（ギザギザ消し）
+// 5 のパスは、それぞれ別のクラス・別のシェーダーのファイルになっている（1つを直しても、ほかに響かないように）。
 // できあがった絵は GetOutput で受け取り、ウィンドウに映すか png に保存する。
 class SceneRenderer
 {
@@ -89,12 +98,27 @@ private:
 	DepthTexture m_shadowMap;
 	RenderTexture m_ambientOcclusion;
 	RenderTexture m_ambientOcclusionBlur;
+	// （光・影のための画像を足すときは、この行のすぐ下に足す）
+
+	// 光の計算が済んだ絵（HDR）。後処理のパスは、片方を読んでもう片方へ描き、1パス終わるごとに役目を入れ替える。
+	// m_currentHdr が、今いちばん新しい絵のあるほうを指す
 	RenderTexture m_hdr;
+	RenderTexture m_hdrScratch;
+	RenderTexture* m_currentHdr = nullptr;
+
 	RenderTexture m_bloomDown;
 	RenderTexture m_bloomUp;
+	// （仕上げ（ブルーム・色の調整）のための画像を足すときは、この行のすぐ下に足す）
+
 	RenderTexture m_tonemapped;
 	RenderTexture m_output;
 	RenderTexture m_skyCube;
+
+	// --- 後処理のパス（かける順） ---
+	FullscreenDrawer m_drawer;
+	ReflectionPass m_reflectionPass;
+	VolumetricPass m_volumetricPass;
+	DepthOfFieldPass m_depthOfFieldPass;
 
 	// --- 設定のかたまり ---
 	ConstantBuffer m_frameBuffer;
@@ -127,7 +151,7 @@ private:
 	DirectX::XMFLOAT3 m_bakedSunDirection = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
 	bool m_isBakedNight = false;
 	int m_debugView = 0;
-	float m_exposure = DEFAULT_EXPOSURE;
+	float m_exposure = FilmSettings::DEFAULT_EXPOSURE;
 
 	bool CreateStates();
 	void UpdateFrameConstants(const RenderWorld& world, const Camera& camera);
@@ -140,6 +164,9 @@ private:
 
 	// 光るもの（羽・炎・光の粒）を、光の計算が済んだ絵の上に足す
 	void RenderGlow(const RenderWorld& world);
+
+	// 映り込み → 霧と光のすじ → ピントのぼけ、の順でかける
+	void RenderPostPasses(const RenderWorld& world);
 
 	// 光の粒を、全部まとめて1回で描く（RenderGlow の中から呼ぶ）
 	bool CreateParticleBuffers();
@@ -156,9 +183,8 @@ private:
 	// 描き込み先にする画像を、読むほうにも付けたままにすると D3D11 のエラーになるので、パスの終わりに毎回外す
 	void UnbindShaderResources();
 
-	static constexpr uint32_t SHADOW_MAP_SIZE = 4096;
+	// 影・くぼみの暗さ・霧の調整値は LightingSettings.h、ブルーム・四すみの暗さ・露出の調整値は FilmSettings.h にある
 	static constexpr uint32_t SKY_CUBE_SIZE = 256;
-	static constexpr uint32_t BLOOM_MIP_COUNT = 6;
 	static constexpr uint32_t MAX_POINT_LIGHTS = 16;
 
 	// 1フレームに描ける光の粒の数。これを超えたぶんは描かない
@@ -167,13 +193,4 @@ private:
 	static constexpr uint32_t INDICES_PER_PARTICLE = 6;
 	static constexpr uint32_t SHADER_RESOURCE_SLOT_COUNT = 8;
 	static constexpr float DEFAULT_SHADOW_RADIUS = 24.0f;
-	static constexpr float DEFAULT_EXPOSURE = 0.85f;
-	static constexpr uint32_t AMBIENT_OCCLUSION_DOWNSCALE = 2;
-	static constexpr float AMBIENT_OCCLUSION_RADIUS = 0.7f;
-	static constexpr float AMBIENT_OCCLUSION_STRENGTH = 1.6f;
-	static constexpr float BLOOM_STRENGTH = 0.12f;
-	static constexpr float VIGNETTE_STRENGTH = 0.55f;
-	static constexpr float FOG_DENSITY = 0.007f;
-	static constexpr float FOG_HEIGHT_FALLOFF = 0.12f;
-	static constexpr float FOG_START_DISTANCE = 22.0f;
 };

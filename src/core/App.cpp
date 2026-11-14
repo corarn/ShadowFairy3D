@@ -368,7 +368,15 @@ void App::BuildGameFrame()
 		m_camera.SetPerspective(DirectX::XMConvertToRadians(44.0f), GetAspectRatio(), 0.5f, 300.0f);
 	}
 
-	// 控室は夜の庭、それ以外は夕方の中庭
+	// ピントは、2体の真ん中（猫の浮いている高さ）に合わせる。カメラが敵やボスへ寄っている間は、カメラが見ている所に合わせる。
+	// 映画らしさ（背景をどれだけぼかしてよいか）は、タイトルでは最大、遊んでいる最中は 0、カメラが寄っている間はその度合い
+	constexpr float FOCUS_HEIGHT = 0.9f;
+	const float cutsceneAmount = m_gameView.GetCutsceneAmount();
+	const Vec2 middle = Vec2::Lerp(m_game.GetPlayer(0).position, m_game.GetPlayer(1).position, 0.5f);
+	const DirectX::XMFLOAT3 focusPoint = (cutsceneAmount > 0.5f) ? m_camera.GetTarget() : DirectX::XMFLOAT3(middle.x, FOCUS_HEIGHT, middle.y);
+	m_world.SetFocus(focusPoint, (m_screen == AppScreen::Title) ? 1.0f : cutsceneAmount);
+
+	// 控室は夜の庭、それ以外は夜の「月の広場」
 	if (m_screen == AppScreen::Lobby)
 	{
 		m_lobbyScene.AddToWorld(m_world, m_camera, m_game.GetElapsedSec(), m_lobby.GetPortalProgress());
