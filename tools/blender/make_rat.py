@@ -55,20 +55,23 @@ def engine_point(x, y, z):
 
 # 関節の位置（体の座標）。エンジン側はこの数字で部品を置くので、変えるときはエンジン側も直すこと
 NECK_JOINT = engine_point(0.0, 2.35, 0.75)
-SHOULDER_JOINT_RIGHT = engine_point(0.95, 2.05, 0.55)
+# 肩は外へ張り出す（上から見て、腕が体に隠れないように）。BossView.h の SHOULDER_X と同じ値にすること
+SHOULDER_JOINT_RIGHT = engine_point(1.20, 2.05, 0.55)
 TAIL_JOINT = engine_point(0.0, 0.55, -1.25)
 
 # 関節の「玉」（動く側）と「受け」（体の側）の半径。受けのほうを大きくしておくと、回しても隙間が出ない
 NECK_BALL_RADIUS = 0.50
 NECK_SOCKET_RADIUS = 0.60
 SHOULDER_BALL_RADIUS = 0.38
-SHOULDER_SOCKET_RADIUS = 0.47
-TAIL_SOCKET_RADIUS = 0.58
+SHOULDER_SOCKET_RADIUS = 0.55
+# 尻尾を細くしたので、付け根の受けも小さく（大きいままだと、おしりにピンクのこぶが残った）
+TAIL_SOCKET_RADIUS = 0.36
 
 # 尻尾の1節の大きさ（エンジン側が、この数字を前提に節を縮めながらつなぐ）
 TAIL_SEGMENT_LENGTH = 1.0
 TAIL_RADIUS_ROOT = 0.50
-TAIL_RADIUS_TIP = 0.42
+# 先の半径 ÷ 付け根の半径 = 0.8。BossView.h の TAIL_TAPER_RATIO と同じにして、節のつなぎ目を段にしない
+TAIL_RADIUS_TIP = 0.40
 
 def display_color(red, green, blue):
     """画面で見せたい色（sRGB）を、頂点色に入れる値に直す。
@@ -327,7 +330,7 @@ class RatBodyShape:
         clumps = self.noise.fbm(points, self.FUR_FREQUENCY, 2)
         # 足先と、尻尾の付け根は肌なので、でこぼこさせない
         bare = np.maximum(smoothstep(0.20, 0.03, self.feet_only(points)),
-                          smoothstep(0.80, 0.55, length(points - TAIL_JOINT)))
+                          smoothstep(0.55, 0.36, length(points - TAIL_JOINT)))
         d = self.smooth_distance(points) - self.FUR_DEPTH * (1.0 - bare) * clumps
         # 足の裏は地面で平らにする
         return smooth_intersect(d, -points[:, 2], 0.04)
@@ -356,7 +359,7 @@ class RatBodyShape:
 
         # 尻尾の付け根と足先はピンク
         behind_tail = smoothstep(0.05, -0.20, positions[:, 1] - TAIL_JOINT[1])
-        tail_skin = smoothstep(0.70, 0.52, length(positions - TAIL_JOINT)) * behind_tail
+        tail_skin = smoothstep(0.48, 0.32, length(positions - TAIL_JOINT)) * behind_tail
         feet_skin = smoothstep(0.07, 0.01, self.feet_only(positions))
         rgb = mix(rgb, COLOR_SKIN_PINK, tail_skin)
         rgb = mix(rgb, COLOR_SKIN_PINK, feet_skin)
@@ -873,8 +876,10 @@ def build_rat_arm_left(seed):
 
 TAIL_SIDE_COUNT = 14
 # 1節に入れる横じまのしわの数
-TAIL_WRINKLE_COUNT = 7
-TAIL_WRINKLE_DEPTH = 0.016
+# しわの溝は彫らない（ジャバラの管に見えたので）。色だけで、ごく薄く付ける
+TAIL_WRINKLE_COUNT = 3
+TAIL_WRINKLE_DEPTH = 0.0
+TAIL_WRINKLE_SHADE = 0.18
 # 両端を閉じる半球を、何段に分けるか
 TAIL_CAP_RING_COUNT = 2
 
@@ -924,7 +929,7 @@ def build_rat_tail_segment(seed):
 
     # ピンク。しわの谷は濃く、下側（地面に近い側）は少し暗い
     positions = get_positions(obj.data)
-    rgb = mix(np.tile(COLOR_SKIN_PINK, (len(positions), 1)), COLOR_SKIN_DEEP, np.array(shades, dtype=FLOAT))
+    rgb = mix(np.tile(COLOR_SKIN_PINK, (len(positions), 1)), COLOR_SKIN_DEEP, np.array(shades, dtype=FLOAT) * TAIL_WRINKLE_SHADE)
     rgb = rgb * (0.80 + 0.20 * smoothstep(-TAIL_RADIUS_ROOT, TAIL_RADIUS_ROOT * 0.4, positions[:, 2]))[:, None]
     set_fur_colors(obj.data, rgb, 0.0)
     return obj
@@ -1057,6 +1062,11 @@ CAPE_FOLD_DEPTH = 0.085
 # マントの縁取り（白い毛皮 = アーミン）の幅。
 # （内側に金の刺しゅうの線も入れてみたが、頂点の色では線がぎざぎざになり、炎のように見えたのでやめた）
 CAPE_ERMINE_WIDTH = 0.16
+# 背中の三日月の紋章（上から見た中心・半径・欠けさせる円のずれ）と色。赤・橙は使わない（予告の色なので）
+CAPE_EMBLEM_CENTER = (0.0, -0.62)
+CAPE_EMBLEM_RADIUS = 0.36
+CAPE_EMBLEM_BITE = (0.16, 0.10)
+COLOR_CAPE_EMBLEM = display_color(0.95, 0.82, 0.48)
 # 白い毛皮は、布のふちに沿った丸い巻き（太さの半径）。色の塗り分けだけだと、境目が縦にちぎれたように見えた
 CAPE_ERMINE_ROLL_RADIUS = 0.085
 
@@ -1109,6 +1119,12 @@ class RatCapeShape:
         rgb = rgb * (0.9 + 0.2 * self.noise.fbm(positions * 2.0, 3.0, 2))[:, None]
         # 白い毛皮：巻きの面の上にある頂点（布より巻きのほうが近い所）
         ermine = smoothstep(0.012, -0.012, self.ermine_distance(positions) - self.cloth_distance(positions))
+        # 背中のてっぺんに、金の三日月の紋章（上から見える面に、情報を足す）。上から見た X・Y の 2 つの円の差で作る
+        top_view = positions[:, 0:2] - np.asarray(CAPE_EMBLEM_CENTER, dtype=FLOAT)
+        outer = np.linalg.norm(top_view, axis=1) - CAPE_EMBLEM_RADIUS
+        inner = np.linalg.norm(top_view - np.asarray(CAPE_EMBLEM_BITE, dtype=FLOAT), axis=1) - CAPE_EMBLEM_RADIUS * 0.82
+        emblem = smoothstep(0.02, -0.01, np.maximum(outer, -inner)) * smoothstep(0.2, 0.5, get_vertex_normals(mesh)[:, 2])
+        rgb = mix(rgb, COLOR_CAPE_EMBLEM, emblem)
         rgb = mix(rgb, COLOR_ERMINE, ermine)
         rgb = rgb * occlusion_shade(self.body.smooth_distance, mesh)[:, None]
         # 毛皮のところだけ、ふわふわの毛を付ける
