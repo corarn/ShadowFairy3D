@@ -15,7 +15,8 @@ struct LightingSettings
 	static constexpr float AMBIENT_OCCLUSION_STRENGTH = 2.0f;
 
 	// 遠くをかすませる霧：濃さ・高い所ほど薄くなる速さ・かすみ始める距離（m）
-	static constexpr float FOG_DENSITY = 0.007f;
-	static constexpr float FOG_HEIGHT_FALLOFF = 0.12f;
-	static constexpr float FOG_START_DISTANCE = 22.0f;
+	// （背景が手前と同じ濃さで遊ぶ場所と競っていたので、近めからかすませる。35 m で約 2 割、60 m で約 4 割）
+	static constexpr float FOG_DENSITY = 0.012f;
+	static constexpr float FOG_HEIGHT_FALLOFF = 0.08f;
+	static constexpr float FOG_START_DISTANCE = 17.0f;
 };

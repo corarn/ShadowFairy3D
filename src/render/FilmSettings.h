@@ -35,7 +35,8 @@ struct FilmSettings
 	// 彩度の上げ幅（色の薄い所ほど効く。0 で変えない）
 	static constexpr float GRADE_SATURATION = 0.14f;
 	// 暗い所を青緑へ、明るい所を暖色へ寄せる強さ（0 で寄せない、1 で FilmSettings の色そのもの）
-	static constexpr float GRADE_SHADOW_TINT = 0.5f;
+	// （0.5 だと、月の光・床の色の青に、さらに青緑が足されて、床が青紫一色になっていた）
+	static constexpr float GRADE_SHADOW_TINT = 0.3f;
 	static constexpr float GRADE_HIGHLIGHT_TINT = 0.4f;
 	// いちばん暗い所に足す明るさ（黒がつぶれて黒猫が見えなくならないように。0.002 で画面の値にして 7/255 くらい）
 	static constexpr float GRADE_BLACK_LIFT = 0.002f;

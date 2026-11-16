@@ -114,6 +114,15 @@ float3 ApplyPlanarNormal(float3 normal, float2 bump, float3 axisU, float3 axisV,
 
 void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, inout float roughness, inout float occlusion)
 {
+	// 戦いの舞台（円い広場）では、床は四角い板で描いているので、円の外を切り落とす。
+	// 重い模様の計算（Fbm）より前に捨てて、捨てるピクセルまで模様を計算しないようにする。g_emissive.a に床の円の半径が入っている（0 なら四角い床）
+	const float plazaRadius = g_emissive.a;
+	const float fromCenter = length(input.worldPosition.xz);
+	if (plazaRadius > 0.5f)
+	{
+		clip(plazaRadius - fromCenter);
+	}
+
 	const float2 uv = input.worldPosition.xz * g_materialParams.w;
 	const float4 a = g_floorTextureA.Sample(g_linearWrap, uv);
 	const float4 b = g_floorTextureB.Sample(g_linearWrap, uv);
@@ -125,29 +134,30 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 	// 雨上がり。地面のゆるやかなくぼみに水が残っている。
 	// まず石がぬれて暗く・なめらかになり（damp）、いちばん低い所は水たまりになって鏡のように映り込む（puddle）
 	const float low = Fbm(input.worldPosition.xz * 0.17f + 11.0f, 1024.0f, 4);
-	const float damp = smoothstep(0.52f, 0.64f, low);
-	const float puddle = smoothstep(0.635f, 0.665f, low - (a.a - 0.5f) * 0.10f);
-	albedo *= lerp(1.0f, 0.80f, damp);
+	// （ぬれた所を 0.80 倍・水たまりを 0.70 倍に暗くしていたが、こけと重なって床に大きな暗いかたまりができ、黒猫が沈んで見えた。
+	//   ぬれる範囲を狭め、暗さも弱くした。なめらかさ（映り込み）は残す）
+	const float damp = smoothstep(0.56f, 0.66f, low);
+	const float puddle = smoothstep(0.655f, 0.680f, low - (a.a - 0.5f) * 0.10f);
+	albedo *= lerp(1.0f, 0.90f, damp);
 	// （ぬれた石のなめらかさ。0.45 倍まで下げると、月の光がそのまま跳ね返って、床に白い楕円ができた）
 	roughness = lerp(roughness, roughness * 0.72f, damp);
 
 	// 水面は平らなので、凹凸の向きを消して元の面の向きに戻す
 	roughness = lerp(roughness, 0.025f, puddle);
-	albedo *= lerp(1.0f, 0.70f, puddle);
+	albedo *= lerp(1.0f, 0.85f, puddle);
 	normal = normalize(lerp(normal, normalize(input.normal), puddle));
 	occlusion = lerp(occlusion, 1.0f, puddle);
 
-	// ---- ここから下は、戦いの舞台（円い広場）のときだけ。g_emissive.a に、床の円の半径が入っている（0 なら、ふつうの四角い床） ----
-	const float plazaRadius = g_emissive.a;
+	// ---- ここから下は、戦いの舞台（円い広場）のときだけ（円の外は、関数の始めで切り落としてある） ----
 	if (plazaRadius > 0.5f)
 	{
-		// 床は四角い板で描いているので、円の外を切り落とす
-		const float fromCenter = length(input.worldPosition.xz);
-		clip(plazaRadius - fromCenter);
+		// 遊ぶ場所の真ん中を明るく、手すりへ向かって少し落とす（真ん中も端も同じ明るさで、目の集まる所が無かった）
+		albedo *= lerp(1.0f, 0.70f, smoothstep(ARENA_RADIUS * 0.45f, ARENA_RADIUS, fromCenter));
 
-		// 真ん中の、月の紋章の下に、暗い青の丸い石の盤。そのふちに、明るい石の輪
+		// 真ん中の、月の紋章の下に、少し青い丸い石の盤。そのふちに、明るい石の輪。
+		// （前は 0.46, 0.52, 0.84 倍の濃い紺で、広場の真ん中に大きな暗い円ができ、そこに入った黒猫が見えにくかった）
 		const float inlay = 1.0f - smoothstep(PLAZA_INLAY_RADIUS - 0.06f, PLAZA_INLAY_RADIUS, fromCenter);
-		albedo = lerp(albedo, albedo * float3(0.46f, 0.52f, 0.84f), inlay);
+		albedo = lerp(albedo, albedo * float3(0.74f, 0.78f, 0.94f), inlay);
 		roughness = lerp(roughness, roughness * 0.85f, inlay);
 		const float inlayRing = 1.0f - smoothstep(0.07f, 0.11f, abs(fromCenter - PLAZA_INLAY_RADIUS - 0.13f));
 		albedo = lerp(albedo, albedo * float3(1.55f, 1.42f, 1.10f), inlayRing * 0.85f);
@@ -158,9 +168,11 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 
 		// こけ：ふちに近いほど、石のすき間（高さの低い所）から緑が広がる。真ん中の盤には生やさない
 		const float mossNoise = Fbm(input.worldPosition.xz * 0.33f + 70.0f, 1024.0f, 4);
-		const float towardRim = smoothstep(ARENA_RADIUS * 0.50f, ARENA_RADIUS + 0.6f, fromCenter);
-		const float moss = smoothstep(0.66f - towardRim * 0.30f, 0.76f - towardRim * 0.28f, mossNoise + (0.5f - a.a) * 0.22f) * (1.0f - inlay);
-		albedo = lerp(albedo, float3(0.045f, 0.120f, 0.066f) * (0.6f + a.a * 0.8f), moss * 0.85f);
+		// （こけが広場の中ほどまで大きく広がり、暗い緑のかたまりになって黒猫が沈んでいた。生える所を、ふちの近くへ寄せ、
+		//   色を明るく・かぶせ方を薄くした（0.85 → 0.55）。石の目地から生えている程度に見せる）
+		const float towardRim = smoothstep(ARENA_RADIUS * 0.68f, ARENA_RADIUS + 0.6f, fromCenter);
+		const float moss = smoothstep(0.70f - towardRim * 0.30f, 0.78f - towardRim * 0.28f, mossNoise + (0.5f - a.a) * 0.22f) * (1.0f - inlay);
+		albedo = lerp(albedo, float3(0.080f, 0.160f, 0.095f) * (0.6f + a.a * 0.8f), moss * 0.55f);
 		roughness = lerp(roughness, 0.95f, moss);
 	}
 }
@@ -622,6 +634,15 @@ GBufferOutput PSGBuffer(VSOutput input)
 
 	// ダメージを受けた瞬間などに、体全体を白く光らせる
 	emissive += g_baseColor.a * float3(3.0f, 3.0f, 3.0f);
+
+	// 幾何スペキュラ AA：面の向きがピクセルごとに大きく変わる所（細かい凹凸・遠くの面）では、つるつるの面の光の点が
+	// ピクセル単位でちらつく。向きの変わり方の大きさだけ、ざらつきを少し上げて、光の点をならす（上げすぎないよう 0.18 で止める）
+	const float3 dndx = ddx(normal);
+	const float3 dndy = ddy(normal);
+	const float variance = 0.25f * (dot(dndx, dndx) + dot(dndy, dndy));
+	const float kernel = min(2.0f * variance, 0.18f);
+	const float alpha = roughness * roughness;
+	roughness = sqrt(sqrt(saturate(alpha * alpha + kernel)));
 
 	GBufferOutput output;
 	output.albedoMetallic = float4(albedo, metallic);

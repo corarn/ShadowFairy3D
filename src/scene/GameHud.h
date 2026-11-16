@@ -73,6 +73,8 @@ private:
 	static constexpr float BOSS_BAR_WIDTH = 520.0f;
 	static constexpr float BOSS_CAST_BAR_WIDTH = 340.0f;
 	static constexpr float BOSS_HINT_PLATE_WIDTH = 640.0f;
+	// 攻撃をためている間に、ボスの札を下へのばす高さ（攻撃の名前と、進み具合の棒が入る）
+	static constexpr float BOSS_CAST_SECTION_HEIGHT = 56.0f;
 
 	// 合体ゲージ（画面の下の真ん中）の板の大きさと、かけら1つぶんの印の大きさ
 	static constexpr float FUSION_PANEL_WIDTH = 300.0f;

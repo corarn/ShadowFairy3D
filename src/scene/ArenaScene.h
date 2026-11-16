@@ -242,7 +242,8 @@ private:
 	static constexpr float TERRACE_HEIGHT = -1.6f;
 
 	// 花びらと、あずまやの灯りを光らせる強さ
-	static constexpr float FLOWER_GLOW = 0.6f;
+	// （0.6 だと、画面の上の背景に細かい光の点が高いコントラストで並び、遊ぶ場所と目を取り合っていた）
+	static constexpr float FLOWER_GLOW = 0.3f;
 	static constexpr float GAZEBO_GLOW = 5.0f;
 
 	// --- 谷 ---
