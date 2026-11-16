@@ -145,12 +145,25 @@ static const float FLOOR_BROKEN_TILT = 0.22f;
 static const float FLOOR_PATH_HALF_WIDTH = 0.75f;
 static const float FLOOR_PATH_BRIGHTEN = 0.45f;
 
-// 細かい目地を弱め始める・弱め終わるカメラからの距離（m）。遊ぶときのカメラは 15 ～ 30 m 離れている
+// 細かい目地を弱め始める・弱め終わるカメラからの距離（m）。遊ぶときのカメラは、見ている点から 11.5 ～ 30 m（ふだんは 12 ～ 16 m）。
+// 画面の手前～真ん中の床は、カメラから約 9 ～ 12 m なので、13 からにして、手前の目地は弱めない（弱まるのは画面の奥・カメラが引いたときだけ）
 static const float FLOOR_JOINT_FADE_NEAR = 13.0f;
 static const float FLOOR_JOINT_FADE_FAR = 30.0f;
 
-// 床の真ん中の光だまりを、月のある側へずらす距離（m）
-static const float FLOOR_MOON_POOL_SHIFT = 2.0f;
+// 床の真ん中の光だまりを、月のある側へずらす距離（m）。
+// （2.0 では、遊ぶ場所の真ん中まで暗い側に入り、手前（画面の下）が暗く見えた）
+static const float FLOOR_MOON_POOL_SHIFT = 1.0f;
+// 光だまりの真ん中と、ふちでの明るさ（掛ける数）
+static const float FLOOR_POOL_CENTER_BRIGHTNESS = 1.22f;
+static const float FLOOR_POOL_RIM_BRIGHTNESS = 0.58f;
+
+// 数 m の大きさのむら（湿り・汚れ・乾いた所）の周波数（1 m あたり。0.15 で、いちばん粗い段が約 7 m）
+static const float FLOOR_MOTTLE_FREQUENCY = 0.15f;
+
+// 手すりの足元の暗い帯の幅（m）と暗さ。門の開いた所の幅の半分（m。手すりは門から 0.151 rad 離れて始まる）
+static const float FLOOR_RAIL_CONTACT_WIDTH = 0.9f;
+static const float FLOOR_RAIL_CONTACT_DARKEN = 0.45f;
+static const float FLOOR_GATE_HALF_WIDTH = 1.6f;
 
 // 月の紋章（石に彫った溝と、色の違う石のはめ込み）の半径（m）。前の光る板（直径 11.5 m）と同じ大きさ
 static const float FLOOR_EMBLEM_RADIUS = 5.75f;
@@ -328,6 +341,26 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 		albedo *= 1.0f + (stoneTone - 0.5f) * FLOOR_STONE_TONE_RANGE;
 		albedo *= 1.0f + (stoneHue - 0.5f) * FLOOR_STONE_HUE_RANGE * float3(1.0f, 0.0f, -1.0f);
 
+		// ---- 数 m の大きさのむら（湿り・汚れ・乾いてすれた所）。石 1 枚ごとの違いの上に、もう 1 段大きな模様を重ねる ----
+		// 焼いた 3D ノイズを低い周波数で 1 回だけ読む（r ≒ 7 m、g ≒ 3.5 m、b ≒ 1.7 m の大きさのむら）。
+		// なめらかな面ぜんたいのむらなので、縮小版を使って読み、遠くでもちらつかないようにする
+		const float4 mottleNoise = g_noiseVolume.Sample(g_linearWrap, float3(p.x, 4.6f, p.y) * (FLOOR_MOTTLE_FREQUENCY / NOISE_VOLUME_TILE));
+		const float wetMottle = smoothstep(0.44f, 0.62f, dot(mottleNoise.rg, float2(0.65f, 0.35f)));
+		const float dirtMottle = smoothstep(0.50f, 0.72f, (1.0f - mottleNoise.r) * 0.45f + mottleNoise.b * 0.55f) * (1.0f - wetMottle);
+		const float dryMottle = saturate(1.0f - wetMottle - dirtMottle) * smoothstep(0.35f, 0.60f, mottleNoise.g);
+		// 真ん中（遊ぶ場所）では、湿りの暗さを弱める（前に、真ん中の暗いかたまりの上で黒猫が沈んだため）
+		const float wetDarken = lerp(0.88f, 0.76f, smoothstep(PLAZA_INLAY_RADIUS * 0.6f, ARENA_RADIUS * 0.8f, fromCenter));
+		// 湿った所：暗く、少し青く、つやがある（月の映り込みが出る）。
+		// つやは、ふちの近く（水たまりの出る所）だけ。遊ぶ場所の真ん中までつやを出すと、映り込みのちらつき（--flicker）が増えた
+		albedo *= lerp(float3(1.0f, 1.0f, 1.0f), float3(0.97f, 0.99f, 1.06f) * wetDarken, wetMottle);
+		roughness = lerp(roughness, roughness * 0.72f, wetMottle * smoothstep(ARENA_RADIUS * 0.6f, ARENA_RADIUS * 0.8f, fromCenter));
+		// 汚れ：雨水が運んだ土。少し暖かく暗く、ざらつく
+		albedo *= lerp(float3(1.0f, 1.0f, 1.0f), float3(0.88f, 0.80f, 0.68f), dirtMottle);
+		roughness = lerp(roughness, saturate(roughness + 0.10f), dirtMottle);
+		// 乾いてすれた所：明るく、ざらつく
+		albedo *= 1.0f + dryMottle * 0.20f;
+		roughness = lerp(roughness, saturate(roughness + 0.08f), dryMottle);
+
 		// 遊ぶ場所の真ん中（紋章の盤の内側）は落ち着かせる。飾り（割れた石・草・落ち葉）は、外側・ふち・道の脇に寄せる
 		const float outer = smoothstep(PLAZA_INLAY_RADIUS + 0.4f, ARENA_RADIUS * 0.80f, fromCenter);
 
@@ -417,13 +450,17 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 		// 遊ぶ場所の真ん中を明るく、手すりへ向かって少し落とす（真ん中も端も同じ明るさで、目の集まる所が無かった）
 		// （0.70 倍・半径の 0.45 からでは、撮った絵で分からなかったので、0.55 倍・0.30 からにした）
 		// 光だまりの中心は、月のある側へ少しずらす。月に近い側の床が明るく、反対側（影の側）が暗くなり、月がどちらから差しているかが床の明暗で読める
+		// （真ん中から外へ落とす傾きが、絵で分からなかった。真ん中をいちばん明るく、外へ向かって なめらかに落とす形にした。
+		//   0.55 倍・0.30 から だった所を、真ん中 1.22 倍 → ふち 0.58 倍に）
 		const float poolDistance = length(p - normalize(g_sunDirection.xz + 1e-4f) * FLOOR_MOON_POOL_SHIFT);
-		albedo *= lerp(1.0f, 0.55f, smoothstep(ARENA_RADIUS * 0.30f, ARENA_RADIUS * 1.15f, poolDistance));
+		const float poolFalloff = smoothstep(0.0f, ARENA_RADIUS * 1.1f, poolDistance);
+		albedo *= lerp(FLOOR_POOL_CENTER_BRIGHTNESS, FLOOR_POOL_RIM_BRIGHTNESS, poolFalloff);
 
 		// 真ん中の、月の紋章の下に、少し青い丸い石の盤。そのふちに、明るい石の輪。
 		// （前は 0.46, 0.52, 0.84 倍の濃い紺で、広場の真ん中に大きな暗い円ができ、そこに入った黒猫が見えにくかった）
+		// （0.74, 0.78, 0.94 倍でも、遊ぶ場所の真ん中が画面でいちばん暗くなっていた。色みだけを残し、暗さは弱めた）
 		const float inlay = 1.0f - smoothstep(PLAZA_INLAY_RADIUS - 0.06f, PLAZA_INLAY_RADIUS, fromCenter);
-		albedo = lerp(albedo, albedo * float3(0.74f, 0.78f, 0.94f), inlay);
+		albedo = lerp(albedo, albedo * float3(0.88f, 0.92f, 1.04f), inlay);
 		roughness = lerp(roughness, roughness * 0.85f, inlay);
 		const float inlayRing = 1.0f - smoothstep(0.07f, 0.11f, abs(fromCenter - PLAZA_INLAY_RADIUS - 0.13f));
 		albedo = lerp(albedo, albedo * float3(1.55f, 1.42f, 1.10f), inlayRing * 0.85f);
@@ -431,6 +468,14 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 		// 手すりの足元から外は、少し明るい縁石の輪
 		const float curb = smoothstep(ARENA_RADIUS - 0.42f, ARENA_RADIUS - 0.36f, fromCenter);
 		albedo = lerp(albedo, albedo * float3(1.28f, 1.24f, 1.16f), curb * 0.6f);
+
+		// 手すりの足元の暗さ：手すりのすぐ内側は、手すりにさえぎられて空の光が届きにくい。
+		// 床と手すりが、別々に置いた物でなく、つながって見えるように、内側の縁に暗い帯を足す。門の開いた所（東西南北）には足さない
+		const float gateOpening = 1.0f - smoothstep(FLOOR_GATE_HALF_WIDTH - 0.15f, FLOOR_GATE_HALF_WIDTH + 0.15f, min(abs(p.x), abs(p.y)));
+		const float railContact = smoothstep(ARENA_RADIUS - FLOOR_RAIL_CONTACT_WIDTH, ARENA_RADIUS - 0.05f, fromCenter)
+			* (1.0f - smoothstep(ARENA_RADIUS + 0.05f, ARENA_RADIUS + 0.35f, fromCenter)) * (1.0f - gateOpening);
+		albedo *= 1.0f - railContact * railContact * FLOOR_RAIL_CONTACT_DARKEN;
+		occlusion *= 1.0f - railContact * 0.35f;
 
 		// こけ：ふちに近いほど、石のすき間（高さの低い所）から緑が広がる。真ん中の盤には生やさない
 		// （前は 2D の Fbm を 4 段計算していた。焼いた 3D ノイズの読み出しに替えた）

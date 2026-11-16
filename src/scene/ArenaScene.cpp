@@ -16,6 +16,8 @@ namespace
 
 	// 石畳に掛ける色（月明かりの下の、少し青い灰色。0.62, 0.67, 0.86 は青すぎ、0.70, 0.70, 0.80 は灰色すぎて夜の広場らしさが消えた）
 	// （0.66, 0.68, 0.84 では、床が猫・敵と同じくらい明るく、画面の 6 割が同じ明るさで埋まっていた。0.8 倍にして、主役との明暗の差を広げた）
+	// （手前が暗く見えたので 0.9 倍に戻すことも試したが、床ぜんたいが明るくなるぶん、ちらつき（--flicker）の数字が増えた。
+	//   0.8 倍のままにして、手前の明るさは、Mesh.hlsl の「真ん中を明るく・ふちを暗くする傾き」で取り戻した）
 	const XMFLOAT3 FLOOR_TINT(0.53f, 0.545f, 0.67f);
 
 	// 光の色（明るさ込み）
@@ -533,7 +535,7 @@ void ArenaScene::AddToWorld(RenderWorld& world, const Camera& camera, float time
 	world.SetNight(true);
 	world.SetSun(MOON_DIRECTION, MOON_COLOR);
 
-	AddGround(world, timeSec);
+	AddGround(world);
 
 	// 岩・石の建物・松・花。色はモデルの頂点の色に入っているので、材質の色は白のままにする
 	Material plain;
@@ -566,7 +568,7 @@ void ArenaScene::AddToWorld(RenderWorld& world, const Camera& camera, float time
 	m_motes.AddToWorld(world);
 }
 
-void ArenaScene::AddGround(RenderWorld& world, float timeSec) const
+void ArenaScene::AddGround(RenderWorld& world) const
 {
 	// 谷底の水面。つるつるで暗く、夜空を映す。青く光らせて、滝つぼの水が光っているように見せる
 	Material water;
@@ -588,7 +590,6 @@ void ArenaScene::AddGround(RenderWorld& world, float timeSec) const
 	// 真ん中の月の紋章は、床の模様（Mesh.hlsl の ShadeStoneFloor）の中で、石に彫った溝と、銀青の石のはめ込みとして描く。
 	// （前は足し算で光る板だったので、猫の足元の輪と同じ「白く光る細い線」に見え、照明も受けず、床から浮いて見えた。
 	//   光る白い線は、猫の輪と予告だけに使う）
-	(void)timeSec;
 }
 
 void ArenaScene::AddRailings(RenderWorld& world) const
