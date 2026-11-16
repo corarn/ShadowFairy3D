@@ -600,6 +600,15 @@ void ShadeSlimeStone(VSOutput input, inout float3 albedo, inout float3 normal, i
 	const float3 viewDirection = normalize(g_cameraPos.xyz - input.worldPosition);
 	const float wrap = saturate(dot(normal, normalize(viewDirection + float3(0.0f, STONE_FILL_UP_BIAS, 0.0f))) * 0.5f + 0.5f);
 	emissive = albedo * STONE_FILL_COLOR * (wrap * wrap);
+
+	// 当たったときの光（PSGBuffer の最後で、全部の部品に足される）を、石の部品だけ弱める。
+	// 石・甲羅まで明るく光ると、敵全体が淡いクリーム色になって、何の敵か分からなくなる（赤い敵が菓子パンに見えた）。
+	// 後で足される光と同じ式の色を、ここで先に引いておく（足し算なので、最後は STONE_FLASH_KEEP の割合だけ残る）
+	static const float STONE_FLASH_KEEP = 0.25f;
+	static const float HURT_FLASH_TINT_COPY = 0.6f;		// PSGBuffer の HURT_FLASH_TINT と同じ値にすること
+	static const float HURT_FLASH_GAIN_COPY = 3.0f;		// PSGBuffer の光の強さ（3.0）と同じ値にすること
+	const float3 stoneHue = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.05f);
+	emissive -= g_baseColor.a * lerp(float3(1.0f, 1.0f, 1.0f), stoneHue, HURT_FLASH_TINT_COPY) * HURT_FLASH_GAIN_COPY * (1.0f - STONE_FLASH_KEEP);
 }
 
 // 光る水晶。平らな面ごとに明るさが変わり、ふちと先が強く光る。光の色は g_emissive.rgb（その敵の色）

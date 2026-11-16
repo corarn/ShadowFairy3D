@@ -40,8 +40,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import make_models as mm
 from make_models import (FLOAT, Noise3D, build_object, compute_occlusion, export_sfm, get_positions,
-                         get_vertex_normals, length, normalized, numeric_gradient, sd_box, sd_ellipsoid,
-                         sd_revolve, sd_round_cone, sd_sphere, set_colors, set_positions, smooth_intersect,
+                         get_vertex_normals, length, normalized, numeric_gradient, rotation, sd_box, sd_ellipsoid,
+                         sd_round_cone, sd_sphere, set_colors, set_positions, smooth_intersect,
                          smooth_subtract, smooth_union, smoothstep, to_local, vec)
 
 # ---------- 設定 ----------
@@ -81,12 +81,14 @@ COLOR_MOUTH = display_color(0.16, 0.04, 0.06)
 COLOR_FANG = display_color(0.95, 0.92, 0.84)
 COLOR_IRIS = display_color(0.35, 0.75, 1.0)
 # （(0.30, 0.16, 0.12) から始めたが、夜の舞台では黒い髪のようにつぶれたので、撮って明るさを決めた）
-COLOR_ARMOR = display_color(0.70, 0.30, 0.22)
-COLOR_ARMOR_EDGE = display_color(1.00, 0.74, 0.52)
+# （(0.70, 0.30, 0.22) は、甲羅が大きくなった今の形では上から見て茶色い箱に見え、赤い敵だと分かりにくかった）
+COLOR_ARMOR = display_color(0.64, 0.17, 0.13)
+COLOR_ARMOR_EDGE = display_color(0.98, 0.52, 0.38)
 COLOR_HORN = display_color(0.86, 0.78, 0.62)
 COLOR_HORN_TIP = display_color(0.40, 0.32, 0.28)
-COLOR_POT = display_color(0.80, 0.68, 0.54)
-COLOR_POT_DARK = display_color(0.50, 0.41, 0.34)
+COLOR_ALTAR = display_color(0.62, 0.60, 0.66)
+COLOR_ALTAR_DARK = display_color(0.38, 0.36, 0.42)
+COLOR_ALTAR_EDGE = display_color(0.86, 0.84, 0.88)
 
 
 # ---------- 小さな道具 ----------
@@ -159,7 +161,7 @@ def mesh_object(name, vertices, faces, flat=False):
 
 def jelly_body(name, distance):
     """ゼリーの体。頂点色は、くぼみと地面ぎわを少し暗くするだけ（色は材質がつける）。"""
-    obj = build_object(name, distance, (-1.35, -1.35, -0.15), (1.35, 1.45, 2.0), BODY_VOXEL, BODY_TRIANGLES,
+    obj = build_object(name, distance, (-1.4, -1.5, -0.15), (1.4, 1.95, 2.0), BODY_VOXEL, BODY_TRIANGLES,
                        smooth_iterations=3)
     mesh = obj.data
     positions = get_positions(mesh)
@@ -319,12 +321,17 @@ def build_crystals(name, pieces):
 
 # ---------- 大きさをそろえる ----------
 
-def normalize_kind(parts, reference_name, footprint_height):
-    """reference の足元の半径を 1・底を高さ 0 にする拡大を、全部の部品に同じだけかける（部品どうしがずれない）。"""
+def normalize_kind(parts, reference_name, footprint_height, by_width=False, target=1.0):
+    """reference の足元の大きさを target・底を高さ 0 にする拡大を、全部の部品に同じだけかける（部品どうしがずれない）。
+
+    by_width = False なら足元の半径、True なら足元の横幅の半分（左右 = x の広がり）を測る。
+    前後に長い形（しずくの尾・砲身）や四角い台座は、半径で測ると尾や角で決まってしまい、体が小さくなりすぎるため。
+    """
     reference = get_positions(parts[reference_name].data)
     bottom = reference[:, 2].min()
     low = reference[reference[:, 2] < bottom + footprint_height]
-    scale = 1.0 / np.sqrt(low[:, 0] ** 2 + low[:, 1] ** 2).max()
+    size = np.abs(low[:, 0]).max() if by_width else np.sqrt(low[:, 0] ** 2 + low[:, 1] ** 2).max()
+    scale = target / size
     for obj in parts.values():
         positions = get_positions(obj.data)
         positions[:, 2] -= bottom
@@ -334,15 +341,20 @@ def normalize_kind(parts, reference_name, footprint_height):
 
 # ---------- basic：ふつうのスライム ----------
 
+# 頭の先から後ろへたなびく尾（関節の位置と太さ）。先は下へ巻く
+BASIC_TAIL_JOINTS = [(0.0, -0.05, 0.98), (0.0, -0.62, 1.12), (0.0, -1.12, 0.98), (0.0, -1.42, 0.72)]
+BASIC_TAIL_RADII = [0.34, 0.26, 0.17, 0.07]
+
 def build_basic(seed):
     noise = Noise3D(seed)
 
     @ground
     def body(points):
-        # どっしりした下の玉と、上の玉をなめらかにつなぎ、頭の先を後ろへ少し巻かせる
+        # どっしりした下の玉と、上の玉をなめらかにつなぎ、頭の先を後ろへ長くたなびかせて巻かせる。
+        # 尾は体の輪郭より後ろへ出るので、上から見ても「しずく形」になり、進む向き（尾の反対）が分かる
         d = sd_ellipsoid(points - vec(0.0, 0.0, 0.52), (1.0, 1.0, 0.74))
         d = smooth_union(d, sd_sphere(points, (0.0, -0.04, 0.80), 0.52), 0.30)
-        d = smooth_union(d, sd_round_cone(points, (0.0, -0.04, 1.02), (0.0, -0.22, 1.42), 0.20, 0.06), 0.22)
+        d = smooth_union(d, mm.sd_chain(points, BASIC_TAIL_JOINTS, BASIC_TAIL_RADII, 0.10), 0.22)
         return d + noise.fbm(points, 1.1, 2) * 0.04
 
     center = (0.0, 0.0, 0.62)
@@ -351,31 +363,36 @@ def build_basic(seed):
     features.append(face_feature(body, center, (0.0, 1.0, -0.26), (0.14, 0.065, 0.04), COLOR_MOUTH, cut=((0.0, 1.0, 0.0), 0.15)))
 
     parts = {"slime": jelly_body("slime", body), "enemy_basic_face": build_face("enemy_basic_face", features)}
-    normalize_kind(parts, "slime", FOOTPRINT_HEIGHT)
+    normalize_kind(parts, "slime", FOOTPRINT_HEIGHT, by_width=True)
     return parts
 
 
 # ---------- tank：石のよろいを背負った、角のあるスライム ----------
 
-# よろい：体の上半分を、前から後ろへ重なり合う甲羅の板（センザンコウやアルマジロのような帯）で覆う。
-# 角度は、体の中心から見て「真上 = 0 度、後ろ向きがプラス」。この範囲を覆う
+# よろい：体の上に、上から見て六角形のふたのような甲羅をかぶせる（丸いかたまりに見せないため。ほかの3種類は丸い）。
+# 甲羅は、体より大きなドームを六角柱で切った形。ふちは体の横へ張り出し、その下に赤いゼリーがのぞく。
+# 角度は、体の中心から見て「真上 = 0 度、後ろ向きがプラス」。これより前は切り落として、顔を出す
 TANK_SHELL_FRONT_DEG = -36.0
-TANK_SHELL_BACK_DEG = 96.0
-# 横は、真上からこの角度まで覆う（それより下の横腹はゼリーが見える）
-# （72 度まで覆うと、上から見て赤いゼリーがほとんど隠れ、赤い敵だと分からなくなった）
-TANK_SHELL_SIDE_DEG = 62.0
-# 帯1枚の幅（度）。各帯は前のふちが薄く、後ろのふちが厚い。後ろのふちが次の帯の上に段になってかぶさる
-TANK_BAND_DEG = 21.0
-TANK_SHELL_THIN = 0.05
-TANK_SHELL_THICK = 0.15
+# 甲羅のふちの高さ。これより下は赤い体
+TANK_SHELL_RIM_HEIGHT = 0.46
+# 切る前のドーム（中心, 半径）。体（半径 1）より大きいので、六角形の角まで甲羅が届く
+TANK_SHELL_DOME_CENTER = (0.0, -0.05, 0.36)
+TANK_SHELL_DOME_RADII = (1.32, 1.32, 0.80)
+# 上から見た六角形の、中心から辺までの距離（角までは 1.15 倍）。角は左右（x 方向）に向ける
+TANK_HEX_INRADIUS = 1.02
+# 帯1枚の幅（度）。各帯は前のふちが低く、後ろのふちが高い。後ろのふちが段になる。
+# （21 度では帯が細かすぎて、上から見るとパンの焼き目のような格子に見えた）
+TANK_BAND_DEG = 42.0
+TANK_BAND_STEP = 0.12
 # 帯を左右3列に割る溝の位置（中心からの横の距離）と幅
-TANK_COLUMN_X = 0.36
-TANK_GROOVE_HALF_WIDTH = 0.018
+TANK_COLUMN_X = 0.42
+TANK_GROOVE_HALF_WIDTH = 0.036
 # 背中の水晶のトゲ（真上からの角度, 長さ）。背骨の線に沿って並べる
-TANK_SPIKES = [(-12.0, 0.46), (16.0, 0.62), (44.0, 0.52), (72.0, 0.38)]
-# 角の付け根・曲がり目・先と、それぞれの太さ（右の角。左は x の符号を逆にする）
-TANK_HORN_JOINTS = ((0.42, 0.20, 0.86), (0.73, 0.46, 1.12), (0.73, 0.85, 1.43))
-TANK_HORN_RADII = (0.18, 0.12, 0.026)
+TANK_SPIKES = [(-14.0, 0.50), (22.0, 0.66), (58.0, 0.50)]
+# 角の付け根・曲がり目・先と、それぞれの太さ（右の角。左は x の符号を逆にする）。
+# 上から見て、甲羅の輪郭（角まで 1.17）の外へはっきり飛び出す長さにする
+TANK_HORN_JOINTS = ((0.55, 0.32, 0.66), (1.05, 0.52, 0.86), (1.40, 0.92, 1.10))
+TANK_HORN_RADII = (0.20, 0.13, 0.03)
 
 
 def build_tank(seed):
@@ -391,24 +408,26 @@ def build_tank(seed):
     core = (0.0, -0.05, 0.42)
     core_array = np.asarray(core, dtype=FLOAT)
 
-    def shell_angles(points):
-        """体の中心から見た、前後の角度（真上 0・後ろがプラス）と、横への開き（度）。"""
+    def shell_pitch(points):
+        """体の中心から見た、前後の角度（真上 0・後ろがプラス）と、中心からの距離。"""
         rel = points - core_array
-        pitch = np.degrees(np.arctan2(-rel[:, 1], rel[:, 2]))
-        side = np.degrees(np.arctan2(np.abs(rel[:, 0]), np.sqrt(rel[:, 1] ** 2 + rel[:, 2] ** 2)))
-        return pitch, side, length(rel)
+        return np.degrees(np.arctan2(-rel[:, 1], rel[:, 2])), length(rel)
 
     def band_phase(pitch):
         """帯の中での位置（0 = 前のふち、1 = 後ろのふち）。"""
         return np.mod((pitch - TANK_SHELL_FRONT_DEG) / TANK_BAND_DEG, 1.0)
 
-    def shell_thickness(pitch, side):
-        # 横のふちに近づくほど段をなくして、一定の厚みのふち（甲羅の縁）にする。
-        # 段のままだと、ふちがギザギザになって髪の毛の房のように見えた
-        steps = smoothstep(TANK_SHELL_SIDE_DEG, TANK_SHELL_SIDE_DEG - 22.0, side)
-        rim = (TANK_SHELL_THIN + TANK_SHELL_THICK) * 0.5
-        stepped = TANK_SHELL_THIN + (TANK_SHELL_THICK - TANK_SHELL_THIN) * band_phase(pitch)
-        return rim + (stepped - rim) * steps
+    def hexagon(points):
+        """上から見た六角形までの距離（中はマイナス）。角は左右を向く。"""
+        d = None
+        for corner in range(6):
+            angle = math.radians(30.0 + 60.0 * corner)
+            side = points[:, 0] * math.cos(angle) + points[:, 1] * math.sin(angle) - TANK_HEX_INRADIUS
+            d = side if d is None else np.maximum(d, side)
+        return d
+
+    def dome(points):
+        return sd_ellipsoid(points - np.asarray(TANK_SHELL_DOME_CENTER, dtype=FLOAT), TANK_SHELL_DOME_RADII)
 
     # 怒った眉：目の上に、内側が下がった石の出っぱり
     brows = []
@@ -423,13 +442,13 @@ def build_tank(seed):
         return smooth_union(horn, sd_round_cone(points, joints[1], joints[2], TANK_HORN_RADII[1], TANK_HORN_RADII[2]), 0.05)
 
     def stone(points):
-        # 甲羅：体の表面から外へ、帯ごとに厚みの変わる層。後ろのふちが段になって、次の帯にかぶさる
-        surface = body(points)
-        pitch, side, reach = shell_angles(points)
-        d = np.maximum(surface - shell_thickness(pitch, side), -surface - 0.03)
-        # 覆う範囲の外を切る（角度の差を、だいたいの長さに直して使う）
-        outside_deg = np.maximum(np.maximum(pitch - TANK_SHELL_BACK_DEG, TANK_SHELL_FRONT_DEG - pitch), side - TANK_SHELL_SIDE_DEG)
-        d = np.maximum(d, np.radians(outside_deg) * reach)
+        # 甲羅：ドームから体をくり抜いた殻。帯ごとにドームを段々に高くして、後ろのふちに段を作る
+        pitch, reach = shell_pitch(points)
+        d = np.maximum(dome(points) - TANK_BAND_STEP * band_phase(pitch), -body(points) - 0.03)
+        # 上から見て六角形に切り、ふちの高さより下と、顔の前を切り落とす
+        d = np.maximum(d, hexagon(points))
+        d = np.maximum(d, TANK_SHELL_RIM_HEIGHT - points[:, 2])
+        d = np.maximum(d, np.radians(TANK_SHELL_FRONT_DEG - pitch) * reach)
         # 帯を左右3列の板に割る溝
         d = np.maximum(d, -(np.abs(np.abs(points[:, 0]) - TANK_COLUMN_X) - TANK_GROOVE_HALF_WIDTH))
         for center, frame in brows:
@@ -439,23 +458,23 @@ def build_tank(seed):
             d = smooth_union(d, horn_distance(points, side_sign), 0.04)
         return d + noise.fbm(points * 1.0 + 7.0, 6.0, 2) * 0.012
 
-    stone_obj = build_object("enemy_tank_stone", stone, (-1.3, -1.35, 0.0), (1.3, 1.3, 1.75), PART_VOXEL, STONE_TRIANGLES,
+    stone_obj = build_object("enemy_tank_stone", stone, (-1.75, -1.45, 0.0), (1.75, 1.45, 1.75), PART_VOXEL, STONE_TRIANGLES,
                              smooth_iterations=0, sharp_angle_deg=40.0)
     mesh = stone_obj.data
     positions = get_positions(mesh)
     normals = get_vertex_normals(mesh)
-    # 甲羅は暗い赤茶。板の後ろのふち（段）と、上を向いた面は明るくして、板の重なりが読めるようにする
-    pitch, side, _ = shell_angles(positions)
-    edge = np.maximum(smoothstep(0.62, 0.95, band_phase(pitch)) * smoothstep(TANK_SHELL_SIDE_DEG, TANK_SHELL_SIDE_DEG - 22.0, side),
-                      smoothstep(TANK_SHELL_SIDE_DEG - 10.0, TANK_SHELL_SIDE_DEG, side))
+    # 甲羅は赤茶。板の後ろのふち（段）と、甲羅のふちは明るくして、板の重なりと六角形の輪郭が読めるようにする
+    pitch, _ = shell_pitch(positions)
+    edge = np.maximum(smoothstep(0.62, 0.95, band_phase(pitch)),
+                      1.0 - smoothstep(TANK_SHELL_RIM_HEIGHT + 0.02, TANK_SHELL_RIM_HEIGHT + 0.10, positions[:, 2]))
     shell_color = np.repeat(COLOR_ARMOR[None, :], len(positions), axis=0)
-    shell_color = mix(shell_color, COLOR_ARMOR_EDGE, np.maximum(edge, smoothstep(0.55, 0.95, normals[:, 2]) * 0.45))
+    shell_color = mix(shell_color, COLOR_ARMOR_EDGE, np.maximum(edge, smoothstep(0.55, 0.95, normals[:, 2]) * 0.15))
     shell_color *= (0.85 + noise.fbm(positions, 4.0, 2)[:, None] * 0.5)
     # 角は骨のような明るい色（先は暗く）
     horn_weight = np.zeros(len(positions), dtype=FLOAT)
     for side_sign in (1.0, -1.0):
         horn_weight = np.maximum(horn_weight, 1.0 - smoothstep(0.0, 0.05, horn_distance(positions, side_sign)))
-    horn_color = mix(np.repeat(COLOR_HORN[None, :], len(positions), axis=0), COLOR_HORN_TIP, smoothstep(1.25, 1.45, positions[:, 2]))
+    horn_color = mix(np.repeat(COLOR_HORN[None, :], len(positions), axis=0), COLOR_HORN_TIP, smoothstep(0.95, 1.12, positions[:, 2]))
     colors = shell_color * (1.0 - horn_weight[:, None]) + horn_color * horn_weight[:, None]
     set_colors(mesh, colors * occlusion_shade(stone, mesh)[:, None])
 
@@ -463,9 +482,9 @@ def build_tank(seed):
     spikes = []
     for index, (pitch_deg, spike_length) in enumerate(TANK_SPIKES):
         direction = np.array((0.0, -math.sin(math.radians(pitch_deg)), math.cos(math.radians(pitch_deg))))
-        point = trace_surface(body, core, direction)
-        normal = surface_normal(body, point)
-        base = point + normal * (TANK_SHELL_THIN * 0.5)
+        point = trace_surface(dome, core, direction)
+        normal = surface_normal(dome, point)
+        base = point - normal * 0.04
         axis = normalized(normal + np.array((0.0, -0.25, 0.6)))
         spikes.append(crystal_geometry(base, axis, 0.13, spike_length * 0.55, spike_length * 0.45, 6, twist_deg=index * 17.0))
     crystal_obj = build_crystals("enemy_tank_crystal", spikes)
@@ -484,7 +503,11 @@ def build_tank(seed):
 
 # ---------- ranged：頭の上に光る水晶を浮かべた、細長いスライム ----------
 
-RANGED_MUZZLE = (0.0, 1.06, 0.92)
+# 砲口の位置（体の正面から前へ長く出す）
+RANGED_MUZZLE = (0.0, 1.62, 0.86)
+# 足元の横幅の半分。当たり判定の円（半径 1）より少し細くして、前後に長い形を強める（ひれを入れると 1 に近くなる）
+# （大きくすると頭上の水晶が HP のバー（地面から 半径×2+0.35）にかかる）
+RANGED_HALF_WIDTH = 0.86
 
 
 def build_ranged(seed):
@@ -492,12 +515,17 @@ def build_ranged(seed):
 
     @ground
     def body(points):
-        # 細長いしずく。前に、弾を撃つ筒（口）が突き出ている
-        d = sd_ellipsoid(points - vec(0.0, 0.0, 0.42), (1.0, 1.0, 0.52))
-        d = smooth_union(d, sd_round_cone(points, (0.0, 0.0, 0.55), (0.0, -0.06, 1.40), 0.60, 0.20), 0.30)
+        # 前後に長い、細長いしずく。前へ長い砲身（弾を撃つ口）が突き出て、後ろには2本のひれがたなびく。
+        # 上から見ると「砲台」のように、狙っている向き（砲身の向き）が読める
+        d = sd_ellipsoid(points - vec(0.0, -0.08, 0.42), (0.80, 1.15, 0.52))
+        d = smooth_union(d, sd_round_cone(points, (0.0, 0.0, 0.55), (0.0, -0.06, 1.40), 0.55, 0.20), 0.30)
         d = smooth_union(d, sd_sphere(points, (0.0, -0.12, 1.58), 0.09), 0.20)
-        d = smooth_union(d, sd_round_cone(points, (0.0, 0.40, 0.78), RANGED_MUZZLE, 0.25, 0.19), 0.16)
-        d = smooth_subtract(d, sd_sphere(points, np.array(RANGED_MUZZLE) + np.array((0.0, 0.10, 0.0)), 0.13), 0.04)
+        d = smooth_union(d, sd_round_cone(points, (0.0, 0.40, 0.78), RANGED_MUZZLE, 0.25, 0.18), 0.16)
+        # 砲口のふくらみと、その奥の穴
+        d = smooth_union(d, sd_sphere(points, RANGED_MUZZLE, 0.23), 0.06)
+        d = smooth_subtract(d, sd_sphere(points, np.array(RANGED_MUZZLE) + np.array((0.0, 0.12, 0.0)), 0.14), 0.04)
+        for side in (1.0, -1.0):
+            d = smooth_union(d, sd_round_cone(points, (side * 0.42, -0.72, 0.30), (side * 0.82, -1.28, 0.16), 0.17, 0.05), 0.14)
         return d + noise.fbm(points, 1.2, 2) * 0.03
 
     eye = face_feature(body, (0.0, 0.0, 1.18), (0.0, 1.0, 0.18), (0.21, 0.21, 0.09), COLOR_EYE_WHITE, depth=0.3, iris=True)
@@ -517,50 +545,63 @@ def build_ranged(seed):
     parts = {"enemy_ranged_body": jelly_body("enemy_ranged_body", body),
              "enemy_ranged_face": build_face("enemy_ranged_face", features),
              "enemy_ranged_crystal": build_crystals("enemy_ranged_crystal", [crystal, halo] + shards)}
-    normalize_kind(parts, "enemy_ranged_body", FOOTPRINT_HEIGHT)
+    # 横幅で合わせる（前後の長さで合わせると、砲身とひれのせいで体が小さくなりすぎる）
+    normalize_kind(parts, "enemy_ranged_body", FOOTPRINT_HEIGHT, by_width=True, target=RANGED_HALF_WIDTH)
     return parts
 
 
 # ---------- turret：石のつぼから生えた、動かないスライム ----------
 
-# つぼの断面（半径, 高さ）。下から、台座・胴のふくらみ・くびれ・口のふち
-POT_PROFILE = [(0.0, 0.0), (0.80, 0.0), (0.86, 0.05), (0.80, 0.11), (0.95, 0.28), (1.0, 0.42), (0.95, 0.56),
-               (0.76, 0.68), (0.74, 0.74), (0.90, 0.80), (0.92, 0.88), (0.84, 0.92), (0.66, 0.84), (0.0, 0.84)]
-DRIP_ANGLES_DEG = (35.0, 150.0, 215.0, 320.0)
-
-
-def torus_distance(points, height, ring_radius, tube_radius):
-    radial = np.sqrt(points[:, 0] ** 2 + points[:, 1] ** 2) - ring_radius
-    return np.sqrt(radial ** 2 + (points[:, 2] - height) ** 2) - tube_radius
+# 台座：四角い石の祭壇（砲座）。上から見て四角く、「ここから動かない設置物」と読めるようにする（丸いつぼは鉢植えに見えた）。
+# 下の段（中心の高さ, 半分の大きさ）と、45 度回した上の段、四すみの石柱（位置, 高さ）
+TURRET_BASE_TIER = (0.15, (0.95, 0.95, 0.15))
+TURRET_TOP_TIER = (0.40, (0.66, 0.66, 0.11))
+TURRET_PILLAR_OFFSET = 0.76
+TURRET_PILLAR_HEIGHT = 0.80
+TURRET_PILLAR_HALF = 0.12
+# 足元の横幅の半分（四角の辺まで）。角まではこの 1.4 倍になるので、当たり判定の円（1）より少し小さくする
+TURRET_HALF_WIDTH = 0.90
 
 
 def build_turret(seed):
     noise = Noise3D(seed)
 
     def pot(points):
-        d = sd_revolve(points, POT_PROFILE)
-        # 胴に彫った2本の帯
-        d = smooth_subtract(d, torus_distance(points, 0.30, 0.97, 0.022), 0.01)
-        d = smooth_subtract(d, torus_distance(points, 0.52, 0.98, 0.022), 0.01)
-        return d + noise.fbm(points + 3.0, 5.0, 2) * 0.020
+        # 下の段：四角い板。すみだけ少し面取りする
+        height, half = TURRET_BASE_TIER
+        d = sd_box(points - vec(0.0, 0.0, height), half, 0.03)
+        diamond = (np.abs(points[:, 0]) + np.abs(points[:, 1])) / math.sqrt(2.0) - half[0] * 1.30
+        d = np.maximum(d, diamond)
+        # 上の段：45 度回した四角（上から見ると、四角に菱形が重なった祭壇の形）
+        height, half = TURRET_TOP_TIER
+        turned = to_local(points, (0.0, 0.0, height), rotation(0.0, 0.0, 45.0))
+        d = np.minimum(d, sd_box(turned, half, 0.03))
+        # 四すみの石柱。先を四角錐にとがらせる
+        for sx in (1.0, -1.0):
+            for sy in (1.0, -1.0):
+                local = points - vec(sx * TURRET_PILLAR_OFFSET, sy * TURRET_PILLAR_OFFSET, 0.0)
+                pillar = sd_box(local - vec(0.0, 0.0, TURRET_PILLAR_HEIGHT * 0.5), (TURRET_PILLAR_HALF, TURRET_PILLAR_HALF, TURRET_PILLAR_HEIGHT * 0.5), 0.02)
+                tip = (np.abs(local[:, 0]) + np.abs(local[:, 1])) * 0.9 + local[:, 2] - TURRET_PILLAR_HEIGHT - 0.04
+                d = np.minimum(d, np.maximum(pillar, tip))
+        return d + noise.fbm(points + 3.0, 5.0, 2) * 0.016
 
     def body(points):
-        # つぼの口からあふれる、ゼリーのかたまり。ふちから外へたれる
-        d = sd_ellipsoid(points - vec(0.0, 0.0, 1.00), (0.72, 0.72, 0.56))
+        # 祭壇の上に座った、ゼリーのかたまり。上の段に広がる平たいすそでつながる（たれるゼリーは牙に見えたのでやめた）
+        d = sd_ellipsoid(points - vec(0.0, 0.0, 1.00), (0.66, 0.66, 0.52))
         d = smooth_union(d, sd_round_cone(points, (0.0, 0.0, 1.30), (0.0, -0.14, 1.66), 0.24, 0.06), 0.20)
-        for angle_deg in DRIP_ANGLES_DEG:
-            angle = math.radians(angle_deg)
-            direction = np.array((math.sin(angle), math.cos(angle), 0.0))
-            d = smooth_union(d, sd_round_cone(points, direction * 0.70 + vec(0, 0, 0.90), direction * 0.96 + vec(0, 0, 0.60), 0.13, 0.07), 0.10)
-        d = smooth_union(d, sd_ellipsoid(points - vec(0.0, 0.0, 0.80), (0.70, 0.70, 0.12)), 0.08)
+        d = smooth_union(d, sd_ellipsoid(points - vec(0.0, 0.0, 0.54), (0.60, 0.60, 0.09)), 0.12)
         return d + noise.fbm(points, 1.2, 2) * 0.03
 
-    pot_obj = build_object("enemy_turret_stone", pot, (-1.1, -1.1, -0.05), (1.1, 1.1, 1.0), PART_VOXEL, STONE_TRIANGLES,
-                           smooth_iterations=1, sharp_angle_deg=55.0)
+    pot_obj = build_object("enemy_turret_stone", pot, (-1.25, -1.25, -0.05), (1.25, 1.25, 1.0), PART_VOXEL, STONE_TRIANGLES,
+                           smooth_iterations=0, sharp_angle_deg=40.0)
     mesh = pot_obj.data
     positions = get_positions(mesh)
+    normals = get_vertex_normals(mesh)
     grime = noise.fbm(positions, 3.5, 3)
-    pot_color = mix(np.repeat(COLOR_POT[None, :], len(positions), axis=0), COLOR_POT_DARK, smoothstep(0.0, 0.25, grime) + (1.0 - smoothstep(0.0, 0.18, positions[:, 2])) * 0.5)
+    # 冷たい灰色の石。上を向いた面は明るく（段の形が読める）、地面ぎわと汚れは暗く
+    pot_color = mix(np.repeat(COLOR_ALTAR[None, :], len(positions), axis=0), COLOR_ALTAR_DARK,
+                    smoothstep(0.0, 0.25, grime) + (1.0 - smoothstep(0.0, 0.12, positions[:, 2])) * 0.5)
+    pot_color = mix(pot_color, COLOR_ALTAR_EDGE, smoothstep(0.6, 0.95, normals[:, 2]) * 0.6)
     set_colors(mesh, pot_color * occlusion_shade(pot, mesh)[:, None])
 
     center = (0.0, 0.0, 1.08)
@@ -570,7 +611,7 @@ def build_turret(seed):
 
     parts = {"enemy_turret_stone": pot_obj, "enemy_turret_body": jelly_body("enemy_turret_body", body),
              "enemy_turret_face": build_face("enemy_turret_face", features)}
-    normalize_kind(parts, "enemy_turret_stone", 1.0)
+    normalize_kind(parts, "enemy_turret_stone", 1.0, by_width=True, target=TURRET_HALF_WIDTH)
     return parts
 
 
@@ -585,6 +626,47 @@ KIND_BUILDERS = [
 ]
 
 
+# 影絵の確認画像：1種類ぶんの幅（m）と、その画素数
+SILHOUETTE_SPAN = 3.4
+SILHOUETTE_PIXELS = 256
+
+
+def silhouette_mask(objects):
+    """真上から見た影絵（中 = True）。三角形を1つずつ、上から見た平面に塗りつぶす。前（+Y）が画像の上。"""
+    mask = np.zeros((SILHOUETTE_PIXELS, SILHOUETTE_PIXELS), dtype=bool)
+    scale = SILHOUETTE_PIXELS / SILHOUETTE_SPAN
+    for obj in objects:
+        mesh = obj.data
+        mesh.calc_loop_triangles()
+        positions = get_positions(mesh)[:, 0:2] * scale + SILHOUETTE_PIXELS / 2.0
+        triangles = np.empty(len(mesh.loop_triangles) * 3, dtype=np.int32)
+        mesh.loop_triangles.foreach_get("vertices", triangles)
+        for a, b, c in positions[triangles.reshape(-1, 3)]:
+            low = np.floor(np.minimum(np.minimum(a, b), c)).astype(int).clip(0, SILHOUETTE_PIXELS - 1)
+            high = np.ceil(np.maximum(np.maximum(a, b), c)).astype(int).clip(0, SILHOUETTE_PIXELS - 1)
+            xs, ys = np.meshgrid(np.arange(low[0], high[0] + 1) + 0.5, np.arange(low[1], high[1] + 1) + 0.5)
+            # 3つの辺のどちら側にあるかで、三角形の中かどうかを決める（向きはどちらでもよい）
+            d0 = (b[0] - a[0]) * (ys - a[1]) - (b[1] - a[1]) * (xs - a[0])
+            d1 = (c[0] - b[0]) * (ys - b[1]) - (c[1] - b[1]) * (xs - b[0])
+            d2 = (a[0] - c[0]) * (ys - c[1]) - (a[1] - c[1]) * (xs - c[0])
+            inside = ((d0 >= 0) & (d1 >= 0) & (d2 >= 0)) | ((d0 <= 0) & (d1 <= 0) & (d2 <= 0))
+            mask[low[1]:high[1] + 1, low[0]:high[0] + 1] |= inside
+    return mask
+
+
+def save_silhouettes(masks):
+    """種類ごとの影絵を横に並べて、白地に黒で captures/enemies/silhouettes.png に書く。"""
+    sheet = np.concatenate(masks, axis=1)
+    rgba = np.ones((sheet.shape[0], sheet.shape[1], 4), dtype=FLOAT)
+    rgba[sheet, 0:3] = 0.0
+    image = bpy.data.images.new("silhouettes", sheet.shape[1], sheet.shape[0])
+    image.pixels.foreach_set(rgba.ravel())
+    image.filepath_raw = os.path.join(mm.PREVIEW_DIR, "silhouettes.png")
+    image.file_format = "PNG"
+    image.save()
+    bpy.data.images.remove(image)
+
+
 def main():
     only, preview = mm.parse_arguments()
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -594,6 +676,7 @@ def main():
         mm.PREVIEW_DIR = os.path.join(mm.PROJECT_DIR, "captures", "enemies")
         os.makedirs(mm.PREVIEW_DIR, exist_ok=True)
         camera = mm.setup_preview_scene()
+    masks = []
     for index, (kind, builder) in enumerate(KIND_BUILDERS):
         if only is not None and kind not in only:
             continue
@@ -607,6 +690,9 @@ def main():
         print(f"[build] {kind}: {total} triangles in all, {time.time() - start:.1f} s")
         if preview:
             mm.render_preview(list(parts.values()), camera, "enemy_" + kind)
+            masks.append(silhouette_mask(parts.values()))
+    if preview and masks:
+        save_silhouettes(masks)
 
 
 if __name__ == "__main__":
