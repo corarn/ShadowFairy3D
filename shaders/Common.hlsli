@@ -48,6 +48,20 @@ float3 ReconstructWorldPosition(float2 uv, float depth)
 	return world.xyz / world.w;
 }
 
+// NaN（数でない値）か無限大なら true。指数の 8 ビットが全部 1 の数がそれに当たる。
+// isnan / isfinite は、シェーダーのコンパイラが「NaN は無い」と見なして消してしまうことがあるので、ビットで調べる
+bool IsNotFinite(float3 value)
+{
+	const uint3 exponentBits = asuint(value) & 0x7F800000u;
+	return any(exponentBits == 0x7F800000u);
+}
+
+// 長さ 0 のベクトルでも NaN を出さない正規化。長さが 0 でなければ normalize と同じ計算（ビット単位で同じ結果）になる
+float3 SafeNormalize(float3 value)
+{
+	return value * rsqrt(max(dot(value, value), 1.0e-20f));
+}
+
 // 明るさ（人の目の感じ方に合わせた重み付け）
 float Luminance(float3 color)
 {

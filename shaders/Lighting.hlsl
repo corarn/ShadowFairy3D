@@ -46,7 +46,7 @@ static const float MAX_POINT_SPECULAR = 3.0f;
 // 1つの光から来た光が、目のほうへどれだけ跳ね返るか
 float3 EvaluateLight(float3 normal, float3 viewDirection, float3 lightDirection, float3 diffuseColor, float3 f0, float roughness, float maxSpecular)
 {
-	const float3 halfVector = normalize(viewDirection + lightDirection);
+	const float3 halfVector = SafeNormalize(viewDirection + lightDirection);
 	const float nDotL = saturate(dot(normal, lightDirection));
 	const float nDotV = max(dot(normal, viewDirection), 0.0001f);
 	const float nDotH = saturate(dot(normal, halfVector));
@@ -351,7 +351,7 @@ LightingOutput PSMain(FullscreenOutput input)
 
 	const float3 albedo = albedoMetallic.rgb;
 	const float metallic = albedoMetallic.a;
-	const float3 normal = normalize(normalRoughness.xyz);
+	const float3 normal = SafeNormalize(normalRoughness.xyz);
 	const float roughness = clamp(normalRoughness.a, 0.045f, 1.0f);
 	const float occlusion = emissiveOcclusion.a * screenOcclusion;
 	const float3 viewDirection = -viewRay;
@@ -400,7 +400,7 @@ LightingOutput PSMain(FullscreenOutput input)
 		// 光る玉の大きさのぶんを足して割るので、玉のすぐそばでも明るさが無限に大きくならない
 		const float falloff = saturate(1.0f - pow(distanceToLight / radius, 4.0f));
 		const float attenuation = falloff * falloff / (distanceToLight * distanceToLight + POINT_LIGHT_SOURCE_RADIUS * POINT_LIGHT_SOURCE_RADIUS);
-		color += EvaluateLight(normal, viewDirection, toLight / distanceToLight, diffuseColor, f0, roughness, MAX_POINT_SPECULAR)
+		color += EvaluateLight(normal, viewDirection, toLight / max(distanceToLight, 1.0e-4f), diffuseColor, f0, roughness, MAX_POINT_SPECULAR)
 			* g_lightColor[i].rgb * attenuation * lerp(1.0f, occlusion, 0.5f);
 	}
 

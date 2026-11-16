@@ -103,8 +103,10 @@ float3 SampleCatmullRom(Texture2D source, float2 uv)
 	color += source.SampleLevel(g_linearClamp, float2(uv12.x, uv3.y), 0).rgb * (w12.x * w3.y);
 	const float weightSum = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
 
-	// 重みに負の値があるので、暗い所の横で少し負になることがある。0 未満は 0 にする
-	return max(color / weightSum, 0.0f);
+	// 重みに負の値があるので、暗い所の横で少し負になることがある。0 未満は 0 にする。
+	// ただし NaN・無限大はそのまま返す（max は NaN を黙って 0 にすることがあり、呼ぶ側で見分けられなくなるため）
+	const float3 result = color / weightSum;
+	return IsNotFinite(result) ? result : max(result, 0.0f);
 }
 
 float4 PSMain(FullscreenOutput input) : SV_Target
@@ -135,7 +137,9 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 		for (int x = -1; x <= 1; x++)
 		{
 			const int2 samplePixel = clamp(pixel + int2(x, y), int2(0, 0), maxPixel);
-			const float3 color = RgbToYCoCg(CompressBrightness(g_current.Load(int3(samplePixel, 0)).rgb));
+			// 今の絵に NaN・無限大が入っていたら 0（黒）として扱う。そのまま混ぜると、色の範囲も履歴も NaN になり、消えずに残って広がる
+			const float3 rawColor = g_current.Load(int3(samplePixel, 0)).rgb;
+			const float3 color = RgbToYCoCg(CompressBrightness(IsNotFinite(rawColor) ? float3(0.0f, 0.0f, 0.0f) : rawColor));
 			sum += color;
 			sumSquared += color * color;
 			boxMin = min(boxMin, color);
@@ -194,7 +198,14 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	const float3 clipMin = max(mean - deviation * boxScale, boxMin);
 	const float3 clipMax = min(mean + deviation * boxScale, boxMax);
 
-	const float3 rawHistory = RgbToYCoCg(CompressBrightness(SampleCatmullRom(g_history, historyUv)));
+	// 履歴に NaN・無限大が入っていたら（前のフレームまでに、どこかで入ってしまった）、このピクセルは履歴を使わず今の絵にする。
+	// NaN は大小の比べをすり抜けるので、箱への押し込みでは消えない。ここで弾けば、次のフレームの履歴は有限の値に戻る
+	const float3 historySample = SampleCatmullRom(g_history, historyUv);
+	if (IsNotFinite(historySample))
+	{
+		return float4(ExpandBrightness(YCoCgToRgb(current)), 1.0f);
+	}
+	const float3 rawHistory = RgbToYCoCg(CompressBrightness(historySample));
 	const float3 history = ClipToBox(rawHistory, clipMin, clipMax);
 
 	// 新しい絵を混ぜる割合。止まっているときは小さく（よく平均してざらつきを消す）、動いているほど大きく（ぼやけと尾引きを防ぐ）。

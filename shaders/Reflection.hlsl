@@ -216,7 +216,7 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	}
 
 	const float3 worldPosition = ReconstructSceneWorldPosition(input.uv, depth);
-	const float3 normal = normalize(normalRoughness.xyz);
+	const float3 normal = SafeNormalize(normalRoughness.xyz);
 	const float3 viewRay = normalize(worldPosition - g_cameraPos.xyz);
 	const float3 viewDirection = -viewRay;
 	const float nDotV = saturate(dot(normal, viewDirection));
@@ -251,7 +251,7 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	if (hit.w > 0.0f)
 	{
 		// 縺ｶ縺､縺九▲縺滄擇縺後∝・邱壹→蜷後§蜷代″繧貞髄縺・※縺・ｋ・育黄縺ｮ陬丞・縺ｫ蠖薙◆縺｣縺滂ｼ峨↑繧我ｿ｡縺倥↑縺・
-		const float3 hitNormal = normalize(g_normalRoughness.SampleLevel(g_pointClamp, hit.xy, 0).xyz);
+		const float3 hitNormal = SafeNormalize(g_normalRoughness.SampleLevel(g_pointClamp, hit.xy, 0).xyz);
 		const float backFace = smoothstep(0.35f, 0.0f, dot(hitNormal, direction));
 		// 繧ｫ繝｡繝ｩ縺ｮ縺ｻ縺・∈謌ｻ縺｣縺ｦ縺上ｋ蜈臥ｷ壹・縲∫黄縺ｮ陬丞・・育判髱｢縺ｫ譏縺｣縺ｦ縺・↑縺・園・峨↓蠖薙◆繧翫ｄ縺吶＞縺ｮ縺ｧ蠑ｱ繧√ｋ
 		const float towardCamera = smoothstep(0.75f, 0.25f, dot(direction, viewDirection));
