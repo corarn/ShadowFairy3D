@@ -1,4 +1,5 @@
 #include "render/GpuProfiler.h"
+#include <cstring>
 
 bool GpuProfiler::Initialize(ID3D11Device* device)
 {
@@ -116,6 +117,7 @@ void GpuProfiler::ResetTotals()
 		totalUs = 0;
 	}
 	m_frameCount = 0;
+	m_sectionCount = 0;
 	m_totalGapUs = 0;
 	m_gapCount = 0;
 }
@@ -230,11 +232,27 @@ bool GpuProfiler::ResolveSlot(ID3D11DeviceContext* context, FrameSlot& slot, boo
 	{
 		// 時計の進んだ数 ÷ 1秒に進む数 = 秒。マイクロ秒にするため、先に 100 万を掛ける
 		const uint64_t sectionUs = (ticks[i + 1] - ticks[i]) * US_PER_SEC / disjoint.Frequency;
-		m_totalUs[i] += sectionUs;
-		m_names[i] = slot.names[i];
 		slot.resultUs += sectionUs;
+
+		// 合計は、区切りの名前ごとに足す（フレームによって区切りの並びが変わっても、別の区切りの時間が混ざらない）。
+		// 初めて見た名前は、見た順に後ろへ足す
+		uint32_t section = 0;
+		while (section < m_sectionCount && std::strcmp(m_names[section], slot.names[i]) != 0)
+		{
+			section++;
+		}
+		if (section == m_sectionCount)
+		{
+			if (m_sectionCount >= MAX_SECTION_COUNT)
+			{
+				continue;
+			}
+			m_names[section] = slot.names[i];
+			m_totalUs[section] = 0;
+			m_sectionCount++;
+		}
+		m_totalUs[section] += sectionUs;
 	}
-	m_sectionCount = slot.markCount;
 	m_frameCount++;
 	return true;
 }

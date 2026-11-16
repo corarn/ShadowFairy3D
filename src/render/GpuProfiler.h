@@ -39,7 +39,7 @@ public:
 	uint32_t GetSectionCount() const;
 	const char* GetSectionName(uint32_t index) const;
 
-	// その区切りの、1フレームあたりの平均（マイクロ秒）
+	// その区切りの、1フレームあたりの平均（マイクロ秒）。区切りは名前で数える（そのフレームに無かった区切りは 0 として平均する）
 	uint64_t GetAverageUs(uint32_t index) const;
 
 	// 前のフレームの終わりから、次のフレームの始まりまでの GPU の時計の空き（1フレームあたりの平均、マイクロ秒）。
