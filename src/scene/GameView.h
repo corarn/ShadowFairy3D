@@ -368,6 +368,9 @@ private:
 	static constexpr float SPAWN_BLAST_BRIGHTNESS = 0.7f;
 	static constexpr float KILL_BLAST_BRIGHTNESS = 1.4f;
 
+	// 猫の輪郭の光の強さ（猫の色に掛ける）。強すぎると体ぜんたいが光って見え、弱いと黒猫が暗い床に溶ける
+	static constexpr float CAT_RIM_STRENGTH = 1.6f;
+
 	// 敵に当てたとき、体がぷるんと横に広がる割合
 	static constexpr float HIT_WOBBLE = 0.18f;
 

@@ -909,6 +909,8 @@ void GameView::AddPlayer(const PlayerState& player, int index, RenderWorld& worl
 	fur.kind = MaterialKind::Fur;
 	fur.baseColor = palette.fur;
 	fur.roughness = 0.62f;
+	// 輪郭を、その猫の色（黒猫 = 紫、白猫 = 水色）で光らせる。暗い床・予告の中・演出の光の中でも、形と「どちらの猫か」が読めるように
+	fur.rimColor = Scale(palette.glow, CAT_RIM_STRENGTH);
 
 	// 食らった瞬間は体を赤く光らせる。その後、次を食らわない間は白く点滅させる（今は当たらない、と見て分かるように）
 	fur.emissive = XMFLOAT3(2.4f * hurtRemaining * hurtRemaining, 0.12f * hurtRemaining, 0.08f * hurtRemaining);

@@ -458,7 +458,7 @@ void SceneRenderer::UpdateObjectConstants(const DrawItem& item)
 	constants.baseColor = XMFLOAT4(material.baseColor.x, material.baseColor.y, material.baseColor.z, material.effectParam);
 	constants.materialParams = XMFLOAT4(material.roughness, material.metallic, static_cast<float>(material.kind), material.textureScale);
 	constants.emissive = XMFLOAT4(material.emissive.x, material.emissive.y, material.emissive.z, material.animationPhase);
-	constants.objectFlags = XMFLOAT4(item.isDynamic ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+	constants.objectFlags = XMFLOAT4(item.isDynamic ? 1.0f : 0.0f, material.rimColor.x, material.rimColor.y, material.rimColor.z);
 	m_objectBuffer.Update(m_context, &constants, sizeof(constants));
 }
 

@@ -33,7 +33,7 @@ cbuffer ObjectConstants : register(b1)
 	float4 g_baseColor;			// rgb = 色, a = 種類ごとに意味が変わる値（予告円の進み具合・白く光る強さ など）
 	float4 g_materialParams;	// x = ざらつき, y = 金属っぽさ, z = 見た目の種類, w = 模様の繰り返し
 	float4 g_emissive;			// rgb = 自分で光る色, a = 動きのずらし
-	float4 g_objectFlags;		// x = 1 なら、動くキャラクター・動く光（TAA 用の射影のずらしを打ち消して描く）
+	float4 g_objectFlags;		// x = 1 なら、動くキャラクター・動く光（TAA 用の射影のずらしを打ち消して描く）。yzw = 輪郭の光の色
 };
 
 // 起動時に焼き込んだ模様。A は rgb = 色 / a = 高さ、B は rg = 凹凸の向き / b = ざらつき / a = くぼみの暗さ
@@ -694,6 +694,14 @@ GBufferOutput PSGBuffer(VSOutput input)
 			normal = normalize(normal + (strand - 0.5f) * 0.35f * float3(0.7f, 0.0f, 0.7f));
 		}
 	}
+
+	// 輪郭の光：面をカメラから見て斜めの所ほど、材質が決めた色（g_objectFlags.yzw）で光らせる。
+	// 月の逆光（Lighting.hlsl のリムライト）は、月のほうを向いたふちにしか強く出ないので、黒猫が暗い床や予告の中で沈むことがあった。
+	// 役ごとの色でふちを光らせると、どこにいても形と「どちらの猫か」が読める
+	static const float CHARACTER_RIM_POWER = 3.0f;
+	const float3 rimViewDirection = normalize(g_cameraPos.xyz - input.worldPosition);
+	const float characterRim = pow(saturate(1.0f - dot(normal, rimViewDirection)), CHARACTER_RIM_POWER);
+	emissive += g_objectFlags.yzw * characterRim;
 
 	// ダメージを受けた瞬間などに、体全体を光らせる。真っ白に光らせると、どの種類の敵か（体の色）が分からなくなるので、
 	// 体の色みを残した明るい色で光らせる（HURT_FLASH_TINT が 0 なら白、1 なら体の色そのもの）。黒い体でも暗くならないよう、色の明るさはそろえる
