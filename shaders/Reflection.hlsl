@@ -62,12 +62,6 @@ static const float LIGHT_SPREAD_BASE = 0.015f;		// 鏡でも残る、映り込�
 static const float LIGHT_SPREAD_ROUGH = 0.3f;		// ざらつきに比例して増える広がり（ラジアン）
 static const float LIGHT_MAX_LUMINANCE = 4.0f;		// 1 つの光の映り込みの明るさの上限。床が白くならないように
 
-// 奥行きの画像の値（0～1）を、カメラからの前向きの距離（m）に直す。透視の行列の逆算
-float LinearizeDepth(float depth)
-{
-	return g_proj._43 / (depth - g_proj._33);
-}
-
 // 3D の位置を、画面の位置（0～1）とカメラからの前向きの距離に直す
 float3 ProjectToScreen(float3 worldPosition)
 {

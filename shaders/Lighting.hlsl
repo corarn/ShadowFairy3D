@@ -229,9 +229,10 @@ float ContactShadow(float3 worldPosition, float3 normal, float3 sunDirection, fl
 			break;
 		}
 		const float sceneDepth = g_depth.SampleLevel(g_pointClamp, sampleUv, 0).r;
-		// sampleUv は、ずらし込みの g_viewProj で画面へ戻した位置なので、逆算も同じずらし込みのまま行う（同じ視線の上で比べる）
-		const float sceneDistance = length(ReconstructWorldPosition(sampleUv, sceneDepth) - g_cameraPos.xyz);
 		const float sampleDistance = length(samplePosition - g_cameraPos.xyz);
+		// 画面の面は、たどっている点と同じ視線の上にある（同じ sampleUv に写る。ずらし込みの g_viewProj で戻した位置なので、ずらしも同じ）。
+		// 同じ視線の上では、カメラからの距離は前向きの距離に比例するので、逆行列を掛けずに「奥行き × 距離 ÷ 前向きの距離」で出す
+		const float sceneDistance = LinearizeDepth(sceneDepth) * sampleDistance / clip.w;
 
 		// 実際の面が、たどっている点より手前にあり、しかも厚みの範囲内なら「さえぎられた」。
 		// 厚みを超える差は、ずっと手前にある別の物なので数えない（物の後ろに偽の影ができるのを防ぐ）
@@ -265,11 +266,13 @@ float RimMask(float2 uv, float3 normal, float3 worldPosition, float nDotV)
 	float silhouette = 1.0f;
 	if (sampleDepth < 1.0f)
 	{
-		const float3 samplePosition = ReconstructSceneWorldPosition(sampleUv, sampleDepth);
-		const float sampleDistance = length(samplePosition - g_cameraPos.xyz);
+		// 比べるのは、カメラからの距離と、面の平面からの離れ具合だけなので、カメラから見た位置（ビュー空間）で計算する（逆行列を掛けずに済む）
+		const float3 sampleView = ReconstructSceneViewPosition(sampleUv, sampleDepth);
+		const float3 centerView = mul(float4(worldPosition, 1.0f), g_view).xyz;
+		const float sampleDistance = length(sampleView);
 		// 後ろにあり、しかも「この面をのばした平面」から外れている所だけを、別の物（背景）とみなす。
 		// 斜めに見る広い床では、となりのピクセルでも距離が大きく違うが、同じ平面の上なので輪郭ではない
-		const float planeGap = abs(dot(samplePosition - worldPosition, normal));
+		const float planeGap = abs(dot(sampleView - centerView, viewNormal));
 		silhouette = smoothstep(RIM_MIN_DEPTH_STEP, RIM_MAX_DEPTH_STEP, min(sampleDistance - centerDistance, planeGap));
 	}
 
@@ -307,9 +310,9 @@ float SampleAmbientOcclusion(float2 uv, float distanceHere)
 		for (int x = 0; x <= 1; x++)
 		{
 			const float2 sampleUv = (basePixel + float2(x, y) + 0.5f) * occlusionTexel;
-			// SSAO を計算したときに、その半分の大きさのピクセルで読んだのと同じ奥行き
+			// SSAO を計算したときに、その半分の大きさのピクセルで読んだのと同じ奥行き。距離だけが要るので、逆行列を掛けずに出す
 			const float sampleDepth = g_depth.SampleLevel(g_pointClamp, sampleUv, 0).r;
-			const float sampleDistance = length(ReconstructSceneWorldPosition(sampleUv, sampleDepth) - g_cameraPos.xyz);
+			const float sampleDistance = length(ReconstructViewPosition(sampleUv, sampleDepth));
 			const float bilinear = (x == 0 ? 1.0f - fraction.x : fraction.x) * (y == 0 ? 1.0f - fraction.y : fraction.y);
 			const float depthDifference = abs(sampleDistance - distanceHere) / max(distanceHere, 1.0f);
 			const float weight = bilinear * exp(-depthDifference * AMBIENT_OCCLUSION_DEPTH_SHARPNESS * AMBIENT_OCCLUSION_DEPTH_SHARPNESS) + 1.0e-4f;

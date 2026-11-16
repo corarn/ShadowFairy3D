@@ -72,6 +72,23 @@ float ZoneShadeFactor(float amount)
 	return lerp(1.0f, ZONE_SHADE_BRIGHTNESS, amount);
 }
 
+// 奥行きの画像の値（0～1）を、カメラからの前向きの距離（m。ビュー空間の z）に直す。透視の行列の逆算
+float LinearizeDepth(float depth)
+{
+	return g_proj._43 / (depth - g_proj._33);
+}
+
+// 画面の位置（0～1）と奥行きから、カメラから見た位置（ビュー空間。m）を逆算する。
+// ReconstructWorldPosition（4×4 の逆行列を掛けて w で割る）と同じ点を、奥行きを距離に直すだけで出す（距離や、カメラから見た差だけが要る所で使う）。
+// 射影は「x = 横 ÷ 奥行き × _11 ＋ _31」（_31・_32 は射影のずらし）なので、それを逆にたどる
+float3 ReconstructViewPosition(float2 uv, float depth)
+{
+	const float viewDepth = LinearizeDepth(depth);
+	const float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f);
+	const float2 slope = (ndc - float2(g_proj._31, g_proj._32)) / float2(g_proj._11, g_proj._22);
+	return float3(slope * viewDepth, viewDepth);
+}
+
 // 明るさ（人の目の感じ方に合わせた重み付け）
 float Luminance(float3 color)
 {
@@ -116,6 +133,14 @@ float3 ReconstructSceneWorldPosition(float2 uv, float depth)
 	const float isDynamic = g_sceneDynamicMask.SampleLevel(g_pointClamp, uv, 0);
 	const float2 unjitterOffset = (isDynamic > 0.5f) ? g_temporalParams.xy : float2(0.0f, 0.0f);
 	return ReconstructWorldPosition(uv + unjitterOffset, depth);
+}
+
+// ReconstructViewPosition の、動く物に対応した版（ReconstructSceneWorldPosition と同じ考え方）
+float3 ReconstructSceneViewPosition(float2 uv, float depth)
+{
+	const float isDynamic = g_sceneDynamicMask.SampleLevel(g_pointClamp, uv, 0);
+	const float2 unjitterOffset = (isDynamic > 0.5f) ? g_temporalParams.xy : float2(0.0f, 0.0f);
+	return ReconstructViewPosition(uv + unjitterOffset, depth);
 }
 
 // ---------- 焼いておいた 3D のノイズを読む ----------
