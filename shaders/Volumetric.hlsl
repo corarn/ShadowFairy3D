@@ -30,14 +30,16 @@ static const int NOISE_OCTAVE_COUNT = 3;
 // ---- 霧の光り方 ----
 static const float MOON_SCATTER_STRENGTH = 0.55f;	// 月の光を霧がどれだけ受けるか
 static const float MOON_PHASE_G = 0.55f;			// 月の方向を見たときに強く光る度合い（0 = どの向きも同じ, 1 に近いほど前に集まる）
-static const float3 VALLEY_GLOW_COLOR = float3(0.10f, 0.32f, 0.55f);	// 谷の霧が自分で持つ、水色の明るさ（滝のしぶきが光っている感じ）
+static const float3 VALLEY_GLOW_COLOR = float3(0.06f, 0.32f, 0.72f);	// 谷の霧が自分で持つ、水色の明るさ（滝のしぶきが光っている感じ）
+static const float3 VALLEY_MOON_TINT = float3(0.45f, 0.75f, 1.10f);	// 谷の底では、月の光も水色に寄せる（灰色のもやに見えないように）
+static const float VALLEY_GLOW_DEEP_BOOST = 1.2f;	// 谷のいちばん底で、光をどれだけ強くするか（底が青く光って見えるように）
 static const float3 AMBIENT_FOG_COLOR = float3(0.020f, 0.018f, 0.045f);	// 空からの弱い光を受けた霧の色（夜の紫）
 static const float HALO_DENSITY = 0.05f;			// 点光源のまわりのにじみに使う霧の濃さ（谷の霧とは別に、どこにでもある）
 static const float HALO_CORE_RADIUS = 0.35f;		// 光のすぐそばで明るくなりすぎないための、芯の大きさ
 static const float ARENA_HALO_SCALE = 0.4f;			// 広場の上のにじみの倍率（リングや弾の光で、予告が白くならないように）
 static const float CINEMATIC_DENSITY_SCALE = 1.6f;	// タイトルなど遊んでいないときは、霧を濃くして雰囲気を出す
 static const float SHADOW_BIAS = 0.0008f;			// 影の画像と比べるときのずれ（自分の影に入る縞を防ぐ）
-static const float MIN_TRANSMITTANCE = 0.25f;		// 霧の向こうが、少なくともこれだけは透けて見えるようにする
+static const float MIN_TRANSMITTANCE = 0.3f;		// 霧の向こうが、少なくともこれだけは透けて見えるようにする
 
 // ---- 拡大のしかた ----
 static const float DEPTH_WEIGHT_SHARPNESS = 6.0f;	// 奥行きの差をどれだけ厳しく見るか（大きいほど輪郭でにじまない）
@@ -154,7 +156,10 @@ float4 PSScatter(FullscreenOutput input) : SV_Target
 		const float density = FogDensity(position, valley, time) * densityScale;
 
 		// この点の霧が受ける光：月（影の中なら 0）＋ 空からの弱い光 ＋ 谷の水色の光
-		const float3 light = moonLight * MoonVisibility(position) + AMBIENT_FOG_COLOR + VALLEY_GLOW_COLOR * valley;
+		//   谷の底ほど、月の光を水色に寄せ、谷の光を強くする（深いほど青く光る）
+		const float3 moonTint = lerp(float3(1.0f, 1.0f, 1.0f), VALLEY_MOON_TINT, valley);
+		const float3 valleyGlow = VALLEY_GLOW_COLOR * (valley * (1.0f + VALLEY_GLOW_DEEP_BOOST * valley));
+		const float3 light = moonLight * moonTint * MoonVisibility(position) + AMBIENT_FOG_COLOR + valleyGlow;
 
 		// 1 歩ぶんの霧で、光がどれだけ足されて、向こうがどれだけ隠れるか
 		const float stepOpacity = 1.0f - exp(-density * stepLength);
