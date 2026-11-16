@@ -617,12 +617,20 @@ void SceneRenderer::RenderLighting()
 void SceneRenderer::RenderGlow(const RenderWorld& world)
 {
 	// 奥行きは「読むだけ」で付けるので、壁や体の後ろにある光はちゃんと隠れる
-	ID3D11RenderTargetView* target = m_hdr.GetRenderTargetView();
-	m_context->OMSetRenderTargets(1, &target, m_depth.GetReadOnlyDepthStencilView());
+	// TAA が入のときは、2 枚目の描き込み先に「動く光るものの印」を付けて、色と一緒に描く（印は大きいほうを残す）
+	const bool isTemporalActive = m_isTemporalEnabled && m_debugView == 0;
+	ID3D11RenderTargetView* targets[] = { m_hdr.GetRenderTargetView(), m_temporalPass.GetGlowMaskTarget() };
+	if (isTemporalActive)
+	{
+		const float clearMask[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+		m_context->ClearRenderTargetView(targets[1], clearMask);
+	}
+	const UINT targetCount = isTemporalActive ? 2 : 1;
+	m_context->OMSetRenderTargets(targetCount, targets, m_depth.GetReadOnlyDepthStencilView());
 	SetViewport(m_width, m_height);
 	m_context->RSSetState(m_noCullRasterizerState.Get());
 	m_context->OMSetDepthStencilState(m_depthReadState.Get(), 0);
-	m_context->OMSetBlendState(m_additiveBlendState.Get(), nullptr, 0xFFFFFFFF);
+	m_context->OMSetBlendState(isTemporalActive ? m_temporalPass.GetGlowBlendState() : m_additiveBlendState.Get(), nullptr, 0xFFFFFFFF);
 
 	m_context->IASetInputLayout(m_shaders->GetMeshInputLayout());
 	m_context->VSSetShader(m_shaders->GetVertexShader(MESH_SHADER_FILE, "VSMain"), nullptr, 0);
@@ -745,6 +753,9 @@ void SceneRenderer::RenderParticles(const RenderWorld& world)
 	XMStoreFloat4x4(&item.world, XMMatrixIdentity());
 	item.material.kind = MaterialKind::GlowSoft;
 	item.material.emissive = XMFLOAT3(1.0f, 1.0f, 1.0f);
+
+	// 粒はどれも動くので、全部に「動く光るもの」の印を付ける（光るものでは使わない「金属っぽさ」の枠で渡す。Mesh.hlsl の PSGlow）
+	item.material.metallic = 1.0f;
 	UpdateObjectConstants(item);
 
 	const UINT stride = sizeof(MeshVertex);

@@ -113,7 +113,8 @@ public:
 	void Clear();
 	void AddMesh(const Mesh* mesh, const DirectX::XMMATRIX& world, const Material& material, bool castsShadow = true);
 
-	// true にしてから AddMesh した物は「動くキャラクター」として扱う（DrawItem::isDynamic）。Clear のたびに false へ戻る
+	// true にしてから AddMesh / AddGlow した物は「動くもの」として扱う（DrawItem::isDynamic）。Clear のたびに false へ戻る。
+	// 光るもの（AddGlow）は、印を Material::metallic（光るものでは使わない枠）に入れて、Mesh.hlsl の PSGlow へ渡す
 	void SetAddingDynamic(bool isDynamic);
 	// 光るものを足す。color は明るさ込み。kind は Glow で始まる種類を選ぶ
 	void AddGlow(const Mesh* mesh, const DirectX::XMMATRIX& world, const DirectX::XMFLOAT3& color, MaterialKind kind,

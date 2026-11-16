@@ -16,6 +16,7 @@ Texture2D g_current : register(t0);			// 今のフレームの絵（HDR。ずら
 Texture2D<float> g_depth : register(t1);	// 今のフレームの奥行き
 Texture2D g_history : register(t2);			// 前のフレームまでにためた絵（HDR）
 Texture2D<float> g_dynamicMask : register(t3);	// 動くキャラクター（猫・敵・ボス・リング）が写っている所が 1
+Texture2D<float> g_glowMask : register(t4);		// 動く光るもの（予告・弾・線・目印・リングの光・粒）の印。光の明るさに応じて 0～1
 
 // 明るさを戻すときの上限（押さえた空間での、明るさ × 露出）。1 に近いほど明るい点を戻せるが、1 で割る数が 0 になる。
 // 0.98 なら、戻した明るさは押さえる前の最大 50 倍（≒ 画面でいちばん明るい光より十分明るい）
@@ -116,6 +117,8 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	int2 closestOffset = int2(0, 0);
 	// まわり 3×3 に、動くキャラクターが 1 ピクセルでも写っていれば 1（ふちの外側 1 ピクセルまで含めて、輪郭がぼやけないようにする）
 	float dynamicAmount = 0.0f;
+	// まわり 3×3 の、動く光るものの印の最大（光の外側 1 ピクセルまで含める。動いた後ろに、前の光が残らないように）
+	float glowAmount = 0.0f;
 	[unroll]
 	for (int y = -1; y <= 1; y++)
 	{
@@ -133,6 +136,7 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 				current = color;
 			}
 			dynamicAmount = max(dynamicAmount, g_dynamicMask.Load(int3(samplePixel, 0)));
+			glowAmount = max(glowAmount, g_glowMask.Load(int3(samplePixel, 0)));
 			const float depth = g_depth.Load(int3(samplePixel, 0));
 			if (depth < closestDepth)
 			{
@@ -183,6 +187,10 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	// 動くキャラクターは、カメラの動きだけでは「前のフレームの位置」が分からない（物そのものが動いているため）。
 	// 履歴を混ぜると模様や輪郭がぼやけるので、ほぼ今の絵だけにする
 	blend = max(blend, dynamicAmount * g_passParams1.z);
+
+	// 動く光るものは、奥行きを書かないので、位置合わせが後ろの床の動きになり、前の絵の床の色が混ざって暗くなり、尾を引く。
+	// 細い線・小さい弾は、まわりの色の範囲が床まで広がるので、押し込みも効かない。光の所は、今の絵をそのまま使う
+	blend = max(blend, glowAmount);
 
 	const float3 result = lerp(history, current, blend);
 	return float4(ExpandBrightness(YCoCgToRgb(result)), 1.0f);

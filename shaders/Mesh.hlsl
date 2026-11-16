@@ -710,7 +710,20 @@ bool UsesSoftFade(int kind, out float fadeDistance)
 	return isBillboard && size >= SOFT_PARTICLE_MIN_SIZE;
 }
 
-float4 PSGlow(VSOutput input) : SV_Target
+// 光るものは、色を足す先（SV_Target0）のほかに、「動く光るものの印」（SV_Target1。TemporalPass の印の画像）にも書く。
+// 時間方向のアンチエイリアス（TAA）は、印の付いた所では前のフレームの絵を混ぜず、今の絵をそのまま使う。
+// 光るものは奥行きを書かないので、TAA が後ろの床の動きで位置を合わせてしまい、動く線・弾・予告が暗くなって尾を引くため。
+// 印の強さは、光の明るさ × GLOW_MASK_GAIN（ぼんやりした光の外側ほど弱い）。動く光るものかどうかは、
+// 光るものでは使っていない「金属っぽさ」の枠（g_materialParams.y）で受け取る（RenderWorld::AddGlow / 粒は 1）
+static const float GLOW_MASK_GAIN = 4.0f;
+
+struct GlowOutput
+{
+	float4 color : SV_Target0;
+	float4 dynamicMask : SV_Target1;
+};
+
+GlowOutput PSGlow(VSOutput input)
 {
 	const int kind = (int)g_materialParams.z;
 	const float3 glow = ComputeGlow(input, kind, g_cameraPos.w, g_emissive.a, g_baseColor.a);
@@ -723,5 +736,9 @@ float4 PSGlow(VSOutput input) : SV_Target
 		const float sceneDistance = LinearizeSceneDepth(g_sceneDepth.Load(int3(input.svPosition.xy, 0)).r);
 		softFade = saturate((sceneDistance - input.svPosition.w) / fadeDistance);
 	}
-	return float4(g_emissive.rgb * glow * input.color.rgb * softFade, 1.0f);
+	GlowOutput output;
+	output.color = float4(g_emissive.rgb * glow * input.color.rgb * softFade, 1.0f);
+	const float mask = saturate(Luminance(output.color.rgb) * GLOW_MASK_GAIN) * g_materialParams.y;
+	output.dynamicMask = float4(mask, mask, mask, mask);
+	return output;
 }
