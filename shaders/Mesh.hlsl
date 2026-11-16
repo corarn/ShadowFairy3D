@@ -119,6 +119,12 @@ float3 ApplyPlanarNormal(float3 normal, float2 bump, float3 axisU, float3 axisV,
 	return normalize(normal + (axisU * bump.x + axisV * bump.y) * strength);
 }
 
+// ---------- ダメージを受けた瞬間に体を光らせる値（PSGBuffer と、敵の石の部品 ShadeSlimeStone の両方で使う） ----------
+// 真っ白に光らせると、どの種類の敵か（体の色）が分からなくなるので、体の色みを残した明るい色で光らせる。
+// HURT_FLASH_TINT が 0 なら白、1 なら体の色そのもの。HURT_FLASH_GAIN は光の強さ
+static const float HURT_FLASH_TINT = 0.6f;
+static const float HURT_FLASH_GAIN = 3.0f;
+
 // ---------- 石畳（ShadeStoneFloor）が使う、自分用の関数と値 ----------
 
 // 焼いた床の模様の、石の並べ方（Bake.hlsl の EvaluateFloor と同じ数にすること）
@@ -855,10 +861,8 @@ void ShadeSlimeStone(VSOutput input, inout float3 albedo, inout float3 normal, i
 	// 石・甲羅まで明るく光ると、敵全体が淡いクリーム色になって、何の敵か分からなくなる（赤い敵が菓子パンに見えた）。
 	// 後で足される光と同じ式の色を、ここで先に引いておく（足し算なので、最後は STONE_FLASH_KEEP の割合だけ残る）
 	static const float STONE_FLASH_KEEP = 0.25f;
-	static const float HURT_FLASH_TINT_COPY = 0.6f;		// PSGBuffer の HURT_FLASH_TINT と同じ値にすること
-	static const float HURT_FLASH_GAIN_COPY = 3.0f;		// PSGBuffer の光の強さ（3.0）と同じ値にすること
 	const float3 stoneHue = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.05f);
-	emissive -= g_baseColor.a * lerp(float3(1.0f, 1.0f, 1.0f), stoneHue, HURT_FLASH_TINT_COPY) * HURT_FLASH_GAIN_COPY * (1.0f - STONE_FLASH_KEEP);
+	emissive -= g_baseColor.a * lerp(float3(1.0f, 1.0f, 1.0f), stoneHue, HURT_FLASH_TINT) * HURT_FLASH_GAIN * (1.0f - STONE_FLASH_KEEP);
 }
 
 // 光る水晶。平らな面ごとに明るさが変わり、ふちと先が強く光る。光の色は g_emissive.rgb（その敵の色）
@@ -964,9 +968,8 @@ GBufferOutput PSGBuffer(VSOutput input)
 
 	// ダメージを受けた瞬間などに、体全体を光らせる。真っ白に光らせると、どの種類の敵か（体の色）が分からなくなるので、
 	// 体の色みを残した明るい色で光らせる（HURT_FLASH_TINT が 0 なら白、1 なら体の色そのもの）。黒い体でも暗くならないよう、色の明るさはそろえる
-	static const float HURT_FLASH_TINT = 0.6f;
 	const float3 bodyHue = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.05f);
-	emissive += g_baseColor.a * lerp(float3(1.0f, 1.0f, 1.0f), bodyHue, HURT_FLASH_TINT) * 3.0f;
+	emissive += g_baseColor.a * lerp(float3(1.0f, 1.0f, 1.0f), bodyHue, HURT_FLASH_TINT) * HURT_FLASH_GAIN;
 
 	// 幾何スペキュラ AA：面の向きがピクセルごとに大きく変わる所（細かい凹凸・遠くの面）では、つるつるの面の光の点が
 	// ピクセル単位でちらつく。向きの変わり方の大きさだけ、ざらつきを少し上げて、光の点をならす（上げすぎないよう 0.18 で止める）

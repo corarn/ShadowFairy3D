@@ -1079,6 +1079,11 @@ int App::RunCapture(const CommandLine& commandLine)
 
 	const bool isSaved = ScreenCapture::SaveToPng(m_graphics.GetDevice(), m_graphics.GetContext(), *image, commandLine.GetOutputPath());
 	const int messageCount = m_graphics.ReportDebugMessages();
+	// 遊ぶときのカメラの場面では、寄り引きを数字でも確かめられるよう、カメラの距離・猫の画面上の大きさ・画面の外にいる脅威の数を出す
+	if (scene.rfind("game", 0) == 0 && !m_usesInspectCamera && !m_usesOverviewCamera)
+	{
+		std::cout << "[capture] " << m_gameView.GetCameraReport(m_game, m_camera, static_cast<int>(m_height)) << std::endl;
+	}
 	std::cout << "[capture] " << (isSaved ? "saved " : "FAILED to save ") << commandLine.GetOutputPath()
 		<< "  (d3d11 warnings/errors: " << messageCount << ", shader errors: " << (m_shaders.HasErrors() ? "yes" : "no")
 		<< ", draw items: " << m_world.GetDrawItems().size() << ", lights: " << m_world.GetPointLights().size() << ")" << std::endl;
@@ -1193,6 +1198,8 @@ int App::RunBenchmark(const CommandLine& commandLine)
 			// ここから、描く手順の区切りごとの GPU の時間も測る
 			m_renderer.GetProfiler().SetEnabled(true);
 			m_renderer.GetProfiler().ResetTotals();
+			// 起動のときに先に作った文字の画像は数えない（測りたいのは、遊んでいる最中に作り直した数）
+			m_hud.ResetTextStats();
 		}
 
 		const uint64_t frameStartUs = FrameTimer::GetNowUs();
@@ -1265,6 +1272,9 @@ int App::RunBenchmark(const CommandLine& commandLine)
 	// 動かない物だけの影の地図を、計測の間（準備運動を含む全フレーム）に何回描き直したか。1 回なら、ずっと使い回せている
 	std::cout << "[benchmark] static shadow map rebuilds: " << m_renderer.GetStaticShadowRebuildCount() << " in " << frameCount + WARM_UP_FRAME_COUNT
 		<< " frames" << std::endl;
+	// 遊んでいる最中に新しく作った文字の画像の数。1 フレームにたくさん作ると、そのフレームだけ引っかかる
+	std::cout << "[benchmark] text images created: " << m_hud.GetCreatedTextImageTotal() << " (most in one frame: "
+		<< m_hud.GetMaxCreatedTextImagesPerFrame() << ")" << std::endl;
 	// 点光源が、シェーダーで使える数（16）を超えたフレームの数。超えたときは、画面への効き目が大きい順に選んでいる
 	std::cout << "[benchmark] point lights over 16: " << m_renderer.GetPointLightOverflowFrameCount() << " frames (most in one frame: "
 		<< m_renderer.GetMaxPointLightCount() << ")" << std::endl;
