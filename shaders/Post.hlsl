@@ -168,6 +168,17 @@ float3 GradeColor(float3 color, float contrast, float saturation, float shadowTi
 	return max(color, 0.0f);
 }
 
+// リニアの色 ⇔ sRGB（画面に出すときのガンマのかかった値）の変換。D3D の _SRGB 形式と同じ式
+float3 LinearToSrgb(float3 c)
+{
+	return (c <= 0.0031308f) ? c * 12.92f : 1.055f * pow(abs(c), 1.0f / 2.4f) - 0.055f;
+}
+
+float3 SrgbToLinear(float3 c)
+{
+	return (c <= 0.04045f) ? c / 12.92f : pow(abs((c + 0.055f) / 1.055f), 2.4f);
+}
+
 // g_passParams0.x = ブルームの強さ、y = 光のすじの強さ、z = 色収差の大きさ（画面の四すみでのずれ。画面の幅に対する割合）、w = 黒の持ち上げ
 // g_passParams1.x = コントラスト、y = 彩度の上げ幅、z = 暗い所の青緑の強さ、w = 明るい所の暖色の強さ
 float4 PSTonemap(FullscreenOutput input) : SV_Target
@@ -194,9 +205,12 @@ float4 PSTonemap(FullscreenOutput input) : SV_Target
 	color = TonemapAces(color);
 	color = GradeColor(color, g_passParams1.x, g_passParams1.y, g_passParams1.z, g_passParams1.w, g_passParams0.w);
 
-	// 8bit にしたときの色の段差（縞）を、目に見えない細かいざらつきで隠す
-	color += (InterleavedGradientNoise(input.svPosition.xy) - 0.5f) / 255.0f;
-	return float4(saturate(color), 1.0f);
+	// 8bit にしたときの色の段差（縞）を、目に見えない細かいざらつきで隠す。
+	// 書き込む先は sRGB の画像（書くときにガンマがかかる）なので、1段の幅がそろっている sRGB の値の上で ±0.5 段ずらし、リニアへ戻して書く。
+	// リニアの値に足すと、黒の近くでは sRGB で何段ぶんもの揺れになって暗い所に点々が出る（マイナス側は 0 に切られて黒も浮く）
+	float3 encoded = LinearToSrgb(saturate(color));
+	encoded += (InterleavedGradientNoise(input.svPosition.xy) - 0.5f) / 255.0f;
+	return float4(SrgbToLinear(saturate(encoded)), 1.0f);
 }
 
 // ---------- FXAA：色の差が大きい輪郭を見つけて、輪郭に沿ってぼかす ----------

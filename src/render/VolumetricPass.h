@@ -22,4 +22,6 @@ public:
 private:
 	// 半分の大きさの霧の計算結果（rgb = 霧が受けた光, a = 霧の向こうが透けて見える割合）
 	RenderTexture m_fogHalf;
+	// 横にぼかした途中の結果（同じ大きさ・同じ形式）。縦にぼかして m_fogHalf へ戻す
+	RenderTexture m_fogBlur;
 };

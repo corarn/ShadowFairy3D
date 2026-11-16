@@ -661,6 +661,8 @@ void SceneRenderer::RenderPostPasses(const RenderWorld& world)
 	inputs.albedoMetallic = m_albedoMetallic.GetShaderResourceView();
 	inputs.shadowMap = m_shadowMap.GetShaderResourceView();
 	inputs.skyCube = m_skyCube.GetShaderResourceView();
+	inputs.emissiveOcclusion = m_emissiveOcclusion.GetShaderResourceView();
+	inputs.ambientOcclusion = m_ambientOcclusion.GetShaderResourceView();
 	inputs.width = m_width;
 	inputs.height = m_height;
 	RenderTexture* next = &m_hdrScratch;

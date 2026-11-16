@@ -1,12 +1,14 @@
 // ボリュームフォグ。空気の中の霧が光を受けて見える「光のすじ」（月の光・ランタン・水晶）と、谷にたまる霧を足す。
 // 2 段に分けて描く：
 //   1. PSScatter  : 画面の半分の大きさで、カメラから各ピクセルまでを何歩かに分けて進み（レイマーチ）、霧が受けた光と、霧の向こうが透けて見える割合を求める
-//   2. PSComposite: 画面の大きさで、半分の大きさの結果を奥行きを見ながら拡大して、今の絵に重ねる（物の輪郭で霧がにじまないように）
+//   2. PSBlur     : 半分の大きさのまま、横 → 縦の 2 回、奥行きを見ながらぼかす（歩き始めのずらしで出た点々・影の境目の市松模様を消す）
+//   3. PSComposite: 画面の大きさで、半分の大きさの結果を奥行きを見ながら拡大して、今の絵に重ねる（物の輪郭で霧がにじまないように）
 #include "Common.hlsli"
 #include "Noise.hlsli"
 
 // FullscreenDrawer::SetPassConstants で渡す数値
 //   g_passParams0: xy = 半分の大きさの画像の 1 ピクセルの大きさ（uv）, z = 映画っぽさ（0 = 遊んでいる最中, 1 = タイトルなど）, w = 谷の霧を使うか（1 = 使う）
+//   g_passParams1: xy = PSBlur で 1 歩ずらす量（uv。横なら (1ピクセル, 0)、縦なら (0, 1ピクセル)）
 cbuffer PassConstants : register(b2)
 {
 	float4 g_passParams0;
@@ -47,7 +49,7 @@ static const float DEPTH_WEIGHT_SHARPNESS = 6.0f;	// 奥行きの差をどれだ
 Texture2D g_color : register(t0);		// 今の絵（HDR）。PSComposite で使う
 Texture2D g_depth : register(t1);		// 奥行き
 Texture2D g_shadowMap : register(t2);	// 月から見た奥行き。PSScatter で使う
-Texture2D g_fogHalf : register(t3);		// PSScatter の結果（rgb = 霧が受けた光, a = 透けて見える割合）。PSComposite で使う
+Texture2D g_fogHalf : register(t3);		// 半分の大きさの霧（rgb = 霧が受けた光, a = 透けて見える割合）。PSBlur と PSComposite で使う
 
 // 広場の上かどうか（1 = 広場の真上, 0 = 広場の外）
 float ArenaMask(float3 position)
@@ -173,7 +175,41 @@ float4 PSScatter(FullscreenOutput input) : SV_Target
 	return float4(scattered, max(transmittance, MIN_TRANSMITTANCE));
 }
 
-// 2. 半分の大きさの結果を、奥行きの近いものだけを使って拡大し、今の絵に重ねる
+// ---- ぼかし方 ----
+static const int BLUR_RADIUS = 2;					// 片側に読む数（全部で 5 か所）。横と縦の 2 回で、5×5 の範囲をならす
+static const float BLUR_SIGMA = 1.5f;				// 釣り鐘形の重みの広がり（半分の大きさのピクセル数）
+
+// 半分の大きさの画像の上で、その uv の点が表す面までの、カメラからの距離（m）。
+// PSScatter が読んだのと同じ奥行き（同じ uv を点で読む）を使う
+float HalfResDistance(float2 uv)
+{
+	const float depth = g_depth.SampleLevel(g_pointClamp, uv, 0).r;
+	return length(ReconstructWorldPosition(uv, depth) - g_cameraPos.xyz);
+}
+
+// 2. 半分の大きさのまま、横か縦の一方向にぼかす（2 回呼んで、横 → 縦）。
+// 奥行きが大きく違う所（物の輪郭の向こう側）とは混ぜないので、猫や柱の輪郭で霧がにじまない
+float4 PSBlur(FullscreenOutput input) : SV_Target
+{
+	const float2 stepUv = g_passParams1.xy;
+	const float distanceHere = HalfResDistance(input.uv);
+
+	float4 sum = 0.0f;
+	float totalWeight = 0.0f;
+	[unroll]
+	for (int i = -BLUR_RADIUS; i <= BLUR_RADIUS; i++)
+	{
+		const float2 sampleUv = input.uv + stepUv * i;
+		const float gaussian = exp(-(i * i) / (2.0f * BLUR_SIGMA * BLUR_SIGMA));
+		const float depthDifference = abs(HalfResDistance(sampleUv) - distanceHere) / max(distanceHere, 1.0f);
+		const float weight = gaussian * exp(-depthDifference * DEPTH_WEIGHT_SHARPNESS * DEPTH_WEIGHT_SHARPNESS) + ((i == 0) ? 1.0e-4f : 0.0f);
+		sum += g_fogHalf.SampleLevel(g_pointClamp, sampleUv, 0) * weight;
+		totalWeight += weight;
+	}
+	return sum / totalWeight;
+}
+
+// 3. 半分の大きさの結果を、奥行きの近いものだけを使って拡大し、今の絵に重ねる
 float4 PSComposite(FullscreenOutput input) : SV_Target
 {
 	const float3 sceneColor = g_color.SampleLevel(g_pointClamp, input.uv, 0).rgb;
