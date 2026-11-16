@@ -1,11 +1,32 @@
 #include "render/TextRenderer.h"
+#include <algorithm>
 #include <vector>
 #include <Windows.h>
 
 namespace
 {
-	// Windows 10 / 11 に標準で入っている、日本語も出せるフォント
-	const wchar_t* FONT_NAME = L"Yu Gothic UI";
+	// 本文：Windows 10 / 11 に標準で入っている、日本語も出せるゴシック
+	const wchar_t* BODY_FONT_NAME = L"Yu Gothic UI";
+	// 見出し：Windows 10 / 11 に標準で入っている、太い明朝。英字の飾り書体（ひげのある書体）と、格と雰囲気をそろえる
+	const wchar_t* HEADING_FONT_NAME = L"Yu Mincho Demibold";
+
+	// EnumFontFamiliesExW から呼ばれる。1 つでも見つかれば「入っている」
+	int CALLBACK OnFontFound(const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM found)
+	{
+		*reinterpret_cast<bool*>(found) = true;
+		return 0;
+	}
+
+	// その名前の書体が、このパソコンに入っているか
+	bool IsFontInstalled(HDC deviceContext, const wchar_t* fontName)
+	{
+		LOGFONTW query{};
+		query.lfCharSet = DEFAULT_CHARSET;
+		wcsncpy_s(query.lfFaceName, fontName, LF_FACESIZE - 1);
+		bool isFound = false;
+		EnumFontFamiliesExW(deviceContext, &query, OnFontFound, reinterpret_cast<LPARAM>(&isFound), 0);
+		return isFound;
+	}
 }
 
 TextRenderer::~TextRenderer()
@@ -27,54 +48,112 @@ void TextRenderer::Initialize(ID3D11Device* device)
 
 	// 画面ではなく、メモリの上の絵に描いてもらうための入れ物
 	m_deviceContext = CreateCompatibleDC(nullptr);
+	m_hasHeadingFont = (m_deviceContext != nullptr) && IsFontInstalled(m_deviceContext, HEADING_FONT_NAME);
 }
 
-HFONT TextRenderer::GetFont(int fontHeightPx)
+HFONT TextRenderer::GetFont(int fontHeightPx, TextStyle style)
 {
-	auto found = m_fonts.find(fontHeightPx);
+	// 見出しの書体が無いパソコンでは、本文の書体で描く
+	if (!m_hasHeadingFont)
+	{
+		style = TextStyle::Body;
+	}
+	const std::pair<int, TextStyle> key(fontHeightPx, style);
+	auto found = m_fonts.find(key);
 	if (found != m_fonts.end())
 	{
 		return found->second;
 	}
 
 	// 高さを負の数で渡すと「文字そのものの高さ」の指定になる（正の数だと行の高さ）
+	const wchar_t* fontName = (style == TextStyle::Heading) ? HEADING_FONT_NAME : BODY_FONT_NAME;
 	const HFONT font = CreateFontW(-fontHeightPx, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-		OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, FONT_NAME);
-	m_fonts[fontHeightPx] = font;
+		OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, fontName);
+	m_fonts[key] = font;
 	return font;
 }
 
-const TextImage* TextRenderer::GetText(const std::wstring& text, int fontHeightPx)
+const TextImage* TextRenderer::GetText(const std::wstring& text, int fontHeightPx, TextStyle style)
 {
 	if (text.empty())
 	{
 		return nullptr;
 	}
 
-	const std::pair<std::wstring, int> key(text, fontHeightPx);
+	const CacheKey key(text, fontHeightPx, style);
 	auto found = m_cache.find(key);
 	if (found != m_cache.end())
 	{
-		return &found->second;
+		found->second.lastUsedFrame = m_frame;
+		return &found->second.image;
 	}
 
 	if (m_cache.size() >= MAX_CACHE_COUNT)
 	{
-		m_cache.clear();
+		EvictOldest();
 	}
 
-	TextImage image;
-	if (!CreateImage(text, fontHeightPx, image))
+	CacheEntry entry;
+	if (!CreateImage(text, fontHeightPx, style, entry.image))
 	{
 		return nullptr;
 	}
-	return &m_cache.emplace(key, image).first->second;
+	entry.lastUsedFrame = m_frame;
+	m_createdThisFrame++;
+	m_createdTotal++;
+	return &m_cache.emplace(key, entry).first->second.image;
 }
 
-bool TextRenderer::CreateImage(const std::wstring& text, int fontHeightPx, TextImage& image)
+void TextRenderer::EvictOldest()
+{
+	// 256 個を見るだけなので、新しく作るときに 1 回なめても軽い
+	auto oldest = m_cache.end();
+	for (auto it = m_cache.begin(); it != m_cache.end(); ++it)
+	{
+		if (it->second.lastUsedFrame >= m_frame)
+		{
+			continue;
+		}
+		if (oldest == m_cache.end() || it->second.lastUsedFrame < oldest->second.lastUsedFrame)
+		{
+			oldest = it;
+		}
+	}
+	// 全部このフレームで使っているなら、捨てない（描く前に捨てると、描くときに画像が無くなる）
+	if (oldest != m_cache.end())
+	{
+		m_cache.erase(oldest);
+	}
+}
+
+void TextRenderer::EndFrame()
+{
+	m_maxCreatedPerFrame = std::max(m_maxCreatedPerFrame, m_createdThisFrame);
+	m_createdThisFrame = 0;
+	m_frame++;
+}
+
+uint32_t TextRenderer::GetCreatedTotal() const
+{
+	return m_createdTotal;
+}
+
+uint32_t TextRenderer::GetMaxCreatedPerFrame() const
+{
+	return std::max(m_maxCreatedPerFrame, m_createdThisFrame);
+}
+
+void TextRenderer::ResetStats()
+{
+	m_createdThisFrame = 0;
+	m_createdTotal = 0;
+	m_maxCreatedPerFrame = 0;
+}
+
+bool TextRenderer::CreateImage(const std::wstring& text, int fontHeightPx, TextStyle style, TextImage& image)
 {
 	const HDC deviceContext = m_deviceContext;
-	const HFONT font = GetFont(fontHeightPx);
+	const HFONT font = GetFont(fontHeightPx, style);
 	if (deviceContext == nullptr || font == nullptr)
 	{
 		return false;

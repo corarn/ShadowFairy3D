@@ -68,14 +68,29 @@ void HudRenderer::AddRect(float x, float y, float width, float height, const XMF
 		XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f), XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f) });
 }
 
-void HudRenderer::PrepareText(const std::wstring& text, int fontHeightPx)
+void HudRenderer::PrepareText(const std::wstring& text, int fontHeightPx, TextStyle style)
 {
-	m_textRenderer.GetText(text, fontHeightPx);
+	m_textRenderer.GetText(text, fontHeightPx, style);
 }
 
-void HudRenderer::AddText(const std::wstring& text, float x, float y, int fontHeightPx, const XMFLOAT4& color, TextAlign align)
+uint32_t HudRenderer::GetCreatedTextImageTotal() const
 {
-	const TextImage* image = m_textRenderer.GetText(text, fontHeightPx);
+	return m_textRenderer.GetCreatedTotal();
+}
+
+uint32_t HudRenderer::GetMaxCreatedTextImagesPerFrame() const
+{
+	return m_textRenderer.GetMaxCreatedPerFrame();
+}
+
+void HudRenderer::ResetTextStats()
+{
+	m_textRenderer.ResetStats();
+}
+
+void HudRenderer::AddText(const std::wstring& text, float x, float y, int fontHeightPx, const XMFLOAT4& color, TextAlign align, TextStyle style)
+{
+	const TextImage* image = m_textRenderer.GetText(text, fontHeightPx, style);
 	if (image == nullptr)
 	{
 		return;
@@ -144,6 +159,12 @@ void HudRenderer::AddDiamond(float centerX, float centerY, float width, float he
 		border, XMFLOAT4(borderPx, 0.0f, 0.0f, 0.0f) });
 }
 
+void HudRenderer::AddIcon(int icon, float centerX, float centerY, float size, const XMFLOAT4& color, const XMFLOAT4& outline, float glowStrength)
+{
+	m_quads.push_back({ XMFLOAT4(centerX - size / 2.0f, centerY - size / 2.0f, size, size), color, 0.0f, QuadKind::Icon, nullptr,
+		outline, XMFLOAT4(static_cast<float>(icon), ICON_OUTLINE_WIDTH, glowStrength, 0.0f) });
+}
+
 void HudRenderer::Render(ID3D11DeviceContext* context, ID3D11RenderTargetView* target, uint32_t screenWidth, uint32_t screenHeight)
 {
 	context->OMSetRenderTargets(1, &target, nullptr);
@@ -184,6 +205,8 @@ void HudRenderer::Render(ID3D11DeviceContext* context, ID3D11RenderTargetView* t
 		context->Draw(QUAD_VERTEX_COUNT, 0);
 	}
 	m_quads.clear();
+	// 描き終わったので、このフレームで使った文字の画像は、もう捨ててよい
+	m_textRenderer.EndFrame();
 
 	ID3D11ShaderResourceView* empty = nullptr;
 	context->PSSetShaderResources(0, 1, &empty);

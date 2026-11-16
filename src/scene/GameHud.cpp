@@ -151,13 +151,23 @@ namespace
 	const wchar_t* const BOSS_NAME_TEXT = L"おおネズミ王";
 	const wchar_t* const BOSS_INTRO_TEXT = L"おおネズミ王が あらわれた！";
 	const wchar_t* const BOSS_BREAK_TEXT = L"ブレイク！　今がチャンス";
-	const wchar_t* const BOSS_RETRY_TEXT = L"R / Enter / × でボス戦をもう一度　　　Esc / OPTIONS：タイトルへ";
 	constexpr float BOSS_NAME_SIZE = 20.0f;
 	constexpr float BOSS_CAST_SIZE = 26.0f;
 	// 「あらわれた！」「ブレイク！」の帯の板の幅（720 の画面のとき）
 	constexpr float BOSS_BANNER_PLATE_WIDTH = 560.0f;
 	constexpr float BOSS_HINT_SIZE = 26.0f;
 	constexpr float BOSS_BANNER_SIZE = 40.0f;
+	// 登場の演出で、下の黒い帯の中に出す名前の大きさ（帯の太さ 61px に収まる）
+	constexpr float BOSS_INTRO_SIZE = 32.0f;
+
+	// --- ゲームオーバー・クリアの、次の操作の札（左に押すボタン、右にすること） ---
+	const wchar_t* const RESULT_RETRY_KEY_TEXT = L"R ／ Enter ／ ×";
+	const wchar_t* const RESULT_TITLE_KEY_TEXT = L"Esc ／ OPTIONS";
+	const wchar_t* const RESULT_RETRY_TEXT = L"もう一度";
+	const wchar_t* const RESULT_BOSS_RETRY_TEXT = L"ボス戦をもう一度";
+	const wchar_t* const RESULT_TITLE_TEXT = L"タイトルへ";
+	constexpr float RESULT_KEY_SIZE = 17.0f;
+	constexpr float RESULT_LABEL_SIZE = 22.0f;
 
 	// 攻撃の名前と、ギミックの案内。並び順は BossAttack と同じにすること。案内が無い攻撃は nullptr
 	struct BossAttackText
@@ -204,7 +214,7 @@ namespace
 		AddStyledPanel(hud, centerX - plateWidth / 2.0f, top - 8.0f * scale, plateWidth, plateHeight, scale, appear, PANEL_BORDER_STRONG);
 		AddHeadingOrnament(hud, centerX, top - 8.0f * scale + plateHeight / 2.0f, plateWidth / 2.0f + 6.0f * scale, 34.0f * scale, scale, WithAlpha(GOLD, appear));
 		const int fontPx = static_cast<int>(BOSS_BANNER_SIZE * scale + 0.5f);
-		hud.AddText(text, centerX, top, fontPx, WithAlpha(color, appear), TextAlign::Center);
+		hud.AddText(text, centerX, top, fontPx, WithAlpha(color, appear), TextAlign::Center, TextStyle::Heading);
 	}
 }
 
@@ -236,7 +246,22 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 		AddHurtFlash(view, hud, width, height);
 		return;
 	}
-	AddStatus(game, images, hud, width, scale, view.GetImpact().GetHurtFlash());
+	// ボスの登場の演出の間は、HUD（HP・スコア・ボスの札・合体ゲージ）を隠して、下の黒い帯の中に名前だけを 1 行で出す
+	// （前は、黒い帯と文字の帯が二重になり、HUD も出たままで、演出の絵が散らかっていた）
+	const Boss& boss = game.GetBoss();
+	if (game.GetState() == GameState::Playing && boss.IsActive() && boss.GetState() == BossState::Intro)
+	{
+		AddBossIntro(game, view, hud, width, height, scale);
+		AddHurtFlash(view, hud, width, height);
+		return;
+	}
+	// ゲームオーバー・クリアの画面では、結果の板に同じ得点とステージを出すので、上の HUD は出さない（同じ数が 2 か所に並んでいた）
+	const bool isResult = (game.GetState() == GameState::GameOver) || (game.GetState() == GameState::Cleared);
+	if (!isResult)
+	{
+		AddStatus(game, view, images, hud, width, scale, view.GetImpact().GetHurtFlash());
+		AddScoreOrbs(view, camera, hud, width, height, scale);
+	}
 	if (game.GetState() == GameState::Playing)
 	{
 		AddBossStatus(game, view, hud, width, height, scale);
@@ -286,11 +311,36 @@ void GameHud::AddCutscene(const GameView& view, HudRenderer& hud, float width, f
 	const float top = height * 0.70f;
 	const float plateWidth = 620.0f * scale;
 	AddStyledPanel(hud, centerX - plateWidth / 2.0f, top - 10.0f * scale, plateWidth, 100.0f * scale, scale, alpha);
-	hud.AddText(ENEMY_CAPTIONS[kind].name, centerX, top, ToPixels(CAPTION_NAME_SIZE, scale), WithAlpha(GOLD, alpha), TextAlign::Center);
+	hud.AddText(ENEMY_CAPTIONS[kind].name, centerX, top, ToPixels(CAPTION_NAME_SIZE, scale), WithAlpha(GOLD, alpha), TextAlign::Center, TextStyle::Heading);
 	hud.AddText(ENEMY_CAPTIONS[kind].description, centerX, top + 52.0f * scale, ToPixels(CAPTION_DESCRIPTION_SIZE, scale), WithAlpha(WHITE, alpha), TextAlign::Center);
 }
 
-// 命中の数字：当てた敵の頭の上に、与えたダメージ（倒したときは得点）を飛び出させる
+// ボスの登場：着地してから、下の黒い帯の中に「おおネズミ王が あらわれた！」を 1 行で出す（帯の板は重ねない）
+void GameHud::AddBossIntro(const Game& game, const GameView& view, HudRenderer& hud, float width, float height, float scale)
+{
+	const float progress = game.GetBoss().GetStateProgress();
+	if (progress < Boss::INTRO_LANDING_RATIO)
+	{
+		return;
+	}
+	const float appear = EaseOut((progress - Boss::INTRO_LANDING_RATIO) / 0.1f);
+	// 帯がまだ出ていない（寄っていない）ときは、帯の太さぶんだけ自分で敷く
+	const float bandHeight = height * CUTSCENE_BAR_RATIO;
+	const float amount = view.GetCutsceneAmount();
+	if (amount < 1.0f)
+	{
+		const float missing = bandHeight * (1.0f - amount);
+		hud.AddRect(0.0f, height - bandHeight, width, missing, XMFLOAT4(0.0f, 0.0f, 0.0f, appear));
+	}
+	const float centerX = width / 2.0f;
+	const int fontPx = ToPixels(BOSS_INTRO_SIZE, scale);
+	const float textTop = height - bandHeight / 2.0f - static_cast<float>(fontPx) * 0.62f;
+	// 名前の両わきに、細い金の線とひし形（帯の中で「題名」に見えるように）
+	AddHeadingOrnament(hud, centerX, height - bandHeight / 2.0f, 230.0f * scale, 120.0f * scale, scale, WithAlpha(GOLD, appear * 0.9f));
+	hud.AddText(BOSS_INTRO_TEXT, centerX, textTop, fontPx, WithAlpha(GOLD, appear), TextAlign::Center, TextStyle::Heading);
+}
+
+// 命中の数字：当てた敵の頭の上に、与えたダメージを飛び出させる（得点は、SCORE へ飛ばす）
 void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud, float width, float height, float scale)
 {
 	// カメラが寄っている演出（敵の紹介など）の最中は、数字を出さない
@@ -306,8 +356,9 @@ void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const Hud
 			continue;
 		}
 
-		// 出た瞬間（と、弾の数字に足された瞬間）だけ大きくして「ぽん」と弾ませ、最後の 4 割の時間で消す
-		const float pop = 1.0f + 0.7f * popup.bounceStrength * std::max(1.0f - popup.bounceSec / POPUP_POP_SEC, 0.0f);
+		// 出た瞬間（と、足された瞬間）は大きく出して、0.08 秒で 1 倍へすっと縮める（「ぽん」と勢いよく出る）。最後の 4 割の時間で消す
+		const float popAmount = 1.0f - EaseOut(popup.bounceSec / POPUP_POP_SEC);
+		const float pop = 1.0f + (popup.popStartScale - 1.0f) * popup.bounceStrength * popAmount;
 		const float progress = popup.ageSec / popup.lifeSec;
 		constexpr float FADE_START = 0.6f;
 		const float fadeAlpha = (progress < FADE_START) ? 1.0f : 1.0f - (progress - FADE_START) / (1.0f - FADE_START);
@@ -315,24 +366,32 @@ void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const Hud
 		// 続けて出た数字は、列ごとに左右へ（左右の列は少し下へも）ずらす（縦に積み重ならず、横に並んで 1 つの数に見えないように）
 		screen.x += static_cast<float>(popup.lane) * POPUP_LANE_OFFSET * scale;
 		screen.y += std::abs(static_cast<float>(popup.lane)) * POPUP_LANE_DROP * scale;
-		const float top = screen.y - textHeight / 2.0f;
+		float top = screen.y - textHeight / 2.0f;
 
-		// 画面の上の HUD（HP・ボスの札）の所まで上がった数字は、HUD に入る手前で消す（ボスの札の中に数字が透けていた）
+		// 画面の上の HUD（HP・ボスの札）の所まで上がった数字は、HUD に入る手前で消す（ボスの札の中に数字が透けていた）。
+		// ボスへの数字は、頭の上に出すので、HUD の帯に入る所は消さずに、帯のすぐ下へ押し戻す
 		const float hudBottom = POPUP_HUD_LIMIT * scale;
-		const float hudFade = std::clamp((top - hudBottom) / (POPUP_HUD_FADE * scale), 0.0f, 1.0f);
+		float hudFade = std::clamp((top - hudBottom) / (POPUP_HUD_FADE * scale), 0.0f, 1.0f);
+		if (popup.isOnBoss)
+		{
+			top = std::max(top, hudBottom + POPUP_BOSS_GAP * scale);
+			hudFade = 1.0f;
+		}
 		const float alpha = fadeAlpha * hudFade;
 		if (alpha <= 0.0f)
 		{
 			continue;
 		}
 
-		// 明るい床の上でも読めるように、少しずらしたやわらかい影を先に描き、数字そのものには暗いふち取りを付ける。
-		// 色を掛ける数字（弾・雷・衝撃波・よけた）は白い数字の画像に、リングと得点は金の数字の画像のまま描く
+		// どの色の上でも読めるように、少しずらしたやわらかい影を先に描き、数字そのものには濃く太い暗い縁取りを付ける。
+		// 大きい当たり（リング・雷）は、縁取りをさらに太くする。
+		// 色を掛ける数字（弾・雷・衝撃波）は白い数字の画像に、リングとかけらは金の数字の画像のまま描く
 		const float shadowOffset = 3.0f * scale;
 		const XMFLOAT4 shadowColor(0.0f, 0.0f, 0.0f, 0.55f * alpha);
 		const XMFLOAT4 color(popup.tint.x, popup.tint.y, popup.tint.z, alpha);
 		images.AddLine(hud, nullptr, popup.value, NO_NUMBER, screen.x + shadowOffset, top + shadowOffset, textHeight, shadowColor, TextAlign::Center);
-		hud.SetImageOutline(POPUP_OUTLINE_PX * scale * popup.sizeScale, XMFLOAT4(0.05f, 0.02f, 0.06f, 0.9f * alpha));
+		const float outlinePx = (popup.isBig ? POPUP_BIG_OUTLINE_PX : POPUP_OUTLINE_PX) * scale * std::max(popup.sizeScale, POPUP_OUTLINE_MIN_SIZE);
+		hud.SetImageOutline(outlinePx, XMFLOAT4(0.02f, 0.01f, 0.03f, alpha));
 		if (popup.isTinted)
 		{
 			images.AddTintedNumber(hud, popup.value, screen.x, top, textHeight, color, TextAlign::Center);
@@ -359,19 +418,19 @@ void GameHud::AddHurtFlash(const GameView& view, HudRenderer& hud, float width, 
 void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 {
 	const float scale = static_cast<float>(screenHeight) / REFERENCE_HEIGHT;
-	hud.PrepareText(UPGRADE_TITLE_TEXT, ToPixels(UPGRADE_TITLE_SIZE, scale));
+	hud.PrepareText(UPGRADE_TITLE_TEXT, ToPixels(UPGRADE_TITLE_SIZE, scale), TextStyle::Heading);
 	hud.PrepareText(UPGRADE_HINT_TEXT, ToPixels(UPGRADE_HINT_SIZE, scale));
 	hud.PrepareText(UPGRADE_NEW_TEXT, ToPixels(UPGRADE_LEVEL_SIZE, scale));
 	hud.PrepareText(UPGRADE_CURSOR_TEXT, ToPixels(UPGRADE_CURSOR_SIZE, scale));
 	for (const UpgradeLabel& label : UPGRADE_LABELS)
 	{
-		hud.PrepareText(label.name, ToPixels(UPGRADE_NAME_SIZE, scale));
+		hud.PrepareText(label.name, ToPixels(UPGRADE_NAME_SIZE, scale), TextStyle::Heading);
 		hud.PrepareText(label.description, ToPixels(UPGRADE_DESCRIPTION_SIZE, scale));
 	}
 
 	for (const EnemyCaption& caption : ENEMY_CAPTIONS)
 	{
-		hud.PrepareText(caption.name, ToPixels(CAPTION_NAME_SIZE, scale));
+		hud.PrepareText(caption.name, ToPixels(CAPTION_NAME_SIZE, scale), TextStyle::Heading);
 		hud.PrepareText(caption.description, ToPixels(CAPTION_DESCRIPTION_SIZE, scale));
 	}
 
@@ -380,13 +439,19 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 	hud.PrepareText(FUSION_READY_TEXT, ToPixels(FUSION_READY_SIZE, scale));
 
 	// ボス戦の文字。攻撃の名前は、予備動作が始まった瞬間に出すので、作るのが遅れると最初の1フレームが遅くなる
-	hud.PrepareText(BOSS_NAME_TEXT, ToPixels(BOSS_NAME_SIZE, scale));
-	hud.PrepareText(BOSS_INTRO_TEXT, ToPixels(BOSS_BANNER_SIZE, scale));
-	hud.PrepareText(BOSS_BREAK_TEXT, ToPixels(BOSS_BANNER_SIZE, scale));
-	hud.PrepareText(BOSS_RETRY_TEXT, ToPixels(24.0f, scale));
+	hud.PrepareText(BOSS_NAME_TEXT, ToPixels(BOSS_NAME_SIZE, scale), TextStyle::Heading);
+	hud.PrepareText(BOSS_INTRO_TEXT, ToPixels(BOSS_INTRO_SIZE, scale), TextStyle::Heading);
+	hud.PrepareText(BOSS_BREAK_TEXT, ToPixels(BOSS_BANNER_SIZE, scale), TextStyle::Heading);
+	// ゲームオーバー・クリアの札の文字
+	for (const wchar_t* const text : { RESULT_RETRY_TEXT, RESULT_BOSS_RETRY_TEXT, RESULT_TITLE_TEXT })
+	{
+		hud.PrepareText(text, ToPixels(RESULT_LABEL_SIZE, scale));
+	}
+	hud.PrepareText(RESULT_RETRY_KEY_TEXT, ToPixels(RESULT_KEY_SIZE, scale));
+	hud.PrepareText(RESULT_TITLE_KEY_TEXT, ToPixels(RESULT_KEY_SIZE, scale));
 	for (const BossAttackText& text : BOSS_ATTACK_TEXTS)
 	{
-		hud.PrepareText(text.name, ToPixels(BOSS_CAST_SIZE, scale));
+		hud.PrepareText(text.name, ToPixels(BOSS_CAST_SIZE, scale), TextStyle::Heading);
 		if (text.hint != nullptr)
 		{
 			hud.PrepareText(text.hint, ToPixels(BOSS_HINT_SIZE, scale));
@@ -416,7 +481,7 @@ void GameHud::BuildLobby(const Lobby& lobby, HudRenderer& hud, uint32_t screenWi
 	const float top = 14.0f * scale;
 	AddStyledPanel(hud, centerX - panelWidth / 2.0f, top, panelWidth, 84.0f * scale, scale, 1.0f);
 	AddHeadingOrnament(hud, centerX, top + 25.0f * scale, 92.0f * scale, 60.0f * scale, scale, GOLD);
-	hud.AddText(LOBBY_TITLE_TEXT, centerX, top + 8.0f * scale, ToPixels(28.0f, scale), GOLD, TextAlign::Center);
+	hud.AddText(LOBBY_TITLE_TEXT, centerX, top + 8.0f * scale, ToPixels(28.0f, scale), GOLD, TextAlign::Center, TextStyle::Heading);
 	hud.AddText(LOBBY_GUIDE_TEXT, centerX, top + 48.0f * scale, ToPixels(19.0f, scale), WHITE, TextAlign::Center);
 
 	// 左上：選んだ難しさ
@@ -438,7 +503,7 @@ void GameHud::BuildLobby(const Lobby& lobby, HudRenderer& hud, uint32_t screenWi
 		const float barWidth = 360.0f * scale;
 		const float barTop = bannerY + 42.0f * scale;
 		AddStyledPanel(hud, centerX - plateWidth / 2.0f, bannerY - 8.0f * scale, plateWidth, 70.0f * scale, scale, 1.0f, PANEL_BORDER_STRONG);
-		hud.AddText(LOBBY_DEPART_TEXT, centerX, bannerY, ToPixels(28.0f, scale), GOLD, TextAlign::Center);
+		hud.AddText(LOBBY_DEPART_TEXT, centerX, bannerY, ToPixels(28.0f, scale), GOLD, TextAlign::Center, TextStyle::Heading);
 		hud.AddRect(centerX - barWidth / 2.0f, barTop, barWidth, 10.0f * scale, SLOT_COLOR, 5.0f * scale);
 		hud.AddBar(centerX - barWidth / 2.0f, barTop, barWidth * lobby.GetPortalProgress(), 10.0f * scale, XMFLOAT4(0.72f, 0.45f, 1.0f, 1.0f), 5.0f * scale);
 	}
@@ -589,7 +654,7 @@ void GameHud::AddTutorial(const Tutorial& tutorial, const HudImages& images, Hud
 	}
 	else
 	{
-		hud.AddText(stepText.instruction, centerX, top + 32.0f * scale, ToPixels(30.0f, scale), WHITE, TextAlign::Center);
+		hud.AddText(stepText.instruction, centerX, top + 32.0f * scale, ToPixels(30.0f, scale), WHITE, TextAlign::Center, TextStyle::Heading);
 	}
 	hud.AddText(stepText.hint, centerX, top + 76.0f * scale, ToPixels(18.0f, scale), SOFT_WHITE, TextAlign::Center);
 
@@ -613,7 +678,7 @@ void GameHud::AddTutorial(const Tutorial& tutorial, const HudImages& images, Hud
 	hud.AddText(L"Esc：タイトルへ", width - MARGIN * scale, height - 40.0f * scale, ToPixels(17.0f, scale), SOFT_WHITE, TextAlign::Right);
 }
 
-void GameHud::AddStatus(const Game& game, const HudImages& images, HudRenderer& hud, float width, float scale, float hurtFlash)
+void GameHud::AddStatus(const Game& game, const GameView& view, const HudImages& images, HudRenderer& hud, float width, float scale, float hurtFlash)
 {
 	const float margin = MARGIN * scale;
 	const float segmentWidth = HP_SEGMENT_WIDTH * scale;
@@ -681,10 +746,109 @@ void GameHud::AddStatus(const Game& game, const HudImages& images, HudRenderer& 
 		images.AddLine(hud, &images.GetStage(), stage, Game::CLEAR_STAGE, width / 2.0f, statusTop, statusHeight, WHITE, TextAlign::Center);
 	}
 
-	// 右上：スコア
-	const float scoreWidth = images.MeasureLine(&images.GetScore(), game.GetScore(), NO_NUMBER, statusHeight);
-	AddStyledPanel(hud, width - margin - scoreWidth - platePadding, margin, scoreWidth + platePadding * 2.0f, plateHeight, scale, 1.0f);
-	images.AddLine(hud, &images.GetScore(), game.GetScore(), NO_NUMBER, width - margin, statusTop, statusHeight, WHITE, TextAlign::Right);
+	// 右上：スコア。入った得点は、倒した場所から光が飛んできて着いた瞬間に足す（光と数字の増え方がつながって見えるように）。
+	// まだ飛んでいる光のぶんは、表示から引いておく
+	int pendingScore = 0;
+	int arrivedScore = 0;
+	float bump = 0.0f;
+	float youngestArrivedSec = ImpactEffects::SCORE_SHOW_SEC;
+	for (const ScoreGain& gain : view.GetImpact().GetScoreGains())
+	{
+		const float arrivedSec = gain.ageSec - ImpactEffects::SCORE_FLY_SEC;
+		if (arrivedSec < 0.0f)
+		{
+			pendingScore += gain.value;
+			continue;
+		}
+		arrivedScore += gain.value;
+		youngestArrivedSec = std::min(youngestArrivedSec, arrivedSec);
+		const float remaining = std::max(1.0f - arrivedSec / SCORE_BUMP_SEC, 0.0f);
+		bump = std::max(bump, remaining * remaining);
+	}
+	const int shownScore = std::max(game.GetScore() - pendingScore, 0);
+
+	// 板の幅は、弾ませて大きくした文字に合わせる（文字が板からはみ出さないように）
+	const float scoreWidth = images.MeasureLine(&images.GetScore(), shownScore, NO_NUMBER, statusHeight * (1.0f + SCORE_BUMP_SCALE * bump));
+	const float scorePlateLeft = width - margin - scoreWidth - platePadding;
+	// 着いた瞬間は、板のまわりを金色に光らせる
+	if (bump > 0.0f)
+	{
+		const float spread = 6.0f * scale;
+		hud.AddRect(scorePlateLeft - spread, margin - spread, scoreWidth + platePadding * 2.0f + spread * 2.0f, plateHeight + spread * 2.0f,
+			WithAlpha(GOLD, 0.55f * bump), 14.0f * scale);
+	}
+	AddStyledPanel(hud, scorePlateLeft, margin, scoreWidth + platePadding * 2.0f, plateHeight, scale, 1.0f,
+		LerpColor(PANEL_BORDER, PANEL_BORDER_STRONG, bump));
+	// 数字を弾ませる（右端と縦の真ん中はそのままで、大きくする）
+	const float bumpedHeight = statusHeight * (1.0f + SCORE_BUMP_SCALE * bump);
+	images.AddLine(hud, &images.GetScore(), shownScore, NO_NUMBER, width - margin, statusTop - (bumpedHeight - statusHeight) * 0.5f, bumpedHeight,
+		LerpColor(WHITE, XMFLOAT4(1.25f, 1.15f, 0.9f, 1.0f), bump), TextAlign::Right);
+
+	// SCORE の板のすぐ下（右寄せ）に「+100」。続けて入ったときは足して 1 つにする。
+	// （板の左に置くと、弾んだ SCORE の文字とぶつかり、STAGE の板にも近かった）
+	if (arrivedScore > 0)
+	{
+		const float showProgress = youngestArrivedSec / ImpactEffects::SCORE_SHOW_SEC;
+		constexpr float GAIN_FADE_START = 0.6f;
+		const float gainAlpha = (showProgress < GAIN_FADE_START) ? 1.0f : std::max(1.0f - (showProgress - GAIN_FADE_START) / (1.0f - GAIN_FADE_START), 0.0f);
+		const float gainHeight = SCORE_GAIN_TEXT_HEIGHT * scale * (1.0f + 0.25f * bump);
+		const float gainRight = width - margin - 2.0f * scale;
+		const float gainTop = margin + plateHeight + 2.0f * scale;
+		const float numberWidth = images.MeasureLine(nullptr, arrivedScore, NO_NUMBER, gainHeight);
+		hud.SetImageOutline(2.5f * scale, XMFLOAT4(0.02f, 0.01f, 0.03f, gainAlpha));
+		images.AddLine(hud, nullptr, arrivedScore, NO_NUMBER, gainRight, gainTop, gainHeight, WithAlpha(WHITE, gainAlpha), TextAlign::Right);
+		hud.SetImageOutline(0.0f, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f));
+
+		// 「+」は、数字の画像に無いので、金の棒 2 本で描く（暗い縁を先に敷く）
+		const float plusSize = gainHeight * 0.42f;
+		const float plusThickness = std::max(plusSize * 0.26f, 2.0f);
+		const float plusCenterX = gainRight - numberWidth - plusSize * 0.5f - 2.0f * scale;
+		const float plusCenterY = gainTop + gainHeight * 0.52f;
+		const float edge = 2.0f * scale;
+		const XMFLOAT4 plusEdge(0.02f, 0.01f, 0.03f, gainAlpha);
+		hud.AddRect(plusCenterX - plusSize / 2.0f - edge, plusCenterY - plusThickness / 2.0f - edge, plusSize + edge * 2.0f, plusThickness + edge * 2.0f, plusEdge, edge);
+		hud.AddRect(plusCenterX - plusThickness / 2.0f - edge, plusCenterY - plusSize / 2.0f - edge, plusThickness + edge * 2.0f, plusSize + edge * 2.0f, plusEdge, edge);
+		hud.AddRect(plusCenterX - plusSize / 2.0f, plusCenterY - plusThickness / 2.0f, plusSize, plusThickness, WithAlpha(GOLD, gainAlpha), 1.0f);
+		hud.AddRect(plusCenterX - plusThickness / 2.0f, plusCenterY - plusSize / 2.0f, plusThickness, plusSize, WithAlpha(GOLD, gainAlpha), 1.0f);
+	}
+}
+
+void GameHud::AddScoreOrbs(const GameView& view, const Camera& camera, HudRenderer& hud, float width, float height, float scale)
+{
+	// 行き先：右上の SCORE の数字のあたり
+	const XMFLOAT2 target(width - MARGIN * scale - 40.0f * scale, MARGIN * scale + 20.0f * scale);
+	for (const ScoreGain& gain : view.GetImpact().GetScoreGains())
+	{
+		if (gain.ageSec >= ImpactEffects::SCORE_FLY_SEC)
+		{
+			continue;
+		}
+		XMFLOAT2 start;
+		if (!ProjectToScreen(camera, gain.position, width, height, start))
+		{
+			continue;
+		}
+
+		// 光の玉と、少し後ろに 2 つの小さな尾。飛び立ちはゆっくり、着く手前で速くなる（吸い込まれるように）
+		constexpr int TRAIL_COUNT = 3;
+		constexpr float TRAIL_STEP = 0.07f;
+		for (int i = TRAIL_COUNT - 1; i >= 0; i--)
+		{
+			const float t = std::clamp(gain.ageSec / ImpactEffects::SCORE_FLY_SEC - TRAIL_STEP * static_cast<float>(i), 0.0f, 1.0f);
+			const float eased = t * t;
+			const float x = start.x + (target.x - start.x) * eased;
+			// 道を上へふくらませて、弧を描いて飛ぶ
+			const float y = start.y + (target.y - start.y) * eased - std::sin(t * XM_PI) * SCORE_ORB_ARC * scale;
+			const float sizeRatio = 1.0f - 0.3f * static_cast<float>(i);
+			const float alpha = 1.0f - 0.35f * static_cast<float>(i);
+			const float glow = SCORE_ORB_SIZE * scale * sizeRatio;
+			hud.AddRect(x - glow / 2.0f, y - glow / 2.0f, glow, glow, WithAlpha(GOLD, 0.30f * alpha), glow / 2.0f);
+			const float mid = glow * 0.55f;
+			hud.AddRect(x - mid / 2.0f, y - mid / 2.0f, mid, mid, WithAlpha(GOLD, 0.75f * alpha), mid / 2.0f);
+			const float core = glow * 0.28f;
+			hud.AddRect(x - core / 2.0f, y - core / 2.0f, core, core, XMFLOAT4(1.0f, 0.97f, 0.85f, alpha), core / 2.0f);
+		}
+	}
 }
 
 // ボス戦の表示。MMORPG のボス戦と同じように、名前と HP を画面の上に、今ためている攻撃の名前と進み具合をその下に出す。
@@ -730,7 +894,7 @@ void GameHud::AddBossStatus(const Game& game, const GameView& view, HudRenderer&
 	hud.AddDiamond(plateLeft, diamondY, cornerDiamond, cornerDiamond * 1.6f, PANEL_BORDER_STRONG, noBorder, 0.0f);
 	hud.AddDiamond(plateLeft + plateWidth, diamondY, cornerDiamond, cornerDiamond * 1.6f, PANEL_BORDER_STRONG, noBorder, 0.0f);
 	AddHeadingOrnament(hud, centerX, margin + 9.0f * scale, 74.0f * scale, 40.0f * scale, scale, GOLD);
-	hud.AddText(BOSS_NAME_TEXT, centerX, margin - 4.0f * scale, ToPixels(BOSS_NAME_SIZE, scale), WHITE, TextAlign::Center);
+	hud.AddText(BOSS_NAME_TEXT, centerX, margin - 4.0f * scale, ToPixels(BOSS_NAME_SIZE, scale), WHITE, TextAlign::Center, TextStyle::Heading);
 
 	// HP：暗い受け皿の上に、つやのある赤い棒。残りの端には、明るい切り口の線を入れる
 	const float inset = 2.0f * scale;
@@ -757,15 +921,6 @@ void GameHud::AddBossStatus(const Game& game, const GameView& view, HudRenderer&
 	const float bannerY = height * BOSS_BANNER_Y_RATIO;
 	switch (boss.GetState())
 	{
-	case BossState::Intro:
-		// 着地してから名前を出す
-		if (progress >= Boss::INTRO_LANDING_RATIO)
-		{
-			const float appear = EaseOut((progress - Boss::INTRO_LANDING_RATIO) / 0.1f);
-			AddBanner(hud, BOSS_INTRO_TEXT, centerX, bannerY, scale, appear, GOLD);
-		}
-		break;
-
 	case BossState::Casting:
 	{
 		// 詠唱：攻撃の名前と、出るまでの進み具合。ボスの札の中、HP の棒のすぐ下に入れる（札は上で、そのぶん下へのばしてある）
@@ -775,7 +930,7 @@ void GameHud::AddBossStatus(const Game& game, const GameView& view, HudRenderer&
 		// 札が縦に長くならないよう、名前（左）と進み具合の棒（右）を 1 行に並べる
 		const float castTop = barTop + barHeight + 10.0f * scale;
 		const float castGap = 10.0f * scale;
-		hud.AddText(text.name, centerX - castGap, castTop, ToPixels(BOSS_CAST_SIZE, scale), WithAlpha(WHITE, castAppear), TextAlign::Right);
+		hud.AddText(text.name, centerX - castGap, castTop, ToPixels(BOSS_CAST_SIZE, scale), WithAlpha(WHITE, castAppear), TextAlign::Right, TextStyle::Heading);
 		const float castBarHeight = 10.0f * scale;
 		const float castBarTop = castTop + (BOSS_CAST_SIZE * scale - castBarHeight) / 2.0f + 2.0f * scale;
 		castLeft = centerX + castGap;
@@ -952,14 +1107,22 @@ void GameHud::AddUpgradeChoice(const Game& game, const HudImages& images, HudRen
 
 	images.AddWord(hud, images.GetStageClear(), width / 2.0f, height * 0.14f, 110.0f * scale, WithAlpha(WHITE, fade), TextAlign::Center);
 	AddHeadingOrnament(hud, width / 2.0f, height * 0.32f + 16.0f * scale, 130.0f * scale, 80.0f * scale, scale, WithAlpha(GOLD, fade));
-	hud.AddText(UPGRADE_TITLE_TEXT, width / 2.0f, height * 0.32f, ToPixels(UPGRADE_TITLE_SIZE, scale), WithAlpha(WHITE, fade), TextAlign::Center);
+	hud.AddText(UPGRADE_TITLE_TEXT, width / 2.0f, height * 0.32f, ToPixels(UPGRADE_TITLE_SIZE, scale), WithAlpha(WHITE, fade), TextAlign::Center, TextStyle::Heading);
 
 	const float cardWidth = 300.0f * scale;
-	const float cardHeight = 170.0f * scale;
+	const float cardHeight = 216.0f * scale;
 	const float cardGap = 30.0f * scale;
 	const float totalWidth = cardWidth * Game::UPGRADE_CHOICE_COUNT + cardGap * (Game::UPGRADE_CHOICE_COUNT - 1);
 	const float top = height * 0.44f;
 	const int cursor = game.GetUpgradeCursor();
+
+	// 3 枚とも初めて取るものなら、「NEW」は情報にならないので出さない。混ざっているときだけ、初めてのカードに「NEW」の札を付ける
+	bool isAllNew = true;
+	for (int i = 0; i < Game::UPGRADE_CHOICE_COUNT; i++)
+	{
+		isAllNew = isAllNew && (game.GetUpgradeLevel(game.GetUpgradeOffer(i)) == 0);
+	}
+
 	for (int i = 0; i < Game::UPGRADE_CHOICE_COUNT; i++)
 	{
 		const UpgradeKind kind = game.GetUpgradeOffer(i);
@@ -995,15 +1158,40 @@ void GameHud::AddUpgradeChoice(const Game& game, const HudImages& images, HudRen
 			XMFLOAT4(0.02f, 0.01f, 0.03f, cardAlpha), 1.5f * scale);
 		const float textTop = cardTop + cardRise;
 
-		// いま何段階目か。初めて取るものは NEW と出す
-		const int level = game.GetUpgradeLevel(kind);
-		const std::wstring levelText = (level == 0) ? std::wstring(UPGRADE_NEW_TEXT) : MakeLevelText(level);
-		hud.AddText(levelText, centerX, textTop + 18.0f * scale, ToPixels(UPGRADE_LEVEL_SIZE, scale), WithAlpha(GOLD, brightness * cardAlpha), TextAlign::Center);
-		// 段階と名前の間に、細い区切りの線
+		// 強化の記号：金のふちの丸い台の上に、Hud.hlsl の式で描く（画像は使えない）。
+		// 選んでいるカードは金に光らせ、ほかはくすんだ色にする（どれを選んでいるかが、記号の色でも分かる）
+		const float medallionCenterY = textTop + UPGRADE_MEDALLION_Y * scale;
+		const float medallionRadius = UPGRADE_MEDALLION_RADIUS * scale;
+		const float rim = 2.5f * scale;
+		hud.AddRect(centerX - medallionRadius - rim, medallionCenterY - medallionRadius - rim, (medallionRadius + rim) * 2.0f, (medallionRadius + rim) * 2.0f,
+			WithAlpha(isSelected ? PANEL_BORDER_STRONG : PANEL_BORDER, cardAlpha * (isSelected ? 0.95f : 1.2f)), medallionRadius + rim);
+		hud.AddRect(centerX - medallionRadius, medallionCenterY - medallionRadius, medallionRadius * 2.0f, medallionRadius * 2.0f,
+			isSelected ? XMFLOAT4(0.17f, 0.11f, 0.05f, cardAlpha) : XMFLOAT4(0.03f, 0.025f, 0.05f, cardAlpha), medallionRadius);
+		const XMFLOAT4 iconColor = isSelected ? XMFLOAT4(1.0f, 0.80f, 0.32f, cardAlpha) : XMFLOAT4(0.55f, 0.50f, 0.44f, cardAlpha);
+		hud.AddIcon(static_cast<int>(kind), centerX, medallionCenterY, UPGRADE_ICON_SIZE * scale, iconColor,
+			XMFLOAT4(0.02f, 0.01f, 0.03f, 0.9f * cardAlpha), isSelected ? 0.45f * pulse : 0.0f);
+
+		// 名前（見出しの書体）と、区切りの線と、説明
+		hud.AddText(label.name, centerX, textTop + 106.0f * scale, ToPixels(UPGRADE_NAME_SIZE, scale), WithAlpha(WHITE, brightness * cardAlpha), TextAlign::Center, TextStyle::Heading);
 		const float dividerWidth = cardWidth * 0.5f;
-		hud.AddRect(centerX - dividerWidth / 2.0f, textTop + 50.0f * scale, dividerWidth, std::max(1.0f * scale, 1.0f), WithAlpha(PANEL_BORDER, cardAlpha * brightness));
-		hud.AddText(label.name, centerX, textTop + 58.0f * scale, ToPixels(UPGRADE_NAME_SIZE, scale), WithAlpha(WHITE, brightness * cardAlpha), TextAlign::Center);
-		hud.AddText(label.description, centerX, textTop + 116.0f * scale, ToPixels(UPGRADE_DESCRIPTION_SIZE, scale), WithAlpha(SOFT_WHITE, brightness * cardAlpha), TextAlign::Center);
+		hud.AddRect(centerX - dividerWidth / 2.0f, textTop + 152.0f * scale, dividerWidth, std::max(1.0f * scale, 1.0f), WithAlpha(PANEL_BORDER, cardAlpha * brightness));
+		hud.AddText(label.description, centerX, textTop + 162.0f * scale, ToPixels(UPGRADE_DESCRIPTION_SIZE, scale), WithAlpha(SOFT_WHITE, brightness * cardAlpha), TextAlign::Center);
+
+		// 持っている強化は、下に段階を出す。初めてのものは、ほかに持っている強化が並んでいるときだけ、右上に「NEW」の札
+		const int level = game.GetUpgradeLevel(kind);
+		if (level > 0)
+		{
+			hud.AddText(MakeLevelText(level), centerX, textTop + 186.0f * scale, ToPixels(UPGRADE_LEVEL_SIZE, scale), WithAlpha(GOLD, brightness * cardAlpha), TextAlign::Center);
+		}
+		else if (!isAllNew)
+		{
+			const float badgeWidth = 58.0f * scale;
+			const float badgeHeight = 26.0f * scale;
+			const float badgeLeft = left + cardWidth - badgeWidth - 10.0f * scale;
+			const float badgeTop = textTop + 10.0f * scale;
+			AddStyledPanel(hud, badgeLeft, badgeTop, badgeWidth, badgeHeight, scale, cardAlpha, PANEL_BORDER_STRONG, XMFLOAT4(0.30f, 0.20f, 0.06f, 0.95f));
+			hud.AddText(UPGRADE_NEW_TEXT, badgeLeft + badgeWidth / 2.0f, badgeTop + 1.0f * scale, ToPixels(UPGRADE_LEVEL_SIZE, scale), WithAlpha(GOLD, cardAlpha), TextAlign::Center);
+		}
 
 		if (isSelected)
 		{
@@ -1022,36 +1210,85 @@ void GameHud::AddUpgradeChoice(const Game& game, const HudImages& images, HudRen
 
 void GameHud::AddResult(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale, bool isCleared)
 {
+	// 1 枚の画面として組む：上 = 題（GAME OVER / CLEAR）、真ん中 = 猫（カメラが写す。何も重ねない）、下 = 結果の板と、次の操作の札。
+	// （前は、暗くした画面の真ん中に文字を積んだだけで、画面の構成が無かった）
 	const float elapsedSec = game.GetStateElapsedSec();
 	const float fade = std::min(elapsedSec / RESULT_FADE_SEC, 1.0f);
-	hud.AddRect(0.0f, 0.0f, width, height, XMFLOAT4(0.0f, 0.0f, 0.01f, (isCleared ? 0.45f : 0.68f) * fade));
+	const float centerX = width / 2.0f;
 
-	// 画像は金色なので、ゲームオーバーのときだけ赤い色を掛ける。
-	// 金色は緑の成分も強いので、緑と青をかなり絞らないと赤ではなくオレンジに見える
-	const XMFLOAT4 gameOverTint(1.0f, 0.13f, 0.10f, 1.0f);
-	images.AddWord(hud, isCleared ? images.GetClear() : images.GetGameOver(), width / 2.0f, height * 0.18f, 160.0f * scale,
+	// 全体を少し暗くし、上と下をさらに暗くして、題と結果の帯を作る（真ん中の猫は明るいまま残す）
+	hud.AddRect(0.0f, 0.0f, width, height, XMFLOAT4(0.0f, 0.0f, 0.01f, (isCleared ? 0.30f : 0.45f) * fade));
+	constexpr int BAND_LAYERS = 6;
+	for (int i = 0; i < BAND_LAYERS; i++)
+	{
+		// 外ほど濃く、内へ向かって薄く消える帯を重ねる（境目が線に見えないように）
+		const float ratio = static_cast<float>(i + 1) / static_cast<float>(BAND_LAYERS);
+		hud.AddRect(0.0f, 0.0f, width, height * 0.36f * ratio, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.10f * fade));
+		hud.AddRect(0.0f, height * (1.0f - 0.40f * ratio), width, height * 0.40f * ratio, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.11f * fade));
+	}
+
+	// 題：上から少し下りてきて止まる。ゲームオーバーは、色の役割（赤・橙 = 敵の攻撃だけ）に従い、赤ではなく、夜の色に沈めた銀にする
+	const float titleAppear = EaseOut(elapsedSec / 0.6f);
+	const float titleTop = height * 0.06f - (1.0f - titleAppear) * 20.0f * scale;
+	const float titleHeight = 150.0f * scale;
+	// （金の画像に掛けるので、青をかなり上げないと銀に見えない）
+	const XMFLOAT4 gameOverTint(0.66f, 0.80f, 2.8f, 1.0f);
+	hud.SetImageOutline(4.0f * scale, XMFLOAT4(0.02f, 0.01f, 0.05f, 0.85f * fade));
+	images.AddWord(hud, isCleared ? images.GetClear() : images.GetGameOver(), centerX, titleTop, titleHeight,
 		WithAlpha(isCleared ? WHITE : gameOverTint, fade), TextAlign::Center);
-	// 得点は、飾りの板に入れて、少し遅れて下からすっと出す
-	const float scoreAppear = EaseOut((elapsedSec - 0.3f) / 0.5f) * fade;
-	const float scoreRise = (1.0f - scoreAppear) * 16.0f * scale;
-	const float scoreHeight = 58.0f * scale;
-	const float scoreWidth = images.MeasureLine(&images.GetScore(), game.GetScore(), NO_NUMBER, scoreHeight);
-	const float scorePadding = 30.0f * scale;
-	const float scoreTop = height * 0.48f + scoreRise;
-	AddStyledPanel(hud, (width - scoreWidth) / 2.0f - scorePadding, scoreTop + 4.0f * scale, scoreWidth + scorePadding * 2.0f, scoreHeight - 2.0f * scale,
-		scale, scoreAppear, isCleared ? PANEL_BORDER_STRONG : PANEL_BORDER_DANGER);
-	images.AddLine(hud, &images.GetScore(), game.GetScore(), NO_NUMBER, width / 2.0f, scoreTop, scoreHeight, WithAlpha(WHITE, scoreAppear), TextAlign::Center);
+	hud.SetImageOutline(0.0f, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f));
+	// 題の下に、横へ伸びる細い線とひし形
+	const float ruleY = titleTop + titleHeight + 6.0f * scale;
+	const float ruleLength = 300.0f * scale * EaseOut((elapsedSec - 0.2f) / 0.5f);
+	AddHeadingOrnament(hud, centerX, ruleY, 14.0f * scale, ruleLength, scale, WithAlpha(isCleared ? GOLD : SOFT_WHITE, fade * 0.8f));
 
-	// 演出が落ち着いてから、操作の案内を出す（ルールの側も、この時間までは受け付けない）
+	// 結果の板：左に到達したステージ、右に得点。少し遅れて下からすっと出す
+	const float resultAppear = EaseOut((elapsedSec - 0.4f) / 0.5f) * fade;
+	const float resultRise = (1.0f - resultAppear) * 16.0f * scale;
+	const float lineHeight = 46.0f * scale;
+	const int stage = std::min(game.GetStage(), Game::CLEAR_STAGE);
+	const float stageWidth = images.MeasureLine(&images.GetStage(), stage, Game::CLEAR_STAGE, lineHeight);
+	const float scoreWidth = images.MeasureLine(&images.GetScore(), game.GetScore(), NO_NUMBER, lineHeight);
+	const float columnGap = 56.0f * scale;
+	const float padding = 34.0f * scale;
+	const float plateWidth = stageWidth + scoreWidth + columnGap + padding * 2.0f;
+	const float plateHeight = 74.0f * scale;
+	const float plateTop = height * 0.62f + resultRise;
+	const float plateLeft = centerX - plateWidth / 2.0f;
+	AddStyledPanel(hud, plateLeft, plateTop, plateWidth, plateHeight, scale, resultAppear, isCleared ? PANEL_BORDER_STRONG : PANEL_BORDER);
+	const XMFLOAT4 noBorder(0.0f, 0.0f, 0.0f, 0.0f);
+	hud.AddDiamond(plateLeft, plateTop + plateHeight / 2.0f, 12.0f * scale, 18.0f * scale, WithAlpha(PANEL_BORDER_STRONG, resultAppear), noBorder, 0.0f);
+	hud.AddDiamond(plateLeft + plateWidth, plateTop + plateHeight / 2.0f, 12.0f * scale, 18.0f * scale, WithAlpha(PANEL_BORDER_STRONG, resultAppear), noBorder, 0.0f);
+	const float lineTop = plateTop + (plateHeight - lineHeight) / 2.0f + 2.0f * scale;
+	images.AddLine(hud, &images.GetStage(), stage, Game::CLEAR_STAGE, plateLeft + padding, lineTop, lineHeight, WithAlpha(WHITE, resultAppear * 0.8f), TextAlign::Left);
+	// 2 つの欄の間の、縦の区切り線
+	hud.AddRect(plateLeft + padding + stageWidth + columnGap / 2.0f, plateTop + 14.0f * scale, std::max(1.0f * scale, 1.0f), plateHeight - 28.0f * scale,
+		WithAlpha(PANEL_BORDER, resultAppear * 1.5f));
+	images.AddLine(hud, &images.GetScore(), game.GetScore(), NO_NUMBER, plateLeft + plateWidth - padding, lineTop, lineHeight, WithAlpha(WHITE, resultAppear), TextAlign::Right);
+
+	// 演出が落ち着いてから、次の操作を 2 つの札で出す（ルールの側も、この時間までは受け付けない）
 	if (elapsedSec >= RETRY_HINT_DELAY_SEC)
 	{
 		// ボス戦で倒れたときは、ボス戦の最初からやり直せる
 		const bool isBossRetry = (!isCleared && game.IsBossStage());
 		const float hintAlpha = EaseOut((elapsedSec - RETRY_HINT_DELAY_SEC) / 0.4f);
-		const float hintTop = height * 0.62f;
-		AddHeadingOrnament(hud, width / 2.0f, hintTop + 16.0f * scale, 425.0f * scale, 50.0f * scale, scale, WithAlpha(GOLD, hintAlpha));
-		hud.AddText(isBossRetry ? BOSS_RETRY_TEXT : L"R / Enter / × でもう一度　　　Esc / OPTIONS：タイトルへ",
-			width / 2.0f, hintTop, ToPixels(24.0f, scale), WithAlpha(SOFT_WHITE, hintAlpha), TextAlign::Center);
+		const float chipTop = plateTop + plateHeight + 26.0f * scale;
+		const float chipWidth = 280.0f * scale;
+		const float chipHeight = 40.0f * scale;
+		const float chipGap = 24.0f * scale;
+		const wchar_t* const labels[2] = { isBossRetry ? RESULT_BOSS_RETRY_TEXT : RESULT_RETRY_TEXT, RESULT_TITLE_TEXT };
+		const wchar_t* const keys[2] = { RESULT_RETRY_KEY_TEXT, RESULT_TITLE_KEY_TEXT };
+		for (int i = 0; i < 2; i++)
+		{
+			// 左の札（もう一度）を主の操作として、金のふちで目立たせる
+			const float chipLeft = centerX - chipWidth - chipGap / 2.0f + static_cast<float>(i) * (chipWidth + chipGap);
+			const bool isPrimary = (i == 0);
+			AddStyledPanel(hud, chipLeft, chipTop, chipWidth, chipHeight, scale, hintAlpha, isPrimary ? PANEL_BORDER_STRONG : PANEL_BORDER,
+				isPrimary ? XMFLOAT4(0.10f, 0.075f, 0.05f, 0.88f) : PANEL_FILL);
+			hud.AddText(keys[i], chipLeft + 14.0f * scale, chipTop + 9.0f * scale, ToPixels(RESULT_KEY_SIZE, scale), WithAlpha(GOLD, hintAlpha), TextAlign::Left);
+			hud.AddText(labels[i], chipLeft + chipWidth - 14.0f * scale, chipTop + 6.0f * scale, ToPixels(RESULT_LABEL_SIZE, scale),
+				WithAlpha(isPrimary ? WHITE : SOFT_WHITE, hintAlpha), TextAlign::Right);
+		}
 	}
 }
 
