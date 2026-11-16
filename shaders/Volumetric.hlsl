@@ -141,7 +141,8 @@ float4 PSScatter(FullscreenOutput input) : SV_Target
 	const float rayLength = min(surfaceDistance, MAX_MARCH_DISTANCE);
 
 	const float stepLength = rayLength / MARCH_STEP_COUNT;
-	const float jitter = InterleavedGradientNoise(input.svPosition.xy);
+	// 動く物の上では、ずらしをフレームごとに変えない（前の絵をあまり混ぜないので、変えると霧のざらつきがそのままちらつきに見える）
+	const float jitter = InterleavedGradientNoiseForScene(input.svPosition.xy, input.uv);
 	const float densityScale = lerp(1.0f, CINEMATIC_DENSITY_SCALE, cinematic);
 
 	const float3 moonDirection = normalize(g_sunDirection.xyz);
