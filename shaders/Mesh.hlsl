@@ -136,8 +136,11 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 	const float low = Fbm(input.worldPosition.xz * 0.17f + 11.0f, 1024.0f, 4);
 	// （ぬれた所を 0.80 倍・水たまりを 0.70 倍に暗くしていたが、こけと重なって床に大きな暗いかたまりができ、黒猫が沈んで見えた。
 	//   ぬれる範囲を狭め、暗さも弱くした。なめらかさ（映り込み）は残す）
-	const float damp = smoothstep(0.56f, 0.66f, low);
-	const float puddle = smoothstep(0.655f, 0.680f, low - (a.a - 0.5f) * 0.10f);
+	// 円い広場では、水たまりとぬれた所を、ふちの近くだけに出す。真ん中の 6 割に水たまりがあると、つるつるの面が暗い夜空を映して、
+	// 上から見ると「誰かの黒い影」に見え、その上に来た黒猫が消えた（fusion.png の左）。ふつうの四角い床（控室）は今のまま
+	const float wetArea = (plazaRadius > 0.5f) ? smoothstep(ARENA_RADIUS * 0.6f, ARENA_RADIUS * 0.8f, fromCenter) : 1.0f;
+	const float damp = smoothstep(0.56f, 0.66f, low) * lerp(0.35f, 1.0f, wetArea);
+	const float puddle = smoothstep(0.655f, 0.680f, low - (a.a - 0.5f) * 0.10f) * wetArea;
 	albedo *= lerp(1.0f, 0.90f, damp);
 	// （ぬれた石のなめらかさ。0.45 倍まで下げると、月の光がそのまま跳ね返って、床に白い楕円ができた）
 	roughness = lerp(roughness, roughness * 0.72f, damp);
