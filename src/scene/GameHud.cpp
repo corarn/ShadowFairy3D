@@ -307,6 +307,9 @@ void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const Hud
 		constexpr float FADE_START = 0.6f;
 		const float alpha = (progress < FADE_START) ? 1.0f : 1.0f - (progress - FADE_START) / (1.0f - FADE_START);
 		const float textHeight = POPUP_TEXT_HEIGHT * scale * popup.sizeScale * pop;
+		// 続けて出た数字は、列ごとに左右へ（左右の列は少し下へも）ずらす（縦に積み重ならず、横に並んで 1 つの数に見えないように）
+		screen.x += static_cast<float>(popup.lane) * POPUP_LANE_OFFSET * scale;
+		screen.y += std::abs(static_cast<float>(popup.lane)) * POPUP_LANE_DROP * scale;
 		const float top = screen.y - textHeight / 2.0f;
 
 		// 明るい床の上でも読めるように、少しずらしたやわらかい影を先に描き、数字そのものには暗いふち取りを付ける
@@ -718,7 +721,9 @@ void GameHud::AddBossStatus(const Game& game, HudRenderer& hud, float width, flo
 			isPassed ? XMFLOAT4(0.35f, 0.30f, 0.25f, 1.0f) : PANEL_BORDER_STRONG, XMFLOAT4(0.02f, 0.01f, 0.03f, 1.0f), 1.5f * scale);
 	}
 
-	const float bannerY = height * 0.27f;
+	// 知らせの帯（「あらわれた！」「ブレイク！」・ギミックの案内）は、ボスより下・合体ゲージより上に出す
+	// （0.27 だと、ボスの頭にかぶっていた）
+	const float bannerY = height * BOSS_BANNER_Y_RATIO;
 	switch (boss.GetState())
 	{
 	case BossState::Intro:
@@ -735,12 +740,19 @@ void GameHud::AddBossStatus(const Game& game, HudRenderer& hud, float width, flo
 		// 詠唱：攻撃の名前と、出るまでの進み具合。ボスの札の中、HP の棒のすぐ下に入れる（札は上で、そのぶん下へのばしてある）
 		const BossAttackText& text = BOSS_ATTACK_TEXTS[static_cast<int>(boss.GetAttack())];
 		const float castWidth = BOSS_CAST_BAR_WIDTH * scale;
-		const float castLeft = centerX - castWidth / 2.0f;
-		const float castTop = barTop + barHeight + 12.0f * scale;
-		hud.AddText(text.name, centerX, castTop, ToPixels(BOSS_CAST_SIZE, scale), WithAlpha(WHITE, castAppear), TextAlign::Center);
-		const float castBarTop = castTop + 34.0f * scale;
+		float castLeft = centerX - castWidth / 2.0f;
+		// 札が縦に長くならないよう、名前（左）と進み具合の棒（右）を 1 行に並べる
+		const float castTop = barTop + barHeight + 10.0f * scale;
+		const float castGap = 10.0f * scale;
+		hud.AddText(text.name, centerX - castGap, castTop, ToPixels(BOSS_CAST_SIZE, scale), WithAlpha(WHITE, castAppear), TextAlign::Right);
 		const float castBarHeight = 10.0f * scale;
-		hud.AddRect(castLeft, castBarTop, castWidth, castBarHeight, WithAlpha(SLOT_COLOR, castAppear), 5.0f * scale);
+		const float castBarTop = castTop + (BOSS_CAST_SIZE * scale - castBarHeight) / 2.0f + 2.0f * scale;
+		castLeft = centerX + castGap;
+		// 空の溝：細い金のふちと暗い下地を、いつも全部の長さで描く（前は下地が札の色にまぎれ、短い金の棒だけが浮いて「ゴミの線」に見えた）
+		const float grooveBorder = std::max(1.0f * scale, 1.0f);
+		hud.AddRect(castLeft - grooveBorder, castBarTop - grooveBorder, castWidth + grooveBorder * 2.0f, castBarHeight + grooveBorder * 2.0f,
+			WithAlpha(XMFLOAT4(0.86f, 0.70f, 0.40f, 0.65f), castAppear), 6.0f * scale);
+		hud.AddRect(castLeft, castBarTop, castWidth, castBarHeight, WithAlpha(XMFLOAT4(0.0f, 0.0f, 0.0f, 0.95f), castAppear), 5.0f * scale);
 		const XMFLOAT4 castColor = LerpColor(XMFLOAT4(1.0f, 0.55f, 0.12f, 1.0f), XMFLOAT4(1.0f, 0.92f, 0.70f, 1.0f), imminentFlash);
 		hud.AddBar(castLeft + 1.5f * scale, castBarTop + 1.5f * scale, (castWidth - 3.0f * scale) * progress, castBarHeight - 3.0f * scale,
 			WithAlpha(castColor, castAppear), 4.0f * scale);

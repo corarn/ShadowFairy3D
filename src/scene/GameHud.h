@@ -71,10 +71,19 @@ private:
 	static constexpr float ENEMY_BAR_WIDTH = 52.0f;
 	static constexpr float ENEMY_BAR_HEIGHT = 6.0f;
 	static constexpr float BOSS_BAR_WIDTH = 520.0f;
-	static constexpr float BOSS_CAST_BAR_WIDTH = 340.0f;
+	// 攻撃の進み具合の棒の長さ（名前の右に並べる）
+	static constexpr float BOSS_CAST_BAR_WIDTH = 220.0f;
 	static constexpr float BOSS_HINT_PLATE_WIDTH = 640.0f;
-	// 攻撃をためている間に、ボスの札を下へのばす高さ（攻撃の名前と、進み具合の棒が入る）
-	static constexpr float BOSS_CAST_SECTION_HEIGHT = 56.0f;
+	// 攻撃をためている間に、ボスの札を下へのばす高さ（攻撃の名前と、進み具合の棒が 1 行に入る）。
+	// （名前と棒を縦に並べていた 56 では、札がボスの冠のすぐ上まで来ていたので、1 行にして詰めた）
+	static constexpr float BOSS_CAST_SECTION_HEIGHT = 36.0f;
+	// ボス戦の知らせの帯を出す高さ（画面の高さに対する割合）
+	static constexpr float BOSS_BANNER_Y_RATIO = 0.72f;
+	// 続けて出た数字を左右へずらす幅（ピクセル。縦 720 のとき）。
+	// （26px = 約 0.35 m では、2 けたの数字どうしが横に重なって「1125」のように読めたので、2 けたの幅より少し広くした）
+	static constexpr float POPUP_LANE_OFFSET = 56.0f;
+	// 左右の列は、少し下へもずらす（同じ高さに並ぶと、3 つの数字が 1 つの長い数字に読めた）
+	static constexpr float POPUP_LANE_DROP = 16.0f;
 
 	// 合体ゲージ（画面の下の真ん中）の板の大きさと、かけら1つぶんの印の大きさ
 	static constexpr float FUSION_PANEL_WIDTH = 300.0f;

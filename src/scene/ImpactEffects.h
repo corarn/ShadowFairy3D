@@ -32,6 +32,9 @@ struct HitPopup
 
 	// 上へ昇る速さ（m/秒）。まとめる弾の数字は、読んでいる途中で逃げないよう、ゆっくりにする
 	float riseSpeed = 0.0f;
+
+	// 画面の横の列（-1 = 左、0 = 真ん中、1 = 右）。続けて出た数字が縦に積み重ならないよう、GameHud が左右にずらして描く
+	int lane = 0;
 };
 
 // 「当てた」「食らった」瞬間の手ごたえを作る演出をまとめたもの。
@@ -83,12 +86,16 @@ private:
 	float m_shakeRemainingSec = 0.0f;
 	float m_hurtFlashRemainingSec = 0.0f;
 
+	// 次に出す数字の列（LANE_ORDER の何番め）
+	int m_nextLane = 0;
+
 	void HitStop(float durationSec);
 	void AddSpark(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float size, Random& random);
 	void AddPopup(const Vec2& position, float height, int value, const DirectX::XMFLOAT3& tint, float sizeScale, float lifeSec, Random& random);
 
-	// 弾のダメージを出す。同じ相手に少し前に当てた弾の数字が残っていれば、そこへ足して弾ませる（数字が何個も重ならないように）
-	void AddBulletPopup(const Vec2& position, int value, Random& random);
+	// 弾・衝撃波・雷のダメージを出す。同じ相手に少し前に当てたこれらの数字が残っていれば、そこへ足して弾ませる（数字が何個も重ならないように）。
+	// リングの数字は、いちばん大事な手ごたえなので、まとめずに別に出す
+	void AddMergedPopup(const Vec2& position, int value, const DirectX::XMFLOAT3& tint, float sizeScale, Random& random);
 
 	// --- ヒットストップの長さ（秒）。60fps の 1 フレームが約 0.017 秒 ---
 	// 何度も続けて起きるものほど短く、めったに起きない大きな出来事ほど長くしてある。
@@ -116,15 +123,23 @@ private:
 	// 弾は続けてたくさん当たるので、数字を小さく・短く・水色にして、リングの大きな金色の数字の邪魔をしないようにする
 	static constexpr int BIG_HIT_MIN_DAMAGE = 15;
 	static constexpr float BULLET_POPUP_SCALE = 0.62f;
-	static constexpr float BULLET_POPUP_LIFE_SEC = 0.5f;
+	static constexpr float SHOCKWAVE_POPUP_SCALE = 0.85f;
+	static constexpr float LIGHTNING_POPUP_SCALE = 1.0f;
 
-	// 弾の数字をまとめる条件：前の命中からこの秒数以内で、相手の足元がこの距離（m）以内なら、同じ相手とみなして足す
-	static constexpr float BULLET_MERGE_SEC = 0.3f;
-	static constexpr float BULLET_MERGE_DISTANCE = 0.6f;
+	// まとめる数字（弾・衝撃波・雷）の条件：前の命中からこの秒数以内で、相手の足元がこの距離（m）以内なら、同じ相手とみなして足す
+	// （0.3 秒だと、ボスに 2 体の弾が交互に当たるとき、前の数字が消えきる前に次の数字が出て「16 16」と 2 つ並んだ。
+	//   前の数字が薄れ始める（寿命の 6 割）より前なら足すようにした）
+	static constexpr float MERGE_SEC = 0.42f;
+	static constexpr float MERGE_DISTANCE = 0.6f;
 
-	// 弾の数字が昇る速さ（m/秒）と、足されたときの弾み（出た瞬間の弾みは GameHud が決める 1 倍）
-	static constexpr float BULLET_POPUP_RISE_SPEED = 0.35f;
+	// まとめる数字が消えるまでの秒数（最後に足されてから）・昇る速さ（m/秒）・足されたときの弾み（出た瞬間の弾みは 1 倍）
+	static constexpr float MERGED_POPUP_LIFE_SEC = 0.7f;
+	static constexpr float MERGED_POPUP_RISE_SPEED = 0.35f;
 	static constexpr float MERGE_BOUNCE_STRENGTH = 0.45f;
+
+	// 続けて出た数字を振り分ける列の順番（真ん中 → 右 → 左）
+	static constexpr int LANE_COUNT = 3;
+	static constexpr int LANE_ORDER[LANE_COUNT] = { 0, 1, -1 };
 
 	// 数が多すぎると、画面が数字で埋まって読めない。これ以上は古いものから捨てる
 	// （弾の数字は 1 相手 1 つにまとめたので、ふつうは 10 も出ない。前は 48 個まで重なっていた）。
