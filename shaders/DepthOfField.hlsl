@@ -35,10 +35,13 @@ static const float MIN_FOCUS_DISTANCE = 0.5f;	// ピントの距離の下限（m
 // ピントの距離の前後この割合と、さらに IN_FOCUS_MARGIN（m）は、まったくぼかさない（猫の体の厚みがぼけないように）
 static const float IN_FOCUS_RATIO = 0.08f;
 static const float IN_FOCUS_MARGIN = 0.6f;
+// 手前側は、くっきりの幅を広くとる（ボスにピントが合っているとき、ボスより手前にいる猫までは、くっきり残すため）
+static const float NEAR_IN_FOCUS_RATIO = 0.35f;
 // 奥のぼけの増え方。「(距離 - ピント) ÷ 距離」はレンズのぼけと同じ形（遠くへ行くほど一定の大きさに近づく）。それに掛ける倍率
 static const float FAR_SCALE = 1.6f;
-// 手前のぼけの増え方。ピントの半分の距離で、いちばん大きいぼけになる
-static const float NEAR_SCALE = 1.0f;
+// 手前のぼけの増え方。カットシーンで、ボスより手前にいる猫が見分けられなくならないよう、ゆるやかにする
+// （ピントの約 6 割の距離で、いちばん大きいぼけになる）
+static const float NEAR_SCALE = 0.7f;
 
 // --- 遊んでいる最中 ---
 // くっきり残す半径（g_passParams1.w）の外から、この距離（m）をかけて、いちばん強いぼけまで上げる（境目が見えないように）
@@ -67,7 +70,8 @@ float ComputeCoc(float2 uv, float depth)
 	// 映画：ピントの距離から前後に離れるほど、ぼかす（レンズと同じく、奥は遠くで一定に、手前は近いほど急に大きくなる）
 	const float focusBand = focusDistance * IN_FOCUS_RATIO + IN_FOCUS_MARGIN;
 	const float farAmount = saturate((distanceToCamera - (focusDistance + focusBand)) / distanceToCamera * FAR_SCALE);
-	const float nearAmount = saturate((focusDistance - focusBand - distanceToCamera) / distanceToCamera * NEAR_SCALE);
+	const float nearBand = focusDistance * NEAR_IN_FOCUS_RATIO + IN_FOCUS_MARGIN;
+	const float nearAmount = saturate((focusDistance - nearBand - distanceToCamera) / distanceToCamera * NEAR_SCALE);
 
 	// 遊び：広場の中心から横に離れた、遠い背景だけをぼかす（カメラの向きにかかわらず、広場の中は 0 のまま）
 	const float horizontalDistance = isSky ? SKY_DISTANCE : length(position.xz);

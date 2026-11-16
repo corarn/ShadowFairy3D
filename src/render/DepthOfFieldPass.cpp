@@ -14,8 +14,8 @@ namespace
 	// --- タイトル・カットシーン（GetCinematicAmount = 1）のぼけ。大きさは、半分の画像のピクセル数で表した「ぼけの円の半径」 ---
 	// 遠くの、いちばん大きいぼけ。720p の元の絵に直すと約 22 ピクセル。明るい点が、はっきり丸い玉に見える大きさ
 	const float CINEMATIC_MAX_FAR_COC = 11.0f;
-	// 手前の、いちばん大きいぼけ
-	const float CINEMATIC_MAX_NEAR_COC = 8.0f;
+	// 手前の、いちばん大きいぼけ（奥より小さめ。手前の猫が溶けて見えないように）
+	const float CINEMATIC_MAX_NEAR_COC = 6.0f;
 
 	// --- 遊んでいる最中（GetCinematicAmount = 0）のぼけ ---
 	// 広場の外の遠い背景だけを、控えめにぼかす
