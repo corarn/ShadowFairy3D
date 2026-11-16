@@ -185,7 +185,8 @@ private:
 	void UpdateObjectConstants(const DrawItem& item);
 	void BakeSkyIfNeeded(const RenderWorld& world);
 	void RenderShadowMap(const RenderWorld& world);
-	void RenderGBuffer(const RenderWorld& world);
+	// カメラの視錐台の外にある物は描かない
+	void RenderGBuffer(const RenderWorld& world, const Camera& camera);
 	void RenderAmbientOcclusion();
 	void RenderLighting();
 
