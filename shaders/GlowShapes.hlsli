@@ -57,9 +57,11 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 
 	// 埋まった所：先頭へ向かって流れる帯（矢羽のような縞）。「埋まっていく向き」が止まった絵でも分かる
 	const float filled = step(fillCoord, fillFront);
-	const float band = frac(fillCoord * 10.0f - time * 1.6f);
+	// 縞は 5 本（10 本だと、細い輪が何重にも並んで、中にいるボスや猫の上でうるさかった）。
+	// 面の明るさは控えめにする（0.26 + 0.24 → 0.15 + 0.11）。強いと、範囲の中の物が全部同じ色に染まって、形が溶ける
+	const float band = frac(fillCoord * 5.0f - time * 0.8f);
 	const float stripe = smoothstep(0.0f, 0.12f, band) * (1.0f - smoothstep(0.30f, 0.45f, band));
-	const float fillBody = filled * (0.26f + 0.24f * stripe);
+	const float fillBody = filled * (0.15f + 0.11f * stripe);
 
 	// 埋まっている先頭の線（いちばん明るく、白く光らせる）
 	const float frontPixels = abs(fillCoord - fillFront) * pixelsPerUnit;
@@ -72,7 +74,7 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 	const float ticks = (1.0f - smoothstep(0.5f, 1.5f, tickPixels)) * (1.0f - filled) * 0.05f;
 
 	// まだ埋まっていない所にも、うすい面を敷く（0.08 → 0.14）。範囲ぜんたいが、ひとかたまりの「危ない面」に見えるように
-	intensity = inside * ((outline * 1.9f + edgeHalo + fillBody + ticks + 0.14f) * pulse + frontLine * 1.3f);
+	intensity = inside * ((outline * 2.2f + edgeHalo + fillBody + ticks + 0.10f) * pulse + frontLine * 1.6f);
 	white = inside * (outline * 0.35f * pulse + frontLine * 0.55f);
 }
 
