@@ -448,4 +448,12 @@ private:
 
 	// 点光源は全部で 16 個までなので、弾に使う数を絞る
 	static constexpr size_t MAX_BULLET_LIGHT_COUNT = 4;
+
+	// 弾のまわりの光の板の大きさ（m）と、床を照らす光の届く半径（m）。
+	// （1.1 m・3.2 m だと、白く飛んだ大きな玉に見えた。0.6 倍にした。弾の芯の玉の大きさは変えないので、位置は読める）
+	static constexpr float BULLET_GLOW_SIZE = 0.66f;
+	static constexpr float BULLET_LIGHT_RADIUS = 1.9f;
+
+	// 合体中に、合体した猫のまわりに足す光の板の明るさ（0.16 だと、白と緑の光の中で猫の形が消えた）
+	static constexpr float FUSION_AURA_BRIGHTNESS = 0.08f;
 };

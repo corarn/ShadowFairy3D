@@ -109,6 +109,8 @@ private:
 	static constexpr float POPUP_HUD_FADE = 24.0f;
 	// タイトル画面を開いたとき、ロゴと項目が下からふわっと出てくるまでの秒数
 	static constexpr float TITLE_APPEAR_SEC = 0.6f;
+	// タイトルのメニュー（難しさ・説明・チュートリアル・おわる）の行の間を広げる倍率
+	static constexpr float TITLE_MENU_SPACING = 1.15f;
 	// タイトルのロゴの後ろのかげり：重ねる枚数と、1 枚の濃さ（全部重なる真ん中で、約 0.45 の濃さになる）
 	static constexpr int LOGO_SHADE_LAYERS = 14;
 	static constexpr float LOGO_SHADE_LAYER_ALPHA = 0.042f;

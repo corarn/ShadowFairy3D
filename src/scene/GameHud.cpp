@@ -508,7 +508,8 @@ void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t scr
 	const float tabHeight = 34.0f * scale;
 	const float tabGap = 10.0f * scale;
 	const float tabsWidth = tabWidth * static_cast<float>(difficultyCount) + tabGap * static_cast<float>(difficultyCount - 1);
-	const float tabTop = height * 0.385f + rise;
+	// 行の間は TITLE_MENU_SPACING 倍に広げる（前は少し窮屈だった）。いちばん下の「おわる」が猫の頭（画面の 55% あたり）にかからない範囲
+	const float tabTop = playTop + playHeight + 11.0f * scale * TITLE_MENU_SPACING;
 	hud.AddText(L"むずかしさ", centerX - tabsWidth / 2.0f - 56.0f * scale, tabTop + 8.0f * scale, ToPixels(15.0f, scale), WithAlpha(GOLD, appear * 0.9f), TextAlign::Right);
 	for (int i = 0; i < difficultyCount; i++)
 	{
@@ -537,13 +538,13 @@ void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t scr
 		hud.AddText(L"▶", centerX + arrowOffset, arrowY, ToPixels(22.0f, scale), WithAlpha(GOLD, pulse * appear), TextAlign::Center);
 	}
 	// 難しさの説明と、変え方を 1 行にまとめる
-	hud.AddText(std::wstring(difficultyText.description) + L"　（← → ／ 十字キーで変える）", centerX, tabTop + tabHeight + 6.0f * scale,
+	hud.AddText(std::wstring(difficultyText.description) + L"　（← → ／ 十字キーで変える）", centerX, tabTop + tabHeight + 6.0f * scale * TITLE_MENU_SPACING,
 		ToPixels(16.0f, scale), WithAlpha(WHITE, appear), TextAlign::Center);
 
 	// チュートリアルの行と、その下の真ん中に小さく「おわる」。猫の頭より上に収める
 	// （「おわる」を右に 1 つだけ置くと、浮いて見えた）
-	hud.AddText(L"T ／ △：チュートリアル（はじめての人はこちら）", centerX, tabTop + tabHeight + 30.0f * scale, ToPixels(19.0f, scale), WithAlpha(GOLD, appear), TextAlign::Center);
-	hud.AddText(L"Esc：おわる", centerX, tabTop + tabHeight + 56.0f * scale, ToPixels(14.0f, scale), WithAlpha(SOFT_WHITE, appear * 0.85f), TextAlign::Center);
+	hud.AddText(L"T ／ △：チュートリアル（はじめての人はこちら）", centerX, tabTop + tabHeight + 30.0f * scale * TITLE_MENU_SPACING, ToPixels(19.0f, scale), WithAlpha(GOLD, appear), TextAlign::Center);
+	hud.AddText(L"Esc：おわる", centerX, tabTop + tabHeight + 56.0f * scale * TITLE_MENU_SPACING, ToPixels(14.0f, scale), WithAlpha(SOFT_WHITE, appear * 0.85f), TextAlign::Center);
 
 	// 下の帯：操作の早見表
 	const float bandHeight = 44.0f * scale;

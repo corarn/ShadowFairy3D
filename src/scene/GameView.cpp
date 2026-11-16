@@ -1066,7 +1066,7 @@ void GameView::AddFusedPlayer(const Game& game, RenderWorld& world, const Camera
 	// 体のまわりの金色の光と、足元の目印（2体ぶんを1つにした、大きい輪）
 	const XMFLOAT3 center(player.position.x, FUSION_HOVER_HEIGHT + 0.2f, player.position.y);
 	const float pulse = 0.85f + 0.15f * std::sin(m_timeSec * 7.0f);
-	world.AddGlow(&m_quad, MakeBillboard(center, 5.0f, 5.0f, camera), Scale(FUSION_COLOR, 0.16f * pulse), MaterialKind::GlowSoft);
+	world.AddGlow(&m_quad, MakeBillboard(center, 5.0f, 5.0f, camera), Scale(FUSION_COLOR, FUSION_AURA_BRIGHTNESS * pulse), MaterialKind::GlowSoft);
 	world.AddPointLight(center, 6.5f, Scale(FUSION_COLOR, 0.9f * pulse));
 
 	const float markerSize = MARKER_SIZE * 1.5f;
@@ -1339,11 +1339,11 @@ void GameView::AddBullets(const Game& game, RenderWorld& world, const Camera& ca
 		core.baseColor = XMFLOAT3(0.0f, 0.0f, 0.0f);
 		core.emissive = Scale(color, 2.0f);
 		world.AddMesh(&m_sphere, XMMatrixScaling(0.13f, 0.13f, 0.13f) * XMMatrixTranslation(position.x, position.y, position.z), core, false);
-		world.AddGlow(&m_quad, MakeBillboard(position, 1.1f, 1.1f, camera), Scale(color, 0.45f), MaterialKind::GlowSoft);
+		world.AddGlow(&m_quad, MakeBillboard(position, BULLET_GLOW_SIZE, BULLET_GLOW_SIZE, camera), Scale(color, 0.45f), MaterialKind::GlowSoft);
 
 		if (lightCount < MAX_BULLET_LIGHT_COUNT)
 		{
-			world.AddPointLight(position, 3.2f, Scale(color, 0.8f));
+			world.AddPointLight(position, BULLET_LIGHT_RADIUS, Scale(color, 0.8f));
 			lightCount++;
 		}
 	}
