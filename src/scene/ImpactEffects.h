@@ -40,8 +40,29 @@ struct HitPopup
 	// 画面の横の列（-1 = 左、0 = 真ん中、1 = 右）。続けて出た数字が縦に積み重ならないよう、GameHud が左右にずらして描く
 	int lane = 0;
 
-	// true なら白い数字の画像に tint を掛けて描く（弾・雷・衝撃波・よけた）。false なら金の数字の画像のまま（リング・得点）
+	// true なら白い数字の画像に tint を掛けて描く（弾・雷・衝撃波）。false なら金の数字の画像のまま（リング・かけら）
 	bool isTinted = false;
+
+	// 出た瞬間の大きさの倍率（ここから 1 倍へ、すっと縮む）。大きい当たり（リング・雷）は 2.0、ふつうは 1.6
+	float popStartScale = 1.6f;
+
+	// 大きい当たり（リング・雷）なら true。濃く太い縁取りを付ける
+	bool isBig = false;
+
+	// ボスへの数字なら true。GameHud が、ボスの頭より上・HUD の帯より下に置く
+	bool isOnBoss = false;
+
+	// まとめる仲間の番号（同じ番号どうしだけ足す）。リングはリングどうし、弾・衝撃波・雷はそれどうし
+	int mergeGroup = 0;
+};
+
+// 入った得点 1 つ（倒した・よけた）。敵の上には出さず、倒した場所から右上の SCORE へ小さな光を飛ばし、着いたら SCORE の横に「+100」と出す
+struct ScoreGain
+{
+	// 倒した場所（3D 空間）。光が飛び立つ所
+	DirectX::XMFLOAT3 position;
+	int value;
+	float ageSec;
 };
 
 // 「当てた」「食らった」瞬間の手ごたえを作る演出をまとめたもの。
@@ -74,6 +95,13 @@ public:
 
 	const std::vector<HitPopup>& GetPopups() const;
 
+	// 入った得点の一覧（古い順）。光が飛び終わり、「+100」を出し終わるまで残る
+	const std::vector<ScoreGain>& GetScoreGains() const;
+
+	// 得点の光が、倒した場所から SCORE へ飛ぶ秒数と、着いてから「+100」を出しておく秒数
+	static constexpr float SCORE_FLY_SEC = 0.4f;
+	static constexpr float SCORE_SHOW_SEC = 0.9f;
+
 private:
 	// 当たった場所に一瞬出る、十字の星形の光
 	struct Spark
@@ -88,6 +116,7 @@ private:
 
 	std::vector<Spark> m_sparks;
 	std::vector<HitPopup> m_popups;
+	std::vector<ScoreGain> m_scoreGains;
 	float m_hitStopRemainingSec = 0.0f;
 	float m_shakeAmplitude = 0.0f;
 	float m_shakeRemainingSec = 0.0f;
@@ -106,14 +135,22 @@ private:
 	// 数字を 1 つ足す。出さなかったとき（0 以下・ボスの登場の演出中）は false
 	bool AddPopup(const Vec2& position, float height, int value, const DirectX::XMFLOAT3& tint, float sizeScale, float lifeSec, Random& random);
 
-	// ボスへの数字を出す高さ（m。胸のあたり）と、上がる速さの倍率。出来事の場所がボスの位置からこの距離（m）以内なら、ボスへの数字とみなす
-	static constexpr float BOSS_POPUP_HEIGHT = 1.6f;
-	static constexpr float BOSS_RISE_RATIO = 0.5f;
+	// 入った得点を、SCORE へ飛ばす一覧に足す（0 以下は足さない）
+	void AddScoreGain(const Vec2& position, float height, int value);
+
+	// ボスへの数字を出す高さ（m。ボスの頭より上）と、上がる速さの倍率。出来事の場所がボスの位置からこの距離（m）以内なら、ボスへの数字とみなす。
+	// （前は胸の高さに出していて、マントや毛の上で読めなかった。頭の上に出し、HUD の帯に入る所は GameHud が帯の下へ押し戻す）
+	static constexpr float BOSS_POPUP_HEIGHT = 4.2f;
+	static constexpr float BOSS_RISE_RATIO = 0.3f;
 	static constexpr float BOSS_MATCH_DISTANCE = 0.3f;
 
-	// 弾・衝撃波・雷のダメージを出す。同じ相手に少し前に当てたこれらの数字が残っていれば、そこへ足して弾ませる（数字が何個も重ならないように）。
-	// リングの数字は、いちばん大事な手ごたえなので、まとめずに別に出す
-	void AddMergedPopup(const Vec2& position, int value, const DirectX::XMFLOAT3& tint, float sizeScale, Random& random);
+	// まとめる仲間の番号
+	static constexpr int MERGE_GROUP_SKILL = 0;
+	static constexpr int MERGE_GROUP_RING = 1;
+
+	// ダメージを出す。同じ相手に少し前に当てた、同じ仲間（mergeGroup）の数字が残っていれば、そこへ足して弾ませる（数字が何個も重ならないように）。
+	// リングはリングどうしでまとめる（リングの大きな金の数字に、弾の小さな数字が足されて色や大きさが変わらないように）
+	void AddMergedPopup(const Vec2& position, int value, const DirectX::XMFLOAT3& tint, float sizeScale, bool isBig, int mergeGroup, Random& random);
 
 	// --- ヒットストップの長さ（秒）。60fps の 1 フレームが約 0.017 秒 ---
 	// 何度も続けて起きるものほど短く、めったに起きない大きな出来事ほど長くしてある。
@@ -138,11 +175,16 @@ private:
 	static constexpr float HURT_FLASH_SEC = 0.35f;
 
 	// 弾と衝撃波は同じ出来事で届くので、ダメージの大きさで見分ける（弾は 8、合体中の弾は 14、衝撃波は 15 から）。
-	// 弾は続けてたくさん当たるので、数字を小さく・短く・水色にして、リングの大きな金色の数字の邪魔をしないようにする
+	// 大きさ = 重要度：リング（いちばん大事な手ごたえ）がいちばん大きく、雷・衝撃波がその次、弾は 0.6 倍の小さく目立たない数字
 	static constexpr int BIG_HIT_MIN_DAMAGE = 15;
-	static constexpr float BULLET_POPUP_SCALE = 0.62f;
+	static constexpr float RING_POPUP_SCALE = 1.15f;
+	static constexpr float BULLET_POPUP_SCALE = 0.6f;
 	static constexpr float SHOCKWAVE_POPUP_SCALE = 0.85f;
 	static constexpr float LIGHTNING_POPUP_SCALE = 1.0f;
+
+	// 出た瞬間の大きさの倍率（大きい当たり・ふつう）。GameHud が、ここから 0.08 秒で 1 倍へ縮める
+	static constexpr float BIG_POP_START_SCALE = 2.0f;
+	static constexpr float POP_START_SCALE = 1.6f;
 
 	// まとめる数字（弾・衝撃波・雷）の条件：前の命中からこの秒数以内で、相手の足元がこの距離（m）以内なら、同じ相手とみなして足す
 	// （0.3 秒だと、ボスに 2 体の弾が交互に当たるとき、前の数字が消えきる前に次の数字が出て「16 16」と 2 つ並んだ。
@@ -166,5 +208,7 @@ private:
 	// （弾の数字は 1 相手 1 つにまとめたので、ふつうは 10 も出ない。前は 48 個まで重なっていた）。
 	// あふれたときは、小さい弾の数字から先に捨てる（大きい当たりの数字を残す）
 	static constexpr size_t MAX_POPUP_COUNT = 20;
+	// 得点の光の数の上限（まとめて倒しても、光で画面が埋まらないように）
+	static constexpr size_t MAX_SCORE_GAIN_COUNT = 16;
 	static constexpr size_t MAX_SPARK_COUNT = 32;
 };

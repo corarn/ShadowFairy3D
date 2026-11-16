@@ -158,6 +158,8 @@ namespace
 	constexpr float BOSS_BANNER_PLATE_WIDTH = 560.0f;
 	constexpr float BOSS_HINT_SIZE = 26.0f;
 	constexpr float BOSS_BANNER_SIZE = 40.0f;
+	// 登場の演出で、下の黒い帯の中に出す名前の大きさ（帯の太さ 61px に収まる）
+	constexpr float BOSS_INTRO_SIZE = 32.0f;
 
 	// 攻撃の名前と、ギミックの案内。並び順は BossAttack と同じにすること。案内が無い攻撃は nullptr
 	struct BossAttackText
@@ -236,7 +238,17 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 		AddHurtFlash(view, hud, width, height);
 		return;
 	}
-	AddStatus(game, images, hud, width, scale, view.GetImpact().GetHurtFlash());
+	// ボスの登場の演出の間は、HUD（HP・スコア・ボスの札・合体ゲージ）を隠して、下の黒い帯の中に名前だけを 1 行で出す
+	// （前は、黒い帯と文字の帯が二重になり、HUD も出たままで、演出の絵が散らかっていた）
+	const Boss& boss = game.GetBoss();
+	if (game.GetState() == GameState::Playing && boss.IsActive() && boss.GetState() == BossState::Intro)
+	{
+		AddBossIntro(game, view, hud, width, height, scale);
+		AddHurtFlash(view, hud, width, height);
+		return;
+	}
+	AddStatus(game, view, images, hud, width, scale, view.GetImpact().GetHurtFlash());
+	AddScoreOrbs(view, camera, hud, width, height, scale);
 	if (game.GetState() == GameState::Playing)
 	{
 		AddBossStatus(game, view, hud, width, height, scale);
@@ -290,7 +302,32 @@ void GameHud::AddCutscene(const GameView& view, HudRenderer& hud, float width, f
 	hud.AddText(ENEMY_CAPTIONS[kind].description, centerX, top + 52.0f * scale, ToPixels(CAPTION_DESCRIPTION_SIZE, scale), WithAlpha(WHITE, alpha), TextAlign::Center);
 }
 
-// 命中の数字：当てた敵の頭の上に、与えたダメージ（倒したときは得点）を飛び出させる
+// ボスの登場：着地してから、下の黒い帯の中に「おおネズミ王が あらわれた！」を 1 行で出す（帯の板は重ねない）
+void GameHud::AddBossIntro(const Game& game, const GameView& view, HudRenderer& hud, float width, float height, float scale)
+{
+	const float progress = game.GetBoss().GetStateProgress();
+	if (progress < Boss::INTRO_LANDING_RATIO)
+	{
+		return;
+	}
+	const float appear = EaseOut((progress - Boss::INTRO_LANDING_RATIO) / 0.1f);
+	// 帯がまだ出ていない（寄っていない）ときは、帯の太さぶんだけ自分で敷く
+	const float bandHeight = height * CUTSCENE_BAR_RATIO;
+	const float amount = view.GetCutsceneAmount();
+	if (amount < 1.0f)
+	{
+		const float missing = bandHeight * (1.0f - amount);
+		hud.AddRect(0.0f, height - bandHeight, width, missing, XMFLOAT4(0.0f, 0.0f, 0.0f, appear));
+	}
+	const float centerX = width / 2.0f;
+	const int fontPx = ToPixels(BOSS_INTRO_SIZE, scale);
+	const float textTop = height - bandHeight / 2.0f - static_cast<float>(fontPx) * 0.62f;
+	// 名前の両わきに、細い金の線とひし形（帯の中で「題名」に見えるように）
+	AddHeadingOrnament(hud, centerX, height - bandHeight / 2.0f, 230.0f * scale, 120.0f * scale, scale, WithAlpha(GOLD, appear * 0.9f));
+	hud.AddText(BOSS_INTRO_TEXT, centerX, textTop, fontPx, WithAlpha(GOLD, appear), TextAlign::Center, TextStyle::Heading);
+}
+
+// 命中の数字：当てた敵の頭の上に、与えたダメージを飛び出させる（得点は、SCORE へ飛ばす）
 void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud, float width, float height, float scale)
 {
 	// カメラが寄っている演出（敵の紹介など）の最中は、数字を出さない
@@ -306,8 +343,9 @@ void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const Hud
 			continue;
 		}
 
-		// 出た瞬間（と、弾の数字に足された瞬間）だけ大きくして「ぽん」と弾ませ、最後の 4 割の時間で消す
-		const float pop = 1.0f + 0.7f * popup.bounceStrength * std::max(1.0f - popup.bounceSec / POPUP_POP_SEC, 0.0f);
+		// 出た瞬間（と、足された瞬間）は大きく出して、0.08 秒で 1 倍へすっと縮める（「ぽん」と勢いよく出る）。最後の 4 割の時間で消す
+		const float popAmount = 1.0f - EaseOut(popup.bounceSec / POPUP_POP_SEC);
+		const float pop = 1.0f + (popup.popStartScale - 1.0f) * popup.bounceStrength * popAmount;
 		const float progress = popup.ageSec / popup.lifeSec;
 		constexpr float FADE_START = 0.6f;
 		const float fadeAlpha = (progress < FADE_START) ? 1.0f : 1.0f - (progress - FADE_START) / (1.0f - FADE_START);
@@ -315,24 +353,32 @@ void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const Hud
 		// 続けて出た数字は、列ごとに左右へ（左右の列は少し下へも）ずらす（縦に積み重ならず、横に並んで 1 つの数に見えないように）
 		screen.x += static_cast<float>(popup.lane) * POPUP_LANE_OFFSET * scale;
 		screen.y += std::abs(static_cast<float>(popup.lane)) * POPUP_LANE_DROP * scale;
-		const float top = screen.y - textHeight / 2.0f;
+		float top = screen.y - textHeight / 2.0f;
 
-		// 画面の上の HUD（HP・ボスの札）の所まで上がった数字は、HUD に入る手前で消す（ボスの札の中に数字が透けていた）
+		// 画面の上の HUD（HP・ボスの札）の所まで上がった数字は、HUD に入る手前で消す（ボスの札の中に数字が透けていた）。
+		// ボスへの数字は、頭の上に出すので、HUD の帯に入る所は消さずに、帯のすぐ下へ押し戻す
 		const float hudBottom = POPUP_HUD_LIMIT * scale;
-		const float hudFade = std::clamp((top - hudBottom) / (POPUP_HUD_FADE * scale), 0.0f, 1.0f);
+		float hudFade = std::clamp((top - hudBottom) / (POPUP_HUD_FADE * scale), 0.0f, 1.0f);
+		if (popup.isOnBoss)
+		{
+			top = std::max(top, hudBottom + POPUP_BOSS_GAP * scale);
+			hudFade = 1.0f;
+		}
 		const float alpha = fadeAlpha * hudFade;
 		if (alpha <= 0.0f)
 		{
 			continue;
 		}
 
-		// 明るい床の上でも読めるように、少しずらしたやわらかい影を先に描き、数字そのものには暗いふち取りを付ける。
-		// 色を掛ける数字（弾・雷・衝撃波・よけた）は白い数字の画像に、リングと得点は金の数字の画像のまま描く
+		// どの色の上でも読めるように、少しずらしたやわらかい影を先に描き、数字そのものには濃く太い暗い縁取りを付ける。
+		// 大きい当たり（リング・雷）は、縁取りをさらに太くする。
+		// 色を掛ける数字（弾・雷・衝撃波）は白い数字の画像に、リングとかけらは金の数字の画像のまま描く
 		const float shadowOffset = 3.0f * scale;
 		const XMFLOAT4 shadowColor(0.0f, 0.0f, 0.0f, 0.55f * alpha);
 		const XMFLOAT4 color(popup.tint.x, popup.tint.y, popup.tint.z, alpha);
 		images.AddLine(hud, nullptr, popup.value, NO_NUMBER, screen.x + shadowOffset, top + shadowOffset, textHeight, shadowColor, TextAlign::Center);
-		hud.SetImageOutline(POPUP_OUTLINE_PX * scale * popup.sizeScale, XMFLOAT4(0.05f, 0.02f, 0.06f, 0.9f * alpha));
+		const float outlinePx = (popup.isBig ? POPUP_BIG_OUTLINE_PX : POPUP_OUTLINE_PX) * scale * std::max(popup.sizeScale, POPUP_OUTLINE_MIN_SIZE);
+		hud.SetImageOutline(outlinePx, XMFLOAT4(0.02f, 0.01f, 0.03f, alpha));
 		if (popup.isTinted)
 		{
 			images.AddTintedNumber(hud, popup.value, screen.x, top, textHeight, color, TextAlign::Center);
@@ -381,7 +427,7 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 
 	// ボス戦の文字。攻撃の名前は、予備動作が始まった瞬間に出すので、作るのが遅れると最初の1フレームが遅くなる
 	hud.PrepareText(BOSS_NAME_TEXT, ToPixels(BOSS_NAME_SIZE, scale));
-	hud.PrepareText(BOSS_INTRO_TEXT, ToPixels(BOSS_BANNER_SIZE, scale));
+	hud.PrepareText(BOSS_INTRO_TEXT, ToPixels(BOSS_INTRO_SIZE, scale), TextStyle::Heading);
 	hud.PrepareText(BOSS_BREAK_TEXT, ToPixels(BOSS_BANNER_SIZE, scale));
 	hud.PrepareText(BOSS_RETRY_TEXT, ToPixels(24.0f, scale));
 	for (const BossAttackText& text : BOSS_ATTACK_TEXTS)
@@ -613,7 +659,7 @@ void GameHud::AddTutorial(const Tutorial& tutorial, const HudImages& images, Hud
 	hud.AddText(L"Esc：タイトルへ", width - MARGIN * scale, height - 40.0f * scale, ToPixels(17.0f, scale), SOFT_WHITE, TextAlign::Right);
 }
 
-void GameHud::AddStatus(const Game& game, const HudImages& images, HudRenderer& hud, float width, float scale, float hurtFlash)
+void GameHud::AddStatus(const Game& game, const GameView& view, const HudImages& images, HudRenderer& hud, float width, float scale, float hurtFlash)
 {
 	const float margin = MARGIN * scale;
 	const float segmentWidth = HP_SEGMENT_WIDTH * scale;
@@ -681,10 +727,109 @@ void GameHud::AddStatus(const Game& game, const HudImages& images, HudRenderer& 
 		images.AddLine(hud, &images.GetStage(), stage, Game::CLEAR_STAGE, width / 2.0f, statusTop, statusHeight, WHITE, TextAlign::Center);
 	}
 
-	// 右上：スコア
-	const float scoreWidth = images.MeasureLine(&images.GetScore(), game.GetScore(), NO_NUMBER, statusHeight);
-	AddStyledPanel(hud, width - margin - scoreWidth - platePadding, margin, scoreWidth + platePadding * 2.0f, plateHeight, scale, 1.0f);
-	images.AddLine(hud, &images.GetScore(), game.GetScore(), NO_NUMBER, width - margin, statusTop, statusHeight, WHITE, TextAlign::Right);
+	// 右上：スコア。入った得点は、倒した場所から光が飛んできて着いた瞬間に足す（光と数字の増え方がつながって見えるように）。
+	// まだ飛んでいる光のぶんは、表示から引いておく
+	int pendingScore = 0;
+	int arrivedScore = 0;
+	float bump = 0.0f;
+	float youngestArrivedSec = ImpactEffects::SCORE_SHOW_SEC;
+	for (const ScoreGain& gain : view.GetImpact().GetScoreGains())
+	{
+		const float arrivedSec = gain.ageSec - ImpactEffects::SCORE_FLY_SEC;
+		if (arrivedSec < 0.0f)
+		{
+			pendingScore += gain.value;
+			continue;
+		}
+		arrivedScore += gain.value;
+		youngestArrivedSec = std::min(youngestArrivedSec, arrivedSec);
+		const float remaining = std::max(1.0f - arrivedSec / SCORE_BUMP_SEC, 0.0f);
+		bump = std::max(bump, remaining * remaining);
+	}
+	const int shownScore = std::max(game.GetScore() - pendingScore, 0);
+
+	// 板の幅は、弾ませて大きくした文字に合わせる（文字が板からはみ出さないように）
+	const float scoreWidth = images.MeasureLine(&images.GetScore(), shownScore, NO_NUMBER, statusHeight * (1.0f + SCORE_BUMP_SCALE * bump));
+	const float scorePlateLeft = width - margin - scoreWidth - platePadding;
+	// 着いた瞬間は、板のまわりを金色に光らせる
+	if (bump > 0.0f)
+	{
+		const float spread = 6.0f * scale;
+		hud.AddRect(scorePlateLeft - spread, margin - spread, scoreWidth + platePadding * 2.0f + spread * 2.0f, plateHeight + spread * 2.0f,
+			WithAlpha(GOLD, 0.55f * bump), 14.0f * scale);
+	}
+	AddStyledPanel(hud, scorePlateLeft, margin, scoreWidth + platePadding * 2.0f, plateHeight, scale, 1.0f,
+		LerpColor(PANEL_BORDER, PANEL_BORDER_STRONG, bump));
+	// 数字を弾ませる（右端と縦の真ん中はそのままで、大きくする）
+	const float bumpedHeight = statusHeight * (1.0f + SCORE_BUMP_SCALE * bump);
+	images.AddLine(hud, &images.GetScore(), shownScore, NO_NUMBER, width - margin, statusTop - (bumpedHeight - statusHeight) * 0.5f, bumpedHeight,
+		LerpColor(WHITE, XMFLOAT4(1.25f, 1.15f, 0.9f, 1.0f), bump), TextAlign::Right);
+
+	// SCORE の板のすぐ下（右寄せ）に「+100」。続けて入ったときは足して 1 つにする。
+	// （板の左に置くと、弾んだ SCORE の文字とぶつかり、STAGE の板にも近かった）
+	if (arrivedScore > 0)
+	{
+		const float showProgress = youngestArrivedSec / ImpactEffects::SCORE_SHOW_SEC;
+		constexpr float GAIN_FADE_START = 0.6f;
+		const float gainAlpha = (showProgress < GAIN_FADE_START) ? 1.0f : std::max(1.0f - (showProgress - GAIN_FADE_START) / (1.0f - GAIN_FADE_START), 0.0f);
+		const float gainHeight = SCORE_GAIN_TEXT_HEIGHT * scale * (1.0f + 0.25f * bump);
+		const float gainRight = width - margin - 2.0f * scale;
+		const float gainTop = margin + plateHeight + 2.0f * scale;
+		const float numberWidth = images.MeasureLine(nullptr, arrivedScore, NO_NUMBER, gainHeight);
+		hud.SetImageOutline(2.5f * scale, XMFLOAT4(0.02f, 0.01f, 0.03f, gainAlpha));
+		images.AddLine(hud, nullptr, arrivedScore, NO_NUMBER, gainRight, gainTop, gainHeight, WithAlpha(WHITE, gainAlpha), TextAlign::Right);
+		hud.SetImageOutline(0.0f, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f));
+
+		// 「+」は、数字の画像に無いので、金の棒 2 本で描く（暗い縁を先に敷く）
+		const float plusSize = gainHeight * 0.42f;
+		const float plusThickness = std::max(plusSize * 0.26f, 2.0f);
+		const float plusCenterX = gainRight - numberWidth - plusSize * 0.5f - 2.0f * scale;
+		const float plusCenterY = gainTop + gainHeight * 0.52f;
+		const float edge = 2.0f * scale;
+		const XMFLOAT4 plusEdge(0.02f, 0.01f, 0.03f, gainAlpha);
+		hud.AddRect(plusCenterX - plusSize / 2.0f - edge, plusCenterY - plusThickness / 2.0f - edge, plusSize + edge * 2.0f, plusThickness + edge * 2.0f, plusEdge, edge);
+		hud.AddRect(plusCenterX - plusThickness / 2.0f - edge, plusCenterY - plusSize / 2.0f - edge, plusThickness + edge * 2.0f, plusSize + edge * 2.0f, plusEdge, edge);
+		hud.AddRect(plusCenterX - plusSize / 2.0f, plusCenterY - plusThickness / 2.0f, plusSize, plusThickness, WithAlpha(GOLD, gainAlpha), 1.0f);
+		hud.AddRect(plusCenterX - plusThickness / 2.0f, plusCenterY - plusSize / 2.0f, plusThickness, plusSize, WithAlpha(GOLD, gainAlpha), 1.0f);
+	}
+}
+
+void GameHud::AddScoreOrbs(const GameView& view, const Camera& camera, HudRenderer& hud, float width, float height, float scale)
+{
+	// 行き先：右上の SCORE の数字のあたり
+	const XMFLOAT2 target(width - MARGIN * scale - 40.0f * scale, MARGIN * scale + 20.0f * scale);
+	for (const ScoreGain& gain : view.GetImpact().GetScoreGains())
+	{
+		if (gain.ageSec >= ImpactEffects::SCORE_FLY_SEC)
+		{
+			continue;
+		}
+		XMFLOAT2 start;
+		if (!ProjectToScreen(camera, gain.position, width, height, start))
+		{
+			continue;
+		}
+
+		// 光の玉と、少し後ろに 2 つの小さな尾。飛び立ちはゆっくり、着く手前で速くなる（吸い込まれるように）
+		constexpr int TRAIL_COUNT = 3;
+		constexpr float TRAIL_STEP = 0.07f;
+		for (int i = TRAIL_COUNT - 1; i >= 0; i--)
+		{
+			const float t = std::clamp(gain.ageSec / ImpactEffects::SCORE_FLY_SEC - TRAIL_STEP * static_cast<float>(i), 0.0f, 1.0f);
+			const float eased = t * t;
+			const float x = start.x + (target.x - start.x) * eased;
+			// 道を上へふくらませて、弧を描いて飛ぶ
+			const float y = start.y + (target.y - start.y) * eased - std::sin(t * XM_PI) * SCORE_ORB_ARC * scale;
+			const float sizeRatio = 1.0f - 0.3f * static_cast<float>(i);
+			const float alpha = 1.0f - 0.35f * static_cast<float>(i);
+			const float glow = SCORE_ORB_SIZE * scale * sizeRatio;
+			hud.AddRect(x - glow / 2.0f, y - glow / 2.0f, glow, glow, WithAlpha(GOLD, 0.30f * alpha), glow / 2.0f);
+			const float mid = glow * 0.55f;
+			hud.AddRect(x - mid / 2.0f, y - mid / 2.0f, mid, mid, WithAlpha(GOLD, 0.75f * alpha), mid / 2.0f);
+			const float core = glow * 0.28f;
+			hud.AddRect(x - core / 2.0f, y - core / 2.0f, core, core, XMFLOAT4(1.0f, 0.97f, 0.85f, alpha), core / 2.0f);
+		}
+	}
 }
 
 // ボス戦の表示。MMORPG のボス戦と同じように、名前と HP を画面の上に、今ためている攻撃の名前と進み具合をその下に出す。
@@ -757,15 +902,6 @@ void GameHud::AddBossStatus(const Game& game, const GameView& view, HudRenderer&
 	const float bannerY = height * BOSS_BANNER_Y_RATIO;
 	switch (boss.GetState())
 	{
-	case BossState::Intro:
-		// 着地してから名前を出す
-		if (progress >= Boss::INTRO_LANDING_RATIO)
-		{
-			const float appear = EaseOut((progress - Boss::INTRO_LANDING_RATIO) / 0.1f);
-			AddBanner(hud, BOSS_INTRO_TEXT, centerX, bannerY, scale, appear, GOLD);
-		}
-		break;
-
 	case BossState::Casting:
 	{
 		// 詠唱：攻撃の名前と、出るまでの進み具合。ボスの札の中、HP の棒のすぐ下に入れる（札は上で、そのぶん下へのばしてある）

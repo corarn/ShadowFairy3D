@@ -37,8 +37,11 @@ public:
 	static void BuildLobby(const Lobby& lobby, HudRenderer& hud, uint32_t screenWidth, uint32_t screenHeight, float timeSec, Difficulty difficulty);
 
 private:
-	static void AddStatus(const Game& game, const HudImages& images, HudRenderer& hud, float width, float scale, float hurtFlash);
+	static void AddStatus(const Game& game, const GameView& view, const HudImages& images, HudRenderer& hud, float width, float scale, float hurtFlash);
+	// 得点の光を、倒した場所から右上の SCORE へ飛ばす
+	static void AddScoreOrbs(const GameView& view, const Camera& camera, HudRenderer& hud, float width, float height, float scale);
 	static void AddCutscene(const GameView& view, HudRenderer& hud, float width, float height, float scale);
+	static void AddBossIntro(const Game& game, const GameView& view, HudRenderer& hud, float width, float height, float scale);
 	static void AddHitPopups(const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
 	static void AddHurtFlash(const GameView& view, HudRenderer& hud, float width, float height);
 	static void AddTutorial(const Tutorial& tutorial, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
@@ -100,9 +103,22 @@ private:
 
 	// 命中の数字の高さ（ピクセル。倍率 1 のとき）と、出た瞬間に大きく見せる秒数
 	static constexpr float POPUP_TEXT_HEIGHT = 34.0f;
-	static constexpr float POPUP_POP_SEC = 0.10f;
-	// 命中の数字のまわりに付ける、暗いふち取りの太さ（ピクセル。倍率 1 のとき）
-	static constexpr float POPUP_OUTLINE_PX = 2.5f;
+	static constexpr float POPUP_POP_SEC = 0.08f;
+	// 命中の数字のまわりに付ける、暗い縁取りの太さ（ピクセル。倍率 1 のとき）。大きい当たり（リング・雷）は太くする。
+	// 小さい数字（弾）でも、縁取りがこの倍率より細くならないようにする（細いと、明るい床や光の上で形が溶けた）
+	static constexpr float POPUP_OUTLINE_PX = 3.0f;
+	static constexpr float POPUP_BIG_OUTLINE_PX = 4.2f;
+	static constexpr float POPUP_OUTLINE_MIN_SIZE = 0.85f;
+	// ボスへの数字を、HUD の帯の下端からどれだけ離して置くか（ピクセル）
+	static constexpr float POPUP_BOSS_GAP = 6.0f;
+
+	// 得点の光（倒した場所から SCORE へ飛ぶ）の大きさと、飛ぶ道の、上へのふくらみ（ピクセル。縦 720 のとき）
+	static constexpr float SCORE_ORB_SIZE = 32.0f;
+	static constexpr float SCORE_ORB_ARC = 70.0f;
+	// SCORE の横に出す「+100」の高さと、着いた瞬間に SCORE を弾ませる秒数・大きさ
+	static constexpr float SCORE_GAIN_TEXT_HEIGHT = 30.0f;
+	static constexpr float SCORE_BUMP_SEC = 0.25f;
+	static constexpr float SCORE_BUMP_SCALE = 0.18f;
 	// 命中の数字を出さない、画面の上の HUD の帯の下端（ピクセル。縦 720 のとき。ボスの札がのびたときの下端より少し下）と、
 	// その手前で薄れて消えるまでの幅（ピクセル）
 	static constexpr float POPUP_HUD_LIMIT = 118.0f;
