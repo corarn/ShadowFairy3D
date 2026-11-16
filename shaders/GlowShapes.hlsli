@@ -68,9 +68,11 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 	// まだ埋まっていない所：10 等分の目盛り（あとどれだけで埋まるかの物差し）
 	const float tickBand = frac(fillCoord * 10.0f);
 	const float tickPixels = min(tickBand, 1.0f - tickBand) * 0.1f * pixelsPerUnit;
-	const float ticks = (1.0f - smoothstep(0.5f, 1.5f, tickPixels)) * (1.0f - filled) * 0.16f;
+	// （0.16 だと、細い同心円が 10 本並んで、床の紋章やリングの線とまざり、危ない範囲が「面」に見えなかった。うっすら残すだけにする）
+	const float ticks = (1.0f - smoothstep(0.5f, 1.5f, tickPixels)) * (1.0f - filled) * 0.05f;
 
-	intensity = inside * ((outline * 1.9f + edgeHalo + fillBody + ticks + 0.08f) * pulse + frontLine * 1.3f);
+	// まだ埋まっていない所にも、うすい面を敷く（0.08 → 0.14）。範囲ぜんたいが、ひとかたまりの「危ない面」に見えるように
+	intensity = inside * ((outline * 1.9f + edgeHalo + fillBody + ticks + 0.14f) * pulse + frontLine * 1.3f);
 	white = inside * (outline * 0.35f * pulse + frontLine * 0.55f);
 }
 
