@@ -27,10 +27,13 @@ public:
 	// 履歴を捨てる（画面の切り替え・カメラが飛んだとき）。次の1フレームは、今の絵をそのまま使う
 	void ResetHistory();
 
-	// 「動く光るもの（予告・弾・線・目印・リングの光・粒）」の印を描く画像（R8。光の明るさに応じて 0～1）。
+	// 「動く光るもの（予告・弾・線・目印・リングの光・粒）」の印を描く画像（R16F。光の明るさそのもの。重なりは大きいほう）。
 	// SceneRenderer::RenderGlow が、光るものの色と一緒に 2 枚目の描き込み先として付けて描く（Mesh.hlsl の PSGlow）。
 	// 光るものは奥行きを書かないので、カメラの動きでは位置合わせができない。印の所では、前のフレームの絵を混ぜない
 	ID3D11RenderTargetView* GetGlowMaskTarget() const;
+
+	// 印の画像そのもの（ちらつきの計測 --flicker で、光の下を分けるのに使う）
+	const RenderTexture& GetGlowMask() const;
 
 	// 光るものを描くときのブレンド：1 枚目（色）は足し算、2 枚目（印）は大きいほうを残す
 	ID3D11BlendState* GetGlowBlendState() const;

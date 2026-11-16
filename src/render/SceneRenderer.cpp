@@ -358,6 +358,11 @@ const RenderTexture& SceneRenderer::GetDynamicMask() const
 	return m_dynamicMask;
 }
 
+const RenderTexture& SceneRenderer::GetGlowMask() const
+{
+	return m_temporalPass.GetGlowMask();
+}
+
 void SceneRenderer::UpdateFrameConstants(const RenderWorld& world, const Camera& camera)
 {
 	const XMMATRIX view = camera.GetViewMatrix();

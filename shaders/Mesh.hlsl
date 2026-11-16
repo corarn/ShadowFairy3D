@@ -753,11 +753,10 @@ bool UsesSoftFade(int kind, out float fadeDistance)
 }
 
 // 光るものは、色を足す先（SV_Target0）のほかに、「動く光るものの印」（SV_Target1。TemporalPass の印の画像）にも書く。
-// 時間方向のアンチエイリアス（TAA）は、印の付いた所では前のフレームの絵を混ぜず、今の絵をそのまま使う。
-// 光るものは奥行きを書かないので、TAA が後ろの床の動きで位置を合わせてしまい、動く線・弾・予告が暗くなって尾を引くため。
-// 印の強さは、光の明るさ × GLOW_MASK_GAIN（ぼんやりした光の外側ほど弱い）。動く光るものかどうかは、
-// 光るものでは使っていない「金属っぽさ」の枠（g_materialParams.y）で受け取る（RenderWorld::AddGlow / 粒は 1）
-static const float GLOW_MASK_GAIN = 4.0f;
+// 光るものは奥行きを書かないので、TAA が後ろの床の動きで位置を合わせてしまい、動く線・弾・予告のふちが暗くなって尾を引く。
+// 印は、光の明るさそのもの（0～1 に収めない。R16F の画像に、重なった所は大きいほうを残す）。
+// TAA（Temporal.hlsl）は、まわり 3×3 の印の差が大きい所（細い線・弾・面のふち。広い面の上に乗った線も）だけ、今の絵をそのまま使う。
+// 動く光るものかどうかは、光るものでは使っていない「金属っぽさ」の枠（g_materialParams.y）で受け取る（RenderWorld::AddGlow / 粒は 1）
 
 // 敵の予告の範囲の中だけ、後ろの絵（床）を少し暗くする描画（掛け算で混ぜる。SceneRenderer::RenderZoneShade）。
 // 形は、光るものと同じ ComputeGlow で決める（光の強さが少しでもある所 = 範囲の中）。予告が消えていくときは、暗さも一緒に消える
@@ -796,7 +795,7 @@ GlowOutput PSGlow(VSOutput input)
 	}
 	GlowOutput output;
 	output.color = float4(g_emissive.rgb * glow * input.color.rgb * softFade, 1.0f);
-	const float mask = saturate(Luminance(output.color.rgb) * GLOW_MASK_GAIN) * g_materialParams.y;
+	const float mask = Luminance(output.color.rgb) * g_materialParams.y;
 	output.dynamicMask = float4(mask, mask, mask, mask);
 	return output;
 }
