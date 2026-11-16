@@ -36,6 +36,11 @@ void GpuProfiler::BeginFrame(ID3D11DeviceContext* context)
 	{
 		return;
 	}
+	// 前のフレームの終わり（EndFrame）が呼ばれていなければ、ここで閉じる
+	if (m_isFrameOpen)
+	{
+		EndFrame(context);
+	}
 
 	// 次の組を使う。3 フレーム前に頼んだ結果がまだ出ていなければ、待たずにそのフレームは捨てる（数字が1フレーム減るだけ）
 	m_currentSlot = (m_currentSlot + 1) % FRAME_SLOT_COUNT;
@@ -111,6 +116,8 @@ void GpuProfiler::ResetTotals()
 		totalUs = 0;
 	}
 	m_frameCount = 0;
+	m_totalGapUs = 0;
+	m_gapCount = 0;
 }
 
 uint32_t GpuProfiler::GetSectionCount() const
@@ -128,12 +135,17 @@ uint64_t GpuProfiler::GetAverageUs(uint32_t index) const
 	return (m_frameCount > 0) ? m_totalUs[index] / m_frameCount : 0;
 }
 
+uint64_t GpuProfiler::GetAverageGapUs() const
+{
+	return (m_gapCount > 0) ? m_totalGapUs / m_gapCount : 0;
+}
+
 uint64_t GpuProfiler::GetCurrentFrameSerial() const
 {
 	return m_isEnabled ? m_frameSerial : 0;
 }
 
-bool GpuProfiler::ReadFrameResult(ID3D11DeviceContext* context, uint64_t serial, uint64_t& gpuUs, bool& isDisjoint)
+bool GpuProfiler::ReadFrameResult(ID3D11DeviceContext* context, uint64_t serial, uint64_t& gpuUs, bool& isDisjoint, uint64_t& gapUs, bool& hasGap)
 {
 	if (serial == 0)
 	{
@@ -153,6 +165,8 @@ bool GpuProfiler::ReadFrameResult(ID3D11DeviceContext* context, uint64_t serial,
 		}
 		gpuUs = slot.resultUs;
 		isDisjoint = slot.isResultDisjoint;
+		gapUs = slot.gapUs;
+		hasGap = slot.hasGap;
 		return slot.hasResult;
 	}
 	return false;
@@ -189,13 +203,29 @@ bool GpuProfiler::ResolveSlot(ID3D11DeviceContext* context, FrameSlot& slot, boo
 	// 途中で時計が狂ったフレーム（省電力の切り替えなど）は、数字が当てにならないので捨てる（狂ったことだけは覚えておく）
 	slot.hasResult = true;
 	slot.resultUs = 0;
+	slot.hasGap = false;
+	slot.gapUs = 0;
 	slot.isResultDisjoint = disjoint.Disjoint || disjoint.Frequency == 0;
 	if (slot.isResultDisjoint)
 	{
+		m_lastResolvedSerial = 0;
 		return true;
 	}
 
 	constexpr uint64_t US_PER_SEC = 1000000;
+
+	// 1 つ前のフレームをすぐ前に読んでいて、時計の速さも同じなら、その終わりからこのフレームの始まりまでが、フレームの間の空き
+	if (m_lastResolvedSerial != 0 && slot.serial == m_lastResolvedSerial + 1 && m_lastResolvedFrequency == disjoint.Frequency
+		&& ticks[0] >= m_lastResolvedEndTick)
+	{
+		slot.gapUs = (ticks[0] - m_lastResolvedEndTick) * US_PER_SEC / disjoint.Frequency;
+		slot.hasGap = true;
+		m_totalGapUs += slot.gapUs;
+		m_gapCount++;
+	}
+	m_lastResolvedSerial = slot.serial;
+	m_lastResolvedEndTick = ticks[slot.markCount];
+	m_lastResolvedFrequency = disjoint.Frequency;
 	for (uint32_t i = 0; i < slot.markCount; i++)
 	{
 		// 時計の進んだ数 ÷ 1秒に進む数 = 秒。マイクロ秒にするため、先に 100 万を掛ける

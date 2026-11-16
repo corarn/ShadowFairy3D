@@ -21,7 +21,8 @@ public:
 	// true の間だけ測る
 	void SetEnabled(bool isEnabled);
 
-	// 1フレームの始まりと終わりに呼ぶ。終わりでは、前のフレームのうち、もう結果が出ているものだけを合計に足し込む（待たない）
+	// 1フレームの始まりと終わりに呼ぶ。終わりでは、前のフレームのうち、もう結果が出ているものだけを合計に足し込む（待たない）。
+	// 始まりは SceneRenderer::Render、終わりは HUD まで描いた後（App::RenderGameFrame）。終わりを呼ばずに次の始まりが来たら、そこで前のフレームを閉じる
 	void BeginFrame(ID3D11DeviceContext* context);
 	void EndFrame(ID3D11DeviceContext* context);
 
@@ -41,13 +42,18 @@ public:
 	// その区切りの、1フレームあたりの平均（マイクロ秒）
 	uint64_t GetAverageUs(uint32_t index) const;
 
+	// 前のフレームの終わりから、次のフレームの始まりまでの GPU の時計の空き（1フレームあたりの平均、マイクロ秒）。
+	// GPU が仕事を待って止まっていた時間（CPU が遅い・ほかのアプリと取り合っている など）。続けて測れたフレームだけで平均する
+	uint64_t GetAverageGapUs() const;
+
 	// いちばん新しく測り始めたフレームの通し番号（測っていないときは 0）。
 	// 計測モードは、描いた直後にこれを覚えておき、GPU がそのフレームを終えた後で ReadFrameResult に渡す
 	uint64_t GetCurrentFrameSerial() const;
 
 	// 通し番号 serial のフレームの、GPU の時間（区切りの合計）と、時計が途中で狂ったか（disjoint）を読む。
 	// GPU がそのフレームをもう終えていること（目印が済んだこと）を確かめてから呼ぶ。もう組を使い回して分からなければ false
-	bool ReadFrameResult(ID3D11DeviceContext* context, uint64_t serial, uint64_t& gpuUs, bool& isDisjoint);
+	// gapUs は、その 1 つ前のフレームの終わりからの空き（分からなければ hasGap が false）
+	bool ReadFrameResult(ID3D11DeviceContext* context, uint64_t serial, uint64_t& gpuUs, bool& isDisjoint, uint64_t& gapUs, bool& hasGap);
 
 private:
 	// 区切りの数 + 1 個（最後の区切りの終わりを読むぶん）
@@ -72,6 +78,10 @@ private:
 		bool hasResult = false;
 		uint64_t resultUs = 0;
 		bool isResultDisjoint = false;
+
+		// 前のフレームの終わりからの空き（前のフレームを、このフレームより先に読めたときだけ分かる）
+		bool hasGap = false;
+		uint64_t gapUs = 0;
 	};
 
 	FrameSlot m_slots[FRAME_SLOT_COUNT];
@@ -81,6 +91,13 @@ private:
 	uint64_t m_totalUs[MAX_SECTION_COUNT] = {};
 	uint32_t m_sectionCount = 0;
 	uint32_t m_frameCount = 0;
+
+	// 最後に読んだフレームの通し番号と、その終わりの時計の値（次のフレームの始まりとの差が、フレームの間の空き）
+	uint64_t m_lastResolvedSerial = 0;
+	uint64_t m_lastResolvedEndTick = 0;
+	uint64_t m_lastResolvedFrequency = 0;
+	uint64_t m_totalGapUs = 0;
+	uint32_t m_gapCount = 0;
 	bool m_isEnabled = false;
 	bool m_isFrameOpen = false;
 

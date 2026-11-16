@@ -274,7 +274,8 @@ void SceneRenderer::Render(const RenderWorld& world, const Camera& camera)
 	RenderBloom();
 	m_profiler.Mark(m_context, "tonemap_fxaa");
 	RenderTonemapAndAntialias();
-	m_profiler.EndFrame(m_context);
+	// 区切りの最後（HUD）と、フレームの終わり（EndFrame）は、HUD を描く App::RenderGameFrame が置く。
+	// GPU の時間の合計に HUD も入れて、「GPU の時間はふつうで、待ちだけ長い」を言い切れるようにするため
 }
 
 void SceneRenderer::SetSurfaceTextures(ID3D11ShaderResourceView* floorA, ID3D11ShaderResourceView* floorB,
