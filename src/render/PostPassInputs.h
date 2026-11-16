@@ -29,6 +29,10 @@ struct PostPassInputs
 	// 映り込みのパスが、空を引く量をそろえるのに使う
 	ID3D11ShaderResourceView* specularOcclusion = nullptr;
 
+	// 敵の予告で床を暗くする量（R8・画面と同じ大きさ。0 = 暗くしない）。予告が無いフレームは nullptr（読むと 0）。
+	// 映り込みのパスが、空を引く量を、予告の暗さを掛けた後の量とそろえるのに使う
+	ID3D11ShaderResourceView* zoneShade = nullptr;
+
 	// 動くキャラクター（猫・敵・ボス・リング）が写っているピクセルが 1、それ以外が 0（R8。時間方向のアンチエイリアスだけが使う）
 	ID3D11ShaderResourceView* dynamicMask = nullptr;
 

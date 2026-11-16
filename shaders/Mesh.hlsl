@@ -794,7 +794,7 @@ bool UsesSoftFade(int kind, out float fadeDistance)
 // 前は「光の強さ × 25」を 0～1 に収めていたが、埋まっていない所は 0.018～0.03 しかなく 1 に届かず、24 回/秒の脈打ち・ふちの内側のにじみ・
 // 目盛りの輪が、そのまま床の暗さの模様に出ていた。光の強さそのものは使わず、「少しでも光っている所」を 1 にする
 // （ZoneGlow の明るさの配分を変えても、形の外が 0 である限り、暗さは変わらない）
-static const float ZONE_SHADE = 0.58f;					// 範囲の中の床に掛ける明るさ（1 = 変えない）
+// 範囲の中の床に掛ける明るさは、Common.hlsli の ZONE_SHADE_BRIGHTNESS（映り込みも同じ値を使う）
 static const float ZONE_SHADE_MIN_GLOW = 1.0e-4f;		// 光の強さがこれより大きい所を「範囲の中」とみなす（0 との比べ。計算の誤差だけを除く）
 static const float ZONE_SHADE_COLOR_GAIN = 0.5f;		// 予告の色の明るさが、この逆数（2）以上なら、いっぱいまで暗くする
 // 予告の進み具合（g_baseColor.a。0 = 出た瞬間、1 = 攻撃が出る瞬間）で、暗さを出し入れする。
@@ -825,7 +825,7 @@ Texture2D g_zoneShadeAmount : register(t5);
 float4 PSZoneShadeApply(FullscreenOutput input) : SV_Target
 {
 	const float amount = g_zoneShadeAmount.Load(int3(input.svPosition.xy, 0)).r;
-	const float shade = lerp(1.0f, ZONE_SHADE, amount);
+	const float shade = ZoneShadeFactor(amount);
 	return float4(shade, shade, shade, 1.0f);
 }
 

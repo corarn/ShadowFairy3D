@@ -981,6 +981,7 @@ void SceneRenderer::RenderZoneShade(const RenderWorld& world)
 	//             2. 全画面で 1 回だけ、HDR の絵に「暗くする量に応じた明るさ」を掛ける。
 	// 予告ごとに直接掛け算すると、2 枚重なった所は 0.58 × 0.58 で、二重に暗くなっていた。
 	// 奥行きは「読むだけ」で比べるので、範囲の中に立っている猫や敵（床より手前）は暗くならない
+	m_hasZoneShade = false;
 	bool hasZone = false;
 	for (const DrawItem& item : world.GetDrawItems())
 	{
@@ -996,6 +997,7 @@ void SceneRenderer::RenderZoneShade(const RenderWorld& world)
 	}
 
 	// 1. 暗くする量を描く
+	m_hasZoneShade = true;
 	const float clearAmount[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	m_context->ClearRenderTargetView(m_zoneShade.GetRenderTargetView(), clearAmount);
 	ID3D11RenderTargetView* shadeTarget = m_zoneShade.GetRenderTargetView();
@@ -1219,6 +1221,7 @@ void SceneRenderer::RenderPostPasses(const RenderWorld& world)
 	inputs.shadowMap = m_shadowMap.GetShaderResourceView();
 	inputs.skyCube = m_skyCube.GetShaderResourceView();
 	inputs.specularOcclusion = m_specularOcclusion.GetShaderResourceView();
+	inputs.zoneShade = m_hasZoneShade ? m_zoneShade.GetShaderResourceView() : nullptr;
 	inputs.width = m_width;
 	inputs.height = m_height;
 	RenderTexture* next = &m_hdrScratch;

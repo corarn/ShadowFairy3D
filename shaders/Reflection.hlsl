@@ -31,6 +31,9 @@ TextureCube g_skyCube : register(t4);
 // 映り込みのくぼみの暗さ（specularOcclusion）。光の計算（Lighting.hlsl の PSMain）が 2 枚目の描き込み先に出した値（R32_FLOAT）。
 // 光の計算は、空の映り込みにこれを掛けて足しているので、引くときも同じ値を掛ける。同じ式をここで計算し直さない
 Texture2D g_specularOcclusion : register(t5);
+// 敵の予告で床を暗くする量（0～1。SceneRenderer の m_zoneShade）。予告が無いフレームは付いていない（読むと 0 = 暗くしない）。
+// 光の計算が足した空の映り込みは、この後で予告の暗さを掛けられているので、引く量にも同じ明るさを掛ける
+Texture2D<float> g_zoneShade : register(t6);
 
 // 光の計算（Lighting.hlsl）と同じ、ざらつきの下限。ここで切らないと、つるつるの面で引く空の量が光の計算と合わない
 static const float MIN_ROUGHNESS = 0.045f;
@@ -269,7 +272,8 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	// 蜈峨・險育ｮ励・縲∫ｩｺ縺ｮ譏繧願ｾｼ縺ｿ繧偵ｂ縺・ｶｳ縺励※縺・ｋ縲ゅ・縺､縺九▲縺滓園縺ｯ縲√◎縺ｮ遨ｺ繧偵√・縺､縺九▲縺溽黄縺ｮ濶ｲ縺ｫ蟾ｮ縺玲崛縺医ｋ
 	const float mipCount = g_misc.w;
 	// 光の計算が足したのは「空 × 強さ × 映り込みのくぼみの暗さ」なので、引く量にも、くぼみの暗さを掛ける
-	const float3 skyReflection = g_skyCube.SampleLevel(g_linearClamp, direction, brdfRoughness * (mipCount - 2.0f)).rgb * specularOcclusion;
+	const float3 skyReflection = g_skyCube.SampleLevel(g_linearClamp, direction, brdfRoughness * (mipCount - 2.0f)).rgb * specularOcclusion
+		* ZoneShadeFactor(g_zoneShade.Load(int3(input.svPosition.xy, 0)));
 	// 蠑ｷ縺輔ｒ謗帙￠繧九・縺ｯ縲√・縺､縺九▲縺溽黄縺ｮ濶ｲ縺縺代らｩｺ縺ｯ蜈峨・險育ｮ励′1蝗槭・繧楢ｶｳ縺励※縺・ｋ縺ｮ縺ｧ縲√■繧・≧縺ｩ1蝗槭・繧薙□縺大ｼ輔￥
 	// ・亥ｼｷ縺輔ｒ遨ｺ縺ｫ繧よ寺縺代ｋ縺ｨ縲∝ｼ輔″縺吶℃縺ｦ蠎翫′鮟偵￥縺ｪ繧翫∝・縺ｮ險育ｮ励′雜ｳ縺励◆轤ｹ蜈画ｺ舌・縺､繧・∪縺ｧ豸医∴縺ｦ縺励∪縺・ｼ・
 	float3 added = (traced * g_passParams0.x - skyReflection) * confidence;

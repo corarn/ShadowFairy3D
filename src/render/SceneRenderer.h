@@ -211,6 +211,8 @@ private:
 	Microsoft::WRL::ComPtr<ID3D11BlendState> m_maxBlendState;
 	// 予告の下の床を、どれだけ暗くするか（0～1）。予告の板をここへ描いてから、全画面で 1 回だけ HDR に掛ける（重なっても二重に暗くならない）
 	RenderTexture m_zoneShade;
+	// このフレームで m_zoneShade を描いたか（予告が無いフレームは描かないので、中身は前のフレームのまま。読ませない）
+	bool m_hasZoneShade = false;
 
 	// 光の粒をまとめて描くための入れ物。頂点は毎フレーム書き換える（粒1つにつき、四角の角 4 つ）。
 	// 頂点をつなぐ順番は、どの粒でも同じ形なので、最初に1回だけ作っておく

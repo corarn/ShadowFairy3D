@@ -62,6 +62,16 @@ float3 SafeNormalize(float3 value)
 	return value * rsqrt(max(dot(value, value), 1.0e-20f));
 }
 
+// 敵の予告の範囲の中の床に掛ける明るさ（1 = 変えない）。SceneRenderer::RenderZoneShade が「暗くする量」（0～1）を画像に描き、
+// 光の計算が済んだ絵に、この明るさを掛ける（Mesh.hlsl の PSZoneShadeApply）。映り込み（Reflection.hlsl）も、引く空の量をこれでそろえる
+static const float ZONE_SHADE_BRIGHTNESS = 0.58f;
+
+// 暗くする量（0～1）から、絵に掛ける明るさを出す
+float ZoneShadeFactor(float amount)
+{
+	return lerp(1.0f, ZONE_SHADE_BRIGHTNESS, amount);
+}
+
 // 明るさ（人の目の感じ方に合わせた重み付け）
 float Luminance(float3 color)
 {
