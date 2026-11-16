@@ -999,7 +999,6 @@ COLOR_VELVET = display_color(0.70, 0.10, 0.14)
 COLOR_VELVET_DEEP = display_color(0.36, 0.04, 0.08)
 COLOR_ERMINE = display_color(0.97, 0.95, 0.90)
 COLOR_ERMINE_SPOT = display_color(0.10, 0.08, 0.09)
-COLOR_EMBROIDERY = display_color(0.98, 0.78, 0.30)
 COLOR_GEM_RED = display_color(1.00, 0.18, 0.22)
 COLOR_GEM_BLUE = display_color(0.25, 0.55, 1.00)
 COLOR_NOSE_DEEP = display_color(0.55, 0.22, 0.28)
@@ -1013,11 +1012,11 @@ CAPE_FRONT_Y = 0.02
 CAPE_HEM_Z = 0.98
 CAPE_HEM_WAVE = 0.10
 # ひだ（布が垂れてできる縦のしわ）の数と深さ。すそへ行くほど深い
-CAPE_FOLD_COUNT = 9
-CAPE_FOLD_DEPTH = 0.05
-# マントの縁取り：いちばん外が白い毛皮（アーミン）、その内側に金の刺しゅうの線
+CAPE_FOLD_COUNT = 11
+CAPE_FOLD_DEPTH = 0.085
+# マントの縁取り（白い毛皮 = アーミン）の幅。
+# （内側に金の刺しゅうの線も入れてみたが、頂点の色では線がぎざぎざになり、炎のように見えたのでやめた）
 CAPE_ERMINE_WIDTH = 0.16
-CAPE_EMBROIDERY_WIDTH = 0.05
 
 
 class RatCapeShape:
@@ -1038,7 +1037,7 @@ class RatCapeShape:
 
     def folds(self, points):
         angle = self.around_angle(points)
-        return np.sin(angle * CAPE_FOLD_COUNT) * CAPE_FOLD_DEPTH * smoothstep(2.6, 1.2, points[:, 2])
+        return np.sin(angle * CAPE_FOLD_COUNT) * CAPE_FOLD_DEPTH * smoothstep(2.9, 1.4, points[:, 2])
 
     def edge_distance(self, points):
         """布のふち（すそ・前のふち）までの距離。"""
@@ -1059,8 +1058,6 @@ class RatCapeShape:
         rgb = mix(np.tile(COLOR_VELVET, (len(positions), 1)), COLOR_VELVET_DEEP, smoothstep(0.2, -0.9, folds) * 0.8)
         # ビロードの、細かい色むら
         rgb = rgb * (0.9 + 0.2 * self.noise.fbm(positions * 2.0, 3.0, 2))[:, None]
-        embroidery = smoothstep(0.012, 0.0, np.abs(edge - CAPE_ERMINE_WIDTH - CAPE_EMBROIDERY_WIDTH * 0.5) - CAPE_EMBROIDERY_WIDTH * 0.5)
-        rgb = mix(rgb, COLOR_EMBROIDERY, embroidery)
         ermine = smoothstep(CAPE_ERMINE_WIDTH + 0.01, CAPE_ERMINE_WIDTH - 0.01, edge)
         # 白い毛皮の黒い斑点（アーミンの尾）。間をあけて、ぽつぽつと並ぶ
         spots = smoothstep(0.66, 0.72, self.noise.fbm(positions * 1.0 + 31.0, 7.0, 2)) * smoothstep(0.03, 0.06, edge)

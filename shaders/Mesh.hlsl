@@ -437,7 +437,8 @@ void ShadeBossFur(VSOutput input, inout float3 albedo, inout float3 normal, inou
 	const float furShade = lerp(0.72f, 1.06f, tuft) * lerp(0.86f, 1.10f, strand);
 	albedo *= lerp(1.0f, furShade, furAmount);
 	occlusion *= lerp(1.0f, lerp(0.72f, 1.0f, tuft), furAmount);
-	roughness = lerp(0.45f, lerp(0.74f, 0.95f, strand), furAmount);
+	// 肌・布（毛のない所）は材質のざらつきのまま。つるつるにすると、マントが風船のように光ってしまう
+	roughness = lerp(roughness, lerp(0.74f, 0.95f, strand), furAmount);
 
 	const float3 viewDirection = normalize(g_cameraPos.xyz - input.worldPosition);
 	const float3 fillDirection = normalize(viewDirection + float3(0.0f, FILL_UP_BIAS, 0.0f));
