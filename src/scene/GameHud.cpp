@@ -34,7 +34,8 @@ namespace
 
 	// --- 板の見た目（どの表示も、この調子にそろえる） ---
 	// 板の色は、夜空に合わせた青みのある黒。ふちの線は、ロゴと同じ くすんだ金色
-	const XMFLOAT4 PANEL_FILL(0.045f, 0.040f, 0.075f, 0.80f);
+	// （HUD の色は「光の強さ」の値なので、画面ではかなり明るく見える。暗く見せたいときは小さめの値にする）
+	const XMFLOAT4 PANEL_FILL(0.016f, 0.013f, 0.032f, 0.82f);
 	const XMFLOAT4 PANEL_BORDER(0.86f, 0.70f, 0.40f, 0.55f);
 	const XMFLOAT4 PANEL_BORDER_STRONG(1.0f, 0.80f, 0.38f, 1.0f);
 	const XMFLOAT4 PANEL_BORDER_DANGER(1.0f, 0.42f, 0.16f, 0.95f);
