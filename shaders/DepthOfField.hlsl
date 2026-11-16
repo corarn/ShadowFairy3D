@@ -40,7 +40,8 @@ static const float IN_FOCUS_MARGIN = 0.6f;
 static const float NEAR_IN_FOCUS_RATIO = 0.35f;
 // 奥のぼけの増え方。「(距離 - ピント) ÷ 距離」はレンズのぼけと同じ形（遠くへ行くほど一定の大きさに近づく）。それに掛ける倍率
 // （1.6 だと、タイトル画面の背景の城も広場も、形の分からない紫のかたまりになっていた。城の形が分かる程度にする）
-static const float FAR_SCALE = 1.0f;
+// （1.0 でもまだ、背景が形のない紫のかたまりだったので 0.7 にした）
+static const float FAR_SCALE = 0.7f;
 // 手前のぼけの増え方。カットシーンで、ボスより手前にいる猫が見分けられなくならないよう、ゆるやかにする
 // （ピントの約 6 割の距離で、いちばん大きいぼけになる）
 static const float NEAR_SCALE = 0.7f;

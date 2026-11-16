@@ -444,14 +444,21 @@ void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t scr
 	const float appear = EaseOut(timeSec / TITLE_APPEAR_SEC);
 	const float rise = (1.0f - appear) * 18.0f * scale;
 
-	// ロゴ：後ろに、ふちの丸い暗い帯を 2 枚重ねて敷き（真ん中ほど濃い）、太めの暗いふち取りも付けて、明るい月や空から浮かせる
+	// ロゴ：後ろに暗いかげりを敷き、太めの暗いふち取りも付けて、明るい月や空から浮かせる。
+	// かげりは、外ほど大きく薄い丸い四角を何枚も重ねて、ふちへ向かって透明へ消えるようにする（形が「箱」に見えないように。
+	// 前は 2 枚だけで、角の丸い箱がはっきり見えていた）
 	const float logoTop = height * 0.045f + rise;
 	const float logoHeight = 150.0f * scale;
-	const float backingWidth = width * 0.86f;
-	hud.AddRect(centerX - backingWidth / 2.0f, logoTop - 6.0f * scale, backingWidth, logoHeight + 12.0f * scale,
-		XMFLOAT4(0.01f, 0.0f, 0.03f, 0.20f * appear), logoHeight * 0.5f);
-	hud.AddRect(centerX - backingWidth * 0.42f, logoTop + 14.0f * scale, backingWidth * 0.84f, logoHeight - 28.0f * scale,
-		XMFLOAT4(0.01f, 0.0f, 0.03f, 0.25f * appear), logoHeight * 0.4f);
+	const float logoCenterY = logoTop + logoHeight * 0.5f;
+	for (int i = 0; i < LOGO_SHADE_LAYERS; i++)
+	{
+		// 0 = いちばん外（大きく薄い）、最後 = いちばん内（小さい）。重なった所ほど濃くなる
+		const float shrink = static_cast<float>(i) / static_cast<float>(LOGO_SHADE_LAYERS - 1);
+		const float shadeWidth = width * (0.98f - 0.40f * shrink);
+		const float shadeHeight = logoHeight * (1.45f - 0.75f * shrink);
+		hud.AddRect(centerX - shadeWidth / 2.0f, logoCenterY - shadeHeight / 2.0f, shadeWidth, shadeHeight,
+			XMFLOAT4(0.01f, 0.0f, 0.03f, LOGO_SHADE_LAYER_ALPHA * appear), shadeHeight * 0.5f);
+	}
 	hud.SetImageOutline(4.5f * scale, XMFLOAT4(0.05f, 0.02f, 0.09f, 0.90f));
 	images.AddWord(hud, images.GetTitle(), centerX, logoTop, logoHeight, WithAlpha(WHITE, appear), TextAlign::Center);
 	hud.SetImageOutline(0.0f, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f));
@@ -479,7 +486,7 @@ void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t scr
 	const float tabHeight = 34.0f * scale;
 	const float tabGap = 10.0f * scale;
 	const float tabsWidth = tabWidth * static_cast<float>(difficultyCount) + tabGap * static_cast<float>(difficultyCount - 1);
-	const float tabTop = height * 0.390f + rise;
+	const float tabTop = height * 0.385f + rise;
 	hud.AddText(L"むずかしさ", centerX - tabsWidth / 2.0f - 56.0f * scale, tabTop + 8.0f * scale, ToPixels(15.0f, scale), WithAlpha(GOLD, appear * 0.9f), TextAlign::Right);
 	for (int i = 0; i < difficultyCount; i++)
 	{
@@ -511,9 +518,10 @@ void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t scr
 	hud.AddText(std::wstring(difficultyText.description) + L"　（← → ／ 十字キーで変える）", centerX, tabTop + tabHeight + 6.0f * scale,
 		ToPixels(16.0f, scale), WithAlpha(WHITE, appear), TextAlign::Center);
 
-	// チュートリアルと「おわる」も 1 行にまとめ、猫の頭より上に置く
-	hud.AddText(L"T ／ △：チュートリアル（はじめての人はこちら）", centerX - 60.0f * scale, tabTop + tabHeight + 34.0f * scale, ToPixels(19.0f, scale), WithAlpha(GOLD, appear), TextAlign::Center);
-	hud.AddText(L"Esc：おわる", centerX + 290.0f * scale, tabTop + tabHeight + 37.0f * scale, ToPixels(15.0f, scale), WithAlpha(SOFT_WHITE, appear), TextAlign::Left);
+	// チュートリアルの行と、その下の真ん中に小さく「おわる」。猫の頭より上に収める
+	// （「おわる」を右に 1 つだけ置くと、浮いて見えた）
+	hud.AddText(L"T ／ △：チュートリアル（はじめての人はこちら）", centerX, tabTop + tabHeight + 30.0f * scale, ToPixels(19.0f, scale), WithAlpha(GOLD, appear), TextAlign::Center);
+	hud.AddText(L"Esc：おわる", centerX, tabTop + tabHeight + 56.0f * scale, ToPixels(14.0f, scale), WithAlpha(SOFT_WHITE, appear * 0.85f), TextAlign::Center);
 
 	// 下の帯：操作の早見表
 	const float bandHeight = 44.0f * scale;

@@ -101,6 +101,9 @@ private:
 	static constexpr float POPUP_OUTLINE_PX = 2.5f;
 	// タイトル画面を開いたとき、ロゴと項目が下からふわっと出てくるまでの秒数
 	static constexpr float TITLE_APPEAR_SEC = 0.6f;
+	// タイトルのロゴの後ろのかげり：重ねる枚数と、1 枚の濃さ（全部重なる真ん中で、約 0.45 の濃さになる）
+	static constexpr int LOGO_SHADE_LAYERS = 14;
+	static constexpr float LOGO_SHADE_LAYER_ALPHA = 0.042f;
 	static constexpr float CONTROLS_HINT_SEC = 9.0f;
 	// 強化の選択で、カーソルが合っているカードを持ち上げる高さ
 	static constexpr float UPGRADE_SELECTED_LIFT = 14.0f;
