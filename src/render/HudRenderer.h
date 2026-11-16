@@ -29,11 +29,13 @@ public:
 	void AddRect(float x, float y, float width, float height, const DirectX::XMFLOAT4& color, float cornerRadius = 0.0f);
 
 	// 文字の画像を、描かずに作るだけ作っておく（後で初めて出すフレームが遅くならないように）
-	void PrepareText(const std::wstring& text, int fontHeightPx);
+	void PrepareText(const std::wstring& text, int fontHeightPx, TextStyle style = TextStyle::Body);
 
 	// x は、Left なら左端、Center なら真ん中、Right なら右端の位置。y は上端。
 	// 文字には、暗いふち取りと、少しずらした影が自動で付く
-	void AddText(const std::wstring& text, float x, float y, int fontHeightPx, const DirectX::XMFLOAT4& color, TextAlign align = TextAlign::Left);
+	// style を Heading にすると、見出しの書体（太い明朝）で描く。本文はそのまま Body
+	void AddText(const std::wstring& text, float x, float y, int fontHeightPx, const DirectX::XMFLOAT4& color, TextAlign align = TextAlign::Left,
+		TextStyle style = TextStyle::Body);
 
 	// 色つきの画像（文字の画像など）を描く。tint は画像の色に掛ける色（白ならそのまま）。a は濃さ
 	void AddImage(const ImageTexture& image, float x, float y, float width, float height, const DirectX::XMFLOAT4& tint);
@@ -53,6 +55,11 @@ public:
 	// ひし形（段階の目印・かけらの印・飾り）。centerX, centerY は中心。border の a が 0 なら、ふちの線は付けない
 	void AddDiamond(float centerX, float centerY, float width, float height, const DirectX::XMFLOAT4& fill,
 		const DirectX::XMFLOAT4& border, float borderPx);
+
+	// 計測用：新しく作った文字の画像の合計と、1 フレームでいちばん多く作った数（--benchmark のログに出す）。ResetTextStats で 0 に戻す
+	uint32_t GetCreatedTextImageTotal() const;
+	uint32_t GetMaxCreatedTextImagesPerFrame() const;
+	void ResetTextStats();
 
 	// ためたものを target に描いて、ためたものを空にする
 	void Render(ID3D11DeviceContext* context, ID3D11RenderTargetView* target, uint32_t screenWidth, uint32_t screenHeight);
