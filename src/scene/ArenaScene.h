@@ -54,12 +54,22 @@ private:
 		bool isFloating;
 	};
 
-	// ランタン1つ。hasLight のものだけ、まわりを照らす
+	// 大きな水晶の群れ1つ（地面から生えている）。根元の岩は、ふつうの置く物（Prop）として別に置く。
+	// 点光源は使わず、ぼんやりした光と、地面に寝かせた明かりで、光って見せる
+	struct BigCrystal
+	{
+		DirectX::XMFLOAT3 position;
+		float yawRad;
+		float scale;
+	};
+
+	// ランタン1つ。hasLight のものだけ、まわりを照らす。scale は大きさ（橋や石段の壁の上のものは小さめ）
 	struct Lantern
 	{
 		DirectX::XMFLOAT3 position;
 		float yawRad;
 		bool hasLight;
+		float scale = 1.0f;
 	};
 
 	// 滝1本。position は、落ち始める所（上のふちの真ん中）
@@ -125,6 +135,11 @@ private:
 	Mesh m_castle;
 	Mesh m_castleGlow;
 	Mesh m_moonStatue;
+	Mesh m_pineTall;
+	Mesh m_ruin;
+	Mesh m_rubble;
+	Mesh m_crystalBig;
+	Mesh m_crystalBase;
 
 	// 控室と共通のモデル（tools/blender/make_lobby.py）
 	Mesh m_balustrade;
@@ -135,6 +150,7 @@ private:
 
 	std::vector<Prop> m_props;
 	std::vector<Crystal> m_crystals;
+	std::vector<BigCrystal> m_bigCrystals;
 	std::vector<Lantern> m_lanterns;
 	std::vector<Waterfall> m_waterfalls;
 	std::vector<Rail> m_rails;
@@ -158,6 +174,15 @@ private:
 	void PlaceFarIslands(Random& random);
 	void AddProp(const Mesh* mesh, const DirectX::XMFLOAT3& position, float yawRad, float scale = 1.0f, float glow = 0.0f);
 	void AddFlowers(const DirectX::XMFLOAT3& position, Random& random);
+
+	// 松を1本置く。形の違う2種類（ふつうの松・細くて背の高い松）から、でたらめに選ぶ
+	void AddPine(const DirectX::XMFLOAT3& position, float minScale, float maxScale, Random& random);
+
+	// 大きな水晶の群れを1つ置く（根元の岩・水晶・地面の紫の明かり）
+	void AddBigCrystal(const DirectX::XMFLOAT3& position, float yawRad, float scale);
+
+	// 橋と石段に沿って、ランタンを並べる（点光源は使わない）
+	void PlacePathLanterns();
 
 	// その物を、どの表面の種類（岩・石積み・葉）で描くか
 	MaterialKind GetPropKind(const Mesh* mesh) const;
@@ -229,6 +254,18 @@ private:
 	static constexpr float LANTERN_LIGHT_HEIGHT = 1.25f;
 	static constexpr float LANTERN_LIGHT_RADIUS = 10.0f;
 	static constexpr float CRYSTAL_LIGHT_RADIUS = 10.0f;
+
+	// 橋と石段の壁の上に並べるランタンの大きさ（壁の上に乗るので、地面に立つものより小さくする）
+	static constexpr float PATH_LANTERN_SCALE = 0.7f;
+
+	// --- 松・水晶 ---
+	// 細くて背の高い松を選ぶ割合と、そのときに掛ける大きさ（モデルが ふつうの松より高いので、少し小さくする）
+	static constexpr float TALL_PINE_RATIO = 0.35f;
+	static constexpr float TALL_PINE_SCALE = 0.9f;
+
+	// 大きな水晶の群れ：モデルの高さと、自分で光る強さ
+	static constexpr float BIG_CRYSTAL_HEIGHT = 3.4f;
+	static constexpr float BIG_CRYSTAL_GLOW = 2.2f;
 
 	// --- ただよう光の粒 ---
 	static constexpr float MOTE_INTERVAL_SEC = 0.03f;
