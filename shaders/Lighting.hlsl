@@ -267,7 +267,8 @@ float RimMask(float2 uv, float3 normal, float3 worldPosition, float nDotV)
 	const float distanceFade = 1.0f - smoothstep(RIM_FADE_START, RIM_FADE_END, centerDistance);
 
 	// 輪郭の中でも、カメラに対して横を向いている所ほど強く（ふちに沿った細い線にする）
-	const float fresnel = pow(1.0f - nDotV, RIM_FRESNEL_POWER);
+	// nDotV は計算の誤差で 1 をわずかに超えることがある。マイナスの数のべき乗は決まらない（NaN になりうる）ので、0～1 に収めてから計算する
+	const float fresnel = pow(saturate(1.0f - nDotV), RIM_FRESNEL_POWER);
 	return silhouette * fresnel * distanceFade;
 }
 
