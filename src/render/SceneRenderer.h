@@ -57,6 +57,9 @@ public:
 
 	const RenderTexture& GetOutput() const;
 
+	// 動くキャラクターが写っている所の印（R8）。ちらつきの計測（--flicker）で、キャラクターの上とそれ以外を分けるのに使う
+	const RenderTexture& GetDynamicMask() const;
+
 	// 手順の区切りごとに GPU の時間を測る道具（計測モードが、有効にして結果を読む）
 	GpuProfiler& GetProfiler();
 
