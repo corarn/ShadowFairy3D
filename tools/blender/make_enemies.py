@@ -81,7 +81,7 @@ COLOR_MOUTH = display_color(0.16, 0.04, 0.06)
 COLOR_FANG = display_color(0.95, 0.92, 0.84)
 COLOR_IRIS = display_color(0.35, 0.75, 1.0)
 # （(0.30, 0.16, 0.12) から始めたが、夜の舞台では黒い髪のようにつぶれたので、撮って明るさを決めた）
-COLOR_ARMOR = display_color(0.70, 0.36, 0.24)
+COLOR_ARMOR = display_color(0.70, 0.30, 0.22)
 COLOR_ARMOR_EDGE = display_color(1.00, 0.74, 0.52)
 COLOR_HORN = display_color(0.86, 0.78, 0.62)
 COLOR_HORN_TIP = display_color(0.40, 0.32, 0.28)
@@ -360,9 +360,10 @@ def build_basic(seed):
 # よろい：体の上半分を、前から後ろへ重なり合う甲羅の板（センザンコウやアルマジロのような帯）で覆う。
 # 角度は、体の中心から見て「真上 = 0 度、後ろ向きがプラス」。この範囲を覆う
 TANK_SHELL_FRONT_DEG = -36.0
-TANK_SHELL_BACK_DEG = 104.0
+TANK_SHELL_BACK_DEG = 96.0
 # 横は、真上からこの角度まで覆う（それより下の横腹はゼリーが見える）
-TANK_SHELL_SIDE_DEG = 72.0
+# （72 度まで覆うと、上から見て赤いゼリーがほとんど隠れ、赤い敵だと分からなくなった）
+TANK_SHELL_SIDE_DEG = 62.0
 # 帯1枚の幅（度）。各帯は前のふちが薄く、後ろのふちが厚い。後ろのふちが次の帯の上に段になってかぶさる
 TANK_BAND_DEG = 21.0
 TANK_SHELL_THIN = 0.05
