@@ -7,6 +7,9 @@
 // GPU は、頼まれた仕事を後からまとめてこなすので、CPU の時計で前後を測っても、GPU の時間は分からない。
 // そこで、GPU 自身の時計（タイムスタンプ）を、区切りの始まりごとに読ませて、その差を時間にする。
 // 「どの効果が重いか」を、当て推量ではなく数字で見分けるための道具。ふだん遊ぶときは止めてあり、何もしない。
+//
+// 結果は、そのフレームの終わりには待たずに、何フレームか後に読む（問い合わせを FRAME_SLOT_COUNT 組用意して順番に使う）。
+// その場で待つと、CPU が GPU の仕事の終わりを待つあいだ次のフレームの準備ができず、測ること自体がフレームを遅くするため。
 class GpuProfiler
 {
 public:
@@ -15,16 +18,19 @@ public:
 
 	bool Initialize(ID3D11Device* device);
 
-	// true の間だけ測る。測っている間は、フレームの終わりに GPU の仕事が済むのを待つので、そのぶん遅くなる
+	// true の間だけ測る
 	void SetEnabled(bool isEnabled);
 
-	// 1フレームの始まりと終わりに呼ぶ。終わりで、区切りごとの時間を合計に足し込む
+	// 1フレームの始まりと終わりに呼ぶ。終わりでは、前のフレームのうち、もう結果が出ているものだけを合計に足し込む（待たない）
 	void BeginFrame(ID3D11DeviceContext* context);
 	void EndFrame(ID3D11DeviceContext* context);
 
 	// 区切りの始まりに呼ぶ（前の区切りは、ここで終わる）。
 	// name はログに出す名前（英数字）。文字列そのものは覚えずに場所だけ覚えるので、"shadow" のような、消えない文字列を渡すこと
 	void Mark(ID3D11DeviceContext* context, const char* name);
+
+	// まだ読んでいないフレームの結果を、出るまで待って全部読む（計測の最後に、結果を表示する前に呼ぶ）
+	void Flush(ID3D11DeviceContext* context);
 
 	// 合計を 0 に戻す（準備運動のフレームを捨てた後に呼ぶ）
 	void ResetTotals();
@@ -39,15 +45,30 @@ private:
 	// 区切りの数 + 1 個（最後の区切りの終わりを読むぶん）
 	static constexpr uint32_t TIMESTAMP_COUNT = MAX_SECTION_COUNT + 1;
 
-	Microsoft::WRL::ComPtr<ID3D11Query> m_disjointQuery;
-	Microsoft::WRL::ComPtr<ID3D11Query> m_timestampQueries[TIMESTAMP_COUNT];
+	// 問い合わせの組の数。GPU は CPU より最大 2〜3 フレーム遅れて進むので、3 組あれば、使い回す前にたいてい結果が出ている
+	static constexpr uint32_t FRAME_SLOT_COUNT = 3;
+
+	// 1フレームぶんの問い合わせ
+	struct FrameSlot
+	{
+		Microsoft::WRL::ComPtr<ID3D11Query> disjointQuery;
+		Microsoft::WRL::ComPtr<ID3D11Query> timestampQueries[TIMESTAMP_COUNT];
+		const char* names[MAX_SECTION_COUNT] = {};
+		uint32_t markCount = 0;
+
+		// GPU に頼んだが、まだ結果を読んでいない
+		bool isPending = false;
+	};
+
+	FrameSlot m_slots[FRAME_SLOT_COUNT];
+	uint32_t m_currentSlot = 0;
 	const char* m_names[MAX_SECTION_COUNT] = {};
 	uint64_t m_totalUs[MAX_SECTION_COUNT] = {};
-	uint32_t m_markCount = 0;
 	uint32_t m_sectionCount = 0;
 	uint32_t m_frameCount = 0;
 	bool m_isEnabled = false;
+	bool m_isFrameOpen = false;
 
-	// 結果が読めるようになるまで待って、読む
-	static void WaitForData(ID3D11DeviceContext* context, ID3D11Query* query, void* data, uint32_t byteSize);
+	// その組の結果を読んで合計に足す。isWaiting が false なら、まだ出ていなければ何もせず false を返す
+	bool ResolveSlot(ID3D11DeviceContext* context, FrameSlot& slot, bool isWaiting);
 };
