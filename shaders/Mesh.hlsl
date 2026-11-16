@@ -216,12 +216,13 @@ float FloorLine(float distance, float halfWidth, float pixel)
 
 // 月の紋章を、石に彫った溝（groove）と、色の違う石のはめ込み（inlay）として計算する。
 // 形は、前の光る紋章（GlowShapes.hlsli の GLOW_CIRCLE）と同じ：外側の二重の輪・内側の輪・8 方向のひし形・あいだの点・真ん中の三日月
-void FloorMoonEmblem(float2 position, out float groove, out float inlay)
+// footprint = 1 ピクセルが床の上で何 m か（分岐の中で呼ぶので、fwidth は呼ぶ側で計算しておく）
+void FloorMoonEmblem(float2 position, float footprint, out float groove, out float inlay)
 {
 	// p は、半径を 1 とした座標（+Z = 奥が上）
 	const float2 p = position / FLOOR_EMBLEM_RADIUS;
 	const float radius = length(p);
-	const float pixel = fwidth(radius);
+	const float pixel = footprint / FLOOR_EMBLEM_RADIUS;
 
 	// 輪：彫った溝
 	groove = FloorLine(abs(radius - 0.93f), 0.014f, pixel);
@@ -252,7 +253,8 @@ void FloorMoonEmblem(float2 position, out float groove, out float inlay)
 
 // 散った落ち葉と、白っぽい花びら。0.35 m のマスに 1 枚まで、ところどころに置く。density = 置く割合（0 ～ 1）。
 // 戻り値: x = 葉の覆い具合, y = 花びらの覆い具合
-float2 FloorLitter(float2 position, float density)
+// footprint = 1 ピクセルが床の上で何 m か（分岐の中で呼ぶので、fwidth は呼ぶ側で計算しておく）
+float2 FloorLitter(float2 position, float density, float footprint)
 {
 	static const float CELL_SIZE = 0.35f;
 	const float2 cell = floor(position / CELL_SIZE);
@@ -266,7 +268,7 @@ float2 FloorLitter(float2 position, float density)
 	const float isPetal = step(0.55f, Hash21(cell + 8.3f));
 	const float2 size = lerp(float2(0.100f, 0.055f), float2(0.055f, 0.036f), isPetal);
 	const float shape = length(rotated / size);
-	const float edge = fwidth(shape) + 0.15f;
+	const float edge = footprint / size.y + 0.15f;
 	const float cover = (1.0f - smoothstep(1.0f - edge, 1.0f, shape)) * step(roll, density);
 	return float2(cover * (1.0f - isPetal), cover * isPetal);
 }
@@ -320,7 +322,9 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 		const float outer = smoothstep(PLAZA_INLAY_RADIUS + 0.4f, ARENA_RADIUS * 0.80f, fromCenter);
 
 		// ---- すり減った道：中心から東西南北（門・橋の向き）へ。踏まれて、明るく・なめらかで、目地が浅い ----
-		const float pathWobble = (NoiseVolumeFbm(float3(p.x, 2.3f, p.y) * 0.45f, 2) - 0.5f) * 0.7f;
+		// 焼いた 3D ノイズを 1 回だけ読み、粗い 2 段（rg）を道の揺れに、細かい 2 段（ba）を目地の草のまだらに使う
+		const float4 floorNoise = g_noiseVolume.Sample(g_linearWrap, float3(p.x, 2.3f, p.y) * (0.45f / NOISE_VOLUME_TILE));
+		const float pathWobble = (dot(floorNoise.rg, float2(0.667f, 0.333f)) - 0.5f) * 0.7f;
 		const float axisDistance = min(abs(p.x), abs(p.y)) + pathWobble;
 		const float path = (1.0f - smoothstep(FLOOR_PATH_HALF_WIDTH * 0.55f, FLOOR_PATH_HALF_WIDTH * 1.25f, axisDistance))
 			* smoothstep(PLAZA_INLAY_RADIUS - 0.3f, PLAZA_INLAY_RADIUS + 0.6f, fromCenter);
@@ -343,9 +347,14 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 		occlusion *= 1.0f - crack * 0.4f;
 
 		// ---- 月の紋章：石に彫った溝と、月明かりの銀青の石のはめ込み ----
-		float groove;
-		float emblemInlay;
-		FloorMoonEmblem(p, groove, emblemInlay);
+		// 紋章の外では計算しない（atan2 などが重いので）。分岐の中では fwidth が使えないので、1 ピクセルの大きさは先に出しておく
+		const float footprint = length(fwidth(p));
+		float groove = 0.0f;
+		float emblemInlay = 0.0f;
+		[branch] if (fromCenter < FLOOR_EMBLEM_RADIUS * 0.96f)
+		{
+			FloorMoonEmblem(p, footprint, groove, emblemInlay);
+		}
 		albedo = lerp(albedo, albedo * float3(1.00f, 1.14f, 1.50f) * 1.15f, emblemInlay * 0.85f);
 		roughness = lerp(roughness, roughness * 0.70f, emblemInlay);
 		albedo *= 1.0f - groove * FLOOR_GROOVE_DARKEN;
@@ -355,11 +364,15 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 		normal = FloorPerturbByHeight(input, normal, -(groove * FLOOR_GROOVE_DEPTH + crack * 0.006f));
 
 		// ---- 目地の草と、散った落ち葉・花びら（ふち・道の脇だけ） ----
-		const float tuftNoise = NoiseVolumeFbm(float3(p.x, 8.9f, p.y) * 1.6f, 2);
+		const float tuftNoise = dot(floorNoise.ba, float2(0.5f, 0.5f));
 		const float tuft = joint * decor * smoothstep(0.45f, 0.65f, tuftNoise);
 		albedo = lerp(albedo, float3(0.075f, 0.140f, 0.060f) * (0.7f + tuftNoise * 0.6f), tuft * 0.8f);
 		roughness = lerp(roughness, 0.95f, tuft);
-		const float2 litter = FloorLitter(p, decor * 0.28f);
+		float2 litter = float2(0.0f, 0.0f);
+		[branch] if (decor > 0.01f)
+		{
+			litter = FloorLitter(p, decor * 0.28f, footprint);
+		}
 		albedo = lerp(albedo, float3(0.26f, 0.17f, 0.075f), litter.x * 0.85f);
 		albedo = lerp(albedo, float3(0.50f, 0.47f, 0.42f), litter.y * 0.75f);
 		roughness = lerp(roughness, 0.80f, litter.x + litter.y);
