@@ -8,13 +8,14 @@ using namespace DirectX;
 
 namespace
 {
-	// 月は奥の高い所にある。月明かりは青紫で、石畳ぜんたいをうっすら照らす
+	// 月は奥の高い所にある。月明かりの色と床の色は、戦う舞台（ArenaScene）とそろえる。
+	// （前は紫の月明かり・紫の床で、控室から戦いへ移ると、別のゲームのように色が変わった。控室らしさは、ポータルの紫と飾りで出す）
 	const XMFLOAT3 MOON_DIRECTION(-0.22f, 0.62f, 0.75f);
-	const XMFLOAT3 MOON_COLOR(2.8f, 2.6f, 4.8f);
+	const XMFLOAT3 MOON_COLOR(3.4f, 3.4f, 4.3f);
 
-	// 石畳と、まわりの地面に掛ける色（夕方の舞台と同じ模様を、紫に寄せて使う）
-	const XMFLOAT3 FLOOR_TINT(0.62f, 0.55f, 0.90f);
-	const XMFLOAT3 GROUND_TINT(0.30f, 0.28f, 0.52f);
+	// 石畳と、まわりの地面に掛ける色（戦う舞台と同じ、月明かりの下の少し青い灰色）
+	const XMFLOAT3 FLOOR_TINT(0.66f, 0.68f, 0.84f);
+	const XMFLOAT3 GROUND_TINT(0.32f, 0.32f, 0.44f);
 
 	// 光の色（明るさ込み）
 	const XMFLOAT3 LANTERN_COLOR(9.0f, 4.8f, 1.7f);
@@ -22,7 +23,8 @@ namespace
 	const XMFLOAT3 CRYSTAL_COLOR(2.2f, 1.3f, 4.6f);
 	const XMFLOAT3 MUSHROOM_COLOR(1.0f, 1.6f, 3.6f);
 	const XMFLOAT3 ORB_COLOR(2.6f, 1.6f, 5.0f);
-	const XMFLOAT3 CIRCLE_COLOR(0.50f, 0.36f, 0.95f);
+	// 床の魔法陣は、戦う舞台の紋章と同じ銀青（前の紫 0.50, 0.36, 0.95 は、床全体を紫に見せていた）
+	const XMFLOAT3 CIRCLE_COLOR(0.40f, 0.46f, 0.70f);
 	const XMFLOAT3 GOLD_COLOR(1.00f, 0.72f, 0.28f);
 	const XMFLOAT3 GOLD_GLOW(0.16f, 0.10f, 0.02f);
 
