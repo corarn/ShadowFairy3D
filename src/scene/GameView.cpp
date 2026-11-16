@@ -508,27 +508,32 @@ void GameView::UpdateCamera(const Game& game, float deltaSec)
 	const float sideLimit = halfTan * ASPECT_RATIO * (1.0f - CAMERA_SAFE_SIDE);
 	const float topLimit = halfTan * (1.0f - CAMERA_SAFE_TOP);
 	const float bottomLimit = halfTan * (1.0f - CAMERA_SAFE_BOTTOM);
-	// 「必ず収める点」だけで要る距離と、のしかかりの跳んだボス（m_softFramePointStart から後ろ）まで含めて要る距離を、別に求める
-	float neededDistance = CAMERA_MIN_DISTANCE;
-	float neededSoftDistance = CAMERA_MIN_DISTANCE;
-	for (size_t i = 0; i < m_framePoints.size(); i++)
+	// 注視点を target に置いたときに、収めたい点が全部、安全な枠に入る距離を返す
+	const auto solveDistance = [&](const Vec2& target)
 	{
-		const XMFLOAT3& point = m_framePoints[i];
-		float& needed = (i < m_softFramePointStart) ? neededDistance : neededSoftDistance;
-		const Vec2 offset = Vec2(point.x, point.z) - goalTarget;
-		const float alongRight = offset.Dot(right);
-		const float alongForward = offset.Dot(forward);
-		const float height = point.y - CAMERA_TARGET_HEIGHT;
-		const float screenUp = alongForward * sinPitch + height * cosPitch;
-		const float depth = alongForward * cosPitch - height * sinPitch;
-		const float verticalLimit = (screenUp > 0.0f) ? topLimit : bottomLimit;
-		needed = std::max(needed, std::abs(alongRight) / sideLimit - depth);
-		needed = std::max(needed, std::abs(screenUp) / verticalLimit - depth);
-	}
+		// 「必ず収める点」だけで要る距離と、のしかかりの跳んだボス（m_softFramePointStart から後ろ）まで含めて要る距離を、別に求める
+		float neededDistance = CAMERA_MIN_DISTANCE;
+		float neededSoftDistance = CAMERA_MIN_DISTANCE;
+		for (size_t i = 0; i < m_framePoints.size(); i++)
+		{
+			const XMFLOAT3& point = m_framePoints[i];
+			float& needed = (i < m_softFramePointStart) ? neededDistance : neededSoftDistance;
+			const Vec2 offset = Vec2(point.x, point.z) - target;
+			const float alongRight = offset.Dot(right);
+			const float alongForward = offset.Dot(forward);
+			const float height = point.y - CAMERA_TARGET_HEIGHT;
+			const float screenUp = alongForward * sinPitch + height * cosPitch;
+			const float depth = alongForward * cosPitch - height * sinPitch;
+			const float verticalLimit = (screenUp > 0.0f) ? topLimit : bottomLimit;
+			needed = std::max(needed, std::abs(alongRight) / sideLimit - depth);
+			needed = std::max(needed, std::abs(screenUp) / verticalLimit - depth);
+		}
 
-	// 跳んだボスのためには、上へ振ったうえで、引くのは CAMERA_SOFT_MAX_EXTRA_PULL までにする（頭まで全部収めようと引くと、猫が豆粒になる）
-	neededDistance = std::max(neededDistance, std::min(neededSoftDistance, neededDistance + CAMERA_SOFT_MAX_EXTRA_PULL));
-	const float goalDistance = std::min(neededDistance, CAMERA_MAX_DISTANCE);
+		// 跳んだボスのためには、上へ振ったうえで、引くのは CAMERA_SOFT_MAX_EXTRA_PULL までにする（頭まで全部収めようと引くと、猫が豆粒になる）
+		neededDistance = std::max(neededDistance, std::min(neededSoftDistance, neededDistance + CAMERA_SOFT_MAX_EXTRA_PULL));
+		return std::min(neededDistance, CAMERA_MAX_DISTANCE);
+	};
+	const float goalDistance = solveDistance(goalTarget);
 	m_cameraGoalDistance = goalDistance;
 
 	if (!m_isCameraSnapped)
@@ -544,14 +549,25 @@ void GameView::UpdateCamera(const Game& game, float deltaSec)
 	const float blend = 1.0f - std::exp(-CAMERA_FOLLOW_SPEED * deltaSec);
 	m_cameraTarget = Vec2::Lerp(m_cameraTarget, goalTarget, blend);
 
+	// 注視点は目標より遅れて動くので、目標の注視点で解いた距離だけだと、追いつくまでの間、収めたい点が枠の外へ出る
+	// （猫が速く横へ動いたとき・脅威が片側に急に出たとき）。今の注視点で解いた距離と比べて、大きいほうへ向かう
+	const float liveDistance = std::max(goalDistance, solveDistance(m_cameraTarget));
+
 	// 距離は、臨界減衰のばねで動かす（動き始めと止まり際がなめらかで、目標が小刻みに動いても画面が震えない）。
-	// 引くときは硬いばね（早く危ないものを見せる）、寄るときは柔らかいばね（ゆっくり寄る）
-	const float spring = (goalDistance > m_cameraDistance) ? CAMERA_ZOOM_OUT_SPRING : CAMERA_ZOOM_IN_SPRING;
-	const float damping = 2.0f * std::sqrt(spring);
-	const float stepSec = std::min(deltaSec, YAW_MAX_STEP_SEC);
-	const float acceleration = spring * (goalDistance - m_cameraDistance) - damping * m_cameraDistanceSpeed;
-	m_cameraDistanceSpeed += acceleration * stepSec;
-	m_cameraDistance = std::clamp(m_cameraDistance + m_cameraDistanceSpeed * stepSec, CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE);
+	// 引くときは硬いばね（早く危ないものを見せる）、寄るときは柔らかいばね（ゆっくり寄る）。
+	// フレームが大きく飛んだときは、ばねが暴れないよう 1 回を YAW_MAX_STEP_SEC までに小分けにして、飛んだ時間ぶんを全部進める
+	// （前は 1 回ぶんだけ進めて残りを捨てていたので、fps が落ちたときほど「危ないものを見せるために引く」動きが遅れた）
+	float remainingSec = std::min(deltaSec, CAMERA_MAX_CATCH_UP_SEC);
+	while (remainingSec > 0.0f)
+	{
+		const float stepSec = std::min(remainingSec, YAW_MAX_STEP_SEC);
+		const float spring = (liveDistance > m_cameraDistance) ? CAMERA_ZOOM_OUT_SPRING : CAMERA_ZOOM_IN_SPRING;
+		const float damping = 2.0f * std::sqrt(spring);
+		const float acceleration = spring * (liveDistance - m_cameraDistance) - damping * m_cameraDistanceSpeed;
+		m_cameraDistanceSpeed += acceleration * stepSec;
+		m_cameraDistance = std::clamp(m_cameraDistance + m_cameraDistanceSpeed * stepSec, CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE);
+		remainingSec -= stepSec;
+	}
 }
 
 void GameView::CollectFramePoints(const Game& game)
@@ -746,11 +762,19 @@ void GameView::UpdateCameraYaw(const Vec2& fromPlayer1ToPlayer2, float deltaSec)
 
 	// 離れているほど強く引かれ、速く回っているほど強く止められる。減衰を 2√(ばね) にすると、行き過ぎずに最速で着く
 	const float damping = 2.0f * std::sqrt(spring);
-	const float acceleration = spring * difference - damping * m_cameraYawVelocity;
 
-	const float stepSec = std::min(deltaSec, YAW_MAX_STEP_SEC);
-	m_cameraYawVelocity += acceleration * stepSec;
-	m_cameraYawRad += m_cameraYawVelocity * stepSec;
+	// フレームが大きく飛んだときは、ばねが暴れないよう小分けにして、飛んだ時間ぶんを全部進める（距離のばねと同じ）
+	float remainingSec = std::min(deltaSec, CAMERA_MAX_CATCH_UP_SEC);
+	while (remainingSec > 0.0f)
+	{
+		const float stepSec = std::min(remainingSec, YAW_MAX_STEP_SEC);
+		const float acceleration = spring * difference - damping * m_cameraYawVelocity;
+		m_cameraYawVelocity += acceleration * stepSec;
+		const float turnedRad = m_cameraYawVelocity * stepSec;
+		m_cameraYawRad += turnedRad;
+		difference -= turnedRad;
+		remainingSec -= stepSec;
+	}
 }
 
 void GameView::StartEnemyIntroduction(EnemyKind kind, const Vec2& position, float radius)

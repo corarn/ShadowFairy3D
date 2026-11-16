@@ -493,8 +493,10 @@ private:
 	static constexpr float YAW_FULL_SPEED_SEPARATION = 4.0f;
 	static constexpr float YAW_MIN_SPEED_RATIO = 0.06f;
 
-	// フレームが大きく飛んだときに、ばねが暴れないようにする上限
+	// フレームが大きく飛んだときに、ばねが暴れないよう、ばねの計算 1 回で進める時間の上限。これより長いフレームは、小分けにして進める
 	static constexpr float YAW_MAX_STEP_SEC = 1.0f / 30.0f;
+	// 小分けにして追いつく時間の上限（秒）。読み込みなどで何秒も止まった後に、その分を全部計算しないため
+	static constexpr float CAMERA_MAX_CATCH_UP_SEC = 0.5f;
 	static constexpr float SHAKE_AMPLITUDE = 0.22f;
 
 	// ボスの攻撃のうち、この半径より大きいものが出たときは画面を揺らす
@@ -506,7 +508,7 @@ private:
 	static constexpr float CUTSCENE_HOLD_SEC = 0.9f;
 	static constexpr float CUTSCENE_OUT_SEC = 0.55f;
 
-	// 寄ったときの見下ろす角度（ふだんの約 51 度より低くして、敵を横から見上げ気味に映す）と、敵までの距離
+	// 寄ったときの見下ろす角度（ふだんの約 46 度より低くして、敵を横から見上げ気味に映す）と、敵までの距離
 	static constexpr float CUTSCENE_PITCH_RAD = 0.52f;
 	static constexpr float CUTSCENE_ENEMY_DISTANCE = 6.0f;
 	// ボスの登場は、寄って（10 m）、低い所から冠を見上げる（約 17 度）。体が上の黒い帯からはみ出さないよう、見る高さは体の真ん中

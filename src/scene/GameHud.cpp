@@ -166,6 +166,9 @@ namespace
 	const wchar_t* const RESULT_RETRY_TEXT = L"もう一度";
 	const wchar_t* const RESULT_BOSS_RETRY_TEXT = L"ボス戦をもう一度";
 	const wchar_t* const RESULT_TITLE_TEXT = L"タイトルへ";
+	// 控室の題・出発の帯と、チュートリアルの指示の、文字の大きさ（出す所と、起動時に先に作る所で、同じ値を使う）
+	constexpr float LOBBY_HEADING_SIZE = 28.0f;
+	constexpr float TUTORIAL_INSTRUCTION_SIZE = 30.0f;
 	constexpr float RESULT_KEY_SIZE = 17.0f;
 	constexpr float RESULT_LABEL_SIZE = 22.0f;
 
@@ -437,6 +440,11 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 		hud.PrepareText(caption.description, ToPixels(CAPTION_DESCRIPTION_SIZE, scale));
 	}
 
+	// 控室の題と出発の帯。チュートリアルの指示は、文が場面ごとに違うので、書体（その大きさのフォント）だけを先に作っておく
+	hud.PrepareText(LOBBY_TITLE_TEXT, ToPixels(LOBBY_HEADING_SIZE, scale), TextStyle::Heading);
+	hud.PrepareText(LOBBY_DEPART_TEXT, ToPixels(LOBBY_HEADING_SIZE, scale), TextStyle::Heading);
+	hud.PrepareText(L"あ", ToPixels(TUTORIAL_INSTRUCTION_SIZE, scale), TextStyle::Heading);
+
 	hud.PrepareText(FUSION_LABEL_TEXT, ToPixels(FUSION_LABEL_SIZE, scale));
 	hud.PrepareText(FUSION_ACTIVE_TEXT, ToPixels(FUSION_LABEL_SIZE, scale));
 	hud.PrepareText(FUSION_READY_TEXT, ToPixels(FUSION_READY_SIZE, scale));
@@ -484,7 +492,7 @@ void GameHud::BuildLobby(const Lobby& lobby, HudRenderer& hud, uint32_t screenWi
 	const float top = 14.0f * scale;
 	AddStyledPanel(hud, centerX - panelWidth / 2.0f, top, panelWidth, 84.0f * scale, scale, 1.0f);
 	AddHeadingOrnament(hud, centerX, top + 25.0f * scale, 92.0f * scale, 60.0f * scale, scale, GOLD);
-	hud.AddText(LOBBY_TITLE_TEXT, centerX, top + 8.0f * scale, ToPixels(28.0f, scale), GOLD, TextAlign::Center, TextStyle::Heading);
+	hud.AddText(LOBBY_TITLE_TEXT, centerX, top + 8.0f * scale, ToPixels(LOBBY_HEADING_SIZE, scale), GOLD, TextAlign::Center, TextStyle::Heading);
 	hud.AddText(LOBBY_GUIDE_TEXT, centerX, top + 48.0f * scale, ToPixels(19.0f, scale), WHITE, TextAlign::Center);
 
 	// 左上：選んだ難しさ
@@ -506,7 +514,7 @@ void GameHud::BuildLobby(const Lobby& lobby, HudRenderer& hud, uint32_t screenWi
 		const float barWidth = 360.0f * scale;
 		const float barTop = bannerY + 42.0f * scale;
 		AddStyledPanel(hud, centerX - plateWidth / 2.0f, bannerY - 8.0f * scale, plateWidth, 70.0f * scale, scale, 1.0f, PANEL_BORDER_STRONG);
-		hud.AddText(LOBBY_DEPART_TEXT, centerX, bannerY, ToPixels(28.0f, scale), GOLD, TextAlign::Center, TextStyle::Heading);
+		hud.AddText(LOBBY_DEPART_TEXT, centerX, bannerY, ToPixels(LOBBY_HEADING_SIZE, scale), GOLD, TextAlign::Center, TextStyle::Heading);
 		hud.AddRect(centerX - barWidth / 2.0f, barTop, barWidth, 10.0f * scale, SLOT_COLOR, 5.0f * scale);
 		hud.AddBar(centerX - barWidth / 2.0f, barTop, barWidth * lobby.GetPortalProgress(), 10.0f * scale, XMFLOAT4(0.72f, 0.45f, 1.0f, 1.0f), 5.0f * scale);
 	}
@@ -657,7 +665,7 @@ void GameHud::AddTutorial(const Tutorial& tutorial, const HudImages& images, Hud
 	}
 	else
 	{
-		hud.AddText(stepText.instruction, centerX, top + 32.0f * scale, ToPixels(30.0f, scale), WHITE, TextAlign::Center, TextStyle::Heading);
+		hud.AddText(stepText.instruction, centerX, top + 32.0f * scale, ToPixels(TUTORIAL_INSTRUCTION_SIZE, scale), WHITE, TextAlign::Center, TextStyle::Heading);
 	}
 	hud.AddText(stepText.hint, centerX, top + 76.0f * scale, ToPixels(18.0f, scale), SOFT_WHITE, TextAlign::Center);
 

@@ -238,6 +238,7 @@ bool ImpactEffects::AddPopup(const Vec2& position, float height, int value, cons
 	popup.lifeSec = lifeSec;
 	popup.source = position;
 	popup.bounceStrength = 1.0f;
+	popup.popStartScale = POP_START_SCALE;
 	popup.riseSpeed = POPUP_RISE_SPEED * (isOnBoss ? BOSS_RISE_RATIO : 1.0f);
 	popup.isOnBoss = isOnBoss;
 	// リングとかけらは金の数字のまま、それ以外（色を掛けるもの）は白い数字の画像を使う
@@ -278,7 +279,19 @@ void ImpactEffects::AddScoreGain(const Vec2& position, float height, int value, 
 	}
 	if (m_scoreGains.size() >= MAX_SCORE_GAIN_COUNT)
 	{
-		m_scoreGains.erase(m_scoreGains.begin());
+		// あふれたら、もう着いたもの（「+100」と出しているだけ）から先に捨てる。
+		// まだ飛んでいるものを捨てると、その分が SCORE の数字に、光なしで突然足される（GameHud は、飛んでいる分を引いて表示している）。
+		// 全部まだ飛んでいるなら、いちばん古いものの得点を、次に古いものへ足してから捨てる（合計は変えない）
+		const auto arrived = std::find_if(m_scoreGains.begin(), m_scoreGains.end(), [](const ScoreGain& gain) { return gain.ageSec >= SCORE_FLY_SEC; });
+		if (arrived != m_scoreGains.end())
+		{
+			m_scoreGains.erase(arrived);
+		}
+		else
+		{
+			m_scoreGains[1].value += m_scoreGains[0].value;
+			m_scoreGains.erase(m_scoreGains.begin());
+		}
 	}
 	m_scoreGains.push_back({ XMFLOAT3(position.x, height, position.y), value, -delaySec });
 }

@@ -67,7 +67,10 @@ HFONT TextRenderer::GetFont(int fontHeightPx, TextStyle style)
 
 	// 高さを負の数で渡すと「文字そのものの高さ」の指定になる（正の数だと行の高さ）
 	const wchar_t* fontName = (style == TextStyle::Heading) ? HEADING_FONT_NAME : BODY_FONT_NAME;
-	const HFONT font = CreateFontW(-fontHeightPx, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+	// 見出しの書体は、もともと Demibold（やや太い）の字形。そこへ太字（FW_BOLD）を頼むと、GDI が線を太らせた字を作って重ねるので、にじんで見える。
+	// 字形と同じ太さ（FW_SEMIBOLD）を頼んで、書体そのままの線で描く。本文のゴシックは、太字の字形を持っているので FW_BOLD のまま
+	const int fontWeight = (style == TextStyle::Heading) ? FW_SEMIBOLD : FW_BOLD;
+	const HFONT font = CreateFontW(-fontHeightPx, 0, 0, 0, fontWeight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
 		OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, fontName);
 	m_fonts[key] = font;
 	return font;
