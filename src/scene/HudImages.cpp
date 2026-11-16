@@ -20,6 +20,7 @@ bool HudImages::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, c
 	for (int i = 0; i < DIGIT_COUNT; i++)
 	{
 		isLoaded &= ImageLoader::Load(device, context, directory + L"/digit_" + std::to_wstring(i) + L".sft", m_digits[i]);
+		isLoaded &= ImageLoader::Load(device, context, directory + L"/white_digit_" + std::to_wstring(i) + L".sft", m_whiteDigits[i]);
 	}
 	return isLoaded;
 }
@@ -57,14 +58,14 @@ void HudImages::AddLine(HudRenderer& hud, const ImageTexture* word, int number, 
 	}
 	if (number >= 0)
 	{
-		cursor += LayoutNumber(&hud, number, cursor, digitTop, digitHeight, tint);
+		cursor += LayoutNumber(&hud, number, cursor, digitTop, digitHeight, tint, m_digits);
 	}
 	if (total >= 0)
 	{
 		cursor += gap;
 		hud.AddImage(m_slash, cursor, digitTop, slashWidth, digitHeight, tint);
 		cursor += slashWidth + gap;
-		LayoutNumber(&hud, total, cursor, digitTop, digitHeight, tint);
+		LayoutNumber(&hud, total, cursor, digitTop, digitHeight, tint, m_digits);
 	}
 }
 
@@ -77,13 +78,23 @@ float HudImages::MeasureLine(const ImageTexture* word, int number, int total, fl
 	float totalWidth = (word != nullptr) ? WidthAt(*word, height) : 0.0f;
 	if (number >= 0)
 	{
-		totalWidth += ((word != nullptr) ? gap : 0.0f) + LayoutNumber(nullptr, number, 0.0f, 0.0f, digitHeight, unusedTint);
+		totalWidth += ((word != nullptr) ? gap : 0.0f) + LayoutNumber(nullptr, number, 0.0f, 0.0f, digitHeight, unusedTint, m_digits);
 	}
 	if (total >= 0)
 	{
-		totalWidth += gap + WidthAt(m_slash, digitHeight) + gap + LayoutNumber(nullptr, total, 0.0f, 0.0f, digitHeight, unusedTint);
+		totalWidth += gap + WidthAt(m_slash, digitHeight) + gap + LayoutNumber(nullptr, total, 0.0f, 0.0f, digitHeight, unusedTint, m_digits);
 	}
 	return totalWidth;
+}
+
+void HudImages::AddTintedNumber(HudRenderer& hud, int number, float x, float y, float height, const XMFLOAT4& tint, TextAlign align) const
+{
+	const XMFLOAT4 unusedTint(0.0f, 0.0f, 0.0f, 0.0f);
+	const float width = LayoutNumber(nullptr, number, 0.0f, 0.0f, height, unusedTint, m_whiteDigits);
+	float left = x;
+	if (align == TextAlign::Center) { left = x - width / 2.0f; }
+	if (align == TextAlign::Right) { left = x - width; }
+	LayoutNumber(&hud, number, left, y, height, tint, m_whiteDigits);
 }
 
 const ImageTexture& HudImages::GetTitle() const
@@ -150,7 +161,7 @@ float HudImages::WidthAt(const ImageTexture& image, float height)
 	return height * static_cast<float>(image.width) / static_cast<float>(image.height);
 }
 
-float HudImages::LayoutNumber(HudRenderer* hud, int number, float x, float y, float height, const XMFLOAT4& tint) const
+float HudImages::LayoutNumber(HudRenderer* hud, int number, float x, float y, float height, const XMFLOAT4& tint, const ImageTexture* digitImages) const
 {
 	// 数を1桁ずつに分ける。下の桁から取り出されるので、後で逆順に並べる
 	constexpr int DECIMAL_BASE = 10;
@@ -166,7 +177,7 @@ float HudImages::LayoutNumber(HudRenderer* hud, int number, float x, float y, fl
 	float cursor = x;
 	for (size_t i = digits.size(); i > 0; i--)
 	{
-		const ImageTexture& digit = m_digits[digits[i - 1]];
+		const ImageTexture& digit = digitImages[digits[i - 1]];
 		const float width = WidthAt(digit, height);
 		if (hud != nullptr)
 		{

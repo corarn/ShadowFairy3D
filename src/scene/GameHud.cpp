@@ -239,7 +239,7 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 	AddStatus(game, images, hud, width, scale, view.GetImpact().GetHurtFlash());
 	if (game.GetState() == GameState::Playing)
 	{
-		AddBossStatus(game, hud, width, height, scale);
+		AddBossStatus(game, view, hud, width, height, scale);
 		AddFusionGauge(game, hud, width, height, scale);
 	}
 
@@ -293,6 +293,11 @@ void GameHud::AddCutscene(const GameView& view, HudRenderer& hud, float width, f
 // 命中の数字：当てた敵の頭の上に、与えたダメージ（倒したときは得点）を飛び出させる
 void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud, float width, float height, float scale)
 {
+	// カメラが寄っている演出（敵の紹介など）の最中は、数字を出さない
+	if (view.GetCutsceneAmount() > 0.0f)
+	{
+		return;
+	}
 	for (const HitPopup& popup : view.GetImpact().GetPopups())
 	{
 		XMFLOAT2 screen;
@@ -305,20 +310,37 @@ void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const Hud
 		const float pop = 1.0f + 0.7f * popup.bounceStrength * std::max(1.0f - popup.bounceSec / POPUP_POP_SEC, 0.0f);
 		const float progress = popup.ageSec / popup.lifeSec;
 		constexpr float FADE_START = 0.6f;
-		const float alpha = (progress < FADE_START) ? 1.0f : 1.0f - (progress - FADE_START) / (1.0f - FADE_START);
+		const float fadeAlpha = (progress < FADE_START) ? 1.0f : 1.0f - (progress - FADE_START) / (1.0f - FADE_START);
 		const float textHeight = POPUP_TEXT_HEIGHT * scale * popup.sizeScale * pop;
 		// 続けて出た数字は、列ごとに左右へ（左右の列は少し下へも）ずらす（縦に積み重ならず、横に並んで 1 つの数に見えないように）
 		screen.x += static_cast<float>(popup.lane) * POPUP_LANE_OFFSET * scale;
 		screen.y += std::abs(static_cast<float>(popup.lane)) * POPUP_LANE_DROP * scale;
 		const float top = screen.y - textHeight / 2.0f;
 
-		// 明るい床の上でも読めるように、少しずらしたやわらかい影を先に描き、数字そのものには暗いふち取りを付ける
+		// 画面の上の HUD（HP・ボスの札）の所まで上がった数字は、HUD に入る手前で消す（ボスの札の中に数字が透けていた）
+		const float hudBottom = POPUP_HUD_LIMIT * scale;
+		const float hudFade = std::clamp((top - hudBottom) / (POPUP_HUD_FADE * scale), 0.0f, 1.0f);
+		const float alpha = fadeAlpha * hudFade;
+		if (alpha <= 0.0f)
+		{
+			continue;
+		}
+
+		// 明るい床の上でも読めるように、少しずらしたやわらかい影を先に描き、数字そのものには暗いふち取りを付ける。
+		// 色を掛ける数字（弾・雷・衝撃波・よけた）は白い数字の画像に、リングと得点は金の数字の画像のまま描く
 		const float shadowOffset = 3.0f * scale;
-		images.AddLine(hud, nullptr, popup.value, NO_NUMBER, screen.x + shadowOffset, top + shadowOffset, textHeight,
-			XMFLOAT4(0.0f, 0.0f, 0.0f, 0.55f * alpha), TextAlign::Center);
-		hud.SetImageOutline(POPUP_OUTLINE_PX * scale * popup.sizeScale, XMFLOAT4(0.05f, 0.02f, 0.06f, 0.9f));
-		images.AddLine(hud, nullptr, popup.value, NO_NUMBER, screen.x, top, textHeight,
-			XMFLOAT4(popup.tint.x, popup.tint.y, popup.tint.z, alpha), TextAlign::Center);
+		const XMFLOAT4 shadowColor(0.0f, 0.0f, 0.0f, 0.55f * alpha);
+		const XMFLOAT4 color(popup.tint.x, popup.tint.y, popup.tint.z, alpha);
+		images.AddLine(hud, nullptr, popup.value, NO_NUMBER, screen.x + shadowOffset, top + shadowOffset, textHeight, shadowColor, TextAlign::Center);
+		hud.SetImageOutline(POPUP_OUTLINE_PX * scale * popup.sizeScale, XMFLOAT4(0.05f, 0.02f, 0.06f, 0.9f * alpha));
+		if (popup.isTinted)
+		{
+			images.AddTintedNumber(hud, popup.value, screen.x, top, textHeight, color, TextAlign::Center);
+		}
+		else
+		{
+			images.AddLine(hud, nullptr, popup.value, NO_NUMBER, screen.x, top, textHeight, color, TextAlign::Center);
+		}
 		hud.SetImageOutline(0.0f, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f));
 	}
 }
@@ -486,7 +508,8 @@ void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t scr
 	const float tabHeight = 34.0f * scale;
 	const float tabGap = 10.0f * scale;
 	const float tabsWidth = tabWidth * static_cast<float>(difficultyCount) + tabGap * static_cast<float>(difficultyCount - 1);
-	const float tabTop = height * 0.385f + rise;
+	// 行の間は TITLE_MENU_SPACING 倍に広げる（前は少し窮屈だった）。いちばん下の「おわる」が猫の頭（画面の 55% あたり）にかからない範囲
+	const float tabTop = playTop + playHeight + 11.0f * scale * TITLE_MENU_SPACING;
 	hud.AddText(L"むずかしさ", centerX - tabsWidth / 2.0f - 56.0f * scale, tabTop + 8.0f * scale, ToPixels(15.0f, scale), WithAlpha(GOLD, appear * 0.9f), TextAlign::Right);
 	for (int i = 0; i < difficultyCount; i++)
 	{
@@ -515,13 +538,13 @@ void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t scr
 		hud.AddText(L"▶", centerX + arrowOffset, arrowY, ToPixels(22.0f, scale), WithAlpha(GOLD, pulse * appear), TextAlign::Center);
 	}
 	// 難しさの説明と、変え方を 1 行にまとめる
-	hud.AddText(std::wstring(difficultyText.description) + L"　（← → ／ 十字キーで変える）", centerX, tabTop + tabHeight + 6.0f * scale,
+	hud.AddText(std::wstring(difficultyText.description) + L"　（← → ／ 十字キーで変える）", centerX, tabTop + tabHeight + 6.0f * scale * TITLE_MENU_SPACING,
 		ToPixels(16.0f, scale), WithAlpha(WHITE, appear), TextAlign::Center);
 
 	// チュートリアルの行と、その下の真ん中に小さく「おわる」。猫の頭より上に収める
 	// （「おわる」を右に 1 つだけ置くと、浮いて見えた）
-	hud.AddText(L"T ／ △：チュートリアル（はじめての人はこちら）", centerX, tabTop + tabHeight + 30.0f * scale, ToPixels(19.0f, scale), WithAlpha(GOLD, appear), TextAlign::Center);
-	hud.AddText(L"Esc：おわる", centerX, tabTop + tabHeight + 56.0f * scale, ToPixels(14.0f, scale), WithAlpha(SOFT_WHITE, appear * 0.85f), TextAlign::Center);
+	hud.AddText(L"T ／ △：チュートリアル（はじめての人はこちら）", centerX, tabTop + tabHeight + 30.0f * scale * TITLE_MENU_SPACING, ToPixels(19.0f, scale), WithAlpha(GOLD, appear), TextAlign::Center);
+	hud.AddText(L"Esc：おわる", centerX, tabTop + tabHeight + 56.0f * scale * TITLE_MENU_SPACING, ToPixels(14.0f, scale), WithAlpha(SOFT_WHITE, appear * 0.85f), TextAlign::Center);
 
 	// 下の帯：操作の早見表
 	const float bandHeight = 44.0f * scale;
@@ -666,7 +689,7 @@ void GameHud::AddStatus(const Game& game, const HudImages& images, HudRenderer& 
 
 // ボス戦の表示。MMORPG のボス戦と同じように、名前と HP を画面の上に、今ためている攻撃の名前と進み具合をその下に出す。
 // 攻撃の名前が見えるので、何度か戦えば「この名前のときはこう動く」と覚えられる
-void GameHud::AddBossStatus(const Game& game, HudRenderer& hud, float width, float height, float scale)
+void GameHud::AddBossStatus(const Game& game, const GameView& view, HudRenderer& hud, float width, float height, float scale)
 {
 	const Boss& boss = game.GetBoss();
 	const Enemy* body = game.GetBossEnemy();
@@ -785,8 +808,16 @@ void GameHud::AddBossStatus(const Game& game, HudRenderer& hud, float width, flo
 	}
 
 	case BossState::Stunned:
-		AddBanner(hud, BOSS_BREAK_TEXT, centerX, bannerY, scale, EaseOut(progress / 0.05f), GOLD);
+	{
+		// ブレイクの帯は、一瞬止まって粒がはじけた後（BREAK_BANNER_DELAY_SEC 後）に出す。
+		// 場所は、ボスの尾や足元の金の円と重ならない、合体ゲージのすぐ上
+		const float sinceBreakSec = view.GetSecondsSinceBossBroken() - GameView::BREAK_BANNER_DELAY_SEC;
+		if (sinceBreakSec >= 0.0f)
+		{
+			AddBanner(hud, BOSS_BREAK_TEXT, centerX, height * BOSS_BREAK_BANNER_Y_RATIO, scale, EaseOut(sinceBreakSec / BANNER_APPEAR_SEC), GOLD);
+		}
 		break;
+	}
 
 	default:
 		break;

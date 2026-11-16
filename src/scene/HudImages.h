@@ -25,6 +25,10 @@ public:
 	void AddLine(HudRenderer& hud, const ImageTexture* word, int number, int total, float x, float y, float height,
 		const DirectX::XMFLOAT4& tint, TextAlign align) const;
 
+	// 数だけを、白い数字の画像に tint を掛けて描く（命中の数字の色分け用）。x は align に応じた位置、y は上端。
+	// 金の数字の画像に色を掛けると、金 × 水色 = にごったオリーブ色になる。色を変えたいときは、こちらを使う
+	void AddTintedNumber(HudRenderer& hud, int number, float x, float y, float height, const DirectX::XMFLOAT4& tint, TextAlign align) const;
+
 	// AddLine で描いたときの横幅（ピクセル）。後ろに下地の板を敷くときに、先に幅を知るために使う
 	float MeasureLine(const ImageTexture* word, int number, int total, float height) const;
 
@@ -53,6 +57,7 @@ private:
 	ImageTexture m_score;
 	ImageTexture m_tutorial;
 	ImageTexture m_digits[DIGIT_COUNT];
+	ImageTexture m_whiteDigits[DIGIT_COUNT];
 	ImageTexture m_slash;
 
 	// 高さを height にそろえたときの、画像の横幅
@@ -69,7 +74,8 @@ private:
 	static constexpr float WORD_TINT_B = 1.05f;
 
 	// number を height の高さで並べたときの横幅を返す。hud が nullptr でなければ、x から右へ実際に描く
-	float LayoutNumber(HudRenderer* hud, int number, float x, float y, float height, const DirectX::XMFLOAT4& tint) const;
+	// digits は使う数字の画像（金 = m_digits、白 = m_whiteDigits。形と大きさは同じ）
+	float LayoutNumber(HudRenderer* hud, int number, float x, float y, float height, const DirectX::XMFLOAT4& tint, const ImageTexture* digits) const;
 
 	// 画像には文字のまわりに影の余白が付いている。そのまま並べると間が空きすぎるので、少し重ねて詰める（高さに対する割合）
 	static constexpr float DIGIT_OVERLAP_RATIO = 0.07f;

@@ -13,13 +13,14 @@ namespace
 	const XMFLOAT3 HURT_SPARK_COLOR(10.0f, 1.2f, 0.8f);
 	const XMFLOAT3 DODGE_SPARK_COLOR(2.2f, 8.5f, 10.0f);
 
-	// 数字に掛ける色。数字の画像は金色なので、白を掛けるとそのまま金色、ほかの色を掛けるとその色みになる
+	// 数字の色。リングと得点は金の数字の画像をそのまま（白を掛ける）、それ以外は白い数字の画像に色を掛けて、種類を色で分ける。
+	// （前は金の画像に水色を掛けていて、金 × 水色 = にごったオリーブ色になり、決めた色に見えなかった）
 	const XMFLOAT3 RING_POPUP_TINT(1.0f, 1.0f, 1.0f);
-	const XMFLOAT3 LIGHTNING_POPUP_TINT(0.55f, 0.90f, 1.0f);
-	const XMFLOAT3 SHOCKWAVE_POPUP_TINT(1.0f, 0.70f, 0.45f);
-	const XMFLOAT3 SCORE_POPUP_TINT(1.0f, 1.0f, 0.75f);
-	const XMFLOAT3 DODGE_POPUP_TINT(0.50f, 1.0f, 1.0f);
-	const XMFLOAT3 BULLET_POPUP_TINT(0.62f, 0.92f, 1.0f);
+	const XMFLOAT3 SCORE_POPUP_TINT(1.0f, 1.0f, 1.0f);
+	const XMFLOAT3 LIGHTNING_POPUP_TINT(0.80f, 0.90f, 1.0f);
+	const XMFLOAT3 SHOCKWAVE_POPUP_TINT(1.0f, 0.62f, 0.30f);
+	const XMFLOAT3 DODGE_POPUP_TINT(0.40f, 1.0f, 0.85f);
+	const XMFLOAT3 BULLET_POPUP_TINT(0.50f, 0.80f, 1.0f);
 
 	// 敵の頭の少し上（火花を出す高さ）と、数字を出す高さ。
 	// 数字は、敵の HP の棒より上に出す（1.5 m だと、数字が HP の棒と重なって読めなかった）
@@ -49,6 +50,13 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 	}
 	m_popups.erase(std::remove_if(m_popups.begin(), m_popups.end(),
 		[](const HitPopup& popup) { return popup.ageSec >= popup.lifeSec; }), m_popups.end());
+
+	// ボスの登場の演出の最中は、数字を出さない（演出の絵に数字がかぶっていた）。
+	// ボスへの数字は、背の高いボスの上の HUD まで上がらないよう、胸の高さに出して上がる距離を半分にするので、ボスの位置を覚えておく
+	const Enemy* bossBody = game.GetBossEnemy();
+	m_isBossIntro = game.GetBoss().IsActive() && (game.GetBoss().GetState() == BossState::Intro);
+	m_hasBoss = (bossBody != nullptr) && game.GetBoss().IsActive();
+	m_bossPosition = m_hasBoss ? bossBody->GetPosition() : Vec2();
 
 	// このフレームの出来事から、新しい演出を始める
 	for (const GameEvent& event : game.GetEvents())
@@ -193,11 +201,11 @@ void ImpactEffects::AddSpark(const Vec2& position, float height, const XMFLOAT3&
 }
 
 // （出す場所を乱数でばらすのをやめたので、random は使わない。呼ぶ側を変えないよう、引数だけ残してある）
-void ImpactEffects::AddPopup(const Vec2& position, float height, int value, const XMFLOAT3& tint, float sizeScale, float lifeSec, Random& /*random*/)
+bool ImpactEffects::AddPopup(const Vec2& position, float height, int value, const XMFLOAT3& tint, float sizeScale, float lifeSec, Random& /*random*/)
 {
-	if (value <= 0)
+	if (value <= 0 || m_isBossIntro)
 	{
-		return;
+		return false;
 	}
 	if (m_popups.size() >= MAX_POPUP_COUNT)
 	{
@@ -209,7 +217,9 @@ void ImpactEffects::AddPopup(const Vec2& position, float height, int value, cons
 	// 出す場所は、相手の真上に固定し、続けて出た数字は画面の横へ 3 列に振り分ける（GameHud が lane を見て左右にずらす）。
 	// 前は前後・上下にもばらしていたので、上から見るカメラでは数字が縦に積み重なって見えた
 	HitPopup popup;
-	popup.position = XMFLOAT3(position.x, height, position.y);
+	// ボスへの数字は、胸の高さに出して、上がる速さを半分にする（背が高いので、頭の上に出すと画面の上の HUD まで上がった）
+	const bool isOnBoss = m_hasBoss && ((position - m_bossPosition).Length() <= BOSS_MATCH_DISTANCE);
+	popup.position = XMFLOAT3(position.x, isOnBoss ? BOSS_POPUP_HEIGHT : height, position.y);
 	popup.lane = LANE_ORDER[m_nextLane];
 	m_nextLane = (m_nextLane + 1) % LANE_COUNT;
 	popup.value = value;
@@ -219,8 +229,11 @@ void ImpactEffects::AddPopup(const Vec2& position, float height, int value, cons
 	popup.lifeSec = lifeSec;
 	popup.source = position;
 	popup.bounceStrength = 1.0f;
-	popup.riseSpeed = POPUP_RISE_SPEED;
+	popup.riseSpeed = POPUP_RISE_SPEED * (isOnBoss ? BOSS_RISE_RATIO : 1.0f);
+	// リングと得点は金の数字のまま、それ以外（色を掛けるもの）は白い数字の画像を使う
+	popup.isTinted = (tint.x != 1.0f || tint.y != 1.0f || tint.z != 1.0f);
 	m_popups.push_back(popup);
+	return true;
 }
 
 void ImpactEffects::AddMergedPopup(const Vec2& position, int value, const XMFLOAT3& tint, float sizeScale, Random& random)
@@ -247,12 +260,12 @@ void ImpactEffects::AddMergedPopup(const Vec2& position, int value, const XMFLOA
 		}
 	}
 
-	// 新しく出す（value が 0 以下なら AddPopup は何も足さないので、先に抜けておく）
-	if (value <= 0)
+	// 新しく出す（出さなかったとき＝ 0 以下・演出中は、何もしない）
+	if (!AddPopup(position, POPUP_HEIGHT, value, tint, sizeScale, MERGED_POPUP_LIFE_SEC, random))
 	{
 		return;
 	}
-	AddPopup(position, POPUP_HEIGHT, value, tint, sizeScale, MERGED_POPUP_LIFE_SEC, random);
+	const bool isOnBoss = m_hasBoss && ((position - m_bossPosition).Length() <= BOSS_MATCH_DISTANCE);
 	m_popups.back().isMergeable = true;
-	m_popups.back().riseSpeed = MERGED_POPUP_RISE_SPEED;
+	m_popups.back().riseSpeed = MERGED_POPUP_RISE_SPEED * (isOnBoss ? BOSS_RISE_RATIO : 1.0f);
 }

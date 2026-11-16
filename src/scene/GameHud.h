@@ -43,7 +43,7 @@ private:
 	static void AddHurtFlash(const GameView& view, HudRenderer& hud, float width, float height);
 	static void AddTutorial(const Tutorial& tutorial, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
 	static void AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer& hud, float width, float height, float scale);
-	static void AddBossStatus(const Game& game, HudRenderer& hud, float width, float height, float scale);
+	static void AddBossStatus(const Game& game, const GameView& view, HudRenderer& hud, float width, float height, float scale);
 	static void AddFusionGauge(const Game& game, HudRenderer& hud, float width, float height, float scale);
 	static void AddControlsHint(const Game& game, HudRenderer& hud, float width, float height, float scale);
 	static void AddUpgradeChoice(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
@@ -79,6 +79,10 @@ private:
 	static constexpr float BOSS_CAST_SECTION_HEIGHT = 36.0f;
 	// ボス戦の知らせの帯を出す高さ（画面の高さに対する割合）
 	static constexpr float BOSS_BANNER_Y_RATIO = 0.72f;
+	// ブレイクの帯を出す高さ。0.72 だと、手前の金の円（かけら）とボスの尾に重なったので、合体ゲージ（下端から 70px）のすぐ上へ
+	static constexpr float BOSS_BREAK_BANNER_Y_RATIO = 0.815f;
+	// 知らせの帯が広がって出てくるまでの秒数
+	static constexpr float BANNER_APPEAR_SEC = 0.15f;
 	// 続けて出た数字を左右へずらす幅（ピクセル。縦 720 のとき）。
 	// （26px = 約 0.35 m では、2 けたの数字どうしが横に重なって「1125」のように読めたので、2 けたの幅より少し広くした）
 	static constexpr float POPUP_LANE_OFFSET = 56.0f;
@@ -99,8 +103,14 @@ private:
 	static constexpr float POPUP_POP_SEC = 0.10f;
 	// 命中の数字のまわりに付ける、暗いふち取りの太さ（ピクセル。倍率 1 のとき）
 	static constexpr float POPUP_OUTLINE_PX = 2.5f;
+	// 命中の数字を出さない、画面の上の HUD の帯の下端（ピクセル。縦 720 のとき。ボスの札がのびたときの下端より少し下）と、
+	// その手前で薄れて消えるまでの幅（ピクセル）
+	static constexpr float POPUP_HUD_LIMIT = 118.0f;
+	static constexpr float POPUP_HUD_FADE = 24.0f;
 	// タイトル画面を開いたとき、ロゴと項目が下からふわっと出てくるまでの秒数
 	static constexpr float TITLE_APPEAR_SEC = 0.6f;
+	// タイトルのメニュー（難しさ・説明・チュートリアル・おわる）の行の間を広げる倍率
+	static constexpr float TITLE_MENU_SPACING = 1.15f;
 	// タイトルのロゴの後ろのかげり：重ねる枚数と、1 枚の濃さ（全部重なる真ん中で、約 0.45 の濃さになる）
 	static constexpr int LOGO_SHADE_LAYERS = 14;
 	static constexpr float LOGO_SHADE_LAYER_ALPHA = 0.042f;

@@ -2,7 +2,8 @@
 
     python tools\\make_digit_images.py
 
-    →  assets/text/digit_0.sft ～ digit_9.sft, slash.sft
+    →  assets/text/digit_0.sft ～ digit_9.sft, slash.sft（金）
+       assets/text/white_digit_0.sft ～ white_digit_9.sft, white_slash.sft（白。色を掛けて使う）
 
 なぜ作り直したか
     Cool Text の「Fantasy」書体の数字は、「1」が縦棒だけで「I」に、「0」が丸くて「O」に見えた。
@@ -65,6 +66,14 @@ BEVEL_DARK = 0.40
 
 GLYPHS = [("digit_%d" % n, str(n)) for n in range(10)] + [("slash", "/")]
 
+# 書き出す色の組。金（HUD の点数・リングのダメージ）と、白（色を掛けて使う、弾・雷・よけたときの数字）。
+# 金の画像に水色を掛けると、金 × 水色 = にごったオリーブ色になって、決めた色に見えなかった。
+# 色を変えて使う数字は、ほぼ白（少しだけ灰色のグラデーションと浮き彫り）の画像に色を掛ける。ふち取りは色みの無い暗い色にする
+STYLES = [
+    {"prefix": "", "top": TOP_COLOR, "bottom": BOTTOM_COLOR, "outline": OUTLINE_COLOR},
+    {"prefix": "white_", "top": (255, 255, 255), "bottom": (206, 210, 218), "outline": (16, 16, 26)},
+]
+
 
 def find_font_size():
     """「0」の高さが DIGIT_HEIGHT になる書体の大きさを探す（大きく描く倍率込み）。"""
@@ -112,18 +121,18 @@ def render_mask(font, text):
     return mask.resize((width // scale, IMAGE_HEIGHT), Image.LANCZOS)
 
 
-def vertical_gradient(width, height):
+def vertical_gradient(width, height, top_color, bottom_color):
     gradient = Image.new("RGB", (width, height))
     pixels = gradient.load()
     for y in range(height):
         amount = min(max((y - (BASELINE_Y - DIGIT_HEIGHT)) / float(DIGIT_HEIGHT), 0.0), 1.0)
-        color = tuple(int(TOP_COLOR[i] + (BOTTOM_COLOR[i] - TOP_COLOR[i]) * amount) for i in range(3))
+        color = tuple(int(top_color[i] + (bottom_color[i] - top_color[i]) * amount) for i in range(3))
         for x in range(width):
             pixels[x, y] = color
     return gradient
 
 
-def compose(mask):
+def compose(mask, style):
     width, height = mask.size
 
     # 浮き彫り：形を左上・右下へずらした差から、光が当たるふちと陰になるふちを作る
@@ -132,7 +141,7 @@ def compose(mask):
     light_edge = ImageChops.subtract(mask, shifted_light).filter(ImageFilter.GaussianBlur(1))
     dark_edge = ImageChops.subtract(mask, shifted_dark).filter(ImageFilter.GaussianBlur(1))
 
-    fill = vertical_gradient(width, height)
+    fill = vertical_gradient(width, height, style["top"], style["bottom"])
     fill_pixels = fill.load()
     light = light_edge.load()
     dark = dark_edge.load()
@@ -155,7 +164,7 @@ def compose(mask):
 
     image = Image.new("RGBA", (width, height), SHADOW_COLOR + (0,))
     image.putalpha(shadow_mask)
-    outline_layer = Image.new("RGBA", (width, height), OUTLINE_COLOR + (255,))
+    outline_layer = Image.new("RGBA", (width, height), style["outline"] + (255,))
     outline_layer.putalpha(outline_mask)
     image.alpha_composite(outline_layer)
     fill_layer = fill.convert("RGBA")
@@ -201,10 +210,11 @@ def main():
     os.chdir(root)
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     font = find_font_size()
-    for name, text in GLYPHS:
-        image = compose(render_mask(font, text))
-        fill_transparent_color(image)
-        write_sft(name, image)
+    for style in STYLES:
+        for name, text in GLYPHS:
+            image = compose(render_mask(font, text), style)
+            fill_transparent_color(image)
+            write_sft(style["prefix"] + name, image)
 
 
 if __name__ == "__main__":

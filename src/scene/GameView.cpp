@@ -164,10 +164,13 @@ void GameView::Update(const Game& game, float deltaSec)
 			isIntroduced = false;
 		}
 		m_cutscene.isActive = false;
+		m_delayedEffects.clear();
+		m_secondsSinceBossBroken = NEVER_BROKEN_SEC;
 	}
 	m_lastGameElapsedSec = game.GetElapsedSec();
 
 	HandleEvents(game);
+	UpdateDelayedEffects(deltaSec);
 	m_impact.Update(game, deltaSec, m_random);
 	UpdateCutscene(game, deltaSec);
 	// 出しっぱなしの粒（リングの尾・猫の羽のきらめき・弾の尾・予告円の火の粉）。
@@ -205,6 +208,53 @@ void GameView::Update(const Game& game, float deltaSec)
 	}
 	m_bolts.erase(std::remove_if(m_bolts.begin(), m_bolts.end(),
 		[](const Bolt& bolt) { return bolt.ageSec >= bolt.lifeSec; }), m_bolts.end());
+}
+
+void GameView::UpdateDelayedEffects(float deltaSec)
+{
+	m_secondsSinceBossBroken = std::min(m_secondsSinceBossBroken + deltaSec, NEVER_BROKEN_SEC);
+	// 時間が来たものを出して、一覧から外す（出す処理の中で一覧が増えることは無いので、出してからまとめて消す）
+	for (DelayedEffect& effect : m_delayedEffects)
+	{
+		effect.remainingSec -= deltaSec;
+		if (effect.remainingSec <= 0.0f)
+		{
+			PlayDelayedEffect(effect);
+		}
+	}
+	m_delayedEffects.erase(std::remove_if(m_delayedEffects.begin(), m_delayedEffects.end(),
+		[](const DelayedEffect& effect) { return effect.remainingSec <= 0.0f; }), m_delayedEffects.end());
+}
+
+void GameView::PlayDelayedEffect(const DelayedEffect& effect)
+{
+	switch (effect.kind)
+	{
+	case DelayedEffectKind::BreakBurst:
+		// 金の粒がはじける。よろめくボスと、足元の金の円（次にすることの目印）が見えるよう、数は控えめに（100 → 60）
+		m_particles.EmitBurst(ToWorld(effect.position, 2.2f), Scale(RING_COLOR, 1.2f), BREAK_BURST_COUNT, 14.0f, 1.0f, 0.22f, m_random);
+		EmitGroundRing(effect.position, 1.5f, 13.0f, Scale(RING_COLOR, 1.0f), 60, 0.8f, 0.18f);
+		EmitFountain(effect.position, 2.0f, Scale(RING_COLOR, 1.1f), 30, 12.0f);
+		break;
+	case DelayedEffectKind::DefeatBurst:
+		m_particles.EmitBurst(ToWorld(effect.position, 2.0f), XMFLOAT3(9.0f, 8.0f, 6.0f), 260, 15.0f, 1.5f, 0.24f, m_random);
+		EmitGroundRing(effect.position, 2.0f, 15.0f, XMFLOAT3(9.0f, 8.0f, 6.0f), 120, 1.0f, 0.2f);
+		break;
+	case DelayedEffectKind::DefeatFountain:
+		m_particles.EmitBurst(ToWorld(effect.position, 2.0f), Scale(RING_COLOR, 1.1f), 160, 10.0f, 1.2f, 0.2f, m_random);
+		EmitFountain(effect.position, 2.0f, Scale(RING_COLOR, 1.2f), 120, 14.0f);
+		break;
+	case DelayedEffectKind::FusionGoldBurst:
+		m_particles.EmitBurst(ToWorld(effect.position, 1.0f), Scale(FUSION_COLOR, 1.2f), 120, 14.0f, 1.1f, 0.24f, m_random);
+		EmitGroundRing(effect.position, 0.6f, 12.0f, Scale(FUSION_COLOR, 1.0f), 90, 0.8f, 0.18f);
+		EmitFountain(effect.position, 0.6f, Scale(FUSION_COLOR, 1.1f), 80, 12.0f);
+		break;
+	}
+}
+
+float GameView::GetSecondsSinceBossBroken() const
+{
+	return m_secondsSinceBossBroken;
 }
 
 void GameView::UpdateCamera(const Game& game, float deltaSec)
@@ -516,21 +566,19 @@ void GameView::HandleEvents(const Game& game)
 			AddFlash(event.position, 1.0f, XMFLOAT3(5.0f, 14.0f, 12.0f), event.radius * 3.0f, 0.35f);
 			break;
 		case GameEventKind::BossBroken:
-			// ため咆哮を止めた。金色の粒を大きく散らす
-			// 粒が多すぎると、よろめくボスと、足元の金の円（次にすることの目印）が見えなくなるので、数は控えめにする
-			m_particles.EmitBurst(ToWorld(event.position, 2.2f), Scale(RING_COLOR, 1.2f), 100, 14.0f, 1.0f, 0.22f, m_random);
-			EmitGroundRing(event.position, 1.5f, 13.0f, Scale(RING_COLOR, 1.0f), 80, 0.8f, 0.18f);
-			EmitFountain(event.position, 2.0f, Scale(RING_COLOR, 1.1f), 36, 12.0f);
+			// ため咆哮を止めた。全部を同じ瞬間に出さず「一瞬止まる（ヒットストップ）→ 光と揺れ → 少し遅れて金の粒 → 知らせの帯」の順に見せる。
+			// ここでは光と揺れだけ。金の粒は BREAK_BURST_DELAY_SEC 後、帯は GameHud が BREAK_BANNER_DELAY_SEC 後に出す
 			AddFlash(event.position, 2.5f, Scale(RING_COLOR, 2.0f), 16.0f, 0.5f);
 			m_impact.Shake(SHAKE_AMPLITUDE);
+			m_delayedEffects.push_back({ DelayedEffectKind::BreakBurst, event.position, BREAK_BURST_DELAY_SEC });
+			m_secondsSinceBossBroken = 0.0f;
 			break;
 		case GameEventKind::BossDefeated:
-			m_particles.EmitBurst(ToWorld(event.position, 2.0f), XMFLOAT3(9.0f, 8.0f, 6.0f), 260, 15.0f, 1.5f, 0.24f, m_random);
-			m_particles.EmitBurst(ToWorld(event.position, 2.0f), Scale(RING_COLOR, 1.1f), 160, 10.0f, 1.2f, 0.2f, m_random);
-			EmitGroundRing(event.position, 2.0f, 15.0f, XMFLOAT3(9.0f, 8.0f, 6.0f), 120, 1.0f, 0.2f);
-			EmitFountain(event.position, 2.0f, Scale(RING_COLOR, 1.2f), 120, 14.0f);
+			// 倒した瞬間は、白い光と揺れだけ。止まった後に白い粒と地面の輪、さらに少し遅れて金の噴水を出す
 			AddFlash(event.position, 2.5f, XMFLOAT3(16.0f, 14.0f, 10.0f), 18.0f, 0.7f);
 			m_impact.Shake(SHAKE_AMPLITUDE);
+			m_delayedEffects.push_back({ DelayedEffectKind::DefeatBurst, event.position, DEFEAT_BURST_DELAY_SEC });
+			m_delayedEffects.push_back({ DelayedEffectKind::DefeatFountain, event.position, DEFEAT_FOUNTAIN_DELAY_SEC });
 			break;
 		case GameEventKind::ShardsDropped:
 			// ボスから、金色の粒が四方へ飛び散る
@@ -554,9 +602,8 @@ void GameView::HandleEvents(const Game& game)
 			// 2体の色（紫・水色）と金色の粒を大きく散らし、地面に金色の輪を走らせて、カメラを一瞬寄せる
 			m_particles.EmitBurst(ToWorld(event.position, 1.0f), Scale(CAT_PALETTES[0].light, 2.0f), 90, 11.0f, 0.9f, 0.22f, m_random);
 			m_particles.EmitBurst(ToWorld(event.position, 1.0f), Scale(CAT_PALETTES[1].light, 2.0f), 90, 11.0f, 0.9f, 0.22f, m_random);
-			m_particles.EmitBurst(ToWorld(event.position, 1.0f), Scale(FUSION_COLOR, 1.2f), 120, 14.0f, 1.1f, 0.24f, m_random);
-			EmitGroundRing(event.position, 0.6f, 12.0f, Scale(FUSION_COLOR, 1.0f), 90, 0.8f, 0.18f);
-			EmitFountain(event.position, 0.6f, Scale(FUSION_COLOR, 1.1f), 80, 12.0f);
+			// 金の粒・地面の輪・噴水は、2 体の色が混ざった後（止まった後）に少し遅らせて出す（全部が同じ瞬間に出ないように）
+			m_delayedEffects.push_back({ DelayedEffectKind::FusionGoldBurst, event.position, FUSION_GOLD_DELAY_SEC });
 			m_blasts.push_back({ event.position, 6.0f, Scale(FUSION_COLOR, 0.35f), 0.0f, BLAST_LIFE_SEC });
 			AddFlash(event.position, 1.5f, Scale(FUSION_COLOR, 2.0f), 16.0f, 0.5f);
 			m_impact.Shake(SHAKE_AMPLITUDE);
@@ -1019,7 +1066,7 @@ void GameView::AddFusedPlayer(const Game& game, RenderWorld& world, const Camera
 	// 体のまわりの金色の光と、足元の目印（2体ぶんを1つにした、大きい輪）
 	const XMFLOAT3 center(player.position.x, FUSION_HOVER_HEIGHT + 0.2f, player.position.y);
 	const float pulse = 0.85f + 0.15f * std::sin(m_timeSec * 7.0f);
-	world.AddGlow(&m_quad, MakeBillboard(center, 5.0f, 5.0f, camera), Scale(FUSION_COLOR, 0.16f * pulse), MaterialKind::GlowSoft);
+	world.AddGlow(&m_quad, MakeBillboard(center, 5.0f, 5.0f, camera), Scale(FUSION_COLOR, FUSION_AURA_BRIGHTNESS * pulse), MaterialKind::GlowSoft);
 	world.AddPointLight(center, 6.5f, Scale(FUSION_COLOR, 0.9f * pulse));
 
 	const float markerSize = MARKER_SIZE * 1.5f;
@@ -1060,8 +1107,14 @@ void GameView::AddShards(const Game& game, RenderWorld& world, const Camera& cam
 		constexpr float RING_DIAMETER = 1.7f;
 		constexpr float PILLAR_HEIGHT = 3.2f;
 		constexpr float PILLAR_WIDTH = 0.7f;
+		// 輪と柱は、ブレイクの知らせの帯が出てから光らせる（全部が同じ瞬間に出て、ため が無かった）
+		const float markerAppear = std::clamp((shard.ageSec - SHARD_MARKER_DELAY_SEC) / SHARD_MARKER_FADE_SEC, 0.0f, 1.0f);
+		if (markerAppear <= 0.0f)
+		{
+			continue;
+		}
 		world.AddGlow(&m_quad, XMMatrixScaling(RING_DIAMETER, 1.0f, RING_DIAMETER) * XMMatrixTranslation(shard.position.x, GROUND_DECAL_HEIGHT, shard.position.y),
-			Scale(SHARD_GLOW, 0.55f), MaterialKind::GlowAoe, 0.0f);
+			Scale(SHARD_GLOW, 0.55f * markerAppear), MaterialKind::GlowAoe, 0.0f);
 
 		const XMFLOAT3 cameraPosition = camera.GetPosition();
 		const XMVECTOR up = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
@@ -1071,7 +1124,7 @@ void GameView::AddShards(const Game& game, RenderWorld& world, const Camera& cam
 		pillar.r[1] = toCamera;
 		pillar.r[2] = XMVector3Cross(up, toCamera) * PILLAR_WIDTH;
 		pillar.r[3] = XMVectorSet(shard.position.x, PILLAR_HEIGHT / 2.0f, shard.position.y, 1.0f);
-		world.AddGlow(&m_quad, pillar, Scale(SHARD_GLOW, 0.45f), MaterialKind::GlowBeam, 0.0f, phase);
+		world.AddGlow(&m_quad, pillar, Scale(SHARD_GLOW, 0.45f * markerAppear), MaterialKind::GlowBeam, 0.0f, phase);
 	}
 }
 
@@ -1286,11 +1339,11 @@ void GameView::AddBullets(const Game& game, RenderWorld& world, const Camera& ca
 		core.baseColor = XMFLOAT3(0.0f, 0.0f, 0.0f);
 		core.emissive = Scale(color, 2.0f);
 		world.AddMesh(&m_sphere, XMMatrixScaling(0.13f, 0.13f, 0.13f) * XMMatrixTranslation(position.x, position.y, position.z), core, false);
-		world.AddGlow(&m_quad, MakeBillboard(position, 1.1f, 1.1f, camera), Scale(color, 0.45f), MaterialKind::GlowSoft);
+		world.AddGlow(&m_quad, MakeBillboard(position, BULLET_GLOW_SIZE, BULLET_GLOW_SIZE, camera), Scale(color, 0.45f), MaterialKind::GlowSoft);
 
 		if (lightCount < MAX_BULLET_LIGHT_COUNT)
 		{
-			world.AddPointLight(position, 3.2f, Scale(color, 0.8f));
+			world.AddPointLight(position, BULLET_LIGHT_RADIUS, Scale(color, 0.8f));
 			lightCount++;
 		}
 	}

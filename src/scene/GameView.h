@@ -60,7 +60,30 @@ public:
 	int GetCutsceneCaptionKind() const;
 	static constexpr int NO_CAPTION = -1;
 
+	// ボスのため咆哮を止めて（ブレイク）からの、本当の時間（秒）。ブレイクの知らせの帯を、少し遅らせて出すのに使う
+	float GetSecondsSinceBossBroken() const;
+
+	// ブレイクの知らせの帯を出すまでの秒数（一瞬止まる → ボスがよろめく → 粒がはじける → 文字、の順に見せる）
+	static constexpr float BREAK_BANNER_DELAY_SEC = 0.35f;
+
 private:
+	// 遅らせて出す演出の種類。大きな出来事の演出を、全部同じ瞬間に出さず、少しずつずらして「ため」を作る
+	enum class DelayedEffectKind
+	{
+		BreakBurst,			// ブレイク：金の粒がはじける
+		DefeatBurst,		// ボスを倒した：白い粒と地面の輪
+		DefeatFountain,		// ボスを倒した：金の粒と噴水
+		FusionGoldBurst,	// 合体：金の粒・地面の輪・噴水
+	};
+
+	// 遅らせて出す演出 1 つ。remainingSec が 0 になったら出す（本当の時間で数える。ヒットストップの間も進む）
+	struct DelayedEffect
+	{
+		DelayedEffectKind kind;
+		Vec2 position;
+		float remainingSec;
+	};
+
 	static constexpr int WING_COUNT = 2;
 
 	// カメラを寄せて紹介する敵の種類の数（Basic・Tank・Ranged・Turret。ボスは別の見せ方をする）
@@ -174,6 +197,26 @@ private:
 	std::vector<Flash> m_flashes;
 	std::vector<Blast> m_blasts;
 	std::vector<Bolt> m_bolts;
+	std::vector<DelayedEffect> m_delayedEffects;
+
+	// ブレイクしてからの本当の時間（秒）。まだブレイクしていなければ、大きな値
+	float m_secondsSinceBossBroken = NEVER_BROKEN_SEC;
+	static constexpr float NEVER_BROKEN_SEC = 1000.0f;
+
+	// 遅らせて出す演出の、出来事からの秒数。
+	// ブレイク：止まる（0.16 秒）→ 0.2 秒で粒 → 0.35 秒で帯。倒した：止まる（0.3 秒）→ 0.3 秒で白い粒 → 0.45 秒で金の噴水。
+	// 合体：2 体の色の粒はすぐ（混ざる瞬間）→ 止まる（0.2 秒）の後、0.25 秒で金の粒
+	static constexpr float BREAK_BURST_DELAY_SEC = 0.2f;
+	static constexpr float DEFEAT_BURST_DELAY_SEC = 0.3f;
+	static constexpr float DEFEAT_FOUNTAIN_DELAY_SEC = 0.45f;
+	static constexpr float FUSION_GOLD_DELAY_SEC = 0.25f;
+	// ブレイクで散らす金の粒の数（100 では、よろめくボスと足元の金の円が粒に埋もれた）
+	static constexpr int BREAK_BURST_COUNT = 60;
+
+	// かけらの足元の金の輪と光の柱を、出てからこの秒数（ゲームの時間）待って、この秒数かけて光らせる（ブレイクの帯が出てから光るように）
+	static constexpr float SHARD_MARKER_DELAY_SEC = 0.25f;
+	static constexpr float SHARD_MARKER_FADE_SEC = 0.2f;
+
 	Random m_random;
 
 	// カメラが見ている地面の点と、そこまでの距離。急に動くと酔うので、なめらかに追いかけさせる
@@ -193,6 +236,9 @@ private:
 	void UpdateCamera(const Game& game, float deltaSec);
 	void UpdateCameraYaw(const Vec2& fromPlayer1ToPlayer2, float deltaSec);
 	void HandleEvents(const Game& game);
+	// 遅らせた演出の時間を進めて、時間が来たものを出す
+	void UpdateDelayedEffects(float deltaSec);
+	void PlayDelayedEffect(const DelayedEffect& effect);
 	// 出しっぱなしの粒を、1回ぶん（1/60 秒ぶん）出す。下の4つをまとめて呼ぶ
 	void EmitAmbient(const Game& game);
 	void EmitRingTrail(const Game& game);
@@ -402,4 +448,12 @@ private:
 
 	// 点光源は全部で 16 個までなので、弾に使う数を絞る
 	static constexpr size_t MAX_BULLET_LIGHT_COUNT = 4;
+
+	// 弾のまわりの光の板の大きさ（m）と、床を照らす光の届く半径（m）。
+	// （1.1 m・3.2 m だと、白く飛んだ大きな玉に見えた。0.6 倍にした。弾の芯の玉の大きさは変えないので、位置は読める）
+	static constexpr float BULLET_GLOW_SIZE = 0.66f;
+	static constexpr float BULLET_LIGHT_RADIUS = 1.9f;
+
+	// 合体中に、合体した猫のまわりに足す光の板の明るさ（0.16 だと、白と緑の光の中で猫の形が消えた）
+	static constexpr float FUSION_AURA_BRIGHTNESS = 0.08f;
 };
