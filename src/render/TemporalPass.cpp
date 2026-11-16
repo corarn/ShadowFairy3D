@@ -21,7 +21,11 @@ namespace
 	// 履歴を押し込む色の範囲の広さ（まわり 3×3 の標準偏差の何倍か）。小さいほど尾引きは減るが、ちらつきが残る
 	const float COLOR_BOX_SCALE = 1.25f;
 
-	const uint32_t SOURCE_COUNT = 3;
+	// 動くキャラクター（猫・敵・ボス・リング）が写っている所で、新しい絵を混ぜる割合。
+	// 動く物は、前のフレームでは同じ場所にいなかったので、履歴を混ぜるとぼやける。ほぼ今の絵だけにする
+	const float BLEND_DYNAMIC = 0.85f;
+
+	const uint32_t SOURCE_COUNT = 4;
 }
 
 bool TemporalPass::Initialize(ID3D11Device* device, uint32_t width, uint32_t height)
@@ -41,10 +45,10 @@ void TemporalPass::Render(FullscreenDrawer& drawer, const PostPassInputs& inputs
 
 	drawer.SetPassConstants(
 		XMFLOAT4(BLEND_STILL, BLEND_MOVING, m_hasHistory ? 1.0f : 0.0f, COLOR_BOX_SCALE),
-		XMFLOAT4(MOTION_PIXELS_FOR_MOVING, CLIPPED_LUMA_FOR_MOVING, 0.0f, 0.0f));
+		XMFLOAT4(MOTION_PIXELS_FOR_MOVING, CLIPPED_LUMA_FOR_MOVING, BLEND_DYNAMIC, 0.0f));
 
-	// t0 = 今の絵、t1 = 奥行き、t2 = 前のフレームまでの履歴
-	ID3D11ShaderResourceView* sources[SOURCE_COUNT] = { inputs.color, inputs.depth, m_history[readIndex].GetShaderResourceView() };
+	// t0 = 今の絵、t1 = 奥行き、t2 = 前のフレームまでの履歴、t3 = 動くキャラクターの印
+	ID3D11ShaderResourceView* sources[SOURCE_COUNT] = { inputs.color, inputs.depth, m_history[readIndex].GetShaderResourceView(), inputs.dynamicMask };
 	drawer.Draw(SHADER_FILE, "PSMain", writeTexture.GetRenderTargetView(), inputs.width, inputs.height, sources, SOURCE_COUNT);
 
 	// 結果は履歴として残し、同じものを後のパス（ブルーム・トーンマップ）が読む画像へ写す。

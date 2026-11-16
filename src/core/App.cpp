@@ -441,7 +441,11 @@ void App::BuildGameFrame()
 	{
 		m_arenaScene.AddToWorld(m_world, m_camera, m_game.GetElapsedSec());
 	}
+
+	// ここから足す物（猫・敵・ボス・リング）は、毎フレーム位置が動く。舞台の置物と区別できるよう、印を付けて足す
+	m_world.SetAddingDynamic(true);
 	m_gameView.AddToWorld(m_game, m_world, m_camera);
+	m_world.SetAddingDynamic(false);
 }
 
 void App::RenderGameFrame()

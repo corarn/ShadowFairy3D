@@ -76,6 +76,10 @@ struct DrawItem
 
 	// true のものは光の計算をせず、できあがった絵の上に色を足して描く
 	bool isGlow = false;
+
+	// true のものは、毎フレーム位置が動くキャラクター（猫・敵・ボス・リング）。
+	// 時間方向のアンチエイリアスで、前のフレームの絵を混ぜすぎてぼやけないよう、写っているピクセルに印を付ける
+	bool isDynamic = false;
 };
 
 // 光の粒1つ。いつもカメラのほうを向く、丸くぼんやり光る小さな板として描かれる。
@@ -108,6 +112,9 @@ class RenderWorld
 public:
 	void Clear();
 	void AddMesh(const Mesh* mesh, const DirectX::XMMATRIX& world, const Material& material, bool castsShadow = true);
+
+	// true にしてから AddMesh した物は「動くキャラクター」として扱う（DrawItem::isDynamic）。Clear のたびに false へ戻る
+	void SetAddingDynamic(bool isDynamic);
 	// 光るものを足す。color は明るさ込み。kind は Glow で始まる種類を選ぶ
 	void AddGlow(const Mesh* mesh, const DirectX::XMMATRIX& world, const DirectX::XMFLOAT3& color, MaterialKind kind,
 		float effectParam = 0.0f, float animationPhase = 0.0f);
@@ -140,6 +147,7 @@ public:
 
 private:
 	std::vector<DrawItem> m_drawItems;
+	bool m_isAddingDynamic = false;
 	std::vector<PointLight> m_pointLights;
 	std::vector<ParticleSprite> m_particles;
 	DirectX::XMFLOAT3 m_sunDirection = DirectX::XMFLOAT3(0.4f, 0.5f, -0.6f);

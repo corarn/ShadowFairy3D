@@ -31,6 +31,9 @@ struct PostPassInputs
 	// 画面から求めたくぼみの暗さ（SSAO。画面の半分の大きさ・R8。光の計算の occlusion のもう片方）
 	ID3D11ShaderResourceView* ambientOcclusion = nullptr;
 
+	// 動くキャラクター（猫・敵・ボス・リング）が写っているピクセルが 1、それ以外が 0（R8。時間方向のアンチエイリアスだけが使う）
+	ID3D11ShaderResourceView* dynamicMask = nullptr;
+
 	// 画面の大きさ（ピクセル）
 	uint32_t width = 0;
 	uint32_t height = 0;

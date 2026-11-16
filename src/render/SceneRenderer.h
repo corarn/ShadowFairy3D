@@ -108,6 +108,8 @@ private:
 	RenderTexture m_albedoMetallic;
 	RenderTexture m_normalRoughness;
 	RenderTexture m_emissiveOcclusion;
+	// 動くキャラクターが写っているピクセルの印（1 = 動く物）。G バッファと一緒に作る
+	RenderTexture m_dynamicMask;
 	DepthTexture m_depth;
 	DepthTexture m_shadowMap;
 	RenderTexture m_ambientOcclusion;

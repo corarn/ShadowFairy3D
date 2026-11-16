@@ -8,6 +8,12 @@ void RenderWorld::Clear()
 	m_pointLights.clear();
 	m_particles.clear();
 	m_isNight = false;
+	m_isAddingDynamic = false;
+}
+
+void RenderWorld::SetAddingDynamic(bool isDynamic)
+{
+	m_isAddingDynamic = isDynamic;
 }
 
 void RenderWorld::SetNight(bool isNight)
@@ -32,6 +38,7 @@ void RenderWorld::AddMesh(const Mesh* mesh, const XMMATRIX& world, const Materia
 	XMStoreFloat4x4(&item.world, world);
 	item.material = material;
 	item.castsShadow = castsShadow;
+	item.isDynamic = m_isAddingDynamic;
 	m_drawItems.push_back(item);
 }
 

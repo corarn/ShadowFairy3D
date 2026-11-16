@@ -9,12 +9,13 @@
 cbuffer PassConstants : register(b2)
 {
 	float4 g_passParams0;	// x = 止まっているときに新しい絵を混ぜる割合, y = 動いているときの割合, z = 1 なら履歴あり, w = 色の範囲の広さ（標準偏差の何倍か）
-	float4 g_passParams1;	// x = 割合を y へ近づけきる動きの大きさ（ピクセル）, y = 履歴を押し込んだ量が、この差を超えたら新しい絵を強める
+	float4 g_passParams1;	// x = 割合を y へ近づけきる動きの大きさ（ピクセル）, y = 履歴を押し込んだ量が、この差を超えたら新しい絵を強める, z = 動くキャラクターの所で新しい絵を混ぜる割合
 };
 
 Texture2D g_current : register(t0);			// 今のフレームの絵（HDR。ずらして描いたもの）
 Texture2D<float> g_depth : register(t1);	// 今のフレームの奥行き
 Texture2D g_history : register(t2);			// 前のフレームまでにためた絵（HDR）
+Texture2D<float> g_dynamicMask : register(t3);	// 動くキャラクター（猫・敵・ボス・リング）が写っている所が 1
 
 // 明るい点（HDR）が、混ぜたときにちらつきの元にならないよう、明るさを押さえた空間で混ぜる（混ぜ終わったら戻す）。
 // 露出を掛けた明るさで割るので、画面での見え方に近い重みになる
@@ -101,6 +102,8 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	float3 boxMax = -1.0e9f;
 	float closestDepth = 1.0f;
 	int2 closestOffset = int2(0, 0);
+	// まわり 3×3 に、動くキャラクターが 1 ピクセルでも写っていれば 1（ふちの外側 1 ピクセルまで含めて、輪郭がぼやけないようにする）
+	float dynamicAmount = 0.0f;
 	[unroll]
 	for (int y = -1; y <= 1; y++)
 	{
@@ -117,6 +120,7 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 			{
 				current = color;
 			}
+			dynamicAmount = max(dynamicAmount, g_dynamicMask.Load(int3(samplePixel, 0)));
 			const float depth = g_depth.Load(int3(samplePixel, 0));
 			if (depth < closestDepth)
 			{
@@ -163,6 +167,10 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	float blend = lerp(g_passParams0.x, g_passParams0.y, saturate(motionPixels / g_passParams1.x));
 	const float clippedAmount = abs(rawHistory.x - history.x);
 	blend = lerp(blend, g_passParams0.y, saturate(clippedAmount / g_passParams1.y));
+
+	// 動くキャラクターは、カメラの動きだけでは「前のフレームの位置」が分からない（物そのものが動いているため）。
+	// 履歴を混ぜると模様や輪郭がぼやけるので、ほぼ今の絵だけにする
+	blend = max(blend, dynamicAmount * g_passParams1.z);
 
 	const float3 result = lerp(history, current, blend);
 	return float4(ExpandBrightness(YCoCgToRgb(result)), 1.0f);

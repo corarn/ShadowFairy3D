@@ -656,6 +656,12 @@ GBufferOutput PSGBuffer(VSOutput input)
 #include "GlowShapes.hlsli"
 
 // 画面の奥行き（光るものを描くときだけ付ける。SceneRenderer::RenderGlow。奥行きは「読むだけ」で付けてあるので、同時に読める）
+// 動くキャラクターが写っているピクセルに、印（1）を付けるだけの描画（SceneRenderer::RenderGBuffer の 3 回目）
+float4 PSDynamicMask(VSOutput input) : SV_Target
+{
+	return float4(1.0f, 1.0f, 1.0f, 1.0f);
+}
+
 Texture2D g_sceneDepth : register(t4);
 
 // ソフトパーティクル：ぼんやりした大きな光の板が、床・岩・手すりと交わる所で、まっすぐな切れ目にならないよう、

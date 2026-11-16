@@ -44,6 +44,7 @@ bool SceneRenderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* contex
 	isCreated &= m_albedoMetallic.Create(device, width, height, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
 	isCreated &= m_normalRoughness.Create(device, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT);
 	isCreated &= m_emissiveOcclusion.Create(device, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT);
+	isCreated &= m_dynamicMask.Create(device, width, height, DXGI_FORMAT_R8_UNORM);
 	isCreated &= m_depth.Create(device, width, height);
 	isCreated &= m_shadowMap.Create(device, LightingSettings::SHADOW_MAP_SIZE, LightingSettings::SHADOW_MAP_SIZE);
 	// SSAO は縦横半分の大きさで計算する。ぼんやりした暗さなので粗くても目立たず、計算するピクセルは 1/4 で済む
@@ -302,6 +303,7 @@ void SceneRenderer::RenderTemporal(const RenderWorld& world)
 	inputs.albedoMetallic = m_albedoMetallic.GetShaderResourceView();
 	inputs.shadowMap = m_shadowMap.GetShaderResourceView();
 	inputs.skyCube = m_skyCube.GetShaderResourceView();
+	inputs.dynamicMask = m_dynamicMask.GetShaderResourceView();
 	inputs.width = m_width;
 	inputs.height = m_height;
 
@@ -545,6 +547,26 @@ void SceneRenderer::RenderGBuffer(const RenderWorld& world, const Camera& camera
 	for (const uint32_t index : m_gbufferVisibleItems)
 	{
 		const DrawItem& item = items[index];
+		UpdateObjectConstants(item);
+		item.mesh->Draw(m_context);
+	}
+
+	// 3回目：動くキャラクター（猫・敵・ボス・リング）が写っているピクセルに、印を付ける。
+	// 時間方向のアンチエイリアスは「前のフレームの同じ場所」の絵を混ぜるが、動く物は前のフレームではそこにいなかったので、
+	// 混ぜると輪郭や模様がぼやける。印の付いた所では、今のフレームの絵をほぼそのまま使う（Temporal.hlsl）。
+	// 奥行きは書かずに「同じか手前なら描く」で比べるので、ほかの物に隠れた所には印が付かない
+	ID3D11RenderTargetView* maskTarget = m_dynamicMask.GetRenderTargetView();
+	m_context->ClearRenderTargetView(maskTarget, clearColor);
+	m_context->OMSetRenderTargets(1, &maskTarget, m_depth.GetDepthStencilView());
+	m_context->OMSetDepthStencilState(m_depthReadState.Get(), 0);
+	m_context->PSSetShader(m_shaders->GetPixelShader(MESH_SHADER_FILE, "PSDynamicMask"), nullptr, 0);
+	for (const uint32_t index : m_gbufferVisibleItems)
+	{
+		const DrawItem& item = items[index];
+		if (!item.isDynamic)
+		{
+			continue;
+		}
 		UpdateObjectConstants(item);
 		item.mesh->Draw(m_context);
 	}
@@ -844,11 +866,12 @@ void SceneRenderer::RenderTonemapAndAntialias()
 
 	// ギザギザ消し → ぼやけを戻すシャープ → 四すみの暗さ → フィルムの粒。
 	// 粒は FXAA にぼかされないよう、いちばん最後にかける
-	// 時間方向のアンチエイリアスが入のときは、そちらがギザギザを消すので、FXAA はかけない（二重にかけると絵が甘くなる）。
-	// 4 つめの値が、FXAA をかけるか（1 = かける、0 = かけない）
+	// FXAA は、時間方向のアンチエイリアス（TAA）が入でもかける。動くキャラクターには前のフレームの絵をほとんど混ぜないので、
+	// そのふちのギザギザは FXAA が消す。TAA でなめらかになった所は、FXAA が輪郭と見なさないので、二重にぼけることはほぼ無い。
+	// TAA は絵が少し甘くなるので、入のときはシャープを強める。4 つめの値は、FXAA をかけるか（1 = かける、0 = かけない）
 	const bool isTemporalActive = m_isTemporalEnabled && m_debugView == 0;
 	SetPassConstants(isTemporalActive ? FilmSettings::SHARPEN_STRENGTH_WITH_TEMPORAL : FilmSettings::SHARPEN_STRENGTH,
-		FilmSettings::VIGNETTE_STRENGTH, FilmSettings::GRAIN_STRENGTH, isTemporalActive ? 0.0f : 1.0f);
+		FilmSettings::VIGNETTE_STRENGTH, FilmSettings::GRAIN_STRENGTH, 1.0f);
 	ID3D11ShaderResourceView* antialiasSource = m_tonemapped.GetShaderResourceView();
 	DrawFullscreen(POST_SHADER_FILE, "PSFxaa", m_output.GetRenderTargetView(), m_width, m_height, &antialiasSource, 1);
 }

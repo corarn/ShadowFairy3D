@@ -51,7 +51,7 @@ struct FilmSettings
 	// FXAA でぼやけたぶんを戻すシャープの強さ（0 でかけない）
 	static constexpr float SHARPEN_STRENGTH = 0.35f;
 	// 時間方向のアンチエイリアス（TAA）が入のときのシャープの強さ。TAA は何フレームかを混ぜるぶん絵が少し甘くなるので、強めに戻す
-	static constexpr float SHARPEN_STRENGTH_WITH_TEMPORAL = 0.6f;
+	static constexpr float SHARPEN_STRENGTH_WITH_TEMPORAL = 0.5f;
 
 	// ---------- 露出 ----------
 	// 露出（絵ぜんたいの明るさ）の初めの値
