@@ -21,9 +21,10 @@ namespace
 	const XMFLOAT3 DODGE_POPUP_TINT(0.50f, 1.0f, 1.0f);
 	const XMFLOAT3 BULLET_POPUP_TINT(0.62f, 0.92f, 1.0f);
 
-	// 敵の頭の少し上（数字と火花を出す高さ）
+	// 敵の頭の少し上（火花を出す高さ）と、数字を出す高さ。
+	// 数字は、敵の HP の棒より上に出す（1.5 m だと、数字が HP の棒と重なって読めなかった）
 	constexpr float HIT_HEIGHT = 0.8f;
-	constexpr float POPUP_HEIGHT = 1.5f;
+	constexpr float POPUP_HEIGHT = 2.1f;
 }
 
 void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
@@ -62,22 +63,23 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 			break;
 
 		case GameEventKind::BulletHit:
-			// 弾と衝撃波で共通の出来事。大きいダメージ（衝撃波）はふつうの数字、小さいダメージ（弾）は小さな水色の数字を出す
+			// 弾と衝撃波で共通の出来事。大きいダメージ（衝撃波）は橙のふつうの大きさ、小さいダメージ（弾）は小さな水色の数字。
+			// どちらも、同じ相手への続けてのダメージは 1 つの数字にまとめる
 			AddSpark(event.position, HIT_HEIGHT, BULLET_SPARK_COLOR, 1.3f, random);
 			if (event.value >= BIG_HIT_MIN_DAMAGE)
 			{
-				AddPopup(event.position, POPUP_HEIGHT, event.value, SHOCKWAVE_POPUP_TINT, 0.85f, POPUP_LIFE_SEC, random);
+				AddMergedPopup(event.position, event.value, SHOCKWAVE_POPUP_TINT, SHOCKWAVE_POPUP_SCALE, random);
 			}
 			else
 			{
-				AddBulletPopup(event.position, event.value, random);
+				AddMergedPopup(event.position, event.value, BULLET_POPUP_TINT, BULLET_POPUP_SCALE, random);
 			}
 			break;
 
 		case GameEventKind::LightningStruck:
 			Shake(SHAKE_RING);
 			AddSpark(event.position, HIT_HEIGHT, LIGHTNING_SPARK_COLOR, 3.6f, random);
-			AddPopup(event.position, POPUP_HEIGHT, event.value, LIGHTNING_POPUP_TINT, 1.0f, POPUP_LIFE_SEC, random);
+			AddMergedPopup(event.position, event.value, LIGHTNING_POPUP_TINT, LIGHTNING_POPUP_SCALE, random);
 			break;
 
 		case GameEventKind::EnemyKilled:
@@ -190,7 +192,8 @@ void ImpactEffects::AddSpark(const Vec2& position, float height, const XMFLOAT3&
 	m_sparks.push_back({ XMFLOAT3(position.x, height, position.y), color, size, random.NextRange(0.0f, XM_PIDIV2), 0.0f, SPARK_LIFE_SEC });
 }
 
-void ImpactEffects::AddPopup(const Vec2& position, float height, int value, const XMFLOAT3& tint, float sizeScale, float lifeSec, Random& random)
+// （出す場所を乱数でばらすのをやめたので、random は使わない。呼ぶ側を変えないよう、引数だけ残してある）
+void ImpactEffects::AddPopup(const Vec2& position, float height, int value, const XMFLOAT3& tint, float sizeScale, float lifeSec, Random& /*random*/)
 {
 	if (value <= 0)
 	{
@@ -203,10 +206,12 @@ void ImpactEffects::AddPopup(const Vec2& position, float height, int value, cons
 		m_popups.erase((mergeable != m_popups.end()) ? mergeable : m_popups.begin());
 	}
 
-	// 同じ敵に続けて当てても数字が重ならないよう、出す場所を少しずつずらす
-	constexpr float SCATTER = 0.45f;
+	// 出す場所は、相手の真上に固定し、続けて出た数字は画面の横へ 3 列に振り分ける（GameHud が lane を見て左右にずらす）。
+	// 前は前後・上下にもばらしていたので、上から見るカメラでは数字が縦に積み重なって見えた
 	HitPopup popup;
-	popup.position = XMFLOAT3(position.x + random.NextRange(-SCATTER, SCATTER), height + random.NextRange(0.0f, 0.3f), position.y + random.NextRange(-SCATTER, SCATTER));
+	popup.position = XMFLOAT3(position.x, height, position.y);
+	popup.lane = LANE_ORDER[m_nextLane];
+	m_nextLane = (m_nextLane + 1) % LANE_COUNT;
 	popup.value = value;
 	popup.tint = tint;
 	popup.sizeScale = sizeScale;
@@ -218,20 +223,26 @@ void ImpactEffects::AddPopup(const Vec2& position, float height, int value, cons
 	m_popups.push_back(popup);
 }
 
-void ImpactEffects::AddBulletPopup(const Vec2& position, int value, Random& random)
+void ImpactEffects::AddMergedPopup(const Vec2& position, int value, const XMFLOAT3& tint, float sizeScale, Random& random)
 {
-	// 同じ相手に、少し前に当てた弾の数字があれば、そこへ足す。位置はそのままで、少し弾ませて「増えた」と分かるようにする
+	// 同じ相手に、少し前に当てた弾・衝撃波・雷の数字があれば、そこへ足す。位置はそのままで、少し弾ませて「増えた」と分かるようにする。
+	// 種類がまざったときは、大きいほう（雷・衝撃波）の色と大きさにする
 	for (HitPopup& popup : m_popups)
 	{
 		const Vec2 offset = popup.source - position;
-		const bool isSameTarget = offset.Length() <= BULLET_MERGE_DISTANCE;
-		if (popup.isMergeable && isSameTarget && popup.ageSec <= BULLET_MERGE_SEC)
+		const bool isSameTarget = offset.Length() <= MERGE_DISTANCE;
+		if (popup.isMergeable && isSameTarget && popup.ageSec <= MERGE_SEC)
 		{
 			popup.value += value;
 			popup.source = position;
 			popup.ageSec = 0.0f;
 			popup.bounceSec = 0.0f;
 			popup.bounceStrength = MERGE_BOUNCE_STRENGTH;
+			if (sizeScale > popup.sizeScale)
+			{
+				popup.sizeScale = sizeScale;
+				popup.tint = tint;
+			}
 			return;
 		}
 	}
@@ -241,7 +252,7 @@ void ImpactEffects::AddBulletPopup(const Vec2& position, int value, Random& rand
 	{
 		return;
 	}
-	AddPopup(position, POPUP_HEIGHT - 0.3f, value, BULLET_POPUP_TINT, BULLET_POPUP_SCALE, BULLET_POPUP_LIFE_SEC, random);
+	AddPopup(position, POPUP_HEIGHT, value, tint, sizeScale, MERGED_POPUP_LIFE_SEC, random);
 	m_popups.back().isMergeable = true;
-	m_popups.back().riseSpeed = BULLET_POPUP_RISE_SPEED;
+	m_popups.back().riseSpeed = MERGED_POPUP_RISE_SPEED;
 }

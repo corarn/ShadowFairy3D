@@ -58,6 +58,16 @@ private:
 	// 高さを height にそろえたときの、画像の横幅
 	static float WidthAt(const ImageTexture& image, float height);
 
+	// 英字の画像に掛ける色。渡された色に、WORD_TINT を掛ける
+	static DirectX::XMFLOAT4 ToWordTint(const DirectX::XMFLOAT4& tint);
+
+	// 英字の画像（Fantasy 書体）は緑がかった黄色で、隣に並ぶ数字の画像（HUD の金色）と、同じ行に 2 つの金色が並んでいた。
+	// 形は持ち主が選んだものなので変えず、描くときに赤を上げ・緑を少し落として、数字と同じ金色に寄せる（タイトルのロゴにも掛かる）。
+	// 撮った画面の画素で、英字の真ん中の色が数字の真ん中の色とそろう値にしてある
+	static constexpr float WORD_TINT_R = 1.4f;
+	static constexpr float WORD_TINT_G = 0.9f;
+	static constexpr float WORD_TINT_B = 1.05f;
+
 	// number を height の高さで並べたときの横幅を返す。hud が nullptr でなければ、x から右へ実際に描く
 	float LayoutNumber(HudRenderer* hud, int number, float x, float y, float height, const DirectX::XMFLOAT4& tint) const;
 

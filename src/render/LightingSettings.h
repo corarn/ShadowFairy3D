@@ -12,7 +12,8 @@ struct LightingSettings
 	static constexpr uint32_t AMBIENT_OCCLUSION_DOWNSCALE = 2;
 	static constexpr float AMBIENT_OCCLUSION_RADIUS = 0.7f;
 	// 面の正面にある物ほど強く数える計算に変えて、平均の暗さが少し弱まったので、そのぶん強くしてある
-	static constexpr float AMBIENT_OCCLUSION_STRENGTH = 2.0f;
+	// （2.0 だと、石畳の目地が黒い細かい格子になって、猫や敵と同じ強さで目に入った）
+	static constexpr float AMBIENT_OCCLUSION_STRENGTH = 1.5f;
 
 	// 遠くをかすませる霧：濃さ・高い所ほど薄くなる速さ・かすみ始める距離（m）
 	// （背景が手前と同じ濃さで遊ぶ場所と競っていたので、近めからかすませる。35 m で約 2 割、60 m で約 4 割）

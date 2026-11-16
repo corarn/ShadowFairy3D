@@ -129,15 +129,20 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 	albedo = a.rgb * g_baseColor.rgb;
 	roughness = b.b;
 	occlusion = b.a;
-	normal = ApplyPlanarNormal(normal, b.rg * 2.0f - 1.0f, float3(1, 0, 0), float3(0, 0, 1), 1.0f);
+	// 凹凸の強さ。円い広場では 0.6 に弱める（1.0 だと、黒い目地の細かい格子が、猫や敵と同じ強さで目に入った。目地は「模様」ではなく「質感」にする）
+	const float bumpStrength = (plazaRadius > 0.5f) ? 0.6f : 1.0f;
+	normal = ApplyPlanarNormal(normal, b.rg * 2.0f - 1.0f, float3(1, 0, 0), float3(0, 0, 1), bumpStrength);
 
 	// 雨上がり。地面のゆるやかなくぼみに水が残っている。
 	// まず石がぬれて暗く・なめらかになり（damp）、いちばん低い所は水たまりになって鏡のように映り込む（puddle）
 	const float low = Fbm(input.worldPosition.xz * 0.17f + 11.0f, 1024.0f, 4);
 	// （ぬれた所を 0.80 倍・水たまりを 0.70 倍に暗くしていたが、こけと重なって床に大きな暗いかたまりができ、黒猫が沈んで見えた。
 	//   ぬれる範囲を狭め、暗さも弱くした。なめらかさ（映り込み）は残す）
-	const float damp = smoothstep(0.56f, 0.66f, low);
-	const float puddle = smoothstep(0.655f, 0.680f, low - (a.a - 0.5f) * 0.10f);
+	// 円い広場では、水たまりとぬれた所を、ふちの近くだけに出す。真ん中の 6 割に水たまりがあると、つるつるの面が暗い夜空を映して、
+	// 上から見ると「誰かの黒い影」に見え、その上に来た黒猫が消えた（fusion.png の左）。ふつうの四角い床（控室）は今のまま
+	const float wetArea = (plazaRadius > 0.5f) ? smoothstep(ARENA_RADIUS * 0.6f, ARENA_RADIUS * 0.8f, fromCenter) : 1.0f;
+	const float damp = smoothstep(0.56f, 0.66f, low) * lerp(0.35f, 1.0f, wetArea);
+	const float puddle = smoothstep(0.655f, 0.680f, low - (a.a - 0.5f) * 0.10f) * wetArea;
 	albedo *= lerp(1.0f, 0.90f, damp);
 	// （ぬれた石のなめらかさ。0.45 倍まで下げると、月の光がそのまま跳ね返って、床に白い楕円ができた）
 	roughness = lerp(roughness, roughness * 0.72f, damp);
@@ -152,7 +157,8 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 	if (plazaRadius > 0.5f)
 	{
 		// 遊ぶ場所の真ん中を明るく、手すりへ向かって少し落とす（真ん中も端も同じ明るさで、目の集まる所が無かった）
-		albedo *= lerp(1.0f, 0.70f, smoothstep(ARENA_RADIUS * 0.45f, ARENA_RADIUS, fromCenter));
+		// （0.70 倍・半径の 0.45 からでは、撮った絵で分からなかったので、0.55 倍・0.30 からにした）
+		albedo *= lerp(1.0f, 0.55f, smoothstep(ARENA_RADIUS * 0.30f, ARENA_RADIUS, fromCenter));
 
 		// 真ん中の、月の紋章の下に、少し青い丸い石の盤。そのふちに、明るい石の輪。
 		// （前は 0.46, 0.52, 0.84 倍の濃い紺で、広場の真ん中に大きな暗い円ができ、そこに入った黒猫が見えにくかった）

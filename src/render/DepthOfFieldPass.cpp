@@ -21,8 +21,9 @@ namespace
 	// 広場の外の遠い背景だけを、控えめにぼかす
 	const float GAMEPLAY_MAX_FAR_COC = 2.5f;
 	// 広場の中心（原点）から、横にこの距離（m）までは、まったくぼかさない。
-	// 広場の半径 11 m に、手すりと崖のふちと、背の高い物の上のほう（斜めに見下ろすので横へずれて見える）の余裕を足した
-	const float GAMEPLAY_SHARP_RADIUS = 17.0f;
+	// 広場の半径 11 m と、手すりの上に乗る敵（手すりの際）の余裕を足した。
+	// （17 m だと、手すりのすぐ外の花・水晶・ランタンが、遊ぶカメラから 20～30 m しか離れておらず、くっきりのまま遊ぶ場所と競っていた）
+	const float GAMEPLAY_SHARP_RADIUS = 12.5f;
 }
 
 bool DepthOfFieldPass::Initialize(ID3D11Device* device, uint32_t width, uint32_t height)

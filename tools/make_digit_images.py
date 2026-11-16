@@ -37,8 +37,8 @@ FONT_PATH = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "camb
 
 # 画像の高さと、数字の高さ・下のそろい線の位置（ピクセル）
 IMAGE_HEIGHT = 176
-DIGIT_HEIGHT = 132
-BASELINE_Y = 154
+DIGIT_HEIGHT = 150
+BASELINE_Y = 167
 
 # 文字の左右の余白（影とふち取りが切れないように）
 SIDE_PADDING = 10
@@ -54,7 +54,7 @@ SHADOW_COLOR = (12, 6, 16)
 
 # ふち取りの太さ・影のずれとぼかし（縮めた後のピクセル）
 OUTLINE_PX = 3
-SHADOW_OFFSET = (4, 5)
+SHADOW_OFFSET = (4, 4)
 SHADOW_BLUR = 3
 SHADOW_ALPHA = 0.75
 

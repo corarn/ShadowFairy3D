@@ -307,6 +307,9 @@ void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const Hud
 		constexpr float FADE_START = 0.6f;
 		const float alpha = (progress < FADE_START) ? 1.0f : 1.0f - (progress - FADE_START) / (1.0f - FADE_START);
 		const float textHeight = POPUP_TEXT_HEIGHT * scale * popup.sizeScale * pop;
+		// 続けて出た数字は、列ごとに左右へ（左右の列は少し下へも）ずらす（縦に積み重ならず、横に並んで 1 つの数に見えないように）
+		screen.x += static_cast<float>(popup.lane) * POPUP_LANE_OFFSET * scale;
+		screen.y += std::abs(static_cast<float>(popup.lane)) * POPUP_LANE_DROP * scale;
 		const float top = screen.y - textHeight / 2.0f;
 
 		// 明るい床の上でも読めるように、少しずらしたやわらかい影を先に描き、数字そのものには暗いふち取りを付ける
@@ -441,14 +444,21 @@ void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t scr
 	const float appear = EaseOut(timeSec / TITLE_APPEAR_SEC);
 	const float rise = (1.0f - appear) * 18.0f * scale;
 
-	// ロゴ：後ろに、ふちの丸い暗い帯を 2 枚重ねて敷き（真ん中ほど濃い）、太めの暗いふち取りも付けて、明るい月や空から浮かせる
+	// ロゴ：後ろに暗いかげりを敷き、太めの暗いふち取りも付けて、明るい月や空から浮かせる。
+	// かげりは、外ほど大きく薄い丸い四角を何枚も重ねて、ふちへ向かって透明へ消えるようにする（形が「箱」に見えないように。
+	// 前は 2 枚だけで、角の丸い箱がはっきり見えていた）
 	const float logoTop = height * 0.045f + rise;
 	const float logoHeight = 150.0f * scale;
-	const float backingWidth = width * 0.86f;
-	hud.AddRect(centerX - backingWidth / 2.0f, logoTop - 6.0f * scale, backingWidth, logoHeight + 12.0f * scale,
-		XMFLOAT4(0.01f, 0.0f, 0.03f, 0.20f * appear), logoHeight * 0.5f);
-	hud.AddRect(centerX - backingWidth * 0.42f, logoTop + 14.0f * scale, backingWidth * 0.84f, logoHeight - 28.0f * scale,
-		XMFLOAT4(0.01f, 0.0f, 0.03f, 0.25f * appear), logoHeight * 0.4f);
+	const float logoCenterY = logoTop + logoHeight * 0.5f;
+	for (int i = 0; i < LOGO_SHADE_LAYERS; i++)
+	{
+		// 0 = いちばん外（大きく薄い）、最後 = いちばん内（小さい）。重なった所ほど濃くなる
+		const float shrink = static_cast<float>(i) / static_cast<float>(LOGO_SHADE_LAYERS - 1);
+		const float shadeWidth = width * (0.98f - 0.40f * shrink);
+		const float shadeHeight = logoHeight * (1.45f - 0.75f * shrink);
+		hud.AddRect(centerX - shadeWidth / 2.0f, logoCenterY - shadeHeight / 2.0f, shadeWidth, shadeHeight,
+			XMFLOAT4(0.01f, 0.0f, 0.03f, LOGO_SHADE_LAYER_ALPHA * appear), shadeHeight * 0.5f);
+	}
 	hud.SetImageOutline(4.5f * scale, XMFLOAT4(0.05f, 0.02f, 0.09f, 0.90f));
 	images.AddWord(hud, images.GetTitle(), centerX, logoTop, logoHeight, WithAlpha(WHITE, appear), TextAlign::Center);
 	hud.SetImageOutline(0.0f, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f));
@@ -476,7 +486,7 @@ void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t scr
 	const float tabHeight = 34.0f * scale;
 	const float tabGap = 10.0f * scale;
 	const float tabsWidth = tabWidth * static_cast<float>(difficultyCount) + tabGap * static_cast<float>(difficultyCount - 1);
-	const float tabTop = height * 0.390f + rise;
+	const float tabTop = height * 0.385f + rise;
 	hud.AddText(L"むずかしさ", centerX - tabsWidth / 2.0f - 56.0f * scale, tabTop + 8.0f * scale, ToPixels(15.0f, scale), WithAlpha(GOLD, appear * 0.9f), TextAlign::Right);
 	for (int i = 0; i < difficultyCount; i++)
 	{
@@ -508,9 +518,10 @@ void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t scr
 	hud.AddText(std::wstring(difficultyText.description) + L"　（← → ／ 十字キーで変える）", centerX, tabTop + tabHeight + 6.0f * scale,
 		ToPixels(16.0f, scale), WithAlpha(WHITE, appear), TextAlign::Center);
 
-	// チュートリアルと「おわる」も 1 行にまとめ、猫の頭より上に置く
-	hud.AddText(L"T ／ △：チュートリアル（はじめての人はこちら）", centerX - 60.0f * scale, tabTop + tabHeight + 34.0f * scale, ToPixels(19.0f, scale), WithAlpha(GOLD, appear), TextAlign::Center);
-	hud.AddText(L"Esc：おわる", centerX + 290.0f * scale, tabTop + tabHeight + 37.0f * scale, ToPixels(15.0f, scale), WithAlpha(SOFT_WHITE, appear), TextAlign::Left);
+	// チュートリアルの行と、その下の真ん中に小さく「おわる」。猫の頭より上に収める
+	// （「おわる」を右に 1 つだけ置くと、浮いて見えた）
+	hud.AddText(L"T ／ △：チュートリアル（はじめての人はこちら）", centerX, tabTop + tabHeight + 30.0f * scale, ToPixels(19.0f, scale), WithAlpha(GOLD, appear), TextAlign::Center);
+	hud.AddText(L"Esc：おわる", centerX, tabTop + tabHeight + 56.0f * scale, ToPixels(14.0f, scale), WithAlpha(SOFT_WHITE, appear * 0.85f), TextAlign::Center);
 
 	// 下の帯：操作の早見表
 	const float bandHeight = 44.0f * scale;
@@ -718,7 +729,9 @@ void GameHud::AddBossStatus(const Game& game, HudRenderer& hud, float width, flo
 			isPassed ? XMFLOAT4(0.35f, 0.30f, 0.25f, 1.0f) : PANEL_BORDER_STRONG, XMFLOAT4(0.02f, 0.01f, 0.03f, 1.0f), 1.5f * scale);
 	}
 
-	const float bannerY = height * 0.27f;
+	// 知らせの帯（「あらわれた！」「ブレイク！」・ギミックの案内）は、ボスより下・合体ゲージより上に出す
+	// （0.27 だと、ボスの頭にかぶっていた）
+	const float bannerY = height * BOSS_BANNER_Y_RATIO;
 	switch (boss.GetState())
 	{
 	case BossState::Intro:
@@ -735,12 +748,19 @@ void GameHud::AddBossStatus(const Game& game, HudRenderer& hud, float width, flo
 		// 詠唱：攻撃の名前と、出るまでの進み具合。ボスの札の中、HP の棒のすぐ下に入れる（札は上で、そのぶん下へのばしてある）
 		const BossAttackText& text = BOSS_ATTACK_TEXTS[static_cast<int>(boss.GetAttack())];
 		const float castWidth = BOSS_CAST_BAR_WIDTH * scale;
-		const float castLeft = centerX - castWidth / 2.0f;
-		const float castTop = barTop + barHeight + 12.0f * scale;
-		hud.AddText(text.name, centerX, castTop, ToPixels(BOSS_CAST_SIZE, scale), WithAlpha(WHITE, castAppear), TextAlign::Center);
-		const float castBarTop = castTop + 34.0f * scale;
+		float castLeft = centerX - castWidth / 2.0f;
+		// 札が縦に長くならないよう、名前（左）と進み具合の棒（右）を 1 行に並べる
+		const float castTop = barTop + barHeight + 10.0f * scale;
+		const float castGap = 10.0f * scale;
+		hud.AddText(text.name, centerX - castGap, castTop, ToPixels(BOSS_CAST_SIZE, scale), WithAlpha(WHITE, castAppear), TextAlign::Right);
 		const float castBarHeight = 10.0f * scale;
-		hud.AddRect(castLeft, castBarTop, castWidth, castBarHeight, WithAlpha(SLOT_COLOR, castAppear), 5.0f * scale);
+		const float castBarTop = castTop + (BOSS_CAST_SIZE * scale - castBarHeight) / 2.0f + 2.0f * scale;
+		castLeft = centerX + castGap;
+		// 空の溝：細い金のふちと暗い下地を、いつも全部の長さで描く（前は下地が札の色にまぎれ、短い金の棒だけが浮いて「ゴミの線」に見えた）
+		const float grooveBorder = std::max(1.0f * scale, 1.0f);
+		hud.AddRect(castLeft - grooveBorder, castBarTop - grooveBorder, castWidth + grooveBorder * 2.0f, castBarHeight + grooveBorder * 2.0f,
+			WithAlpha(XMFLOAT4(0.86f, 0.70f, 0.40f, 0.65f), castAppear), 6.0f * scale);
+		hud.AddRect(castLeft, castBarTop, castWidth, castBarHeight, WithAlpha(XMFLOAT4(0.0f, 0.0f, 0.0f, 0.95f), castAppear), 5.0f * scale);
 		const XMFLOAT4 castColor = LerpColor(XMFLOAT4(1.0f, 0.55f, 0.12f, 1.0f), XMFLOAT4(1.0f, 0.92f, 0.70f, 1.0f), imminentFlash);
 		hud.AddBar(castLeft + 1.5f * scale, castBarTop + 1.5f * scale, (castWidth - 3.0f * scale) * progress, castBarHeight - 3.0f * scale,
 			WithAlpha(castColor, castAppear), 4.0f * scale);

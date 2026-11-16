@@ -31,7 +31,7 @@ void HudImages::AddWord(HudRenderer& hud, const ImageTexture& word, float x, flo
 	float left = x;
 	if (align == TextAlign::Center) { left = x - width / 2.0f; }
 	if (align == TextAlign::Right) { left = x - width; }
-	hud.AddImage(word, left, y, width, height, tint);
+	hud.AddImage(word, left, y, width, height, ToWordTint(tint));
 }
 
 void HudImages::AddLine(HudRenderer& hud, const ImageTexture* word, int number, int total, float x, float y, float height,
@@ -52,7 +52,7 @@ void HudImages::AddLine(HudRenderer& hud, const ImageTexture* word, int number, 
 	// 左から順に置いていく
 	if (word != nullptr)
 	{
-		hud.AddImage(*word, cursor, y, wordWidth, height, tint);
+		hud.AddImage(*word, cursor, y, wordWidth, height, ToWordTint(tint));
 		cursor += wordWidth + gap;
 	}
 	if (number >= 0)
@@ -134,6 +134,11 @@ const ImageTexture& HudImages::GetScore() const
 const ImageTexture& HudImages::GetTutorial() const
 {
 	return m_tutorial;
+}
+
+XMFLOAT4 HudImages::ToWordTint(const XMFLOAT4& tint)
+{
+	return XMFLOAT4(tint.x * WORD_TINT_R, tint.y * WORD_TINT_G, tint.z * WORD_TINT_B, tint.w);
 }
 
 float HudImages::WidthAt(const ImageTexture& image, float height)
