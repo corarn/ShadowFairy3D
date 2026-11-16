@@ -162,7 +162,7 @@ float SampleSunShadow(float3 worldPosition, float3 normal, float2 pixel)
 	const float shadowDepthRange = texelWorldSize * width * 2.0f;
 
 	// 調べる位置をピクセルごとに違う角度で回して、縞の代わりに細かいざらつきにする（後のぼけで見えなくなる細かさ）
-	const float angle = InterleavedGradientNoise(pixel) * 2.0f * PI;
+	const float angle = InterleavedGradientNoiseForScene(pixel, pixel * g_screenSize.zw) * 2.0f * PI;
 	const float2x2 rotation = float2x2(cos(angle), -sin(angle), sin(angle), cos(angle));
 
 	// 1. まわりで「光をさえぎっている物」を探し、その平均の高さ（影を落とす物までの距離）を出す
@@ -207,7 +207,7 @@ float SampleSunShadow(float3 worldPosition, float3 normal, float2 pixel)
 // 画面の奥行きを、月の方向へ少しだけたどって、何かにぶつかれば影にする
 float ContactShadow(float3 worldPosition, float3 normal, float3 sunDirection, float2 pixel)
 {
-	const float jitter = InterleavedGradientNoise(pixel + float2(31.0f, 7.0f));
+	const float jitter = InterleavedGradientNoiseForScene(pixel + float2(31.0f, 7.0f), pixel * g_screenSize.zw);
 	const float3 start = worldPosition + normal * CONTACT_SHADOW_START_OFFSET;
 	const float stepLength = CONTACT_SHADOW_LENGTH / CONTACT_SHADOW_STEP_COUNT;
 

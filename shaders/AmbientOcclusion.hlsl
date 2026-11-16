@@ -41,8 +41,8 @@ float PSAmbientOcclusion(FullscreenOutput input) : SV_Target
 	const float radius = g_passParams0.x;
 	// 回す角度と、近く～遠くへの散らし方を、ピクセルごとに別のノイズでずらす。
 	// 同じノイズを両方に使うと模様がそろって縞に見えるので、2つ目は画面の位置をずらして作る
-	const float rotation = InterleavedGradientNoise(input.svPosition.xy) * 2.0f * PI;
-	const float jitter = InterleavedGradientNoise(input.svPosition.yx + float2(17.0f, 59.0f));
+	const float rotation = InterleavedGradientNoiseForScene(input.svPosition.xy, input.uv) * 2.0f * PI;
+	const float jitter = InterleavedGradientNoiseForScene(input.svPosition.yx + float2(17.0f, 59.0f), input.uv);
 
 	// 面を少し浮かせた所から調べる。面そのものの奥行きの誤差で、平らな床が暗くなるのを防ぐ
 	const float3 origin = position + normal * 0.02f;

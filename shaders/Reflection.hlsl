@@ -281,7 +281,7 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	const float fogKeep = 1.0f - saturate(fogAmount);
 
 	// --- 1. 繝ｬ繧､繝槭・繝・---
-	const float jitter = InterleavedGradientNoise(input.svPosition.xy);
+	const float jitter = InterleavedGradientNoiseForScene(input.svPosition.xy, input.uv);
 	const float3 origin = worldPosition + normal * START_OFFSET;
 	const float4 hit = MarchRay(origin, direction, jitter);
 

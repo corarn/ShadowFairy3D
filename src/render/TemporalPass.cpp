@@ -23,7 +23,7 @@ namespace
 
 	// 動くキャラクター（猫・敵・ボス・リング）が写っている所で、新しい絵を混ぜる割合。
 	// 大きいほど動いたときにぼやけないが、毎フレーム変わるノイズ（影のふち・SSAO）がそのまま出てちらつく
-	const float BLEND_DYNAMIC = 0.5f;
+	const float BLEND_DYNAMIC = 0.9f;
 
 	// 動くキャラクターの所で、履歴を押し込む色の範囲の広さ（標準偏差の何倍か）。狭くして、前の位置の色（残像）を残さない
 	const float DYNAMIC_BOX_SCALE = 1.0f;

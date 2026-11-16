@@ -431,6 +431,7 @@ void SceneRenderer::UpdateObjectConstants(const DrawItem& item)
 	constants.baseColor = XMFLOAT4(material.baseColor.x, material.baseColor.y, material.baseColor.z, material.effectParam);
 	constants.materialParams = XMFLOAT4(material.roughness, material.metallic, static_cast<float>(material.kind), material.textureScale);
 	constants.emissive = XMFLOAT4(material.emissive.x, material.emissive.y, material.emissive.z, material.animationPhase);
+	constants.objectFlags = XMFLOAT4(item.isDynamic ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
 	m_objectBuffer.Update(m_context, &constants, sizeof(constants));
 }
 
@@ -590,6 +591,12 @@ void SceneRenderer::RenderGBuffer(const RenderWorld& world, const Camera& camera
 	// 時間方向のアンチエイリアスは「前のフレームの同じ場所」の絵を混ぜるが、動く物は前のフレームではそこにいなかったので、
 	// 混ぜると輪郭や模様がぼやける。印の付いた所では、今のフレームの絵をほぼそのまま使う（Temporal.hlsl）。
 	// 奥行きは書かずに「同じか手前なら描く」で比べるので、ほかの物に隠れた所には印が付かない
+	// 印の画像は、前のフレームから t13 に付いたままになっている（下で付ける）。描き込み先にする前に外す
+	// （読むほうに付けたまま描き込み先にすると、D3D11 の警告になる）
+	constexpr UINT DYNAMIC_MASK_SLOT = 13;
+	ID3D11ShaderResourceView* noSource = nullptr;
+	m_context->PSSetShaderResources(DYNAMIC_MASK_SLOT, 1, &noSource);
+
 	ID3D11RenderTargetView* maskTarget = m_dynamicMask.GetRenderTargetView();
 	m_context->ClearRenderTargetView(maskTarget, clearColor);
 	m_context->OMSetRenderTargets(1, &maskTarget, m_depth.GetDepthStencilView());
@@ -608,6 +615,11 @@ void SceneRenderer::RenderGBuffer(const RenderWorld& world, const Camera& camera
 
 	m_context->OMSetRenderTargets(0, nullptr, nullptr);
 	UnbindShaderResources();
+
+	// できあがった印を、1フレームの間ずっと t13 に付けておく（Common.hlsli の g_sceneDynamicMask）。
+	// 影・SSAO・映り込みが、動くキャラクターの上では「散らし方の模様」をフレームごとに変えないようにするのに使う
+	ID3D11ShaderResourceView* maskSource = m_dynamicMask.GetShaderResourceView();
+	m_context->PSSetShaderResources(DYNAMIC_MASK_SLOT, 1, &maskSource);
 }
 
 void SceneRenderer::RenderAmbientOcclusion()
@@ -826,6 +838,8 @@ void SceneRenderer::RenderParticles(const RenderWorld& world)
 
 	// 粒はどれも動くので、全部に「動く光るもの」の印を付ける（光るものでは使わない「金属っぽさ」の枠で渡す。Mesh.hlsl の PSGlow）
 	item.material.metallic = 1.0f;
+	// 粒も、ずらさずに描く（動くキャラクターと同じ理由）
+	item.isDynamic = true;
 	UpdateObjectConstants(item);
 
 	const UINT stride = sizeof(MeshVertex);

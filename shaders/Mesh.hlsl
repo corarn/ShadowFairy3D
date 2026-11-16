@@ -33,6 +33,7 @@ cbuffer ObjectConstants : register(b1)
 	float4 g_baseColor;			// rgb = 色, a = 種類ごとに意味が変わる値（予告円の進み具合・白く光る強さ など）
 	float4 g_materialParams;	// x = ざらつき, y = 金属っぽさ, z = 見た目の種類, w = 模様の繰り返し
 	float4 g_emissive;			// rgb = 自分で光る色, a = 動きのずらし
+	float4 g_objectFlags;		// x = 1 なら、動くキャラクター・動く光（TAA 用の射影のずらしを打ち消して描く）
 };
 
 // 起動時に焼き込んだ模様。A は rgb = 色 / a = 高さ、B は rg = 凹凸の向き / b = ざらつき / a = くぼみの暗さ
@@ -89,6 +90,11 @@ VSOutput VSMain(VSInput input)
 	const float3 localPosition = AnimatePosition(input.position);
 	const float4 worldPosition = mul(float4(localPosition, 1.0f), g_world);
 	output.svPosition = mul(worldPosition, g_viewProj);
+
+	// 動くキャラクターと動く光は、TAA 用の射影のずらし（g_temporalParams.xy。画面の 0～1 での量）を打ち消して描く。
+	// ずらしたまま描くと、前の絵をあまり混ぜられない動く物の上で、ずらしの揺れがそのままちらつきに見えるため。
+	// 画面の位置（0～1、下向きが正）のずれを、クリップ空間（-1～1、上向きが正）のずれに直して引く。TAA が切のときは 0 なので何も変わらない
+	output.svPosition.xy -= float2(g_temporalParams.x, -g_temporalParams.y) * 2.0f * output.svPosition.w * g_objectFlags.x;
 	output.worldPosition = worldPosition.xyz;
 	output.normal = mul(float4(input.normal, 0.0f), g_worldInverseTranspose).xyz;
 	output.uv = input.uv;

@@ -93,6 +93,7 @@ private:
 		DirectX::XMFLOAT4 baseColor;
 		DirectX::XMFLOAT4 materialParams;
 		DirectX::XMFLOAT4 emissive;
+		DirectX::XMFLOAT4 objectFlags;	// x = 1 なら、動くキャラクター・動く光（TAA 用の射影のずらしを打ち消して描く）
 	};
 
 	// Post.hlsl の PassConstants と同じ並びにすること

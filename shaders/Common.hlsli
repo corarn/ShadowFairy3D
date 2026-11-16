@@ -62,6 +62,26 @@ float InterleavedGradientNoise(float2 pixel)
 	return frac(52.9829189f * frac(dot(pixel, float2(0.06711056f, 0.00583715f))));
 }
 
+// 上と同じだが、フレームごとに模様を変えない版
+float InterleavedGradientNoiseStill(float2 pixel)
+{
+	return frac(52.9829189f * frac(dot(pixel, float2(0.06711056f, 0.00583715f))));
+}
+
+// 動くキャラクター（猫・敵・ボス・リング）が写っているピクセルが 1 の画像。G バッファを描いた後、1フレームの間ずっと t13 に付いている
+// （SceneRenderer::RenderGBuffer）。後のパスは t0～t7 しか外さないので、付いたままになる。
+// Temporal.hlsl にも同じ印を読む g_dynamicMask（t3）があるので、名前を分けてある
+Texture2D<float> g_sceneDynamicMask : register(t13);
+
+// 影・SSAO・映り込みで、調べる位置を散らすためのノイズ。uv は、画面ぜんたいでの位置（0～1）。
+// 動かない所では、フレームごとに模様を変える（TAA が平均して、ざらつきを消す）。
+// 動くキャラクターの上では、模様を変えない（前の絵をあまり混ぜないので、変えると、そのままちらつきに見える）
+float InterleavedGradientNoiseForScene(float2 pixel, float2 uv)
+{
+	const float isDynamic = g_sceneDynamicMask.SampleLevel(g_pointClamp, uv, 0);
+	return (isDynamic > 0.5f) ? InterleavedGradientNoiseStill(pixel) : InterleavedGradientNoise(pixel);
+}
+
 // ---------- 焼いておいた 3D のノイズを読む ----------
 // 起動時に焼いた 3D テクスチャ（TextureBaker::BakeNoiseVolume）。毎フレームの最初に t12 に付け、外さない（ほかのパスは t0～t7 しか使わない）。
 // rgba に、細かさの違う 4 段のノイズが入っている。Noise.hlsli の Fbm3 / ValueNoise3 を毎ピクセル計算する代わりに、1 回の読み出しで済ませる
