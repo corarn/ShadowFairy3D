@@ -7,8 +7,9 @@
 #include "Noise.hlsli"
 
 // ---- 夜空の形を決める値 ----
-// 天の川の帯が通る大きな円の「軸」の向き。軸を横に寝かせると、帯は真上の近くを斜めに横切る（どのカメラからも見える）
-static const float3 MILKY_WAY_AXIS = float3(0.78f, 0.30f, 0.55f);
+// 天の川の帯が通る大きな円の「軸」の向き。帯が、arena_low のカメラの向き（+X +Z の低い空）と、
+// タイトルのカメラの右上（-Z の側、月とは反対）の両方を通るように選んだ（2 つの向きの外積）
+static const float3 MILKY_WAY_AXIS = float3(-0.61f, 0.73f, 0.25f);
 // 天の川の帯の太さ（軸との内積で測る。0.22 ≒ 帯の中心から ±13 度）
 static const float MILKY_WAY_WIDTH = 0.22f;
 // 月のかさ（氷の粒で光が曲がってできる輪）の半径。本物と同じ 22 度（ラジアン）
@@ -61,7 +62,7 @@ float2 MilkyWay(float3 direction)
 	// 帯の中の、ふわふわしたむら（大きな塊と細かな粒）
 	const float cloud = Fbm3(direction * 5.0f + 3.1f, 4);
 	const float grain = ValueNoise3(direction * 38.0f);
-	float glow = band * smoothstep(0.30f, 0.75f, cloud) * (0.7f + 0.3f * grain);
+	float glow = band * smoothstep(0.25f, 0.65f, cloud) * (0.7f + 0.3f * grain);
 
 	// 暗いちりのすじ。帯の中心より少しずらした所を、うねりながら通る
 	const float laneNoise = Fbm3(direction * 9.0f + 17.0f, 3);
@@ -76,8 +77,8 @@ float2 MilkyWay(float3 direction)
 float3 NightSkyColor(float3 direction, float3 moonDirection, bool withMoonDisk)
 {
 	const float height = saturate(direction.y);
-	const float3 zenith = float3(0.010f, 0.014f, 0.060f);
-	const float3 horizon = float3(0.150f, 0.095f, 0.290f);
+	const float3 zenith = float3(0.008f, 0.012f, 0.050f);
+	const float3 horizon = float3(0.130f, 0.090f, 0.270f);
 	float3 sky = lerp(horizon, zenith, pow(height, 0.45f));
 
 	// 地平線の近くの、ほのかな明るさ。谷の青く光る水と霧が、低い空を青白く照らしている
@@ -106,7 +107,8 @@ float3 NightSkyColor(float3 direction, float3 moonDirection, bool withMoonDisk)
 		// 天の川。芯は暖かい白、ふちは青紫
 		const float2 milkyWay = MilkyWay(direction);
 		const float3 milkyColor = lerp(float3(0.30f, 0.32f, 0.62f), float3(0.62f, 0.56f, 0.70f), milkyWay.x);
-		float3 heavens = milkyColor * milkyWay.x * 0.085f;
+		// 帯のまわりにも、ごく薄い光のもや（たくさんの見えない星の光）を敷いて、帯の形を見えやすくする
+		float3 heavens = milkyColor * (milkyWay.x * 0.30f + milkyWay.y * 0.025f);
 
 		// 星。細かく暗い星・中くらいの星・少ない明るい星の 3 層。天の川の中は、細かい星が多い
 		const float twinkleTime = withMoonDisk ? g_cameraPos.w : 0.0f;
@@ -199,8 +201,7 @@ float3 SkyColor(float3 direction, float3 sunDirection, bool withSunDisk)
 	float3 sky;
 	if (g_sunColor.a > 0.5f)
 	{
-		sky = NightSkyColor(direction, sunDirection, withSunDisk);
-	}
+		sky = NightSkyColor(direction, sunDirection, withSunDisk);	}
 	else
 	{
 		sky = EveningSkyColor(direction, sunDirection, withSunDisk);
