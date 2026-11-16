@@ -78,6 +78,116 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 	white = inside * (outline * 0.35f * pulse + frontLine * 0.55f);
 }
 
+// --- 演出の「形の部品」（GLOW_BLAST の中で、phase で選ぶ） ---
+// 「光る円盤」ではなく、輪・しみ・土煙・すじ・尾、という形で出来事を描き分ける。面を塗らないので、中の猫や敵を隠さない
+#define BLAST_STYLE_STRIDE 1000.0f
+
+// ① 細い輪。outward が true なら中心から外へ走り（衝撃・撃破・よけた）、false なら外から内へ縮む（敵が出てくる）。
+// 幅は今の半径の 8%。内側の塗りは輪の明るさの 1 割以下。白いのは出た直後の輪の芯だけ
+void BlastRing(float2 centered, float radius, float radiusPerPixel, float progress, float seed, bool isInward, out float intensity, out float white)
+{
+	const float2 direction = centered / max(radius, 0.001f);
+	float front;
+	float strength;
+	if (!isInward)
+	{
+		// 速く出て、ゆっくり止まる（3 乗の減速）。最初の 3 割で半径の 66% まで走る
+		front = lerp(0.05f, 0.97f, 1.0f - pow(1.0f - progress, 3.0f));
+		strength = pow(1.0f - progress, 1.3f);
+	}
+	else
+	{
+		// 外から内へ、だんだん速く縮む。最初にふっと現れて、縮みきる直前に消える
+		front = lerp(0.97f, 0.12f, progress * progress);
+		strength = smoothstep(0.0f, 0.12f, progress) * (1.0f - smoothstep(0.8f, 1.0f, progress));
+	}
+	// 線の半分の幅。小さすぎると消えるので、最低 1.5 ピクセルは残す
+	const float halfWidth = max(front * 0.04f, radiusPerPixel * 1.5f);
+	const float distanceToFront = abs(radius - front);
+	const float band = 1.0f - smoothstep(halfWidth * 0.5f, halfWidth, distanceToFront);
+
+	// 走ってきた側に、うすい尾（内側の塗り）。輪の明るさ 1.6 に対して 0.12 まで
+	const float behind = isInward ? (radius - front) : (front - radius);
+	const float trail = step(0.0f, behind) * exp(-behind / max(front * 0.18f, 0.02f)) * 0.12f;
+
+	// 輪の明るさを、ちぎれたようにむらにする（きれいな円より、衝撃に見える）
+	const float tear = 0.55f + 0.9f * Fbm(direction * 3.0f + float2(seed, progress * 2.0f) + 90.0f, 1024.0f, 2);
+	intensity = (band * 1.6f * tear + trail) * strength;
+	white = band * 0.6f * pow(saturate(1.0f - progress * 3.0f), 2.0f) * strength;
+}
+
+// ⑤ 地面に残るしみ。ふちがぎざぎざの、はねた形。真ん中より、ふちを明るく（乾いたしみの輪）。最後の 45% で消える
+void BlastStain(float2 centered, float radius, float progress, float seed, out float intensity)
+{
+	const float2 direction = centered / max(radius, 0.001f);
+	const float edgeNoise = Fbm(direction * 2.4f + seed + 10.0f, 1024.0f, 3);
+	const float splatRadius = 0.38f + 0.34f * edgeNoise;
+	const float body = 1.0f - smoothstep(splatRadius - 0.05f, splatRadius, radius);
+	const float rim = smoothstep(splatRadius - 0.14f, splatRadius - 0.03f, radius) * body;
+	const float mottled = 0.45f + 0.55f * Fbm(centered * 4.0f + seed + 30.0f, 1024.0f, 2);
+
+	// まわりに飛んだ小さなしずく。外向きの格子のマスごとに、乱数で 1 粒置くかどうかを決める
+	const float2 dropCoord = float2(direction.x * 5.0f + direction.y * 2.0f + seed, radius * 7.0f);
+	const float2 dropCell = floor(dropCoord);
+	const float2 dropLocal = frac(dropCoord) - 0.5f - (Hash22(dropCell + seed) - 0.5f) * 0.5f;
+	const float drops = (1.0f - smoothstep(0.10f, 0.16f, length(dropLocal))) * step(0.72f, Hash21(dropCell + 7.0f)) * step(splatRadius, radius) * step(radius, 0.95f);
+
+	const float appear = smoothstep(0.0f, 0.04f, progress);
+	const float fade = 1.0f - smoothstep(0.55f, 1.0f, progress);
+	intensity = (body * mottled * 0.30f + rim * 0.45f + drops * 0.5f) * appear * fade;
+}
+
+// ⑥ 土煙の輪。地面を低く広がる、太くてもこもこした帯。外のふちだけくっきり、内側はふわっと残る
+void BlastDust(float2 centered, float radius, float progress, float seed, out float intensity)
+{
+	const float2 direction = centered / max(radius, 0.001f);
+	const float front = lerp(0.12f, 1.0f, 1.0f - pow(1.0f - progress, 2.2f));
+	const float outside = radius - front;
+	const float behind = -outside;
+	const float band = (outside > 0.0f) ? exp(-outside * outside / 0.0009f) : exp(-behind * behind / (0.06f * front * front + 0.002f));
+	// もこもこのかたまり。外へ流れるように、模様を半径方向へずらす
+	const float puffs = Fbm(direction * 3.5f + float2(radius * 4.0f - progress * 3.0f, seed) + 150.0f, 1024.0f, 3);
+	intensity = band * (0.25f + 1.1f * puffs * puffs) * pow(1.0f - progress, 1.2f) * 0.8f;
+}
+
+// ③ 放射状のすじ。中心から外へ、長さのばらばらな細い線が飛び出していく。真ん中は空ける（出来事の点を隠さない）
+void BlastStreaks(float2 centered, float radius, float radiusPerPixel, float progress, float seed, out float intensity, out float white)
+{
+	const float RAY_COUNT = 14.0f;
+	const float turn = atan2(centered.y, centered.x) / (2.0f * PI) * RAY_COUNT;
+	const float cell = floor(turn);
+	const float local = frac(turn) - 0.5f;
+	const float offsetHash = Hash21(float2(cell, seed));
+	const float lengthHash = Hash21(float2(cell + 31.0f, seed + 3.0f));
+	const float rayCenter = (offsetHash - 0.5f) * 0.6f;
+	const float alive = step(0.2f, lengthHash);
+	const float rayLength = 0.45f + 0.55f * lengthHash;
+
+	// 線までの距離（ピクセル）。根元ほど太く、先ほど細い
+	const float pixelDistance = abs(local - rayCenter) * (2.0f * PI / RAY_COUNT) * radius / radiusPerPixel;
+	const float widthPixels = lerp(2.6f, 0.9f, saturate(radius / rayLength));
+	const float rayLine = 1.0f - smoothstep(widthPixels * 0.5f, widthPixels, pixelDistance);
+
+	// 線の切れはし（頭と尾）を、外へ走らせる。頭がいちばん明るい
+	const float head = rayLength * saturate(0.25f + 1.6f * progress);
+	const float tail = head * saturate(0.15f + progress * 1.1f);
+	const float segment = smoothstep(tail, tail + 0.03f, radius) * (1.0f - smoothstep(head - 0.02f, head, radius));
+	const float towardHead = saturate((radius - tail) / max(head - tail, 0.01f));
+	intensity = rayLine * segment * (0.35f + 0.9f * towardHead) * alive * pow(1.0f - progress, 1.5f) * 2.0f;
+	white = intensity * 0.35f * pow(1.0f - progress, 3.0f);
+}
+
+// 弾の尾。板の uv.x = 1 が弾の頭、0 が尾の先。頭ほど太く明るく、先へ向かって細く消える
+void BlastTail(float2 uv, float strength, out float intensity, out float white)
+{
+	const float along = uv.x;
+	const float across = abs(uv.y * 2.0f - 1.0f);
+	const float halfWidth = 0.15f + 0.85f * along;
+	const float shape = saturate(1.0f - across / halfWidth);
+	intensity = shape * shape * pow(along, 1.6f) * strength;
+	white = 0.0f;
+}
+
 // 光の強さを、色ごと（rgb）に返す。ふつうは3つとも同じ値だが、形の中で色を変えたいときは、ここで変えてよい。
 //   kind  … 光るものの種類（上の GLOW_ の番号）
 //   time  … 時間（秒）
@@ -155,59 +265,30 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 	}
 	else if (kind == GLOW_BLAST)
 	{
-		// 地面の爆発。param は進み具合（0 = 爆発した瞬間、1 = 消える瞬間）。
-		// 最初に範囲全体が強く光り、そこから衝撃の輪が外へ広がりながら消えていく
-		const float inside = 1.0f - smoothstep(0.94f, 1.0f, radius);
-		const float fade = 1.0f - param;
-
-		// 中心からの向き。角度の数字をそのまま使うと 1 周した所に継ぎ目が出るので、向きそのものを模様の座標にする
-		const float2 direction = centered / max(radius, 0.001f);
-
-		// 放射状のすじ：細かい模様を強く絞って、細い光の線だけを残す。外へ向かって伸びながら消える
-		const float rayNoise = Fbm(direction * 5.0f + 40.0f + phase, 1024.0f, 3);
-		const float rays = pow(saturate(rayNoise * 1.8f - 0.45f), 3.0f);
-		const float rayReach = lerp(0.35f, 1.0f, sqrt(saturate(param * 1.6f)));
-		const float rayLight = rays * (1.0f - smoothstep(rayReach - 0.25f, rayReach, radius)) * fade * fade * 1.4f;
-
-		// 範囲全体の光（最初の一瞬だけ強い）。0.8 だと面が白く塗られて、猫や予告を隠していたので 0.3 にした。
-		// 派手さは、外へ広がる輪・光のすじ・火の粉で出す
-		// 面の光は、最初の一瞬（寿命の 1 割ほど）だけにする。fade の 3 乗だと、輪が広がりきるまで面が残って、
-		// 何体かの演出が重なったときに、画面の真ん中が光の水たまりになる。12 乗なら、パッと光ってすぐ消える
-		const float flash = pow(saturate(fade), 12.0f) * (0.40f + 0.25f * rayNoise) * 0.6f;
-
-		// 外へ広がる衝撃の輪を 3 重にする。1 本めがいちばん速く細く明るく、後の輪は遅れて、太く弱く追いかける
-		float waves = 0.0f;
-		float leadingWave = 0.0f;
-		[unroll] for (int ringIndex = 0; ringIndex < 3; ringIndex++)
+		// 演出の「形の部品」。param は進み具合（0 = 出た瞬間、1 = 消える瞬間）。
+		// phase に「部品の番号 × BLAST_STYLE_STRIDE + 模様のずらし」を入れて、1 つの種類の中で形を選ぶ（GameView の BlastStyle と番号を合わせること）
+		const float style = floor(phase / BLAST_STYLE_STRIDE);
+		const float seed = phase - style * BLAST_STYLE_STRIDE;
+		if (style < 1.5f)
 		{
-			const float ringProgress = saturate(param * 1.3f - ringIndex * 0.15f);
-			const float front = lerp(0.08f, 0.96f, sqrt(ringProgress));
-			const float width = 0.045f + 0.035f * ringIndex;
-			const float distanceToFront = (radius - front) / width;
-			const float ringWeight = (ringIndex == 0) ? 2.0f : ((ringIndex == 1) ? 1.0f : 0.6f);
-			const float wave = exp(-distanceToFront * distanceToFront) * (1.0f - ringProgress) * step(0.001f, ringProgress) * ringWeight;
-			waves += wave;
-			leadingWave = (ringIndex == 0) ? wave : leadingWave;
+			BlastRing(centered, radius, radiusPerPixel, param, seed, style > 0.5f, intensity, white);
 		}
-		// 先頭の輪は、ちぎれたように明るさをむらにする
-		const float tear = 0.45f + 0.9f * Fbm(direction * 4.0f + float2(param * 3.0f, phase) + 90.0f, 1024.0f, 2);
-		waves += leadingWave * (tear - 1.0f);
-
-		// ちぎれる火の粉：先頭の輪のすぐ後ろに、小さな点を散らす。点の位置は格子ごとの乱数で決め、外へ流す
-		const float2 emberCoord = float2(direction.x * 9.0f + direction.y * 3.0f + phase * 5.0f, radius * 14.0f - param * 9.0f);
-		const float2 emberCell = floor(emberCoord);
-		const float2 emberLocal = frac(emberCoord) - 0.5f;
-		const float2 emberOffset = (Hash22(emberCell) - 0.5f) * 0.6f;
-		const float emberDot = 1.0f - smoothstep(0.05f, 0.14f, length(emberLocal - emberOffset));
-		const float emberAlive = step(0.55f, Hash21(emberCell + 17.0f));
-		const float frontNow = lerp(0.08f, 0.96f, sqrt(saturate(param * 1.3f)));
-		const float emberBand = smoothstep(frontNow - 0.35f, frontNow - 0.05f, radius) * (1.0f - smoothstep(frontNow, frontNow + 0.04f, radius));
-		const float embers = emberDot * emberAlive * emberBand * fade * 2.4f;
-
-		intensity = (flash + rayLight + waves + embers) * inside;
-		// 爆発した直後の真ん中と、先頭の輪の芯は白く熱くする
-		const float hotCore = pow(saturate(1.0f - radius * 1.6f), 2.0f) * pow(fade, 4.0f) * 1.6f;
-		white = (hotCore + leadingWave * 0.35f + embers * 0.4f) * inside;
+		else if (style < 2.5f)
+		{
+			BlastStain(centered, radius, param, seed, intensity);
+		}
+		else if (style < 3.5f)
+		{
+			BlastDust(centered, radius, param, seed, intensity);
+		}
+		else if (style < 4.5f)
+		{
+			BlastStreaks(centered, radius, radiusPerPixel, param, seed, intensity, white);
+		}
+		else
+		{
+			BlastTail(input.uv, param, intensity, white);
+		}
 	}
 	else if (kind == GLOW_BOLT)
 	{
