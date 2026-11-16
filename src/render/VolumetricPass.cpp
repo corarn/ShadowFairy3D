@@ -7,7 +7,7 @@ namespace
 	const char* SHADER_FILE = "Volumetric.hlsl";
 
 	// 霧を計算する画像を、画面の何分の1の大きさにするか
-	constexpr uint32_t FOG_RESOLUTION_DIVISOR = 2;
+	constexpr uint32_t FOG_RESOLUTION_DIVISOR = 4;
 
 	// 谷の霧を使うかどうか（1 = 使う）。今はどの場面でも使う
 	constexpr float VALLEY_FOG_ENABLED = 1.0f;
@@ -25,17 +25,17 @@ bool VolumetricPass::Initialize(ID3D11Device* device, uint32_t width, uint32_t h
 
 void VolumetricPass::Render(FullscreenDrawer& drawer, const PostPassInputs& inputs, const RenderWorld& world, ID3D11RenderTargetView* target)
 {
-	// シェーダーへ渡す数：半分の大きさの画像の 1 ピクセルの大きさ（uv）、映画っぽさ、谷の霧を使うか
+	// シェーダーへ渡す数：1/4 の大きさの画像の 1 ピクセルの大きさ（uv）、映画っぽさ、谷の霧を使うか
 	const float halfTexelX = 1.0f / static_cast<float>(m_fogHalf.GetWidth());
 	const float halfTexelY = 1.0f / static_cast<float>(m_fogHalf.GetHeight());
 	const XMFLOAT4 params0(halfTexelX, halfTexelY, world.GetCinematicAmount(), VALLEY_FOG_ENABLED);
 	drawer.SetPassConstants(params0, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f));
 
-	// 1. 半分の大きさで、霧が受けた光を計算する（t1 = 奥行き, t2 = 影の画像）
+	// 1. 1/4 の大きさで、霧が受けた光を計算する（t1 = 奥行き, t2 = 影の画像）
 	ID3D11ShaderResourceView* scatterSources[] = { nullptr, inputs.depth, inputs.shadowMap };
 	drawer.Draw(SHADER_FILE, "PSScatter", m_fogHalf.GetRenderTargetView(), m_fogHalf.GetWidth(), m_fogHalf.GetHeight(), scatterSources, 3);
 
-	// 2. 半分の大きさのまま、横 → 縦にぼかす（t1 = 奥行き, t3 = 霧）。
+	// 2. 1/4 の大きさのまま、横 → 縦にぼかす（t1 = 奥行き, t3 = 霧）。
 	// 歩数が少なく、歩き始めをピクセルごとにずらしているので、そのままだと霧と光のすじに点々・影の境目に市松模様が出る
 	ID3D11ShaderResourceView* horizontalSources[] = { nullptr, inputs.depth, nullptr, m_fogHalf.GetShaderResourceView() };
 	drawer.SetPassConstants(params0, XMFLOAT4(halfTexelX, 0.0f, 0.0f, 0.0f));
