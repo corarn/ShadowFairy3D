@@ -17,7 +17,9 @@ namespace
 	// 光の色（明るさ込み）
 	const XMFLOAT3 LANTERN_COLOR(10.0f, 5.2f, 1.8f);
 	const XMFLOAT3 CRYSTAL_COLOR(2.6f, 1.4f, 5.4f);
-	const XMFLOAT3 EMBLEM_COLOR(0.95f, 0.80f, 0.46f);
+	// 床の紋章は、月明かりの銀青。金色は「リングと、遊びの大事な知らせ」だけの色にする
+	// （前の金色 0.95, 0.80, 0.46 は、画面でいちばん面積の大きい線が、リングや集合の予告と同じ色・明るさで競っていた）
+	const XMFLOAT3 EMBLEM_COLOR(0.30f, 0.34f, 0.52f);
 	const XMFLOAT3 WATERFALL_COLOR(0.45f, 0.95f, 1.70f);
 	const XMFLOAT3 MIST_COLOR(0.20f, 0.50f, 1.00f);
 	const XMFLOAT3 VEIL_COLOR(1.5f, 1.1f, 3.4f);
@@ -577,8 +579,8 @@ void ArenaScene::AddGround(RenderWorld& world, float timeSec) const
 	floorMaterial.animationPhase = FLOOR_RADIUS;
 	world.AddMesh(&m_floor, XMMatrixIdentity(), floorMaterial, false);
 
-	// 真ん中の、月の紋章（三日月と、8方向の光）。お手本に合わせて、うすい金色にする。
-	// 敵の予告（赤）やリング（濃い金色）と見まちがえないよう、線だけを、うすく光らせる
+	// 真ん中の、月の紋章（三日月と、8方向の光）。「よく見ると彫ってある」くらいの、うすい銀青にする。
+	// 敵の予告（赤）やリング（金色）と見まちがえないよう、線だけを、うすく光らせる
 	const float pulse = 0.9f + 0.1f * std::sin(timeSec * 1.2f);
 	world.AddGlow(&m_quad, XMMatrixScaling(EMBLEM_DIAMETER, 1.0f, EMBLEM_DIAMETER) * XMMatrixTranslation(0.0f, DECAL_HEIGHT, 0.0f),
 		Scale(EMBLEM_COLOR, 0.40f * pulse), MaterialKind::GlowCircle, 1.0f);

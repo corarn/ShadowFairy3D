@@ -322,7 +322,8 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		const float pulse = 0.88f + 0.12f * sin(time * 1.6f);
 		// param が 1 のとき（戦いの舞台）は、猫を描かずに三日月だけにする
 		cat *= 1.0f - step(0.5f, param);
-		intensity = (saturate(lines) + spikes * 0.55f + dots * 0.9f + max(moon, cat) * 0.75f) * pulse;
+		// 三日月（と猫）は面なので、線より弱くする（0.75 だと、床でいちばん目立つ形になっていた）
+		intensity = (saturate(lines) + spikes * 0.55f + dots * 0.9f + max(moon, cat) * 0.4f) * pulse;
 	}
 	else if (kind == GLOW_PAW)
 	{
