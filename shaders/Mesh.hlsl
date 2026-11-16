@@ -440,13 +440,18 @@ void ShadeBossFur(VSOutput input, inout float3 albedo, inout float3 normal, inou
 	static const float CLUMP_ALONG = 4.0f;
 	static const float STRAND_ACROSS = 95.0f;
 	static const float STRAND_ALONG = 30.0f;
-	// 房のすき間の深さと、毛すじの深さ（m）。面の向きを傾けて、光の当たり方にやわらかい凹凸を出す
-	static const float CLUMP_DEPTH = 0.012f;
-	static const float STRAND_DEPTH = 0.002f;
+	// 房のすき間の深さと、毛すじの深さ（m）。面の向きを傾けて、光の当たり方に凹凸を出す。
+	// （0.012 / 0.002 まで浅くすると、陰が無くなって粘土に見えた。縞に見えた原因は深さではなく、すじの細長さと明暗の幅だった）
+	static const float CLUMP_DEPTH = 0.035f;
+	static const float STRAND_DEPTH = 0.006f;
 	// 肌・布・毛皮のつやの上限（ざらつきの下限）。ピンクの手足がつるつる光らないように
 	static const float MATTE_ROUGHNESS = 0.78f;
 	// 夜の舞台で黒いかたまりにならないための、絵本ふうの補助の光（カメラ側の斜め上から当たる）。色に掛ける明るさ
-	static const float3 FILL_COLOR = float3(0.58f, 0.52f, 0.62f);
+	// （強すぎると、房の陰を消して、つるっとした粘土に見えた）
+	static const float3 FILL_COLOR = float3(0.29f, 0.26f, 0.31f);
+	// 毛のふちの明るさ。面がカメラに対して横を向いている所ほど、体の色で明るくする（猫のぬいぐるみのような、ふちのふわっとした光）
+	static const float FUR_EDGE_POWER = 3.0f;
+	static const float FUR_EDGE_BRIGHTNESS = 0.6f;
 	static const float FILL_UP_BIAS = 0.9f;
 
 	const float3 p = input.localPosition;
@@ -462,8 +467,10 @@ void ShadeBossFur(VSOutput input, inout float3 albedo, inout float3 normal, inou
 		Fbm3(p * float3(STRAND_ALONG, STRAND_ALONG, STRAND_ACROSS) + 29.0f, 2), side);
 
 	// 房の盛り上がり（0 = すき間、1 = 房の上）
-	const float tuft = smoothstep(0.28f, 0.58f, clump);
+	// （境目を急にすると、房のふちが筋になって、ひび割れた木の皮のように見えた）
+	const float tuft = smoothstep(0.15f, 0.75f, clump);
 	const float height = (tuft * CLUMP_DEPTH + strand * STRAND_DEPTH) * furAmount;
+	const float3 surfaceNormal = normal;
 	normal = PerturbNormalByHeight(input, normal, height);
 
 	// すき間は暗く、房の上と毛先は少し明るく
@@ -479,6 +486,10 @@ void ShadeBossFur(VSOutput input, inout float3 albedo, inout float3 normal, inou
 	const float3 fillDirection = normalize(viewDirection + float3(0.0f, FILL_UP_BIAS, 0.0f));
 	const float wrap = saturate(dot(normal, fillDirection) * 0.5f + 0.5f);
 	emissive += albedo * FILL_COLOR * (wrap * wrap) * occlusion;
+
+	// ふちの明るさは、凹凸を付ける前の面の向きで決める（凹凸の向きで決めると、房のふちごとに光る筋が出た）
+	const float nDotV = saturate(dot(surfaceNormal, viewDirection));
+	emissive += albedo * pow(1.0f - nDotV, FUR_EDGE_POWER) * FUR_EDGE_BRIGHTNESS * lerp(0.4f, 1.0f, furAmount);
 }
 
 // ---------- 敵（スライムの一族） ----------

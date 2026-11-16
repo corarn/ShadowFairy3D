@@ -46,6 +46,10 @@ namespace
 	// 毛の材質の「模様の繰り返し」に入れる値。Mesh.hlsl の BOSS_FUR_STYLE_THRESHOLD（1.5）以上で、ボスだけの毛の描き方になる
 	constexpr float BOSS_FUR_STYLE = 2.0f;
 
+	// 頭（目・冠・鼻も）を置くときの拡大率。遊ぶときの斜め上のカメラから、顔の向きと何の生き物かが読めるように大きくする。
+	// 模型の側で大きくすると、首の玉・目・冠・鼻の位置をすべて作り直すことになるので、置くときに拡大する
+	constexpr float HEAD_SCALE = 1.25f;
+
 	// 0→1 へ、最初と最後がゆるやかな S 字で進むカーブ
 	float Ease(float t)
 	{
@@ -509,7 +513,9 @@ void BossView::AddRat(const Game& game, RenderWorld& world, const Camera& camera
 	world.AddMesh(&m_cape, bodyMatrix, fur);
 
 	// 頭・目・王冠は、首の関節を中心に回す（3つとも同じ座標で作ってあるので、同じ行列で重なる）
-	const XMMATRIX headMatrix = XMMatrixRotationX(pose.headPitch) * XMMatrixRotationY(pose.headYaw)
+	// 頭は HEAD_SCALE 倍にしてから回す。頭のモデルの原点が首の関節（回す中心）なので、大きくしても回す中心は動かない
+	const XMMATRIX headMatrix = XMMatrixScaling(HEAD_SCALE, HEAD_SCALE, HEAD_SCALE)
+		* XMMatrixRotationX(pose.headPitch) * XMMatrixRotationY(pose.headYaw)
 		* XMMatrixTranslation(0.0f, NECK_Y, NECK_Z) * bodyMatrix;
 	world.AddMesh(&m_head, headMatrix, fur);
 
