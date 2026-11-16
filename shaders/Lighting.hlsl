@@ -110,6 +110,9 @@ static const float RIM_SCREEN_OFFSET_PX = 5.0f;
 static const float RIM_MIN_DEPTH_STEP = 0.15f;
 static const float RIM_MAX_DEPTH_STEP = 0.8f;
 static const float RIM_FRESNEL_POWER = 1.5f;
+// カメラからこの距離（m）の間で、リムライトを弱めて消す
+static const float RIM_FADE_START = 30.0f;
+static const float RIM_FADE_END = 45.0f;
 // リムライトの色と明るさ（月の青白い光）。黒猫が暗い床に埋もれないための光なので、表面の色にはあまりよらない
 static const float3 RIM_COLOR = float3(0.90f, 1.05f, 2.00f);
 // 月の影に入っている所でも、この割合はふちの光を残す（まわりの空からの光のふちとして）
@@ -239,12 +242,24 @@ float RimMask(float2 uv, float3 normal, float3 worldPosition, float nDotV)
 	const float2 sampleUv = uv + screenDirection * RIM_SCREEN_OFFSET_PX * g_screenSize.zw;
 	const float sampleDepth = g_depth.SampleLevel(g_pointClamp, sampleUv, 0).r;
 	const float centerDistance = length(worldPosition - g_cameraPos.xyz);
-	const float sampleDistance = (sampleDepth >= 1.0f) ? centerDistance + RIM_MAX_DEPTH_STEP : length(ReconstructWorldPosition(sampleUv, sampleDepth) - g_cameraPos.xyz);
-	const float silhouette = smoothstep(RIM_MIN_DEPTH_STEP, RIM_MAX_DEPTH_STEP, sampleDistance - centerDistance);
+
+	float silhouette = 1.0f;
+	if (sampleDepth < 1.0f)
+	{
+		const float3 samplePosition = ReconstructWorldPosition(sampleUv, sampleDepth);
+		const float sampleDistance = length(samplePosition - g_cameraPos.xyz);
+		// 後ろにあり、しかも「この面をのばした平面」から外れている所だけを、別の物（背景）とみなす。
+		// 斜めに見る広い床では、となりのピクセルでも距離が大きく違うが、同じ平面の上なので輪郭ではない
+		const float planeGap = abs(dot(samplePosition - worldPosition, normal));
+		silhouette = smoothstep(RIM_MIN_DEPTH_STEP, RIM_MAX_DEPTH_STEP, min(sampleDistance - centerDistance, planeGap));
+	}
+
+	// 遠くの景色（島や木）にまで輪郭の線が付くと、アニメの線画のように見えるので、遊ぶ場所のまわりだけにする
+	const float distanceFade = 1.0f - smoothstep(RIM_FADE_START, RIM_FADE_END, centerDistance);
 
 	// 輪郭の中でも、カメラに対して横を向いている所ほど強く（ふちに沿った細い線にする）
 	const float fresnel = pow(1.0f - nDotV, RIM_FRESNEL_POWER);
-	return silhouette * fresnel;
+	return silhouette * fresnel * distanceFade;
 }
 
 float4 PSMain(FullscreenOutput input) : SV_Target
