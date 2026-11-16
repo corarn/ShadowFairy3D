@@ -80,8 +80,9 @@ COLOR_SHINE = display_color(1.0, 1.0, 1.0)
 COLOR_MOUTH = display_color(0.16, 0.04, 0.06)
 COLOR_FANG = display_color(0.95, 0.92, 0.84)
 COLOR_IRIS = display_color(0.35, 0.75, 1.0)
-COLOR_ARMOR = display_color(0.56, 0.47, 0.40)
-COLOR_ARMOR_EDGE = display_color(0.78, 0.68, 0.58)
+# （(0.30, 0.16, 0.12) から始めたが、夜の舞台では黒い髪のようにつぶれたので、撮って明るさを決めた）
+COLOR_ARMOR = display_color(0.70, 0.30, 0.22)
+COLOR_ARMOR_EDGE = display_color(1.00, 0.74, 0.52)
 COLOR_HORN = display_color(0.86, 0.78, 0.62)
 COLOR_HORN_TIP = display_color(0.40, 0.32, 0.28)
 COLOR_POT = display_color(0.80, 0.68, 0.54)
@@ -356,20 +357,25 @@ def build_basic(seed):
 
 # ---------- tank：石のよろいを背負った、角のあるスライム ----------
 
-# よろいの板（体の中心から見た向き：前からの角度, 見上げる角度, 大きさの倍率, 回す角度）
-TANK_PLATES = [
-    (180.0, 78.0, 1.15, 10.0), (135.0, 52.0, 1.0, -20.0), (225.0, 52.0, 1.0, 25.0),
-    (180.0, 42.0, 1.05, 0.0), (100.0, 30.0, 0.85, -35.0), (260.0, 30.0, 0.85, 35.0),
-    (150.0, 22.0, 0.9, 15.0), (210.0, 22.0, 0.9, -15.0), (60.0, 62.0, 0.8, -10.0), (300.0, 62.0, 0.8, 10.0),
-]
-# 背中の水晶のトゲ（板の番号, 長さ）
-TANK_SPIKES = [(0, 0.62), (1, 0.46), (2, 0.46), (3, 0.36)]
-
-
-def spherical(azimuth_deg, elevation_deg):
-    azimuth = math.radians(azimuth_deg)
-    elevation = math.radians(elevation_deg)
-    return np.array([math.sin(azimuth) * math.cos(elevation), math.cos(azimuth) * math.cos(elevation), math.sin(elevation)])
+# よろい：体の上半分を、前から後ろへ重なり合う甲羅の板（センザンコウやアルマジロのような帯）で覆う。
+# 角度は、体の中心から見て「真上 = 0 度、後ろ向きがプラス」。この範囲を覆う
+TANK_SHELL_FRONT_DEG = -36.0
+TANK_SHELL_BACK_DEG = 96.0
+# 横は、真上からこの角度まで覆う（それより下の横腹はゼリーが見える）
+# （72 度まで覆うと、上から見て赤いゼリーがほとんど隠れ、赤い敵だと分からなくなった）
+TANK_SHELL_SIDE_DEG = 62.0
+# 帯1枚の幅（度）。各帯は前のふちが薄く、後ろのふちが厚い。後ろのふちが次の帯の上に段になってかぶさる
+TANK_BAND_DEG = 21.0
+TANK_SHELL_THIN = 0.05
+TANK_SHELL_THICK = 0.15
+# 帯を左右3列に割る溝の位置（中心からの横の距離）と幅
+TANK_COLUMN_X = 0.36
+TANK_GROOVE_HALF_WIDTH = 0.018
+# 背中の水晶のトゲ（真上からの角度, 長さ）。背骨の線に沿って並べる
+TANK_SPIKES = [(-12.0, 0.46), (16.0, 0.62), (44.0, 0.52), (72.0, 0.38)]
+# 角の付け根・曲がり目・先と、それぞれの太さ（右の角。左は x の符号を逆にする）
+TANK_HORN_JOINTS = ((0.42, 0.20, 0.86), (0.73, 0.46, 1.12), (0.73, 0.85, 1.43))
+TANK_HORN_RADII = (0.18, 0.12, 0.026)
 
 
 def build_tank(seed):
@@ -383,11 +389,26 @@ def build_tank(seed):
         return d + noise.fbm(points, 1.0, 2) * 0.035
 
     core = (0.0, -0.05, 0.42)
-    plates = []
-    for azimuth, elevation, size, twist in TANK_PLATES:
-        point = trace_surface(body, core, spherical(azimuth, elevation))
-        normal = surface_normal(body, point)
-        plates.append((point + normal * 0.03, surface_frame(normal, twist), size))
+    core_array = np.asarray(core, dtype=FLOAT)
+
+    def shell_angles(points):
+        """体の中心から見た、前後の角度（真上 0・後ろがプラス）と、横への開き（度）。"""
+        rel = points - core_array
+        pitch = np.degrees(np.arctan2(-rel[:, 1], rel[:, 2]))
+        side = np.degrees(np.arctan2(np.abs(rel[:, 0]), np.sqrt(rel[:, 1] ** 2 + rel[:, 2] ** 2)))
+        return pitch, side, length(rel)
+
+    def band_phase(pitch):
+        """帯の中での位置（0 = 前のふち、1 = 後ろのふち）。"""
+        return np.mod((pitch - TANK_SHELL_FRONT_DEG) / TANK_BAND_DEG, 1.0)
+
+    def shell_thickness(pitch, side):
+        # 横のふちに近づくほど段をなくして、一定の厚みのふち（甲羅の縁）にする。
+        # 段のままだと、ふちがギザギザになって髪の毛の房のように見えた
+        steps = smoothstep(TANK_SHELL_SIDE_DEG, TANK_SHELL_SIDE_DEG - 22.0, side)
+        rim = (TANK_SHELL_THIN + TANK_SHELL_THICK) * 0.5
+        stepped = TANK_SHELL_THIN + (TANK_SHELL_THICK - TANK_SHELL_THIN) * band_phase(pitch)
+        return rim + (stepped - rim) * steps
 
     # 怒った眉：目の上に、内側が下がった石の出っぱり
     brows = []
@@ -396,41 +417,57 @@ def build_tank(seed):
         normal = surface_normal(body, point)
         brows.append((point + normal * 0.02, surface_frame(normal, -side * 22.0)))
 
+    def horn_distance(points, side):
+        joints = [np.array(joint) * np.array((side, 1.0, 1.0)) for joint in TANK_HORN_JOINTS]
+        horn = sd_round_cone(points, joints[0], joints[1], TANK_HORN_RADII[0], TANK_HORN_RADII[1])
+        return smooth_union(horn, sd_round_cone(points, joints[1], joints[2], TANK_HORN_RADII[1], TANK_HORN_RADII[2]), 0.05)
+
     def stone(points):
-        d = None
-        for center, frame, size in plates:
-            plate = sd_box(to_local(points, center, frame), np.array((0.27, 0.23, 0.08)) * size, 0.05)
-            d = plate if d is None else smooth_union(d, plate, 0.025)
+        # 甲羅：体の表面から外へ、帯ごとに厚みの変わる層。後ろのふちが段になって、次の帯にかぶさる
+        surface = body(points)
+        pitch, side, reach = shell_angles(points)
+        d = np.maximum(surface - shell_thickness(pitch, side), -surface - 0.03)
+        # 覆う範囲の外を切る（角度の差を、だいたいの長さに直して使う）
+        outside_deg = np.maximum(np.maximum(pitch - TANK_SHELL_BACK_DEG, TANK_SHELL_FRONT_DEG - pitch), side - TANK_SHELL_SIDE_DEG)
+        d = np.maximum(d, np.radians(outside_deg) * reach)
+        # 帯を左右3列の板に割る溝
+        d = np.maximum(d, -(np.abs(np.abs(points[:, 0]) - TANK_COLUMN_X) - TANK_GROOVE_HALF_WIDTH))
         for center, frame in brows:
             d = smooth_union(d, sd_box(to_local(points, center, frame), (0.19, 0.055, 0.06), 0.03), 0.02)
         # 前へ張り出した2本の角
-        for side in (1.0, -1.0):
-            horn = sd_round_cone(points, (side * 0.42, 0.20, 0.86), (side * 0.66, 0.40, 1.06), 0.14, 0.09)
-            horn = smooth_union(horn, sd_round_cone(points, (side * 0.66, 0.40, 1.06), (side * 0.66, 0.70, 1.30), 0.09, 0.02), 0.05)
-            d = smooth_union(d, horn, 0.04)
-        return d + noise.fbm(points * 1.0 + 7.0, 6.0, 2) * 0.018
+        for side_sign in (1.0, -1.0):
+            d = smooth_union(d, horn_distance(points, side_sign), 0.04)
+        return d + noise.fbm(points * 1.0 + 7.0, 6.0, 2) * 0.012
 
-    stone_obj = build_object("enemy_tank_stone", stone, (-1.25, -1.30, 0.0), (1.25, 1.25, 1.55), PART_VOXEL, STONE_TRIANGLES,
-                             smooth_iterations=1, sharp_angle_deg=50.0)
+    stone_obj = build_object("enemy_tank_stone", stone, (-1.3, -1.35, 0.0), (1.3, 1.3, 1.75), PART_VOXEL, STONE_TRIANGLES,
+                             smooth_iterations=0, sharp_angle_deg=40.0)
     mesh = stone_obj.data
     positions = get_positions(mesh)
     normals = get_vertex_normals(mesh)
-    # 角は骨のような明るい色（先は暗く）、よろいは暗い石。上を向いた面は月に照らされて少し明るい
+    # 甲羅は暗い赤茶。板の後ろのふち（段）と、上を向いた面は明るくして、板の重なりが読めるようにする
+    pitch, side, _ = shell_angles(positions)
+    edge = np.maximum(smoothstep(0.62, 0.95, band_phase(pitch)) * smoothstep(TANK_SHELL_SIDE_DEG, TANK_SHELL_SIDE_DEG - 22.0, side),
+                      smoothstep(TANK_SHELL_SIDE_DEG - 10.0, TANK_SHELL_SIDE_DEG, side))
+    shell_color = np.repeat(COLOR_ARMOR[None, :], len(positions), axis=0)
+    shell_color = mix(shell_color, COLOR_ARMOR_EDGE, np.maximum(edge, smoothstep(0.55, 0.95, normals[:, 2]) * 0.45))
+    shell_color *= (0.85 + noise.fbm(positions, 4.0, 2)[:, None] * 0.5)
+    # 角は骨のような明るい色（先は暗く）
     horn_weight = np.zeros(len(positions), dtype=FLOAT)
-    for side in (1.0, -1.0):
-        horn_distance = sd_round_cone(positions, (side * 0.42, 0.20, 0.86), (side * 0.66, 0.70, 1.30), 0.15, 0.04)
-        horn_weight = np.maximum(horn_weight, 1.0 - smoothstep(0.0, 0.05, horn_distance))
-    stone_color = mix(np.repeat(COLOR_ARMOR[None, :], len(positions), axis=0), COLOR_ARMOR_EDGE, smoothstep(0.3, 0.9, normals[:, 2]))
-    stone_color *= (0.85 + noise.fbm(positions, 4.0, 2)[:, None] * 0.5)
-    horn_color = mix(np.repeat(COLOR_HORN[None, :], len(positions), axis=0), COLOR_HORN_TIP, smoothstep(1.12, 1.30, positions[:, 2]))
-    colors = stone_color * (1.0 - horn_weight[:, None]) + horn_color * horn_weight[:, None]
+    for side_sign in (1.0, -1.0):
+        horn_weight = np.maximum(horn_weight, 1.0 - smoothstep(0.0, 0.05, horn_distance(positions, side_sign)))
+    horn_color = mix(np.repeat(COLOR_HORN[None, :], len(positions), axis=0), COLOR_HORN_TIP, smoothstep(1.25, 1.45, positions[:, 2]))
+    colors = shell_color * (1.0 - horn_weight[:, None]) + horn_color * horn_weight[:, None]
     set_colors(mesh, colors * occlusion_shade(stone, mesh)[:, None])
 
+    # 背骨の線に沿って、甲羅から赤い水晶のトゲを生やす
     spikes = []
-    for plate_index, spike_length in TANK_SPIKES:
-        center, frame, _ = plates[plate_index]
-        axis = normalized(frame[:, 2] + np.array((0.0, -0.25, 0.6)))
-        spikes.append(crystal_geometry(center - axis * 0.06, axis, 0.13, spike_length * 0.55, spike_length * 0.45, 6, twist_deg=plate_index * 17.0))
+    for index, (pitch_deg, spike_length) in enumerate(TANK_SPIKES):
+        direction = np.array((0.0, -math.sin(math.radians(pitch_deg)), math.cos(math.radians(pitch_deg))))
+        point = trace_surface(body, core, direction)
+        normal = surface_normal(body, point)
+        base = point + normal * (TANK_SHELL_THIN * 0.5)
+        axis = normalized(normal + np.array((0.0, -0.25, 0.6)))
+        spikes.append(crystal_geometry(base, axis, 0.13, spike_length * 0.55, spike_length * 0.45, 6, twist_deg=index * 17.0))
     crystal_obj = build_crystals("enemy_tank_crystal", spikes)
 
     features = eye_pair(body, core, 0.32, 0.20, (0.13, 0.13, 0.06), angry=True, shine=0.28)
