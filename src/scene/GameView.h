@@ -472,8 +472,9 @@ private:
 	static constexpr float BOSS_TOP_HEIGHT = 4.8f;
 
 	// のしかかりの予備動作が始まったら、跳んだ時の高さまで先に上へ振って・少し引いておく（跳んでから引くと、上へ消えたボスを追いかけることになる）。
-	// 一番高い所（足の高さ 7 m。BossView の SLAM_JUMP_HEIGHT）では体の下半分が見えればよい。頭まで全部収めると、引きすぎて猫が豆粒になる
-	static constexpr float BOSS_SLAM_FRAME_HEIGHT = 9.0f;
+	// 一番高い所での冠の高さ = 跳ぶ高さ 3.2 m（BossView の SLAM_JUMP_HEIGHT。変えたらここも合わせる）+ 冠までの高さ 4.8 m（BOSS_TOP_HEIGHT）。
+	// 頭まで入りきらないときは、下の上限（引く量・上へ振る量）の中で、入る所まで収める。上限なしで収めると、引きすぎて猫が豆粒になる
+	static constexpr float BOSS_SLAM_FRAME_HEIGHT = 8.0f;
 
 	// 「なるべく収める点」（跳んだボス）のために、「必ず収める点」で決まる距離からさらに引いてよい上限（m）
 	static constexpr float CAMERA_SOFT_MAX_EXTRA_PULL = 2.0f;
