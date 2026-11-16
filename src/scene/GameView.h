@@ -550,7 +550,7 @@ private:
 	static constexpr float DEBRIS_FRICTION = 0.55f;
 	// 寿命のこの割合を過ぎたら、小さくして消す
 	static constexpr float DEBRIS_SHRINK_FRACTION = 0.7f;
-	static constexpr float STONE_DEBRIS_SIZE = 0.16f;
+	static constexpr float STONE_DEBRIS_SIZE = 0.30f;
 	static constexpr float JELLY_DEBRIS_SIZE = 0.13f;
 	// ゼリーのかたまりを自分で光らせる強さ（夜でも敵の色が読めるように。石の色は GameView.cpp の STONE_DEBRIS_COLOR）
 	static constexpr float JELLY_DEBRIS_GLOW = 1.4f;

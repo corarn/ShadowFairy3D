@@ -666,9 +666,10 @@ void BossView::AddZones(const Game& game, RenderWorld& world, const Camera& came
 
 	// 判定が済んだ予告：外の輪（ふちの線）だけを 0.15 秒光らせて消す。
 	// 範囲ぜんたいを塗って光らせると、着弾の瞬間に画面が白く飛んで、中の猫とボスが見えなくなっていた。
-	// 当たった手ごたえは、GameView の土煙の輪と石のかけらで出す。埋まり具合を 0 にして渡すと、内側の縞は描かれず、ふちの線だけが残る
+	// 当たった手ごたえは、GameView の土煙の輪と石のかけらで出す。進み具合を負（ZONE_OUTLINE_ONLY）にして渡すと、ふちの線だけを描く（GlowShapes.hlsli の ZoneGlow）
 	constexpr float ZONE_OUTLINE_FLASH_SEC = 0.15f;
 	constexpr float ZONE_OUTLINE_FLASH_BRIGHTNESS = 1.8f;
+	constexpr float ZONE_OUTLINE_ONLY = -1.0f;
 	for (const ZoneFlash& flash : m_zoneFlashes)
 	{
 		const float remaining = 1.0f - flash.ageSec / ZONE_FLASH_SEC;
@@ -677,7 +678,7 @@ void BossView::AddZones(const Game& game, RenderWorld& world, const Camera& came
 		const float outlineRemaining = std::max(1.0f - flash.ageSec / ZONE_OUTLINE_FLASH_SEC, 0.0f);
 		if (outlineRemaining > 0.0f)
 		{
-			AddZoneGlow(flash.zone, 0.0f, Scale(color, ZONE_OUTLINE_FLASH_BRIGHTNESS * outlineRemaining), world);
+			AddZoneGlow(flash.zone, ZONE_OUTLINE_ONLY, Scale(color, ZONE_OUTLINE_FLASH_BRIGHTNESS * outlineRemaining), world);
 		}
 
 		// 落ちたチーズは、つぶれながら小さくなって消える

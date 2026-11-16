@@ -41,6 +41,14 @@ float3 WhiteHot(float amount)
 // ふちの線（= 当たり判定のふち）は、いつも細くくっきり描く。形の大きさは変えない
 void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, float progress, float time, out float intensity, out float white)
 {
+	// 進み具合が負なら「攻撃が当たった直後」：ふちの線だけを光らせる（範囲の中は塗らない。中の猫やボスを白く飛ばさないように）
+	if (progress < 0.0f)
+	{
+		const float outlineOnly = 1.0f - smoothstep(1.5f, 3.5f, edgePixels);
+		intensity = inside * (outlineOnly * 2.2f + exp(-edgePixels * 0.15f) * 0.25f);
+		white = inside * outlineOnly * 0.5f;
+		return;
+	}
 	const float urgency = saturate(progress);
 
 	// 脈打ち：攻撃が近づくほど、速く・深くする（6 回/秒 → 24 回/秒、ゆれ幅 10% → 40%）

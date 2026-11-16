@@ -52,7 +52,7 @@ namespace
 	const XMFLOAT3 WHITE_SPARK_COLOR(8.0f, 7.5f, 6.0f);
 
 	// 形の部品の色。土煙（足し算で光るので、暗く・黄土色に寄せる）・土煙の粒・石のかけら（光らない、暗い石の色）・芯の白
-	const XMFLOAT3 DUST_COLOR(0.50f, 0.38f, 0.25f);
+	const XMFLOAT3 DUST_COLOR(0.75f, 0.57f, 0.38f);
 	const XMFLOAT3 DUST_PARTICLE_COLOR(1.1f, 0.85f, 0.55f);
 	const XMFLOAT3 STONE_DEBRIS_COLOR(0.20f, 0.17f, 0.15f);
 	const XMFLOAT3 CORE_COLOR(9.0f, 8.6f, 8.0f);
