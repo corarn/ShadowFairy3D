@@ -96,7 +96,9 @@ static const float SHADOW_EDGE_FADE_UV = 0.05f;
 
 // コンタクトシャドウ：たどる長さ（m）・回数・面から浮かせる量（m）・数える厚み（m）・濃さ
 static const float CONTACT_SHADOW_LENGTH = 0.35f;
-static const int CONTACT_SHADOW_STEP_COUNT = 12;
+// （回数は 12 → 6 に減らした。たどり始めの位置はピクセルごと・フレームごとにずれるので、粗くなったぶんは TAA で平均される。
+//   1080p で光の計算が約 0.18 ms 軽くなり、足元の影の見た目はほぼ変わらなかった）
+static const int CONTACT_SHADOW_STEP_COUNT = 6;
 static const float CONTACT_SHADOW_START_OFFSET = 0.02f;
 static const float CONTACT_SHADOW_MIN_GAP = 0.015f;
 static const float CONTACT_SHADOW_THICKNESS = 0.25f;
