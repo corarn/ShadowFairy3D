@@ -198,7 +198,8 @@ python tools\check_audio.py captures\audio                    # 書き出した 
 ## モデルを作り直す
 
 ```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_models.py   # 猫・スライム・舞台
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_models.py   # 猫・舞台
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_enemies.py  # 敵4種類（スライム・よろいのタンク・水晶を浮かべたシューター・つぼのタレット）
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_rat.py      # ボスのネズミとチーズ
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_fusion.py   # 合体した猫と、合体のかけら
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_lobby.py    # 控室の小物（ランタン・アーチ・本棚など 19 個）

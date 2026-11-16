@@ -1436,36 +1436,8 @@ def build_cat_wing_trim_left(seed):
 
 # ---------- スライム ----------
 
-SLIME_RADIUS = 1.0
-SLIME_HEIGHT = 1.3
-
-
-def build_slime(seed):
-    noise = Noise3D(seed)
-
-    def distance(points):
-        # どっしりした下の玉と、小さい上の玉をなめらかにつないで、しずくに寄せた形にする
-        d = sd_ellipsoid(points - vec(0.0, 0.0, 0.52), (1.0, 1.0, 0.74))
-        d = smooth_union(d, sd_sphere(points, (0.04, -0.02, 0.78), 0.52), 0.30)
-        d = smooth_union(d, sd_sphere(points, (0.04, -0.02, 1.27), 0.10), 0.26)
-        d += noise.fbm(points, 1.1, 2) * 0.04
-        # 底は地面で平らにつぶれる。ふちは丸く巻き込む
-        return smooth_intersect(d, -points[:, 2], 0.16)
-
-    obj = build_object("slime", distance, (-1.25, -1.25, -0.15), (1.25, 1.25, 1.5), 0.022, 4000, smooth_iterations=3)
-    mesh = obj.data
-    positions = get_positions(mesh)
-
-    # 「半径 1・高さ 1.3・底が高さ 0」ぴったりに合わせる（エンジン側が、この大きさを前提に拡大して使う）
-    positions[:, 2] -= positions[:, 2].min()
-    positions[:, 2] *= SLIME_HEIGHT / positions[:, 2].max()
-    positions[:, 0:2] *= SLIME_RADIUS / np.sqrt(positions[:, 0] ** 2 + positions[:, 1] ** 2).max()
-    set_positions(mesh, positions)
-
-    # 地面に近い所を少し暗くして、接地している感じを出す
-    shade = 0.72 + 0.28 * smoothstep(0.0, 0.35, positions[:, 2])
-    set_colors(mesh, np.repeat(shade[:, None], 3, axis=1))
-    return obj
+# スライム（slime.sfm）と、ほかの敵の部品（enemy_*.sfm）は make_enemies.py で作る。
+# 下の MODEL_BUILDERS には、乱数の種の番号をずらさないために名前だけ残してある（作る関数は None）
 
 
 # ---------- 石の柱 ----------
@@ -1954,7 +1926,7 @@ def render_cat_preview(built, camera):
 MODEL_BUILDERS = [
     ("cat_body", build_cat_body),
     ("cat_eyes", build_cat_eyes),
-    ("slime", build_slime),
+    ("slime", None),  # make_enemies.py に移した
     ("pillar", build_pillar),
     ("brazier", build_brazier),
     ("brazier_coals", build_brazier_coals),
@@ -2005,6 +1977,9 @@ def main():
     for name, builder in MODEL_BUILDERS:
         # --only cat と書くと、猫の部品を全部作り直す
         if only is not None and name not in only and not ("cat" in only and name.startswith(SHARED_SEED_PREFIX)):
+            continue
+        # 別のスクリプトに移したモデル（スライム）は、ここでは作らない
+        if builder is None:
             continue
         start = time.time()
         seed_name = SHARED_SEED_NAME if name.startswith(SHARED_SEED_PREFIX) else name

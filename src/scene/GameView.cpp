@@ -66,6 +66,25 @@ namespace
 		{ XMFLOAT3(0.050f, 0.125f, -0.045f), 0.85f, 0.10f, 1.4f },
 	};
 
+	// 敵の種類ごとのモデルのファイル（tools/blender/make_enemies.py で作る）と、体の中の光る核の場所。並び順は EnemyKind と同じ。
+	// ファイル名が nullptr の部品は、その種類にはない
+	struct EnemyLook
+	{
+		const wchar_t* bodyFile;
+		const wchar_t* faceFile;
+		const wchar_t* stoneFile;		// 石の部品（よろい・角・つぼ）
+		const wchar_t* crystalFile;		// 光る水晶
+		float coreHeight;				// 核の高さ（モデルの座標。足元の半径を 1 とした長さ）
+		float coreRadius;
+	};
+	const EnemyLook ENEMY_LOOKS[] =
+	{
+		{ L"/slime.sfm", L"/enemy_basic_face.sfm", nullptr, nullptr, 0.55f, 0.30f },
+		{ L"/enemy_tank_body.sfm", L"/enemy_tank_face.sfm", L"/enemy_tank_stone.sfm", L"/enemy_tank_crystal.sfm", 0.42f, 0.32f },
+		{ L"/enemy_ranged_body.sfm", L"/enemy_ranged_face.sfm", nullptr, L"/enemy_ranged_crystal.sfm", 0.80f, 0.26f },
+		{ L"/enemy_turret_body.sfm", L"/enemy_turret_face.sfm", L"/enemy_turret_stone.sfm", nullptr, 1.00f, 0.28f },
+	};
+
 	XMFLOAT3 ToWorld(const Vec2& position, float height)
 	{
 		return XMFLOAT3(position.x, height, position.y);
@@ -95,7 +114,21 @@ bool GameView::Initialize(ID3D11Device* device, const std::wstring& modelDirecto
 	bool isCreated = true;
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_body.sfm", m_catBody);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_eyes.sfm", m_catEyes);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/slime.sfm", m_slime);
+	for (int look = 0; look < ENEMY_LOOK_COUNT; look++)
+	{
+		// その種類にない部品は読み込まない（空のまま。描くときに IsValid で飛ばす）
+		const EnemyLook& files = ENEMY_LOOKS[look];
+		isCreated &= ModelLoader::Load(device, modelDirectory + files.bodyFile, m_enemyBody[look]);
+		isCreated &= ModelLoader::Load(device, modelDirectory + files.faceFile, m_enemyFace[look]);
+		if (files.stoneFile != nullptr)
+		{
+			isCreated &= ModelLoader::Load(device, modelDirectory + files.stoneFile, m_enemyStone[look]);
+		}
+		if (files.crystalFile != nullptr)
+		{
+			isCreated &= ModelLoader::Load(device, modelDirectory + files.crystalFile, m_enemyCrystal[look]);
+		}
+	}
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_skin.sfm", m_catSkin);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_gold.sfm", m_catGold);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_gems.sfm", m_catGems);
@@ -1155,45 +1188,69 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		const float size = radius * (1.0f - death) * spawnScale;
 		const float squash = 1.0f - death * 0.6f;
 
-		Material slime;
-		slime.kind = MaterialKind::Slime;
-		slime.baseColor = EnemyColor(enemy.GetKind());
-		slime.roughness = 0.14f;
-		slime.animationPhase = enemy.GetAnimationPhase();
+		const int look = static_cast<int>(enemy.GetKind());
+		const XMFLOAT3 bodyColor = EnemyColor(enemy.GetKind());
 
+		// どの部品にも同じ揺れ（animationPhase）と同じ白い光り方（effectParam）を付ける。
 		// ダメージを受けた直後だけ白く光る
 		// （残りを3乗して、最初の一瞬だけ強く・すぐ弱くなるようにする。弾は自動で当たり続けるので、
 		//   ゆっくり消すと敵がずっと白いままになって、種類を見分ける色が分からなくなる）
 		const float hurtRemaining = 1.0f - enemy.GetHurtProgress();
-		slime.effectParam = hurtRemaining * hurtRemaining * hurtRemaining * HURT_FLASH_STRENGTH;
+		Material part;
+		part.kind = MaterialKind::Slime;
+		part.animationPhase = enemy.GetAnimationPhase();
+		part.effectParam = hurtRemaining * hurtRemaining * hurtRemaining * HURT_FLASH_STRENGTH;
 
 		// 当たった瞬間に、横へぷるんと広がって縦につぶれ、ゆり戻して元に戻る（やわらかい物をたたいた手ごたえ）
 		const float wobble = std::sin(enemy.GetHurtProgress() * XM_2PI) * hurtRemaining * HIT_WOBBLE;
 
-		// 球の下 3 割くらいを地面に沈めて、どっしりした半球にする
+		// 顔（と弾を撃つ筒）は、近いほうのプレイヤーへ向ける。どちらを狙っているのかが、見た目で分かるようにするため
 		const Vec2 position = enemy.GetPosition();
-		// モデルは半径 1・高さ 1.3 で、原点が接地面の中心。大きさを掛けて、そのまま地面に置く
-		const float bodyRadius = size * SLIME_WIDTH_RATIO;
-		world.AddMesh(&m_slime, XMMatrixScaling(bodyRadius * (1.0f + wobble), bodyRadius * squash * (1.0f - wobble), bodyRadius * (1.0f + wobble))
-			* XMMatrixTranslation(position.x, 0.0f, position.y), slime);
-
-		// 目は、近いほうのプレイヤーを見る。どちらを狙っているのかが、見た目で分かるようにするため
 		const Vec2 toPlayer1 = game.GetPlayer(0).position - position;
 		const Vec2 toPlayer2 = game.GetPlayer(1).position - position;
-		const Vec2 look = ((toPlayer1.LengthSquared() <= toPlayer2.LengthSquared()) ? toPlayer1 : toPlayer2).Normalized();
-		const Vec2 side(look.y, -look.x);
+		const Vec2 facing = ((toPlayer1.LengthSquared() <= toPlayer2.LengthSquared()) ? toPlayer1 : toPlayer2).Normalized();
 
-		Material eye;
-		eye.baseColor = XMFLOAT3(0.01f, 0.01f, 0.012f);
-		eye.roughness = 0.06f;
-		const float eyeSize = size * 0.15f;
-		const float eyeHeight = bodyRadius * 0.62f * squash;
-		for (float sign = -1.0f; sign <= 1.0f; sign += 2.0f)
+		// モデルは足元の半径が 1 で、原点が接地面の中心、前が +Z。大きさを掛けて向きを変え、そのまま地面に置く。
+		// 部品は全部同じ座標で作ってあるので、同じ行列で重ねれば組み上がる
+		const float bodyRadius = size * SLIME_WIDTH_RATIO;
+		const XMMATRIX placement = XMMatrixScaling(bodyRadius * (1.0f + wobble), bodyRadius * squash * (1.0f - wobble), bodyRadius * (1.0f + wobble))
+			* XMMatrixRotationY(YawFromDirection(facing)) * XMMatrixTranslation(position.x, 0.0f, position.y);
+
+		// ゼリーの体。emissive には、光る核の場所と明るさを入れる（Mesh.hlsl の ShadeSlimeJelly が読む）
+		Material jelly = part;
+		jelly.baseColor = bodyColor;
+		jelly.roughness = 0.12f;
+		jelly.textureScale = SLIME_PART_JELLY;
+		jelly.emissive = XMFLOAT3(ENEMY_LOOKS[look].coreHeight, ENEMY_LOOKS[look].coreRadius, ENEMY_CORE_BRIGHTNESS);
+		world.AddMesh(&m_enemyBody[look], placement, jelly);
+
+		// 目・口。色は頂点の色に入っているので、材質は白
+		Material face = part;
+		face.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+		face.roughness = 0.08f;
+		face.textureScale = SLIME_PART_FACE;
+		face.emissive = XMFLOAT3(ENEMY_FACE_GLOW, ENEMY_FACE_GLOW, ENEMY_FACE_GLOW);
+		world.AddMesh(&m_enemyFace[look], placement, face, false);
+
+		// 石の部品（よろい・角・つぼ）。色は頂点の色
+		if (m_enemyStone[look].IsValid())
 		{
-			// 体の表面より少しだけ外に置く（埋まって見えなくならないように）
-			const Vec2 eyePosition = position + look * (bodyRadius * 0.86f) + side * (sign * bodyRadius * 0.30f);
-			world.AddMesh(&m_sphere, XMMatrixScaling(eyeSize, eyeSize * 1.25f, eyeSize)
-				* XMMatrixTranslation(eyePosition.x, eyeHeight, eyePosition.y), eye, false);
+			Material stone = part;
+			stone.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+			stone.roughness = 0.82f;
+			stone.textureScale = SLIME_PART_STONE;
+			world.AddMesh(&m_enemyStone[look], placement, stone);
+		}
+
+		// 光る水晶。その敵の色で光らせる（色で種類を覚えている人にも、同じ色で見える）
+		if (m_enemyCrystal[look].IsValid())
+		{
+			Material crystal = part;
+			crystal.baseColor = bodyColor;
+			crystal.roughness = 0.06f;
+			crystal.textureScale = SLIME_PART_CRYSTAL;
+			crystal.emissive = Scale(bodyColor, ENEMY_CRYSTAL_GLOW);
+			world.AddMesh(&m_enemyCrystal[look], placement, crystal, false);
 		}
 	}
 }
