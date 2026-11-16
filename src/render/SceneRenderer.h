@@ -172,6 +172,15 @@ private:
 	Microsoft::WRL::ComPtr<ID3D11SamplerState> m_pointClampSampler;
 	Microsoft::WRL::ComPtr<ID3D11SamplerState> m_shadowSampler;
 
+	// G バッファで描く物の順番。毎フレーム作り直すが、入れ物は使い回して、確保し直さない
+	struct SortedDraw
+	{
+		float distanceSquared;
+		uint32_t itemIndex;
+	};
+	std::vector<uint32_t> m_gbufferVisibleItems;	// 写る物（足した順。色を描く順）
+	std::vector<SortedDraw> m_depthPrepassOrder;	// 奥行きだけ先に描く物（カメラに近い順）
+
 	ID3D11ShaderResourceView* m_surfaceTextures[4] = {};
 	DirectX::XMFLOAT3 m_shadowCenter = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
 	float m_shadowRadius = DEFAULT_SHADOW_RADIUS;
@@ -185,7 +194,7 @@ private:
 	void UpdateObjectConstants(const DrawItem& item);
 	void BakeSkyIfNeeded(const RenderWorld& world);
 	void RenderShadowMap(const RenderWorld& world);
-	// カメラの視錐台の外にある物は描かない
+	// カメラの視錐台の外にある物は描かない。奥行きだけを近い順に先に描いてから、色を足した順に描く
 	void RenderGBuffer(const RenderWorld& world, const Camera& camera);
 	void RenderAmbientOcclusion();
 	void RenderLighting();

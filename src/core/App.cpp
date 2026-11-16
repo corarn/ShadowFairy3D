@@ -963,13 +963,19 @@ int App::RunCapture(const CommandLine& commandLine)
 int App::RunBenchmark(const CommandLine& commandLine)
 {
 	// GPU は「描け」と頼まれた後も裏で作業を続けるので、頼んだ時点の時間を測っても意味がない。
-	// 「ここまで終わったら知らせて」という目印を置いて、終わるまで待ってから時間を測る
+	// フレームごとに「ここまで終わったら知らせて」という目印を置き、FRAMES_IN_FLIGHT - 1 フレーム前の目印が済むまで待つ。
+	// 毎フレーム自分の目印まで待つと、CPU と GPU が交互にしか動けず、1フレームの時間が「CPU の時間 + GPU の時間」になってしまう。
+	// 本物の画面（スワップチェーン）も、CPU が GPU より数フレーム先まで進めるので、それに合わせる（DXGI の既定は 3 フレーム）
+	constexpr uint32_t FRAMES_IN_FLIGHT = 3;
 	D3D11_QUERY_DESC queryDescription{};
 	queryDescription.Query = D3D11_QUERY_EVENT;
-	Microsoft::WRL::ComPtr<ID3D11Query> finishedQuery;
-	if (FAILED(m_graphics.GetDevice()->CreateQuery(&queryDescription, &finishedQuery)))
+	Microsoft::WRL::ComPtr<ID3D11Query> finishedQueries[FRAMES_IN_FLIGHT];
+	for (Microsoft::WRL::ComPtr<ID3D11Query>& query : finishedQueries)
 	{
-		return EXIT_INITIALIZE_FAILED;
+		if (FAILED(m_graphics.GetDevice()->CreateQuery(&queryDescription, &query)))
+		{
+			return EXIT_INITIALIZE_FAILED;
+		}
 	}
 
 	ID3D11DeviceContext* context = m_graphics.GetContext();
@@ -1033,10 +1039,15 @@ int App::RunBenchmark(const CommandLine& commandLine)
 		RenderGameFrame();
 		const uint64_t submittedUs = FrameTimer::GetNowUs();
 
-		context->End(finishedQuery.Get());
-		BOOL isFinished = FALSE;
-		while (context->GetData(finishedQuery.Get(), &isFinished, sizeof(isFinished), 0) != S_OK)
+		// 今のフレームの目印を置き、いちばん古い目印（FRAMES_IN_FLIGHT - 1 フレーム前）が済むまで待つ
+		context->End(finishedQueries[frame % FRAMES_IN_FLIGHT].Get());
+		if (frame + 1 >= FRAMES_IN_FLIGHT)
 		{
+			ID3D11Query* oldestQuery = finishedQueries[(frame + 1) % FRAMES_IN_FLIGHT].Get();
+			BOOL isFinished = FALSE;
+			while (context->GetData(oldestQuery, &isFinished, sizeof(isFinished), 0) != S_OK)
+			{
+			}
 		}
 		const uint64_t finishedUs = FrameTimer::GetNowUs();
 		timer.Tick();
@@ -1063,6 +1074,9 @@ int App::RunBenchmark(const CommandLine& commandLine)
 			worstEventCount = m_game.GetEvents().size();
 		}
 	}
+
+	// まだ読んでいない GPU の区切りの時間を、最後に読み切る
+	m_renderer.GetProfiler().Flush(context);
 
 	const int messageCount = m_graphics.ReportDebugMessages();
 	const uint64_t averageUs = timer.GetAverageFrameUs();
