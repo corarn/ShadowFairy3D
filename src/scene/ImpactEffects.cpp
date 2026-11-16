@@ -123,7 +123,7 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 
 		case GameEventKind::ShardCollected:
 			// 拾った数を、頭の上に小さく出す
-			AddPopup(event.position, POPUP_HEIGHT, event.value, SCORE_POPUP_TINT, 0.8f, POPUP_LIFE_SEC, random);
+			// 拾った数は、頭の上には出さない（「1」「2」とだけ出ても、何の数字か初見では分からなかった。数は、画面の下の合体ゲージのひし形で分かる）
 			break;
 
 		case GameEventKind::FusionStarted:

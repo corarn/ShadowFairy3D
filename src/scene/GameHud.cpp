@@ -412,8 +412,8 @@ void GameHud::AddHurtFlash(const GameView& view, HudRenderer& hud, float width, 
 	{
 		// 赤は、画面のふちにだけ出す。全面を赤く塗ると、食らった直後（いちばん状況を見たい瞬間）に、猫・敵・予告の色が読めなくなる。
 		// ふちから内側へなめらかに薄くして、真ん中は染めない
-		constexpr float EDGE_ALPHA = 0.55f;			// いちばん外のふちの濃さ
-		constexpr float EDGE_DEPTH_RATIO = 0.28f;	// 赤が届く深さ（画面の高さに対する割合）
+		constexpr float EDGE_ALPHA = 0.5f;			// いちばん外のふちの濃さ
+		constexpr float EDGE_DEPTH_RATIO = 0.22f;	// 赤が届く深さ（画面の高さに対する割合）
 		hud.AddEdgeGlow(0.0f, 0.0f, width, height, XMFLOAT4(0.9f, 0.04f, 0.02f, EDGE_ALPHA * flash * flash), height * EDGE_DEPTH_RATIO);
 	}
 }
@@ -1257,7 +1257,8 @@ void GameHud::AddResult(const Game& game, const HudImages& images, HudRenderer& 
 	const float padding = 34.0f * scale;
 	const float plateWidth = stageWidth + scoreWidth + columnGap + padding * 2.0f;
 	const float plateHeight = 74.0f * scale;
-	const float plateTop = height * 0.62f + resultRise;
+	// 板は、真ん中の猫に重ならない高さに置く（カメラが寄って猫が大きく映るようになり、0.62 では猫の足元に板が重なった）
+	const float plateTop = height * 0.68f + resultRise;
 	const float plateLeft = centerX - plateWidth / 2.0f;
 	AddStyledPanel(hud, plateLeft, plateTop, plateWidth, plateHeight, scale, resultAppear, isCleared ? PANEL_BORDER_STRONG : PANEL_BORDER);
 	const XMFLOAT4 noBorder(0.0f, 0.0f, 0.0f, 0.0f);
@@ -1277,7 +1278,11 @@ void GameHud::AddResult(const Game& game, const HudImages& images, HudRenderer& 
 		const bool isBossRetry = (!isCleared && game.IsBossStage());
 		const float hintAlpha = EaseOut((elapsedSec - RETRY_HINT_DELAY_SEC) / 0.4f);
 		const float chipTop = plateTop + plateHeight + 26.0f * scale;
-		const float chipWidth = 280.0f * scale;
+		// 札の中は「キーの名前｜何をするか」。キーの欄の幅を決めて区切りの線を引き、説明は残りの欄の真ん中に置く
+		// （前は、キーを左端・説明を右端に寄せていて、間が大きく空き、2 つの別の物に見えた）
+		const float keyAreaWidth = 150.0f * scale;
+		const float labelAreaWidth = (isBossRetry ? 200.0f : 130.0f) * scale;
+		const float chipWidth = keyAreaWidth + labelAreaWidth;
 		const float chipHeight = 40.0f * scale;
 		const float chipGap = 24.0f * scale;
 		const wchar_t* const labels[2] = { isBossRetry ? RESULT_BOSS_RETRY_TEXT : RESULT_RETRY_TEXT, RESULT_TITLE_TEXT };
@@ -1290,8 +1295,9 @@ void GameHud::AddResult(const Game& game, const HudImages& images, HudRenderer& 
 			AddStyledPanel(hud, chipLeft, chipTop, chipWidth, chipHeight, scale, hintAlpha, isPrimary ? PANEL_BORDER_STRONG : PANEL_BORDER,
 				isPrimary ? XMFLOAT4(0.10f, 0.075f, 0.05f, 0.88f) : PANEL_FILL);
 			hud.AddText(keys[i], chipLeft + 14.0f * scale, chipTop + 9.0f * scale, ToPixels(RESULT_KEY_SIZE, scale), WithAlpha(GOLD, hintAlpha), TextAlign::Left);
-			hud.AddText(labels[i], chipLeft + chipWidth - 14.0f * scale, chipTop + 6.0f * scale, ToPixels(RESULT_LABEL_SIZE, scale),
-				WithAlpha(isPrimary ? WHITE : SOFT_WHITE, hintAlpha), TextAlign::Right);
+			hud.AddRect(chipLeft + keyAreaWidth, chipTop + 9.0f * scale, std::max(1.0f * scale, 1.0f), chipHeight - 18.0f * scale, WithAlpha(PANEL_BORDER, hintAlpha * 1.5f));
+			hud.AddText(labels[i], chipLeft + keyAreaWidth + labelAreaWidth / 2.0f, chipTop + 6.0f * scale, ToPixels(RESULT_LABEL_SIZE, scale),
+				WithAlpha(isPrimary ? WHITE : SOFT_WHITE, hintAlpha), TextAlign::Center);
 		}
 	}
 }
