@@ -313,7 +313,9 @@ void GameView::UpdateCamera(const Game& game, float deltaSec)
 	// 「なるべく収める点」が上にはみ出すなら、CAMERA_SOFT_MAX_SHIFT まで上へ振る
 	const float softShift = std::clamp((softMaxUp - maxUp) * 0.5f, 0.0f, CAMERA_SOFT_MAX_SHIFT);
 	const float centerUp = (minUp + maxUp) * 0.5f + softShift;
-	const Vec2 goalTarget = middle + right * ((minRight + maxRight) * 0.5f) + forward * (centerUp / sinPitch);
+	// タイトル画面のカメラは、2 体のまん中を基準に置く決まり（猫の正面へ回り込む）なので、まん中のままにする
+	const Vec2 framedTarget = middle + right * ((minRight + maxRight) * 0.5f) + forward * (centerUp / sinPitch);
+	const Vec2 goalTarget = (m_cameraMode == CameraMode::Title) ? middle : framedTarget;
 
 	// 注視点から見た各点が、画面の安全な枠に入る距離を求める。
 	// カメラは注視点から視線の逆向きへ distance 下がった所にあるので、点の「カメラからの奥行き」は depth + distance、
@@ -1205,8 +1207,10 @@ void GameView::AddPlayer(const PlayerState& player, int index, RenderWorld& worl
 	const float hurtArc = std::sin(hurtProgress * XM_PI);
 	const float hurtRemaining = 1.0f - hurtProgress;
 	const float hurtSpin = (1.0f - hurtRemaining * hurtRemaining * hurtRemaining) * XM_2PI;
-	const float wide = CAT_SCALE * (1.0f + 0.14f * hurtArc);
-	const float tall = CAT_SCALE * (1.0f - 0.20f * hurtArc);
+	// タイトル画面は、ロゴやメニューと重ならないよう、前の大きさのまま描く
+	const float catScale = (m_cameraMode == CameraMode::Title) ? TITLE_CAT_SCALE : CAT_SCALE;
+	const float wide = catScale * (1.0f + 0.14f * hurtArc);
+	const float tall = catScale * (1.0f - 0.20f * hurtArc);
 	const XMMATRIX body = XMMatrixScaling(wide, tall, wide)
 		* XMMatrixRotationX(speedRatio * 0.28f - HURT_LEAN_RAD * hurtArc)
 		* XMMatrixRotationY(YawFromDirection(player.facing) + hurtSpin)

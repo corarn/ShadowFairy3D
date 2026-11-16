@@ -459,6 +459,9 @@ private:
 	// 当たり判定は変えていない（足元の輪が判定の大きさを示す）
 	static constexpr float CAT_SCALE = 1.6f;
 
+	// タイトル画面の猫の大きさ（タイトルのカメラとメニューの配置は、この大きさに合わせて決めてある）
+	static constexpr float TITLE_CAT_SCALE = 1.35f;
+
 	// カメラの報告で、猫の高さを測る線の、体の原点から下・上への長さ（モデルの大きさ。CAT_SCALE を掛けて使う）
 	static constexpr float CAT_REPORT_BELOW = 0.25f;
 	static constexpr float CAT_REPORT_ABOVE = 0.45f;
