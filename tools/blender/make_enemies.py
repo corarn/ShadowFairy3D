@@ -81,8 +81,9 @@ COLOR_MOUTH = display_color(0.16, 0.04, 0.06)
 COLOR_FANG = display_color(0.95, 0.92, 0.84)
 COLOR_IRIS = display_color(0.35, 0.75, 1.0)
 # （(0.30, 0.16, 0.12) から始めたが、夜の舞台では黒い髪のようにつぶれたので、撮って明るさを決めた）
-COLOR_ARMOR = display_color(0.70, 0.30, 0.22)
-COLOR_ARMOR_EDGE = display_color(1.00, 0.74, 0.52)
+# （(0.70, 0.30, 0.22) は、甲羅が大きくなった今の形では上から見て茶色い箱に見え、赤い敵だと分かりにくかった）
+COLOR_ARMOR = display_color(0.64, 0.17, 0.13)
+COLOR_ARMOR_EDGE = display_color(0.98, 0.52, 0.38)
 COLOR_HORN = display_color(0.86, 0.78, 0.62)
 COLOR_HORN_TIP = display_color(0.40, 0.32, 0.28)
 COLOR_ALTAR = display_color(0.62, 0.60, 0.66)
@@ -467,7 +468,7 @@ def build_tank(seed):
     edge = np.maximum(smoothstep(0.62, 0.95, band_phase(pitch)),
                       1.0 - smoothstep(TANK_SHELL_RIM_HEIGHT + 0.02, TANK_SHELL_RIM_HEIGHT + 0.10, positions[:, 2]))
     shell_color = np.repeat(COLOR_ARMOR[None, :], len(positions), axis=0)
-    shell_color = mix(shell_color, COLOR_ARMOR_EDGE, np.maximum(edge, smoothstep(0.55, 0.95, normals[:, 2]) * 0.45))
+    shell_color = mix(shell_color, COLOR_ARMOR_EDGE, np.maximum(edge, smoothstep(0.55, 0.95, normals[:, 2]) * 0.15))
     shell_color *= (0.85 + noise.fbm(positions, 4.0, 2)[:, None] * 0.5)
     # 角は骨のような明るい色（先は暗く）
     horn_weight = np.zeros(len(positions), dtype=FLOAT)
