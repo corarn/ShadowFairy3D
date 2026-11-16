@@ -62,4 +62,38 @@ float InterleavedGradientNoise(float2 pixel)
 	return frac(52.9829189f * frac(dot(pixel, float2(0.06711056f, 0.00583715f))));
 }
 
+// ---------- 焼いておいた 3D のノイズを読む ----------
+// 起動時に焼いた 3D テクスチャ（TextureBaker::BakeNoiseVolume）。毎フレームの最初に t12 に付け、外さない（ほかのパスは t0～t7 しか使わない）。
+// rgba に、細かさの違う 4 段のノイズが入っている。Noise.hlsli の Fbm3 / ValueNoise3 を毎ピクセル計算する代わりに、1 回の読み出しで済ませる
+Texture3D g_noiseVolume : register(t12);
+
+// 1 番粗い段（r）の、繰り返しの 1 周ぶんのマスの数（Bake.hlsl の NOISE_VOLUME_CELLS.x）。
+// Fbm3(p) の 1 段目と同じく、p が 1 進むと 1 マス進むように、p をこれで割って読む
+static const float NOISE_VOLUME_TILE = 8.0f;
+
+// 段の重み（Fbm3 と同じく、1 段細かくなるごとに半分）
+float NoiseVolumeOctaves(float4 noise, int octaveCount)
+{
+	const float4 weights = float4(0.5f, 0.25f, 0.125f, 0.0625f) * float4(octaveCount > 0, octaveCount > 1, octaveCount > 2, octaveCount > 3);
+	return dot(noise, weights) / dot(weights, 1.0f);
+}
+
+// Fbm3(p, octaveCount) の代わり（octaveCount は 1～4）。縮小版も使うので、遠くでちらつかない
+float NoiseVolumeFbm(float3 p, int octaveCount)
+{
+	return NoiseVolumeOctaves(g_noiseVolume.Sample(g_linearWrap, p / NOISE_VOLUME_TILE), octaveCount);
+}
+
+// 同じものを、縮小版を使わずに読む（ループの中など、画面の上の変化から縮小版を選べない所で使う）
+float NoiseVolumeFbmLevel0(float3 p, int octaveCount)
+{
+	return NoiseVolumeOctaves(g_noiseVolume.SampleLevel(g_linearWrap, p / NOISE_VOLUME_TILE, 0.0f), octaveCount);
+}
+
+// ValueNoise3(p) の代わり（1 段だけのノイズ）
+float NoiseVolumeValue(float3 p)
+{
+	return g_noiseVolume.Sample(g_linearWrap, p / NOISE_VOLUME_TILE).r;
+}
+
 #endif

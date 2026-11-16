@@ -69,8 +69,9 @@ float ValleyAmount(float3 position)
 // その点の霧の濃さ（1m あたり）
 float FogDensity(float3 position, float valley, float time)
 {
-	// ゆっくり流れるむら。0.3～1.7 倍の濃さにする
-	const float noise = Fbm3(position * NOISE_SCALE - WIND_VELOCITY * NOISE_SCALE * time, NOISE_OCTAVE_COUNT);
+	// ゆっくり流れるむら。0.3～1.7 倍の濃さにする。
+	// 起動時に焼いた 3D のノイズを 1 回読むだけにする（前は 1 歩ごとにハッシュを 16 回計算していて、霧のいちばん重い所だった）
+	const float noise = NoiseVolumeFbmLevel0(position * NOISE_SCALE - WIND_VELOCITY * NOISE_SCALE * time, NOISE_OCTAVE_COUNT);
 	const float variation = lerp(0.3f, 1.7f, noise);
 	const float density = (AMBIENT_DENSITY + VALLEY_DENSITY * valley) * variation;
 	return density * lerp(1.0f, ARENA_DENSITY_SCALE, ArenaMask(position));

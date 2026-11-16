@@ -1,6 +1,8 @@
 #include "render/SceneRenderer.h"
 #include <algorithm>
 #include <cmath>
+#include <iostream>
+#include "core/FrameTimer.h"
 
 using namespace DirectX;
 
@@ -68,6 +70,14 @@ bool SceneRenderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* contex
 	{
 		return false;
 	}
+
+	// 模様が毎ピクセル計算していたノイズを、1 回の読み出しで済ませるための 3D テクスチャを焼く
+	const uint64_t noiseBakeStartUs = FrameTimer::GetNowUs();
+	if (!TextureBaker::BakeNoiseVolume(device, context, shaders, m_noiseVolume))
+	{
+		return false;
+	}
+	std::cout << "[render] baked noise volume in " << (FrameTimer::GetNowUs() - noiseBakeStartUs) / 1000 << " ms" << std::endl;
 
 	// 画面全体を描く道具は、後処理のパスにも貸す
 	m_drawer.Initialize(context, shaders, &m_passBuffer, m_rasterizerState.Get(), m_depthDisabledState.Get(), m_additiveBlendState.Get());
@@ -192,6 +202,11 @@ void SceneRenderer::Render(const RenderWorld& world, const Camera& camera)
 	ID3D11Buffer* buffers[] = { m_frameBuffer.GetBuffer(), m_objectBuffer.GetBuffer(), m_passBuffer.GetBuffer() };
 	m_context->VSSetConstantBuffers(0, static_cast<UINT>(std::size(buffers)), buffers);
 	m_context->PSSetConstantBuffers(0, static_cast<UINT>(std::size(buffers)), buffers);
+
+	// 焼いた 3D のノイズを t12 に付ける。後のパスは t0～t7 しか付け外ししないので、1 フレームの間ずっと付いたまま
+	constexpr UINT NOISE_VOLUME_SLOT = 12;
+	ID3D11ShaderResourceView* noiseVolume = m_noiseVolume.Get();
+	m_context->PSSetShaderResources(NOISE_VOLUME_SLOT, 1, &noiseVolume);
 
 	m_cameraRight = camera.GetRightAxis();
 	m_cameraUp = camera.GetUpAxis();

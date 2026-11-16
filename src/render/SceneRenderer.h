@@ -18,6 +18,7 @@
 #include "render/RenderWorld.h"
 #include "render/ShaderLibrary.h"
 #include "render/TemporalPass.h"
+#include "render/TextureBaker.h"
 #include "render/VolumetricPass.h"
 
 // 1フレームの絵を作る手順をまとめたクラス。次の順番で描く。
@@ -184,6 +185,8 @@ private:
 	std::vector<SortedDraw> m_depthPrepassOrder;	// 奥行きだけ先に描く物（カメラに近い順）
 
 	ID3D11ShaderResourceView* m_surfaceTextures[4] = {};
+	// 起動時に焼いた 3D のノイズ（TextureBaker::BakeNoiseVolume）。毎フレーム、ピクセルシェーダーの t12 に付ける（Common.hlsli の g_noiseVolume）
+	Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_noiseVolume;
 	DirectX::XMFLOAT3 m_shadowCenter = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
 	float m_shadowRadius = DEFAULT_SHADOW_RADIUS;
 	DirectX::XMFLOAT3 m_bakedSunDirection = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
