@@ -1259,6 +1259,9 @@ int App::RunBenchmark(const CommandLine& commandLine)
 	// 動かない物だけの影の地図を、計測の間（準備運動を含む全フレーム）に何回描き直したか。1 回なら、ずっと使い回せている
 	std::cout << "[benchmark] static shadow map rebuilds: " << m_renderer.GetStaticShadowRebuildCount() << " in " << frameCount + WARM_UP_FRAME_COUNT
 		<< " frames" << std::endl;
+	// 点光源が、シェーダーで使える数（16）を超えたフレームの数。超えたときは、画面への効き目が大きい順に選んでいる
+	std::cout << "[benchmark] point lights over 16: " << m_renderer.GetPointLightOverflowFrameCount() << " frames (most in one frame: "
+		<< m_renderer.GetMaxPointLightCount() << ")" << std::endl;
 	for (const SlowFrame& slow : slowFrames)
 	{
 		// 待った先のフレーム番号（測り始める前のフレームなら、番号の代わりに warm-up と出す）

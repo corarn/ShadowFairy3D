@@ -419,11 +419,13 @@ void SceneRenderer::UpdateFrameConstants(const RenderWorld& world, const Camera&
 	constants.fogParams = XMFLOAT4(LightingSettings::FOG_DENSITY, LightingSettings::FOG_HEIGHT_FALLOFF, LightingSettings::FOG_START_DISTANCE, 0.0f);
 
 	const std::vector<PointLight>& lights = world.GetPointLights();
-	const uint32_t lightCount = std::min(static_cast<uint32_t>(lights.size()), MAX_POINT_LIGHTS);
+	SelectPointLights(lights, cameraPosition);
+	const uint32_t lightCount = static_cast<uint32_t>(m_selectedLightIndices.size());
 	for (uint32_t i = 0; i < lightCount; i++)
 	{
-		constants.lightPosRadius[i] = XMFLOAT4(lights[i].position.x, lights[i].position.y, lights[i].position.z, lights[i].radius);
-		constants.lightColor[i] = XMFLOAT4(lights[i].color.x, lights[i].color.y, lights[i].color.z, 0.0f);
+		const PointLight& light = lights[m_selectedLightIndices[i]];
+		constants.lightPosRadius[i] = XMFLOAT4(light.position.x, light.position.y, light.position.z, light.radius);
+		constants.lightColor[i] = XMFLOAT4(light.color.x, light.color.y, light.color.z, 0.0f);
 	}
 	constants.misc = XMFLOAT4(static_cast<float>(m_debugView), m_exposure, static_cast<float>(lightCount), static_cast<float>(m_skyCube.GetMipCount()));
 
@@ -442,6 +444,75 @@ void SceneRenderer::UpdateFrameConstants(const RenderWorld& world, const Camera&
 	m_hasPreviousFrame = true;
 
 	m_frameBuffer.Update(m_context, &constants, sizeof(constants));
+}
+
+void SceneRenderer::SelectPointLights(const std::vector<PointLight>& lights, const XMFLOAT3& cameraPosition)
+{
+	const uint32_t totalCount = static_cast<uint32_t>(lights.size());
+	m_selectedLightIndices.clear();
+	m_maxPointLightCount = std::max(m_maxPointLightCount, totalCount);
+
+	// 16 個以内なら、全部をそのままの順で使う（いつもの場面の絵は変わらない）
+	if (totalCount <= MAX_POINT_LIGHTS)
+	{
+		for (uint32_t i = 0; i < totalCount; i++)
+		{
+			m_selectedLightIndices.push_back(i);
+		}
+		m_previousSelectedLights.clear();
+		return;
+	}
+
+	// 超えたときは、画面への効き目が大きい順に 16 個を選ぶ。効き目は「明るさ × 届く距離 ÷ カメラからの距離」。
+	// 後から足した光（命中の閃光）を黙って捨てず、遠くの弱い光から外す
+	m_pointLightOverflowFrameCount++;
+	const XMVECTOR camera = XMLoadFloat3(&cameraPosition);
+	m_lightScores.clear();
+	for (uint32_t i = 0; i < totalCount; i++)
+	{
+		const PointLight& light = lights[i];
+		const XMVECTOR position = XMLoadFloat3(&light.position);
+		const float distance = std::max(XMVectorGetX(XMVector3Length(position - camera)), MIN_LIGHT_SCORE_DISTANCE);
+		const float brightness = std::max(light.color.x, std::max(light.color.y, light.color.z));
+		float score = brightness * light.radius / distance;
+
+		// 前のフレームで選んだ光（同じ所の近くにある光）は、効き目を少し高く見る。
+		// 点数がほとんど同じ 2 つの光が、フレームごとに入れ替わって、点いたり消えたりするのを防ぐ（ヒステリシス）
+		for (const XMFLOAT3& previous : m_previousSelectedLights)
+		{
+			if (XMVectorGetX(XMVector3LengthSq(position - XMLoadFloat3(&previous))) < LIGHT_TRACKING_DISTANCE * LIGHT_TRACKING_DISTANCE)
+			{
+				score *= SELECTED_LIGHT_SCORE_BONUS;
+				break;
+			}
+		}
+		m_lightScores.push_back(LightScore{ score, i });
+	}
+
+	// 点数の大きい順（同じ点数なら足した順）に並べて上から 16 個を取り、絵の計算の順は足した順に戻す
+	std::sort(m_lightScores.begin(), m_lightScores.end(),
+		[](const LightScore& a, const LightScore& b) { return (a.score != b.score) ? a.score > b.score : a.index < b.index; });
+	for (uint32_t i = 0; i < MAX_POINT_LIGHTS; i++)
+	{
+		m_selectedLightIndices.push_back(m_lightScores[i].index);
+	}
+	std::sort(m_selectedLightIndices.begin(), m_selectedLightIndices.end());
+
+	m_previousSelectedLights.clear();
+	for (const uint32_t index : m_selectedLightIndices)
+	{
+		m_previousSelectedLights.push_back(lights[index].position);
+	}
+}
+
+uint32_t SceneRenderer::GetPointLightOverflowFrameCount() const
+{
+	return m_pointLightOverflowFrameCount;
+}
+
+uint32_t SceneRenderer::GetMaxPointLightCount() const
+{
+	return m_maxPointLightCount;
 }
 
 void SceneRenderer::UpdateObjectConstants(const DrawItem& item)

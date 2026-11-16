@@ -70,6 +70,10 @@ public:
 	// 動かない物だけの影の地図を描き直した回数（計測モードが、取っておいた地図が使い回せているかを見るのに使う）
 	uint32_t GetStaticShadowRebuildCount() const;
 
+	// 点光源が 16 個（シェーダーで使える数）を超えたフレームの数と、1 フレームの点光源のいちばん多い数（計測モードのログ用）
+	uint32_t GetPointLightOverflowFrameCount() const;
+	uint32_t GetMaxPointLightCount() const;
+
 private:
 	// Common.hlsli の FrameConstants と同じ並びにすること
 	struct FrameConstants
@@ -242,8 +246,23 @@ private:
 	int m_debugView = 0;
 	float m_exposure = FilmSettings::DEFAULT_EXPOSURE;
 
+	// --- 点光源の選び方（16 個を超えたとき） ---
+	struct LightScore
+	{
+		float score;
+		uint32_t index;
+	};
+	std::vector<uint32_t> m_selectedLightIndices;			// このフレームで使う光の、一覧での番号（足した順）
+	std::vector<LightScore> m_lightScores;					// 選ぶときの入れ物（使い回す）
+	std::vector<DirectX::XMFLOAT3> m_previousSelectedLights;	// 前のフレームで選んだ光の位置（入れ替わりのちらつきを防ぐ）
+	uint32_t m_pointLightOverflowFrameCount = 0;
+	uint32_t m_maxPointLightCount = 0;
+
 	bool CreateStates();
 	void UpdateFrameConstants(const RenderWorld& world, const Camera& camera);
+
+	// 点光源を、多くても 16 個まで選んで m_selectedLightIndices に入れる。超えたときは、画面への効き目が大きい順に選ぶ
+	void SelectPointLights(const std::vector<PointLight>& lights, const DirectX::XMFLOAT3& cameraPosition);
 	void UpdateObjectConstants(const DrawItem& item);
 	void BakeSkyIfNeeded(const RenderWorld& world);
 	void RenderShadowMap(const RenderWorld& world);
@@ -293,6 +312,13 @@ private:
 	// 影・くぼみの暗さ・霧の調整値は LightingSettings.h、ブルーム・四すみの暗さ・露出の調整値は FilmSettings.h にある
 	static constexpr uint32_t SKY_CUBE_SIZE = 256;
 	static constexpr uint32_t MAX_POINT_LIGHTS = 16;
+
+	// 点光源の効き目を出すときの、カメラからの距離の下限（m）。カメラのすぐそばの光の点数が、無限に大きくならないように
+	static constexpr float MIN_LIGHT_SCORE_DISTANCE = 1.0f;
+	// 前のフレームで選んだ光と「同じ光」とみなす距離（m）。弾は 1 フレームに数十 cm しか動かないので、これで追える
+	static constexpr float LIGHT_TRACKING_DISTANCE = 0.75f;
+	// 前のフレームで選んだ光の点数に掛ける数。2 割以上の差がつかないと入れ替わらない
+	static constexpr float SELECTED_LIGHT_SCORE_BONUS = 1.2f;
 
 	// 1フレームに描ける光の粒の数。これを超えたぶんは描かない
 	static constexpr uint32_t MAX_PARTICLE_COUNT = 8000;
