@@ -10,6 +10,8 @@ Texture2D g_depth : register(t3);
 Texture2D g_shadowMap : register(t4);
 TextureCube g_skyCube : register(t5);
 Texture2D g_ambientOcclusion : register(t6);
+// 影の地図を 64 ピクセル四方ごとにまとめた、奥行きの最小（r）と最大（g）。動く物を描き足した四角にかかる所は、最小を 0 にしてある
+Texture2D g_shadowMinMax : register(t7);
 
 // --- 光の跳ね返りの式（Cook-Torrance）---
 
@@ -93,6 +95,13 @@ static const float SHADOW_MIN_FILTER_TEXELS = 1.5f;
 static const float SHADOW_MAX_FILTER_TEXELS = 12.0f;
 // 影の画像のふちから、この割合の幅で「影なし」へ戻していく
 static const float SHADOW_EDGE_FADE_UV = 0.05f;
+// 影の地図の奥行きの最小・最大を、何ピクセル四方ごとにまとめるか（SceneRenderer の SHADOW_MINMAX_TILE_TEXELS と同じ値にすること）
+static const uint SHADOW_MINMAX_TILE_TEXELS = 64;
+// 1 回の影の判定で読みうるピクセルの、中心からの最大の距離（ピクセル）。
+// 探す広さ 12 とぼかしの最大 12 に、POISSON_DISK の最大の長さ 1.234 を掛けた 14.8 に、比べる読み出しの となり 1 ピクセルと余白を足す
+static const float SHADOW_SKIP_REGION_TEXELS = 18.0f;
+// 最小・最大をまとめる 1 段ごとの縮め方（8 × 8 ピクセルを 1 つにまとめる。4096 → 512 → 64）
+static const int SHADOW_MINMAX_REDUCTION = 8;
 
 // コンタクトシャドウ：たどる長さ（m）・回数・面から浮かせる量（m）・数える厚み（m）・濃さ
 static const float CONTACT_SHADOW_LENGTH = 0.35f;
@@ -157,6 +166,40 @@ float SampleSunShadow(float3 worldPosition, float3 normal, float2 pixel)
 	const float2 texelSize = 1.0f / float2(width, height);
 	const float receiverDepth = shadowClip.z - SHADOW_DEPTH_BIAS;
 
+	// 0. 下の 1・3 で読みうる影の地図のピクセルを全部含む四角について、奥行きの最小・最大を、まとめた画像から読む。
+	// 最小がこの点より奥なら、さえぎる物は1つも見つからない（1 で全部光）。最大がこの点より手前なら、16 回比べても全部影（0）。
+	// どちらも、下を全部計算したときと同じ値を返すので、絵は変わらない。四角が地図からはみ出す所（ふちの外は比べ方が変わる）では使わない
+	const float2 shadowTexel = shadowUv * float2(width, height);
+	const int2 regionMin = int2(floor(shadowTexel - SHADOW_SKIP_REGION_TEXELS));
+	const int2 regionMax = int2(floor(shadowTexel + SHADOW_SKIP_REGION_TEXELS));
+	if (all(regionMin >= 0) && all(regionMax < int2(width, height)))
+	{
+		// （ここでは四角が地図の中にあり、負の数にならないので、割り算は符号なしで行う）
+		const uint2 tileMin = uint2(regionMin) / SHADOW_MINMAX_TILE_TEXELS;
+		const uint2 tileMax = uint2(regionMax) / SHADOW_MINMAX_TILE_TEXELS;
+		float regionMinDepth = 1.0f;
+		float regionMaxDepth = 0.0f;
+		for (uint tileY = tileMin.y; tileY <= tileMax.y; tileY++)
+		{
+			for (uint tileX = tileMin.x; tileX <= tileMax.x; tileX++)
+			{
+				const float2 minMax = g_shadowMinMax.Load(int3(tileX, tileY, 0)).rg;
+				regionMinDepth = min(regionMinDepth, minMax.x);
+				regionMaxDepth = max(regionMaxDepth, minMax.y);
+			}
+		}
+		if (regionMinDepth >= receiverDepth)
+		{
+			return 1.0f;
+		}
+		if (regionMaxDepth < receiverDepth)
+		{
+			const float2 edgeDistanceInside = min(shadowUv, 1.0f - shadowUv);
+			const float edgeFadeInside = saturate(min(edgeDistanceInside.x, edgeDistanceInside.y) / SHADOW_EDGE_FADE_UV);
+			return lerp(1.0f, 0.0f, edgeFadeInside);
+		}
+	}
+
 	// 影の画像の奥行き 0～1 が、何 m ぶんに当たるか（影のカメラは遠近なしなので、まっすぐ比例する）。
 	// 影の画像の範囲は「1ピクセルの大きさ × ピクセル数 ÷ 2」が半径で、奥行きはその 4 倍まで取ってある（SceneRenderer の UpdateFrameConstants）
 	const float shadowDepthRange = texelWorldSize * width * 2.0f;
@@ -207,6 +250,48 @@ float SampleSunShadow(float3 worldPosition, float3 normal, float2 pixel)
 float PSRestoreShadowDepth(FullscreenOutput input) : SV_Depth
 {
 	return g_shadowMap.Load(int3(input.svPosition.xy, 0)).r;
+}
+
+// 影の地図（t4）の 8 × 8 ピクセルごとに、奥行きの最小（r）と最大（g）を出す（1 段目。4096 → 512）
+float4 PSShadowMinMaxFromDepth(FullscreenOutput input) : SV_Target
+{
+	const int2 basePixel = int2(input.svPosition.xy) * SHADOW_MINMAX_REDUCTION;
+	float minDepth = 1.0f;
+	float maxDepth = 0.0f;
+	for (int y = 0; y < SHADOW_MINMAX_REDUCTION; y++)
+	{
+		for (int x = 0; x < SHADOW_MINMAX_REDUCTION; x++)
+		{
+			const float depth = g_shadowMap.Load(int3(basePixel + int2(x, y), 0)).r;
+			minDepth = min(minDepth, depth);
+			maxDepth = max(maxDepth, depth);
+		}
+	}
+	return float4(minDepth, maxDepth, 0.0f, 0.0f);
+}
+
+// 1 段目の結果（t4）の 8 × 8 ごとに、最小の最小・最大の最大を出す（2 段目。512 → 64）
+float4 PSShadowMinMaxFromMinMax(FullscreenOutput input) : SV_Target
+{
+	const int2 basePixel = int2(input.svPosition.xy) * SHADOW_MINMAX_REDUCTION;
+	float minDepth = 1.0f;
+	float maxDepth = 0.0f;
+	for (int y = 0; y < SHADOW_MINMAX_REDUCTION; y++)
+	{
+		for (int x = 0; x < SHADOW_MINMAX_REDUCTION; x++)
+		{
+			const float2 minMax = g_shadowMap.Load(int3(basePixel + int2(x, y), 0)).rg;
+			minDepth = min(minDepth, minMax.x);
+			maxDepth = max(maxDepth, minMax.y);
+		}
+	}
+	return float4(minDepth, maxDepth, 0.0f, 0.0f);
+}
+
+// 動く物を描き足した所の最小を 0（分からない）にする。書くのは r だけ（g の最大はそのまま。描き足しで奥行きは手前にしかならないので、最大は大きすぎる側にしかずれない）
+float4 PSShadowMinMaxUnknown(FullscreenOutput input) : SV_Target
+{
+	return float4(0.0f, 0.0f, 0.0f, 0.0f);
 }
 
 // 物が地面に接している所の、細い影（コンタクトシャドウ）。

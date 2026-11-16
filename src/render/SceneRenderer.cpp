@@ -51,6 +51,13 @@ bool SceneRenderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* contex
 	isCreated &= m_depth.Create(device, width, height);
 	isCreated &= m_shadowMap.Create(device, LightingSettings::SHADOW_MAP_SIZE, LightingSettings::SHADOW_MAP_SIZE);
 	isCreated &= m_staticShadowMap.Create(device, LightingSettings::SHADOW_MAP_SIZE, LightingSettings::SHADOW_MAP_SIZE);
+	// 影の地図の奥行きの最小・最大を、8 × 8 ずつ 2 段でまとめる（4096 → 512 → 64）
+	isCreated &= m_staticShadowMinMaxHalf.Create(device, LightingSettings::SHADOW_MAP_SIZE / SHADOW_MINMAX_REDUCTION,
+		LightingSettings::SHADOW_MAP_SIZE / SHADOW_MINMAX_REDUCTION, DXGI_FORMAT_R32G32_FLOAT);
+	isCreated &= m_staticShadowMinMax.Create(device, LightingSettings::SHADOW_MAP_SIZE / SHADOW_MINMAX_TILE_TEXELS,
+		LightingSettings::SHADOW_MAP_SIZE / SHADOW_MINMAX_TILE_TEXELS, DXGI_FORMAT_R32G32_FLOAT);
+	isCreated &= m_shadowMinMax.Create(device, LightingSettings::SHADOW_MAP_SIZE / SHADOW_MINMAX_TILE_TEXELS,
+		LightingSettings::SHADOW_MAP_SIZE / SHADOW_MINMAX_TILE_TEXELS, DXGI_FORMAT_R32G32_FLOAT);
 	// 作り直したら、取っておいた動かない物の影は無いものとする
 	m_hasStaticShadowMap = false;
 	// SSAO は縦横半分の大きさで計算する。ぼんやりした暗さなので粗くても目立たず、計算するピクセルは 1/4 で済む
@@ -583,7 +590,8 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 		const StaticShadowCaster& before = m_staticShadowCasters[i];
 		isSameCasters = (now.mesh == before.mesh) && std::memcmp(&now.world, &before.world, sizeof(XMFLOAT4X4)) == 0;
 	}
-	if (!isSameView || !isSameCasters)
+	const bool isStaticRebuilt = !isSameView || !isSameCasters;
+	if (isStaticRebuilt)
 	{
 		m_context->OMSetRenderTargets(0, nullptr, m_staticShadowMap.GetDepthStencilView());
 		m_context->ClearDepthStencilView(m_staticShadowMap.GetDepthStencilView(), D3D11_CLEAR_DEPTH, 1.0f, 0);
@@ -640,6 +648,73 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 	}
 	m_context->OMSetRenderTargets(0, nullptr, nullptr);
 	m_shadowDirtyRects.swap(m_frameShadowDirtyRects);
+
+	// 5. 光の計算が「全部光・全部影」の所で PCSS を飛ばすための、64 ピクセル四方ごとの奥行きの最小・最大を作る
+	UpdateShadowMinMax(isStaticRebuilt);
+}
+
+void SceneRenderer::UpdateShadowMinMax(bool isStaticRebuilt)
+{
+	// 動かない物だけの地図の最小・最大は、地図を描き直したときだけ作り直す（8 × 8 ずつ 2 段でまとめる）
+	if (isStaticRebuilt)
+	{
+		constexpr UINT SHADOW_MAP_SLOT = 4;
+		ID3D11ShaderResourceView* firstSources[SHADOW_MAP_SLOT + 1] = {};
+		firstSources[SHADOW_MAP_SLOT] = m_staticShadowMap.GetShaderResourceView();
+		DrawFullscreen(LIGHTING_SHADER_FILE, "PSShadowMinMaxFromDepth", m_staticShadowMinMaxHalf.GetRenderTargetView(),
+			m_staticShadowMinMaxHalf.GetWidth(), m_staticShadowMinMaxHalf.GetHeight(), firstSources, SHADOW_MAP_SLOT + 1);
+		ID3D11ShaderResourceView* secondSources[SHADOW_MAP_SLOT + 1] = {};
+		secondSources[SHADOW_MAP_SLOT] = m_staticShadowMinMaxHalf.GetShaderResourceView();
+		DrawFullscreen(LIGHTING_SHADER_FILE, "PSShadowMinMaxFromMinMax", m_staticShadowMinMax.GetRenderTargetView(),
+			m_staticShadowMinMax.GetWidth(), m_staticShadowMinMax.GetHeight(), secondSources, SHADOW_MAP_SLOT + 1);
+	}
+
+	// このフレームの分は、それを写してから、動く物を描き足した四角にかかるまとまりの最小を 0（分からない）にする。
+	// 最大はそのまま（描き足しで奥行きは手前にしかならないので、残した最大は本当の最大以上。「全部影」の判定は控えめな側にしかずれない）
+	m_context->CopyResource(m_shadowMinMax.GetTexture(), m_staticShadowMinMax.GetTexture());
+	if (m_shadowDirtyRects.empty())
+	{
+		return;
+	}
+	if (m_minOnlyBlendState == nullptr)
+	{
+		D3D11_BLEND_DESC blend{};
+		blend.RenderTarget[0].BlendEnable = FALSE;
+		blend.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_RED;
+		if (FAILED(m_device->CreateBlendState(&blend, &m_minOnlyBlendState)))
+		{
+			return;
+		}
+	}
+	ID3D11RenderTargetView* target = m_shadowMinMax.GetRenderTargetView();
+	m_context->OMSetRenderTargets(1, &target, nullptr);
+	m_context->OMSetBlendState(m_minOnlyBlendState.Get(), nullptr, 0xFFFFFFFF);
+	m_context->OMSetDepthStencilState(m_depthDisabledState.Get(), 0);
+	m_context->RSSetState(m_rasterizerState.Get());
+	m_context->IASetInputLayout(nullptr);
+	m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	m_context->VSSetShader(m_shaders->GetVertexShader(FULLSCREEN_SHADER_FILE, "VSMain"), nullptr, 0);
+	m_context->PSSetShader(m_shaders->GetPixelShader(LIGHTING_SHADER_FILE, "PSShadowMinMaxUnknown"), nullptr, 0);
+	constexpr UINT FULLSCREEN_TRIANGLE_VERTEX_COUNT = 3;
+	const LONG tile = static_cast<LONG>(SHADOW_MINMAX_TILE_TEXELS);
+	for (const D3D11_RECT& rect : m_shadowDirtyRects)
+	{
+		// 四角（right・bottom は含まない）にかかる、まとまりの範囲
+		const LONG tileLeft = rect.left / tile;
+		const LONG tileTop = rect.top / tile;
+		const LONG tileRight = (rect.right - 1) / tile + 1;
+		const LONG tileBottom = (rect.bottom - 1) / tile + 1;
+		D3D11_VIEWPORT viewport{};
+		viewport.TopLeftX = static_cast<float>(tileLeft);
+		viewport.TopLeftY = static_cast<float>(tileTop);
+		viewport.Width = static_cast<float>(tileRight - tileLeft);
+		viewport.Height = static_cast<float>(tileBottom - tileTop);
+		viewport.MaxDepth = 1.0f;
+		m_context->RSSetViewports(1, &viewport);
+		m_context->Draw(FULLSCREEN_TRIANGLE_VERTEX_COUNT, 0);
+	}
+	m_context->OMSetRenderTargets(0, nullptr, nullptr);
+	m_context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
 }
 
 void SceneRenderer::RestoreShadowRects()
@@ -855,6 +930,7 @@ void SceneRenderer::RenderLighting()
 		m_shadowMap.GetShaderResourceView(),
 		m_skyCube.GetShaderResourceView(),
 		m_ambientOcclusion.GetShaderResourceView(),
+		m_shadowMinMax.GetShaderResourceView(),	// t7 = 影の地図の 64 ピクセル四方ごとの奥行きの最小・最大（PCSS を飛ばせる所を見分ける）
 	};
 	DrawFullscreen(LIGHTING_SHADER_FILE, "PSMain", m_hdr.GetRenderTargetView(), m_width, m_height,
 		sources, static_cast<uint32_t>(std::size(sources)));
