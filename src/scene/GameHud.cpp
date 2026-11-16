@@ -151,7 +151,9 @@ namespace
 	const wchar_t* const BOSS_BREAK_TEXT = L"ブレイク！　今がチャンス";
 	const wchar_t* const BOSS_RETRY_TEXT = L"R / Enter / × でボス戦をもう一度　　　Esc / OPTIONS：タイトルへ";
 	constexpr float BOSS_NAME_SIZE = 20.0f;
-	constexpr float BOSS_CAST_SIZE = 22.0f;
+	constexpr float BOSS_CAST_SIZE = 26.0f;
+	// 「あらわれた！」「ブレイク！」の帯の板の幅（720 の画面のとき）
+	constexpr float BOSS_BANNER_PLATE_WIDTH = 560.0f;
 	constexpr float BOSS_HINT_SIZE = 26.0f;
 	constexpr float BOSS_BANNER_SIZE = 40.0f;
 
@@ -187,6 +189,20 @@ namespace
 	std::wstring MakeLevelText(int level)
 	{
 		return L"Lv " + std::to_wstring(level) + L" → " + std::to_wstring(level + 1);
+	}
+
+	// 大きな知らせ（ボスの登場・ブレイク）：横に長い板に、両わきの飾りを付けて出す。
+	// appear（0～1）に合わせて、横に広がりながら出てくる
+	void AddBanner(HudRenderer& hud, const wchar_t* text, float centerX, float top, float scale, float appear, const XMFLOAT4& color)
+	{
+		const float plateWidth = BOSS_BANNER_PLATE_WIDTH * scale * (0.80f + 0.20f * appear);
+		const float plateHeight = 58.0f * scale;
+		// 出た瞬間から文字は読めるように、濃さは半分から始める（広がる動きで「出てきた」と分かる）
+		appear = 0.5f + 0.5f * appear;
+		AddStyledPanel(hud, centerX - plateWidth / 2.0f, top - 8.0f * scale, plateWidth, plateHeight, scale, appear, PANEL_BORDER_STRONG);
+		AddHeadingOrnament(hud, centerX, top - 8.0f * scale + plateHeight / 2.0f, plateWidth / 2.0f + 6.0f * scale, 34.0f * scale, scale, WithAlpha(GOLD, appear));
+		const int fontPx = static_cast<int>(BOSS_BANNER_SIZE * scale + 0.5f);
+		hud.AddText(text, centerX, top, fontPx, WithAlpha(color, appear), TextAlign::Center);
 	}
 }
 
@@ -514,7 +530,7 @@ void GameHud::AddTutorial(const Tutorial& tutorial, const HudImages& images, Hud
 	const float panelWidth = 860.0f * scale;
 	const float panelHeight = 132.0f * scale;
 	const float top = 14.0f * scale;
-	hud.AddRect(centerX - panelWidth / 2.0f, top, panelWidth, panelHeight, PANEL, 14.0f * scale);
+	AddStyledPanel(hud, centerX - panelWidth / 2.0f, top, panelWidth, panelHeight, scale, 1.0f);
 
 	if (!tutorial.IsFinished())
 	{
@@ -538,8 +554,9 @@ void GameHud::AddTutorial(const Tutorial& tutorial, const HudImages& images, Hud
 		const float barLeft = centerX - barWidth / 2.0f;
 		const float barTop = top + 110.0f * scale;
 		const XMFLOAT4 doneColor(0.35f, 1.0f, 0.45f, 1.0f);
-		hud.AddRect(barLeft, barTop, barWidth, barHeight, EMPTY_SEGMENT, 5.0f * scale);
-		hud.AddRect(barLeft, barTop, barWidth * tutorial.GetProgress(), barHeight, tutorial.IsShowingCleared() ? doneColor : GOLD, 5.0f * scale);
+		hud.AddRect(barLeft, barTop, barWidth, barHeight, SLOT_COLOR, 5.0f * scale);
+		hud.AddBar(barLeft + 1.5f * scale, barTop + 1.5f * scale, (barWidth - 3.0f * scale) * tutorial.GetProgress(), barHeight - 3.0f * scale,
+			tutorial.IsShowingCleared() ? doneColor : GOLD, 4.0f * scale);
 		if (tutorial.IsShowingCleared())
 		{
 			images.AddWord(hud, images.GetGood(), centerX, height * 0.33f, 150.0f * scale, WHITE, TextAlign::Center);
@@ -562,22 +579,44 @@ void GameHud::AddStatus(const Game& game, const HudImages& images, HudRenderer& 
 	const float labelWidth = 52.0f * scale;
 	const float panelWidth = labelWidth + static_cast<float>(maxHp) * (segmentWidth + segmentGap) + 20.0f * scale;
 
+	// 残りが少ないときは、板のふちとマスを、心臓の鼓動のように脈打たせる（目のはしでも「危ない」と分かるように）
+	constexpr int LOW_HP_THRESHOLD = 3;
+	const bool isLowHp = (hp <= LOW_HP_THRESHOLD);
+	const float heartbeat = isLowHp ? 0.5f + 0.5f * std::sin(game.GetElapsedSec() * LOW_HP_PULSE_SPEED) : 0.0f;
+
 	// 食らった瞬間は、HP の板を横にゆらして、赤いふちを光らせる（減ったことに目が行くように）
 	const float hpLeft = margin + std::sin(hurtFlash * 28.0f) * 8.0f * scale * hurtFlash;
-	if (hurtFlash > 0.0f)
+	const float panelHeight = 40.0f * scale;
+	if (hurtFlash > 0.0f || isLowHp)
 	{
-		const float border = 4.0f * scale;
-		hud.AddRect(hpLeft - border, margin - border, panelWidth + border * 2.0f, 40.0f * scale + border * 2.0f, WithAlpha(RED, hurtFlash), 13.0f * scale);
+		// 板のまわりに、赤い光のにじみを敷く
+		const float glow = std::max(hurtFlash, heartbeat * 0.55f);
+		const float spread = 5.0f * scale;
+		hud.AddRect(hpLeft - spread, margin - spread, panelWidth + spread * 2.0f, panelHeight + spread * 2.0f, WithAlpha(RED, 0.45f * glow), 13.0f * scale);
 	}
-	hud.AddRect(hpLeft, margin, panelWidth, 40.0f * scale, PANEL, 10.0f * scale);
+	const XMFLOAT4 hpBorder = isLowHp ? LerpColor(PANEL_BORDER, PANEL_BORDER_DANGER, heartbeat) : PANEL_BORDER;
+	AddStyledPanel(hud, hpLeft, margin, panelWidth, panelHeight, scale, 1.0f, (hurtFlash > 0.0f) ? PANEL_BORDER_DANGER : hpBorder);
 	images.AddWord(hud, images.GetHp(), hpLeft + 8.0f * scale, margin + 3.0f * scale, 34.0f * scale, WHITE, TextAlign::Left);
 
-	constexpr int LOW_HP_THRESHOLD = 3;
-	const XMFLOAT4& filled = (hp <= LOW_HP_THRESHOLD) ? RED : GOLD;
+	// マス：暗いくぼみ（受け皿）の上に、つやのある棒を置く。残りが少ないときは赤にして、明るさを脈打たせる
+	const XMFLOAT4 filled = isLowHp ? LerpColor(RED, XMFLOAT4(1.0f, 0.55f, 0.40f, 1.0f), heartbeat * 0.6f) : GOLD;
+	const float segmentTop = margin + 12.0f * scale;
+	const float inset = 2.0f * scale;
 	for (int i = 0; i < maxHp; i++)
 	{
 		const float x = hpLeft + labelWidth + static_cast<float>(i) * (segmentWidth + segmentGap);
-		hud.AddRect(x, margin + 12.0f * scale, segmentWidth, segmentHeight, (i < hp) ? filled : EMPTY_SEGMENT, 4.0f * scale);
+		hud.AddRect(x, segmentTop, segmentWidth, segmentHeight, SLOT_COLOR, 4.0f * scale);
+		if (i < hp)
+		{
+			hud.AddBar(x + inset, segmentTop + inset, segmentWidth - inset * 2.0f, segmentHeight - inset * 2.0f, filled, 3.0f * scale);
+		}
+		else if (i == hp && hurtFlash > 0.0f)
+		{
+			// 今なくなったマスは、白く光ってから縮んで消える（どこが減ったかが分かるように）
+			const float shrink = (1.0f - hurtFlash) * (segmentHeight - inset * 2.0f) * 0.5f;
+			hud.AddRect(x + inset, segmentTop + inset + shrink, segmentWidth - inset * 2.0f, segmentHeight - inset * 2.0f - shrink * 2.0f,
+				XMFLOAT4(1.0f, 0.95f, 0.85f, hurtFlash), 3.0f * scale);
+		}
 	}
 
 	// 明るい床の上でも文字が沈まないよう、ステージとスコアの後ろにも HP と同じ暗い板を敷く
@@ -591,13 +630,13 @@ void GameHud::AddStatus(const Game& game, const HudImages& images, HudRenderer& 
 	{
 		const int stage = std::min(game.GetStage(), Game::CLEAR_STAGE);
 		const float stageWidth = images.MeasureLine(&images.GetStage(), stage, Game::CLEAR_STAGE, statusHeight);
-		hud.AddRect((width - stageWidth) / 2.0f - platePadding, margin, stageWidth + platePadding * 2.0f, plateHeight, PANEL, 10.0f * scale);
+		AddStyledPanel(hud, (width - stageWidth) / 2.0f - platePadding, margin, stageWidth + platePadding * 2.0f, plateHeight, scale, 1.0f);
 		images.AddLine(hud, &images.GetStage(), stage, Game::CLEAR_STAGE, width / 2.0f, statusTop, statusHeight, WHITE, TextAlign::Center);
 	}
 
 	// 右上：スコア
 	const float scoreWidth = images.MeasureLine(&images.GetScore(), game.GetScore(), NO_NUMBER, statusHeight);
-	hud.AddRect(width - margin - scoreWidth - platePadding, margin, scoreWidth + platePadding * 2.0f, plateHeight, PANEL, 10.0f * scale);
+	AddStyledPanel(hud, width - margin - scoreWidth - platePadding, margin, scoreWidth + platePadding * 2.0f, plateHeight, scale, 1.0f);
 	images.AddLine(hud, &images.GetScore(), game.GetScore(), NO_NUMBER, width - margin, statusTop, statusHeight, WHITE, TextAlign::Right);
 }
 
@@ -620,15 +659,37 @@ void GameHud::AddBossStatus(const Game& game, HudRenderer& hud, float width, flo
 	const float barLeft = centerX - barWidth / 2.0f;
 	const float barTop = margin + 24.0f * scale;
 	const float ratio = static_cast<float>(body->GetHp()) / static_cast<float>(body->GetMaxHp());
-	hud.AddRect(barLeft - 14.0f * scale, margin - 6.0f * scale, barWidth + 28.0f * scale, 56.0f * scale, PANEL, 10.0f * scale);
+	// 飾りの板：金色のふちに、左右のはしへ ひし形の飾りを付けて「ボスの札」らしくする
+	const float plateLeft = barLeft - 18.0f * scale;
+	const float plateTop = margin - 6.0f * scale;
+	const float plateWidth = barWidth + 36.0f * scale;
+	const float plateHeight = 56.0f * scale;
+	AddStyledPanel(hud, plateLeft, plateTop, plateWidth, plateHeight, scale, 1.0f, PANEL_BORDER_STRONG);
+	const XMFLOAT4 noBorder(0.0f, 0.0f, 0.0f, 0.0f);
+	const float cornerDiamond = 14.0f * scale;
+	hud.AddDiamond(plateLeft, plateTop + plateHeight / 2.0f, cornerDiamond, cornerDiamond * 1.6f, PANEL_BORDER_STRONG, noBorder, 0.0f);
+	hud.AddDiamond(plateLeft + plateWidth, plateTop + plateHeight / 2.0f, cornerDiamond, cornerDiamond * 1.6f, PANEL_BORDER_STRONG, noBorder, 0.0f);
+	AddHeadingOrnament(hud, centerX, margin + 9.0f * scale, 74.0f * scale, 40.0f * scale, scale, GOLD);
 	hud.AddText(BOSS_NAME_TEXT, centerX, margin - 4.0f * scale, ToPixels(BOSS_NAME_SIZE, scale), WHITE, TextAlign::Center);
-	hud.AddRect(barLeft, barTop, barWidth, barHeight, EMPTY_SEGMENT, 5.0f * scale);
-	hud.AddRect(barLeft, barTop, barWidth * ratio, barHeight, XMFLOAT4(0.95f, 0.22f, 0.14f, 1.0f), 5.0f * scale);
 
-	// 段階が変わる所（ここまで減らすと「ため咆哮」が来る）に、目印の線を入れる
+	// HP：暗い受け皿の上に、つやのある赤い棒。残りの端には、明るい切り口の線を入れる
+	const float inset = 2.0f * scale;
+	hud.AddRect(barLeft, barTop, barWidth, barHeight, SLOT_COLOR, 5.0f * scale);
+	const float fillWidth = (barWidth - inset * 2.0f) * ratio;
+	hud.AddBar(barLeft + inset, barTop + inset, fillWidth, barHeight - inset * 2.0f, XMFLOAT4(0.92f, 0.20f, 0.14f, 1.0f), 4.0f * scale);
+	if (ratio > 0.0f && ratio < 1.0f)
+	{
+		hud.AddRect(barLeft + inset + fillWidth - 1.0f * scale, barTop + inset, 2.0f * scale, barHeight - inset * 2.0f, XMFLOAT4(1.0f, 0.85f, 0.70f, 0.9f));
+	}
+
+	// 段階が変わる所（ここまで減らすと「ため咆哮」が来る）に、ひし形の目印を入れる。もう越えた段階は暗くする
 	for (const float phaseRatio : Boss::PHASE_HP_RATIOS)
 	{
-		hud.AddRect(barLeft + barWidth * phaseRatio - 1.0f * scale, barTop - 3.0f * scale, 2.0f * scale, barHeight + 6.0f * scale, WithAlpha(WHITE, 0.85f));
+		const float markerX = barLeft + barWidth * phaseRatio;
+		const bool isPassed = (ratio <= phaseRatio);
+		hud.AddRect(markerX - 1.0f * scale, barTop, 2.0f * scale, barHeight, XMFLOAT4(0.02f, 0.01f, 0.03f, 0.9f));
+		hud.AddDiamond(markerX, barTop + barHeight + 1.0f * scale, 11.0f * scale, 13.0f * scale,
+			isPassed ? XMFLOAT4(0.35f, 0.30f, 0.25f, 1.0f) : PANEL_BORDER_STRONG, XMFLOAT4(0.02f, 0.01f, 0.03f, 1.0f), 1.5f * scale);
 	}
 
 	const float progress = boss.GetStateProgress();
@@ -639,7 +700,8 @@ void GameHud::AddBossStatus(const Game& game, HudRenderer& hud, float width, flo
 		// 着地してから名前を出す
 		if (progress >= Boss::INTRO_LANDING_RATIO)
 		{
-			hud.AddText(BOSS_INTRO_TEXT, centerX, bannerY, ToPixels(BOSS_BANNER_SIZE, scale), GOLD, TextAlign::Center);
+			const float appear = EaseOut((progress - Boss::INTRO_LANDING_RATIO) / 0.1f);
+			AddBanner(hud, BOSS_INTRO_TEXT, centerX, bannerY, scale, appear, GOLD);
 		}
 		break;
 
@@ -649,19 +711,32 @@ void GameHud::AddBossStatus(const Game& game, HudRenderer& hud, float width, flo
 		const BossAttackText& text = BOSS_ATTACK_TEXTS[static_cast<int>(boss.GetAttack())];
 		const float castWidth = BOSS_CAST_BAR_WIDTH * scale;
 		const float castLeft = centerX - castWidth / 2.0f;
-		const float castTop = barTop + 34.0f * scale;
-		hud.AddRect(castLeft - 12.0f * scale, castTop, castWidth + 24.0f * scale, 50.0f * scale, PANEL, 10.0f * scale);
-		hud.AddText(text.name, centerX, castTop + 2.0f * scale, ToPixels(BOSS_CAST_SIZE, scale), GOLD, TextAlign::Center);
-		hud.AddRect(castLeft, castTop + 34.0f * scale, castWidth, 8.0f * scale, EMPTY_SEGMENT, 4.0f * scale);
-		hud.AddRect(castLeft, castTop + 34.0f * scale, castWidth * progress, 8.0f * scale, XMFLOAT4(1.0f, 0.55f, 0.12f, 1.0f), 4.0f * scale);
+		// いちばん大事な情報なので、ほかの板より濃い地に、白い大きめの文字で出す。
+		// 出る直前（残り 2 割）は、ふちとゲージを明るく点滅させて「もう来る」と知らせる
+		const float castTop = barTop + 36.0f * scale;
+		const float castPlateHeight = 58.0f * scale;
+		constexpr float CAST_WARNING_PROGRESS = 0.8f;
+		const bool isImminent = (progress >= CAST_WARNING_PROGRESS);
+		const float imminentFlash = isImminent ? 0.5f + 0.5f * std::sin(game.GetElapsedSec() * 22.0f) : 0.0f;
+		const float castAppear = EaseOut(progress / 0.08f);
+		const float castRise = (1.0f - castAppear) * -8.0f * scale;
+		AddStyledPanel(hud, castLeft - 16.0f * scale, castTop + castRise, castWidth + 32.0f * scale, castPlateHeight, scale, castAppear,
+			LerpColor(PANEL_BORDER_DANGER, XMFLOAT4(1.0f, 0.95f, 0.75f, 1.0f), imminentFlash), XMFLOAT4(0.04f, 0.02f, 0.03f, 0.92f));
+		hud.AddText(text.name, centerX, castTop + castRise + 3.0f * scale, ToPixels(BOSS_CAST_SIZE, scale), WithAlpha(WHITE, castAppear), TextAlign::Center);
+		const float castBarTop = castTop + castRise + 38.0f * scale;
+		const float castBarHeight = 10.0f * scale;
+		hud.AddRect(castLeft, castBarTop, castWidth, castBarHeight, WithAlpha(SLOT_COLOR, castAppear), 5.0f * scale);
+		const XMFLOAT4 castColor = LerpColor(XMFLOAT4(1.0f, 0.55f, 0.12f, 1.0f), XMFLOAT4(1.0f, 0.92f, 0.70f, 1.0f), imminentFlash);
+		hud.AddBar(castLeft + 1.5f * scale, castBarTop + 1.5f * scale, (castWidth - 3.0f * scale) * progress, castBarHeight - 3.0f * scale,
+			WithAlpha(castColor, castAppear), 4.0f * scale);
 
 		// ギミックは、何をすればよいかを言葉でも出す（初めての人は、円の色だけでは分からないため）
 		const float pulse = 0.75f + 0.25f * std::sin(game.GetElapsedSec() * 9.0f);
 		if (boss.GetAttack() == BossAttack::BigRoar || text.hint != nullptr)
 		{
 			// 明るい床や予告の色の上でも読めるように、暗い板を敷く
-			const float plateWidth = BOSS_HINT_PLATE_WIDTH * scale;
-			hud.AddRect(centerX - plateWidth / 2.0f, bannerY - 8.0f * scale, plateWidth, 48.0f * scale, PANEL, 12.0f * scale);
+			const float hintPlateWidth = BOSS_HINT_PLATE_WIDTH * scale;
+			AddStyledPanel(hud, centerX - hintPlateWidth / 2.0f, bannerY - 8.0f * scale, hintPlateWidth, 48.0f * scale, scale, 1.0f, WithAlpha(PANEL_BORDER_STRONG, pulse));
 		}
 		if (boss.GetAttack() == BossAttack::BigRoar)
 		{
@@ -675,7 +750,7 @@ void GameHud::AddBossStatus(const Game& game, HudRenderer& hud, float width, flo
 	}
 
 	case BossState::Stunned:
-		hud.AddText(BOSS_BREAK_TEXT, centerX, bannerY, ToPixels(BOSS_BANNER_SIZE, scale), GOLD, TextAlign::Center);
+		AddBanner(hud, BOSS_BREAK_TEXT, centerX, bannerY, scale, EaseOut(progress / 0.05f), GOLD);
 		break;
 
 	default:
@@ -708,11 +783,12 @@ void GameHud::AddFusionGauge(const Game& game, HudRenderer& hud, float width, fl
 		const float barLeft = panelLeft + labelWidth + 12.0f * scale;
 		const float barWidth = panelWidth - labelWidth - 26.0f * scale;
 		const float barTop = panelTop + 17.0f * scale;
-		hud.AddRect(panelLeft - 3.0f * scale, panelTop - 3.0f * scale, panelWidth + 6.0f * scale, panelHeight + 6.0f * scale, WithAlpha(GOLD, pulse), 13.0f * scale);
-		hud.AddRect(panelLeft, panelTop, panelWidth, panelHeight, XMFLOAT4(0.05f, 0.04f, 0.02f, 0.92f), 10.0f * scale);
+		const float spread = 4.0f * scale;
+		hud.AddRect(panelLeft - spread, panelTop - spread, panelWidth + spread * 2.0f, panelHeight + spread * 2.0f, WithAlpha(GOLD, 0.35f * pulse), 13.0f * scale);
+		AddStyledPanel(hud, panelLeft, panelTop, panelWidth, panelHeight, scale, 1.0f, WithAlpha(PANEL_BORDER_STRONG, pulse), XMFLOAT4(0.10f, 0.075f, 0.05f, 0.90f));
 		hud.AddText(FUSION_ACTIVE_TEXT, panelLeft + 12.0f * scale, panelTop + 9.0f * scale, ToPixels(FUSION_LABEL_SIZE, scale), GOLD, TextAlign::Left);
-		hud.AddRect(barLeft, barTop, barWidth, 12.0f * scale, EMPTY_SEGMENT, 6.0f * scale);
-		hud.AddRect(barLeft, barTop, barWidth * ratio, 12.0f * scale, (ratio < LOW_RATIO) ? RED : GOLD, 6.0f * scale);
+		hud.AddRect(barLeft, barTop, barWidth, 12.0f * scale, SLOT_COLOR, 6.0f * scale);
+		hud.AddBar(barLeft + 1.5f * scale, barTop + 1.5f * scale, (barWidth - 3.0f * scale) * ratio, 9.0f * scale, (ratio < LOW_RATIO) ? RED : GOLD, 5.0f * scale);
 		return;
 	}
 
@@ -720,22 +796,26 @@ void GameHud::AddFusionGauge(const Game& game, HudRenderer& hud, float width, fl
 	const bool isReady = game.CanFuse();
 	if (isReady)
 	{
-		hud.AddRect(panelLeft - 3.0f * scale, panelTop - 3.0f * scale, panelWidth + 6.0f * scale, panelHeight + 6.0f * scale, WithAlpha(GOLD, pulse), 13.0f * scale);
+		const float spread = 4.0f * scale;
+		hud.AddRect(panelLeft - spread, panelTop - spread, panelWidth + spread * 2.0f, panelHeight + spread * 2.0f, WithAlpha(GOLD, 0.35f * pulse), 13.0f * scale);
 		const float plateWidth = 360.0f * scale;
 		const float readyTop = panelTop - 58.0f * scale;
-		hud.AddRect(centerX - plateWidth / 2.0f, readyTop - 6.0f * scale, plateWidth, 48.0f * scale, PANEL, 12.0f * scale);
+		AddStyledPanel(hud, centerX - plateWidth / 2.0f, readyTop - 6.0f * scale, plateWidth, 48.0f * scale, scale, 1.0f, WithAlpha(PANEL_BORDER_STRONG, pulse));
 		hud.AddText(FUSION_READY_TEXT, centerX, readyTop, ToPixels(FUSION_READY_SIZE, scale), WithAlpha(GOLD, pulse), TextAlign::Center);
 	}
-	hud.AddRect(panelLeft, panelTop, panelWidth, panelHeight, PANEL, 10.0f * scale);
+	AddStyledPanel(hud, panelLeft, panelTop, panelWidth, panelHeight, scale, 1.0f, isReady ? WithAlpha(PANEL_BORDER_STRONG, pulse) : PANEL_BORDER);
 	hud.AddText(FUSION_LABEL_TEXT, panelLeft + 14.0f * scale, panelTop + 9.0f * scale, ToPixels(FUSION_LABEL_SIZE, scale), isReady ? GOLD : SOFT_WHITE, TextAlign::Left);
 
+	// かけらの印は、ひし形の宝石にする（集めたものは金色に光り、まだのものは暗いくぼみ）
 	const float pipSize = FUSION_PIP_SIZE * scale;
 	const float pipGap = FUSION_PIP_GAP * scale;
-	const float pipTop = panelTop + (panelHeight - pipSize) / 2.0f;
+	const float pipCenterY = panelTop + panelHeight / 2.0f;
 	for (int i = 0; i < Game::FUSION_SHARD_COST; i++)
 	{
-		const float x = panelLeft + labelWidth + static_cast<float>(i) * (pipSize + pipGap);
-		hud.AddRect(x, pipTop, pipSize, pipSize, (i < game.GetShardCount()) ? GOLD : EMPTY_SEGMENT, 6.0f * scale);
+		const float x = panelLeft + labelWidth + static_cast<float>(i) * (pipSize + pipGap) + pipSize / 2.0f;
+		const bool isFilled = (i < game.GetShardCount());
+		hud.AddDiamond(x, pipCenterY, pipSize, pipSize * 1.25f, isFilled ? GOLD : SLOT_COLOR,
+			isFilled ? XMFLOAT4(1.0f, 0.95f, 0.75f, 1.0f) : WithAlpha(PANEL_BORDER, 0.8f), 1.5f * scale);
 	}
 }
 
@@ -765,8 +845,10 @@ void GameHud::AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer
 		// 減っても元の長さが分かるよう、下地はいつも全部の幅で描く
 		const float ratio = static_cast<float>(enemy.GetHp()) / static_cast<float>(maxHp);
 		const float left = screen.x - barWidth / 2.0f;
-		hud.AddRect(left - 2.0f, screen.y - 2.0f, barWidth + 4.0f, barHeight + 4.0f, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.65f), 4.0f * scale);
-		hud.AddRect(left, screen.y, barWidth * ratio, barHeight, XMFLOAT4(1.0f - ratio * 0.8f, 0.25f + ratio * 0.65f, 0.12f, 0.95f), 3.0f * scale);
+		// 暗い受け皿に、細い金色のふちを付けて、ほかの表示と同じ調子にする
+		hud.AddRect(left - 2.0f, screen.y - 2.0f, barWidth + 4.0f, barHeight + 4.0f, WithAlpha(PANEL_BORDER, 0.7f), 4.0f * scale);
+		hud.AddRect(left - 1.0f, screen.y - 1.0f, barWidth + 2.0f, barHeight + 2.0f, SLOT_COLOR, 3.0f * scale);
+		hud.AddBar(left, screen.y, barWidth * ratio, barHeight, XMFLOAT4(1.0f - ratio * 0.8f, 0.25f + ratio * 0.65f, 0.12f, 0.95f), 3.0f * scale);
 	}
 }
 
@@ -783,7 +865,7 @@ void GameHud::AddControlsHint(const Game& game, HudRenderer& hud, float width, f
 	const float panelWidth = 1010.0f * scale;
 	const float panelHeight = 76.0f * scale;
 	const float top = height - panelHeight - MARGIN * scale;
-	hud.AddRect((width - panelWidth) / 2.0f, top, panelWidth, panelHeight, WithAlpha(PANEL, alpha), 12.0f * scale);
+	AddStyledPanel(hud, (width - panelWidth) / 2.0f, top, panelWidth, panelHeight, scale, alpha);
 	hud.AddText(L"1P（黒猫）：W A S D / 左スティック・弾は左 Shift / L1　　2P（白猫）：矢印 / 右スティック・弾は右 Shift / R1",
 		width / 2.0f, top + 10.0f * scale, ToPixels(18.0f, scale), WithAlpha(WHITE, alpha), TextAlign::Center);
 	hud.AddText(L"2体の間を往復するリングを、敵に当てて倒そう",
@@ -797,6 +879,7 @@ void GameHud::AddUpgradeChoice(const Game& game, const HudImages& images, HudRen
 	hud.AddRect(0.0f, 0.0f, width, height, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.55f * fade));
 
 	images.AddWord(hud, images.GetStageClear(), width / 2.0f, height * 0.14f, 110.0f * scale, WithAlpha(WHITE, fade), TextAlign::Center);
+	AddHeadingOrnament(hud, width / 2.0f, height * 0.32f + 16.0f * scale, 130.0f * scale, 80.0f * scale, scale, WithAlpha(GOLD, fade));
 	hud.AddText(UPGRADE_TITLE_TEXT, width / 2.0f, height * 0.32f, ToPixels(UPGRADE_TITLE_SIZE, scale), WithAlpha(WHITE, fade), TextAlign::Center);
 
 	const float cardWidth = 300.0f * scale;
@@ -819,22 +902,42 @@ void GameHud::AddUpgradeChoice(const Game& game, const HudImages& images, HudRen
 		const float cardTop = top - lift;
 		const float centerX = left + cardWidth / 2.0f;
 
-		// 枠は、ゆっくり明るくなったり暗くなったりさせる（選んでいるものだけ）
+		// カードは、少しずつ時間をずらして下からすっと出す（左から順に並ぶ）
+		const float cardAppear = EaseOut((game.GetStateElapsedSec() - 0.08f * static_cast<float>(i)) / 0.35f);
+		const float cardRise = (1.0f - cardAppear) * 30.0f * scale;
+		const float cardAlpha = fade * cardAppear;
+
+		// 選んでいるカードだけ、外側に金色の光をにじませ、ふちをゆっくり明滅させる
 		const float pulse = isSelected ? (0.80f + 0.20f * std::sin(game.GetStateElapsedSec() * 6.0f)) : 0.40f;
-		hud.AddRect(left - border, cardTop - border, cardWidth + border * 2.0f, cardHeight + border * 2.0f, WithAlpha(GOLD, pulse * fade), 16.0f * scale);
-		hud.AddRect(left, cardTop, cardWidth, cardHeight,
-			isSelected ? XMFLOAT4(0.07f, 0.06f, 0.03f, 0.96f * fade) : XMFLOAT4(0.02f, 0.025f, 0.04f, 0.94f * fade), 14.0f * scale);
+		if (isSelected)
+		{
+			hud.AddRect(left - border * 2.0f, cardTop + cardRise - border * 2.0f, cardWidth + border * 4.0f, cardHeight + border * 4.0f,
+				WithAlpha(GOLD, 0.22f * pulse * cardAlpha), 20.0f * scale);
+		}
+		hud.AddPanel(left, cardTop + cardRise, cardWidth, cardHeight,
+			isSelected ? XMFLOAT4(0.11f, 0.085f, 0.05f, 0.96f * cardAlpha) : WithAlpha(PANEL_FILL, 1.1f * cardAlpha),
+			WithAlpha(isSelected ? PANEL_BORDER_STRONG : PANEL_BORDER, pulse * cardAlpha * (isSelected ? 1.0f : 1.4f)),
+			12.0f * scale, border * 0.6f, PANEL_SHADOW_PX * scale);
+		// カードの上のはしに、小さなひし形の飾り
+		hud.AddDiamond(centerX, cardTop + cardRise, 12.0f * scale, 12.0f * scale, WithAlpha(isSelected ? GOLD : PANEL_BORDER, cardAlpha),
+			XMFLOAT4(0.02f, 0.01f, 0.03f, cardAlpha), 1.5f * scale);
+		const float textTop = cardTop + cardRise;
 
 		// いま何段階目か。初めて取るものは NEW と出す
 		const int level = game.GetUpgradeLevel(kind);
 		const std::wstring levelText = (level == 0) ? std::wstring(UPGRADE_NEW_TEXT) : MakeLevelText(level);
-		hud.AddText(levelText, centerX, cardTop + 18.0f * scale, ToPixels(UPGRADE_LEVEL_SIZE, scale), WithAlpha(GOLD, brightness * fade), TextAlign::Center);
-		hud.AddText(label.name, centerX, cardTop + 58.0f * scale, ToPixels(UPGRADE_NAME_SIZE, scale), WithAlpha(WHITE, brightness * fade), TextAlign::Center);
-		hud.AddText(label.description, centerX, cardTop + 116.0f * scale, ToPixels(UPGRADE_DESCRIPTION_SIZE, scale), WithAlpha(SOFT_WHITE, brightness * fade), TextAlign::Center);
+		hud.AddText(levelText, centerX, textTop + 18.0f * scale, ToPixels(UPGRADE_LEVEL_SIZE, scale), WithAlpha(GOLD, brightness * cardAlpha), TextAlign::Center);
+		// 段階と名前の間に、細い区切りの線
+		const float dividerWidth = cardWidth * 0.5f;
+		hud.AddRect(centerX - dividerWidth / 2.0f, textTop + 50.0f * scale, dividerWidth, std::max(1.0f * scale, 1.0f), WithAlpha(PANEL_BORDER, cardAlpha * brightness));
+		hud.AddText(label.name, centerX, textTop + 58.0f * scale, ToPixels(UPGRADE_NAME_SIZE, scale), WithAlpha(WHITE, brightness * cardAlpha), TextAlign::Center);
+		hud.AddText(label.description, centerX, textTop + 116.0f * scale, ToPixels(UPGRADE_DESCRIPTION_SIZE, scale), WithAlpha(SOFT_WHITE, brightness * cardAlpha), TextAlign::Center);
 
 		if (isSelected)
 		{
-			hud.AddText(UPGRADE_CURSOR_TEXT, centerX, cardTop - 40.0f * scale, ToPixels(UPGRADE_CURSOR_SIZE, scale), WithAlpha(GOLD, fade), TextAlign::Center);
+			// カーソルの▼は、上下に小さくはずませて「ここを選んでいる」と目を引く
+			const float bob = std::sin(game.GetStateElapsedSec() * 5.0f) * 4.0f * scale;
+			hud.AddText(UPGRADE_CURSOR_TEXT, centerX, textTop - 44.0f * scale + bob, ToPixels(UPGRADE_CURSOR_SIZE, scale), WithAlpha(GOLD, cardAlpha), TextAlign::Center);
 		}
 	}
 
@@ -856,15 +959,27 @@ void GameHud::AddResult(const Game& game, const HudImages& images, HudRenderer& 
 	const XMFLOAT4 gameOverTint(1.0f, 0.13f, 0.10f, 1.0f);
 	images.AddWord(hud, isCleared ? images.GetClear() : images.GetGameOver(), width / 2.0f, height * 0.18f, 160.0f * scale,
 		WithAlpha(isCleared ? WHITE : gameOverTint, fade), TextAlign::Center);
-	images.AddLine(hud, &images.GetScore(), game.GetScore(), NO_NUMBER, width / 2.0f, height * 0.48f, 58.0f * scale, WithAlpha(WHITE, fade), TextAlign::Center);
+	// 得点は、飾りの板に入れて、少し遅れて下からすっと出す
+	const float scoreAppear = EaseOut((elapsedSec - 0.3f) / 0.5f) * fade;
+	const float scoreRise = (1.0f - scoreAppear) * 16.0f * scale;
+	const float scoreHeight = 58.0f * scale;
+	const float scoreWidth = images.MeasureLine(&images.GetScore(), game.GetScore(), NO_NUMBER, scoreHeight);
+	const float scorePadding = 30.0f * scale;
+	const float scoreTop = height * 0.48f + scoreRise;
+	AddStyledPanel(hud, (width - scoreWidth) / 2.0f - scorePadding, scoreTop + 4.0f * scale, scoreWidth + scorePadding * 2.0f, scoreHeight - 2.0f * scale,
+		scale, scoreAppear, isCleared ? PANEL_BORDER_STRONG : PANEL_BORDER_DANGER);
+	images.AddLine(hud, &images.GetScore(), game.GetScore(), NO_NUMBER, width / 2.0f, scoreTop, scoreHeight, WithAlpha(WHITE, scoreAppear), TextAlign::Center);
 
 	// 演出が落ち着いてから、操作の案内を出す（ルールの側も、この時間までは受け付けない）
 	if (elapsedSec >= RETRY_HINT_DELAY_SEC)
 	{
 		// ボス戦で倒れたときは、ボス戦の最初からやり直せる
 		const bool isBossRetry = (!isCleared && game.IsBossStage());
+		const float hintAlpha = EaseOut((elapsedSec - RETRY_HINT_DELAY_SEC) / 0.4f);
+		const float hintTop = height * 0.62f;
+		AddHeadingOrnament(hud, width / 2.0f, hintTop + 16.0f * scale, 425.0f * scale, 50.0f * scale, scale, WithAlpha(GOLD, hintAlpha));
 		hud.AddText(isBossRetry ? BOSS_RETRY_TEXT : L"R / Enter / × でもう一度　　　Esc / OPTIONS：タイトルへ",
-			width / 2.0f, height * 0.62f, ToPixels(24.0f, scale), SOFT_WHITE, TextAlign::Center);
+			width / 2.0f, hintTop, ToPixels(24.0f, scale), WithAlpha(SOFT_WHITE, hintAlpha), TextAlign::Center);
 	}
 }
 

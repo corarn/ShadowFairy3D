@@ -66,6 +66,8 @@ private:
 	static constexpr float HP_SEGMENT_WIDTH = 22.0f;
 	static constexpr float HP_SEGMENT_HEIGHT = 16.0f;
 	static constexpr float HP_SEGMENT_GAP = 4.0f;
+	// 残り HP が少ないときに、板とマスが脈打つ速さ（ラジアン／秒。だいたい 1 秒に 1.5 回）
+	static constexpr float LOW_HP_PULSE_SPEED = 9.5f;
 	static constexpr float ENEMY_BAR_WIDTH = 52.0f;
 	static constexpr float ENEMY_BAR_HEIGHT = 6.0f;
 	static constexpr float BOSS_BAR_WIDTH = 520.0f;
