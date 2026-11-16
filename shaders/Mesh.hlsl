@@ -434,7 +434,7 @@ void ShadeBossFur(VSOutput input, inout float3 albedo, inout float3 normal, inou
 	normal = PerturbNormalByHeight(input, normal, height);
 
 	// すき間は暗く、房の上と毛先は少し明るく
-	const float furShade = lerp(0.62f, 1.06f, tuft) * lerp(0.80f, 1.12f, strand);
+	const float furShade = lerp(0.72f, 1.06f, tuft) * lerp(0.86f, 1.10f, strand);
 	albedo *= lerp(1.0f, furShade, furAmount);
 	occlusion *= lerp(1.0f, lerp(0.72f, 1.0f, tuft), furAmount);
 	roughness = lerp(0.45f, lerp(0.74f, 0.95f, strand), furAmount);

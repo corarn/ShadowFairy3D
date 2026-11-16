@@ -176,6 +176,37 @@ def set_fur_colors(mesh, rgb, fur):
     mesh.color_attributes["Col"].data.foreach_set("color", rgba.ravel())
 
 
+SFM_HEADER_BYTES = 12
+SFM_VERTEX_FLOATS = 12
+SFM_ALPHA_COLUMN = 11
+# 書き出した頂点と元の頂点を、位置で対応づけるときの丸めの桁
+SFM_MATCH_DECIMALS = 4
+
+
+def export_rat_sfm(mesh, path):
+    """export_sfm で書き出してから、頂点色の a（毛の量）を書き戻す。
+
+    export_sfm は a をいつも 1 にする（猫など、ほかのモデルはそれが前提）ので、ネズミの部品だけここで直す。
+    書き出した頂点は、位置（エンジンの座標 = Blender の Y と Z を入れ替えたもの）で元の頂点と対応づける。
+    """
+    export_sfm(mesh, path)
+    rgba = get_colors(mesh)
+    positions = get_positions(mesh)[:, [0, 2, 1]].astype(np.float32).astype(np.float64)
+    alpha_of = {}
+    for position, alpha in zip(np.round(positions, SFM_MATCH_DECIMALS).tolist(), rgba[:, 3].tolist()):
+        alpha_of[tuple(position)] = alpha
+    with open(path, "rb") as file:
+        data = bytearray(file.read())
+    vertex_count = int(np.frombuffer(bytes(data[4:8]), dtype=np.uint32)[0])
+    end = SFM_HEADER_BYTES + vertex_count * SFM_VERTEX_FLOATS * 4
+    vertices = np.frombuffer(bytes(data[SFM_HEADER_BYTES:end]), dtype=np.float32).reshape(vertex_count, SFM_VERTEX_FLOATS).copy()
+    keys = np.round(vertices[:, 0:3].astype(np.float64), SFM_MATCH_DECIMALS).tolist()
+    vertices[:, SFM_ALPHA_COLUMN] = [alpha_of.get(tuple(key), 1.0) for key in keys]
+    data[SFM_HEADER_BYTES:end] = vertices.tobytes()
+    with open(path, "wb") as file:
+        file.write(data)
+
+
 def join_objects(name, objects):
     """いくつかのオブジェクトを、頂点色を保ったまま1つにまとめる（元のオブジェクトは消す）。"""
     vertices = []
@@ -1113,7 +1144,7 @@ def main():
         start = time.time()
         obj = builder([RAT_SEED, names.index(SHARED_SEED_NAMES.get(name, name))])
         built[name] = obj
-        export_sfm(obj.data, os.path.join(mm.MODEL_DIR, name + ".sfm"))
+        export_rat_sfm(obj.data, os.path.join(mm.MODEL_DIR, name + ".sfm"))
         print(f"[build] {name} done in {time.time() - start:.1f} s")
 
     if preview:
