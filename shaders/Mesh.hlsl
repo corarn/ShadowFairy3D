@@ -555,12 +555,20 @@ void ShadeSlimeJelly(VSOutput input, inout float3 albedo, float3 normal, inout f
 }
 
 // 石の部品（よろい・角・つぼ）。色は頂点の色。細かいざらつきと凹凸を足す
-void ShadeSlimeStone(VSOutput input, inout float3 albedo, inout float3 normal, inout float roughness)
+// 夜の舞台で、月の当たらない側が真っ黒につぶれないよう、カメラ側から弱い光を足す（猫の毛と同じ考え方）
+void ShadeSlimeStone(VSOutput input, inout float3 albedo, inout float3 normal, inout float roughness, inout float3 emissive)
 {
+	static const float3 STONE_FILL_COLOR = float3(0.30f, 0.27f, 0.32f);
+	static const float STONE_FILL_UP_BIAS = 0.9f;
+
 	const float grain = Fbm3(input.localPosition * 9.0f, 3);
 	albedo *= lerp(0.72f, 1.18f, grain);
 	normal = PerturbNormalByHeight(input, normal, grain * 0.012f);
 	roughness = 0.82f;
+
+	const float3 viewDirection = normalize(g_cameraPos.xyz - input.worldPosition);
+	const float wrap = saturate(dot(normal, normalize(viewDirection + float3(0.0f, STONE_FILL_UP_BIAS, 0.0f))) * 0.5f + 0.5f);
+	emissive = albedo * STONE_FILL_COLOR * (wrap * wrap);
 }
 
 // 光る水晶。平らな面ごとに明るさが変わり、ふちと先が強く光る。光の色は g_emissive.rgb（その敵の色）
@@ -584,7 +592,7 @@ void ShadeSlime(VSOutput input, inout float3 albedo, inout float3 normal, inout 
 	}
 	else if (part == SLIME_PART_STONE)
 	{
-		ShadeSlimeStone(input, albedo, normal, roughness);
+		ShadeSlimeStone(input, albedo, normal, roughness, emissive);
 	}
 	else if (part == SLIME_PART_CRYSTAL)
 	{
