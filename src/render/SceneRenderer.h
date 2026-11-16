@@ -10,6 +10,7 @@
 #include "render/DepthTexture.h"
 #include "render/FilmSettings.h"
 #include "render/FullscreenDrawer.h"
+#include "render/GpuProfiler.h"
 #include "render/LightingSettings.h"
 #include "render/PostPassInputs.h"
 #include "render/ReflectionPass.h"
@@ -47,6 +48,9 @@ public:
 	void SetExposure(float exposure);
 
 	const RenderTexture& GetOutput() const;
+
+	// 手順の区切りごとに GPU の時間を測る道具（計測モードが、有効にして結果を読む）
+	GpuProfiler& GetProfiler();
 
 private:
 	// Common.hlsli の FrameConstants と同じ並びにすること
@@ -119,6 +123,7 @@ private:
 
 	// --- 後処理のパス（かける順） ---
 	FullscreenDrawer m_drawer;
+	GpuProfiler m_profiler;
 	ReflectionPass m_reflectionPass;
 	VolumetricPass m_volumetricPass;
 	DepthOfFieldPass m_depthOfFieldPass;

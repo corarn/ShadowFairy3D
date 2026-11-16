@@ -54,6 +54,10 @@ bool SceneRenderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* contex
 	// 画面全体を描く道具は、後処理のパスにも貸す
 	m_drawer.Initialize(context, shaders, &m_passBuffer, m_rasterizerState.Get(), m_depthDisabledState.Get(), m_additiveBlendState.Get());
 	m_currentHdr = &m_hdr;
+	if (!m_profiler.Initialize(device))
+	{
+		return false;
+	}
 	return m_reflectionPass.Initialize(device, width, height)
 		&& m_volumetricPass.Initialize(device, width, height)
 		&& m_depthOfFieldPass.Initialize(device, width, height);
@@ -171,16 +175,27 @@ void SceneRenderer::Render(const RenderWorld& world, const Camera& camera)
 	m_cameraRight = camera.GetRightAxis();
 	m_cameraUp = camera.GetUpAxis();
 
+	// 区切りごとに、GPU の時間を測る（計測モードのときだけ。ふだんは何もしない）
+	m_profiler.BeginFrame(m_context);
+	m_profiler.Mark(m_context, "setup");
 	UpdateFrameConstants(world, camera);
 	BakeSkyIfNeeded(world);
+	m_profiler.Mark(m_context, "shadow");
 	RenderShadowMap(world);
+	m_profiler.Mark(m_context, "gbuffer");
 	RenderGBuffer(world);
+	m_profiler.Mark(m_context, "ambient_occlusion");
 	RenderAmbientOcclusion();
+	m_profiler.Mark(m_context, "lighting");
 	RenderLighting();
+	m_profiler.Mark(m_context, "glow");
 	RenderGlow(world);
 	RenderPostPasses(world);
+	m_profiler.Mark(m_context, "bloom");
 	RenderBloom();
+	m_profiler.Mark(m_context, "tonemap_fxaa");
 	RenderTonemapAndAntialias();
+	m_profiler.EndFrame(m_context);
 }
 
 void SceneRenderer::SetSurfaceTextures(ID3D11ShaderResourceView* floorA, ID3D11ShaderResourceView* floorB,
@@ -214,6 +229,11 @@ void SceneRenderer::SetDebugView(const std::string& name)
 void SceneRenderer::SetExposure(float exposure)
 {
 	m_exposure = exposure;
+}
+
+GpuProfiler& SceneRenderer::GetProfiler()
+{
+	return m_profiler;
 }
 
 const RenderTexture& SceneRenderer::GetOutput() const
@@ -565,14 +585,17 @@ void SceneRenderer::RenderPostPasses(const RenderWorld& world)
 	inputs.height = m_height;
 	RenderTexture* next = &m_hdrScratch;
 
+	m_profiler.Mark(m_context, "reflection");
 	inputs.color = m_currentHdr->GetShaderResourceView();
 	m_reflectionPass.Render(m_drawer, inputs, world, next->GetRenderTargetView());
 	std::swap(m_currentHdr, next);
 
+	m_profiler.Mark(m_context, "volumetric");
 	inputs.color = m_currentHdr->GetShaderResourceView();
 	m_volumetricPass.Render(m_drawer, inputs, world, next->GetRenderTargetView());
 	std::swap(m_currentHdr, next);
 
+	m_profiler.Mark(m_context, "depth_of_field");
 	inputs.color = m_currentHdr->GetShaderResourceView();
 	m_depthOfFieldPass.Render(m_drawer, inputs, world, next->GetRenderTargetView());
 	std::swap(m_currentHdr, next);

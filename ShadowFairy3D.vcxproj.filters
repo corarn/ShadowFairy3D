@@ -105,6 +105,9 @@
     <ClCompile Include="src\render\FullscreenDrawer.cpp">
       <Filter>src\render</Filter>
     </ClCompile>
+    <ClCompile Include="src\render\GpuProfiler.cpp">
+      <Filter>src\render</Filter>
+    </ClCompile>
     <ClCompile Include="src\render\GraphicsDevice.cpp">
       <Filter>src\render</Filter>
     </ClCompile>
@@ -268,6 +271,9 @@
       <Filter>src\render</Filter>
     </ClInclude>
     <ClInclude Include="src\render\FullscreenDrawer.h">
+      <Filter>src\render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\GpuProfiler.h">
       <Filter>src\render</Filter>
     </ClInclude>
     <ClInclude Include="src\render\GraphicsDevice.h">

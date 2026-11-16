@@ -97,6 +97,7 @@
     <ClCompile Include="src\render\DepthOfFieldPass.cpp" />
     <ClCompile Include="src\render\DepthTexture.cpp" />
     <ClCompile Include="src\render\FullscreenDrawer.cpp" />
+    <ClCompile Include="src\render\GpuProfiler.cpp" />
     <ClCompile Include="src\render\GraphicsDevice.cpp" />
     <ClCompile Include="src\render\HudRenderer.cpp" />
     <ClCompile Include="src\render\ImageLoader.cpp" />
@@ -152,6 +153,7 @@
     <ClInclude Include="src\render\DepthTexture.h" />
     <ClInclude Include="src\render\FilmSettings.h" />
     <ClInclude Include="src\render\FullscreenDrawer.h" />
+    <ClInclude Include="src\render\GpuProfiler.h" />
     <ClInclude Include="src\render\GraphicsDevice.h" />
     <ClInclude Include="src\render\HudRenderer.h" />
     <ClInclude Include="src\render\ImageLoader.h" />

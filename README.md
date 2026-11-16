@@ -73,6 +73,27 @@ Esc ／ OPTIONS でタイトルへ戻れます。`ボスと戦う.bat` で始め
 - **敵が出てくるとき**：出てくる場所に、その敵の色の輪が広がります。初めて出てくる種類のときは、カメラが寄って名前と特徴を紹介します
   （寄りきっている約 1 秒だけ、ゲームが止まります）。ボスは、空から落ちてくる所をカメラが見上げます。
 
+## 絵作り（描く手順）
+
+1フレームを、次の順に描いています（`src/render/SceneRenderer`）。どの効果も、別のクラス・別のシェーダーのファイルに分けてあります。
+
+| 順 | 手順 | 何をするか | ファイル |
+|---|---|---|---|
+| 1 | 影 | 月から見た奥行き。落とす物からの距離で、ふちのやわらかさが変わる | `Lighting.hlsl` |
+| 2 | G バッファ | 表面の色・面の向き・ざらつき。岩の地層・石の継ぎ目・松の針葉・形のそろわない敷石は、式で作る | `Mesh.hlsl` `Bake.hlsl` `Water.hlsli` |
+| 3 | くぼみの暗さ | 物と物が近い所を暗くする（SSAO） | `AmbientOcclusion.hlsl` |
+| 4 | 光の計算 | 月・空・点光源（16 個まで）・接地の影・キャラクターの輪郭に付ける月の逆光 | `Lighting.hlsl` `Sky.hlsli` |
+| 5 | 光るもの | 敵の予告・爆発・雷・滝・光の粒（足し算で重ねる） | `GlowShapes.hlsli` |
+| 6 | 映り込み | 画面に映っている物を、ぬれた床と水面に映す（スクリーンスペース・リフレクション） | `ReflectionPass` `Reflection.hlsl` |
+| 7 | 霧と光のすじ | 月の光のすじ・谷にたまる青い霧・ランタンや水晶のにじみ（ボリュームフォグ） | `VolumetricPass` `Volumetric.hlsl` |
+| 8 | ピントのぼけ | 遊んでいる間は広場の外の遠景だけを控えめに、タイトルとカットシーンでは大きくぼかす（被写界深度） | `DepthOfFieldPass` `DepthOfField.hlsl` |
+| 9 | 仕上げ | 光のにじみ・横に伸びる光のすじ・色の調整・ギザギザ消し・シャープ・フィルムの粒 | `Post.hlsl` `FilmSettings.h` |
+
+- 遊んでいる最中は、猫・敵・予告・弾が見やすいことを優先しています（広場の中はぼかさない・霧はごく薄く）。
+- 調整値は、光と影が `src/render/LightingSettings.h`、仕上げが `src/render/FilmSettings.h` にまとめてあります。
+- どの手順が重いかは、計測モードで分かります（下の「確かめる」）。1280x720 での GPU の時間は、合計 約 3.0 ms
+  （G バッファ 1.2・霧 0.4・光の計算 0.36・影 0.32・映り込み 0.28・くぼみの暗さ 0.16・仕上げ 0.17・ぼけ 0.06）。CPU 側が 約 1.6 ms。
+
 ## ボス戦（ステージ 5 の後）
 
 5つのステージを終えると、最後に **おおネズミ王** が落ちてきます。MMORPG のボス戦をまねた作りです。
@@ -126,7 +147,7 @@ python tools\update_project.py
 ## 確かめる（ウィンドウを出さない）
 
 ```powershell
-.\shot.ps1 title                    # タイトル画面を captures\title.png に保存
+.\shot.ps1 title -Time 2            # タイトル画面を captures\title.png に保存（開いてから 0.6 秒かけて出てくるので、少し進めてから撮る）
 .\shot.ps1 game -Time 12            # 自動操縦で 12 秒遊ばせた画面
 .\shot.ps1 tutorial -Time 20        # 自動操縦で 20 秒進めたチュートリアル
 .\shot.ps1 game -View normal        # 途中の情報を表示（albedo / normal / roughness / ao / shadow / metallic）
@@ -134,7 +155,8 @@ python tools\update_project.py
 .\shot.ps1 game_boss -Time 18.4     # ボス戦を自動操縦で 18.4 秒進めた所（HP が減らない設定で撮る）
 .\shot.ps1 game -Time 30 -Difficulty hard   # むずかしさを変えて撮る（easy / normal / hard）
 
-.\bin\Release\ShadowFairy3D.exe --benchmark 600 --time 20    # 1フレームの時間を測る（60fps の予算は 16667 us）
+.\bin\Release\ShadowFairy3D.exe --benchmark 600 --time 20    # 1フレームの時間を測る（60fps の予算は 16667 us）。
+                                                              # 描く手順ごとの GPU の時間（gpu time per frame）と、1フレームの内訳の平均も出る
 .\bin\Debug\ShadowFairy3D.exe --smoke 1500                   # 見えないウィンドウで タイトル → チュートリアル → 本番 を通す
 .\bin\Debug\ShadowFairy3D.exe --dump-audio captures\audio    # 効果音と BGM を wav に書き出す（鳴らさない）
 .\bin\Debug\ShadowFairy3D.exe --pad-test 5                    # PS5 コントローラーから届いたデータを 5 秒間ログに出す
@@ -180,7 +202,7 @@ python tools\check_audio.py captures\audio                    # 書き出した 
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_rat.py      # ボスのネズミとチーズ
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_fusion.py   # 合体した猫と、合体のかけら
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_lobby.py    # 控室の小物（ランタン・アーチ・本棚など 19 個）
-& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_stage.py    # 戦う舞台（円い広場の崖・庭・浮き島・松・塔・アーチ・橋・石段・門柱・花・あずまや・城など 20 個）
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_stage.py    # 戦う舞台（円い広場の崖・庭・浮き島・松・塔・アーチ・橋・石段・門柱・花・あずまや・遺跡・がれき・大きな水晶・城など 25 個）
 ```
 
 ## 文字の画像を作り直す

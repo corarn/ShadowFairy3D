@@ -692,6 +692,11 @@ int App::RunBenchmark(const CommandLine& commandLine)
 	// 「遅い」と出てしまう。何フレーム超えたかも数えておけば、たまたまの1回なのか、いつも遅いのかを見分けられる
 	uint32_t overBudgetCount = 0;
 
+	// 内訳の合計（平均を出すため）。いちばん遅い1フレームは、ほかのアプリの影響を受けやすいので、平均も見る
+	uint64_t totalStepUs = 0;
+	uint64_t totalSubmitUs = 0;
+	uint64_t totalGpuWaitUs = 0;
+
 	const uint32_t frameCount = commandLine.GetBenchmarkFrames();
 	for (uint32_t frame = 0; frame < frameCount + WARM_UP_FRAME_COUNT; frame++)
 	{
@@ -700,6 +705,10 @@ int App::RunBenchmark(const CommandLine& commandLine)
 		{
 			timer = FrameTimer();
 			timer.SetLogEnabled(false);
+
+			// ここから、描く手順の区切りごとの GPU の時間も測る
+			m_renderer.GetProfiler().SetEnabled(true);
+			m_renderer.GetProfiler().ResetTotals();
 		}
 
 		const uint64_t frameStartUs = FrameTimer::GetNowUs();
@@ -719,6 +728,12 @@ int App::RunBenchmark(const CommandLine& commandLine)
 		if (frame >= WARM_UP_FRAME_COUNT && finishedUs - frameStartUs > TARGET_FRAME_US)
 		{
 			overBudgetCount++;
+		}
+		if (frame >= WARM_UP_FRAME_COUNT)
+		{
+			totalStepUs += steppedUs - frameStartUs;
+			totalSubmitUs += submittedUs - steppedUs;
+			totalGpuWaitUs += finishedUs - submittedUs;
 		}
 
 		// いちばん遅かったフレームについて、どこに時間がかかったかの内訳を覚えておく
@@ -742,6 +757,23 @@ int App::RunBenchmark(const CommandLine& commandLine)
 	std::cout << "[benchmark] worst frame #" << worstFrame << ": game rules " << worstStepUs << " us, draw calls (CPU) " << worstSubmitUs
 		<< " us, waiting for GPU " << worstGpuWaitUs << " us, game events " << worstEventCount << std::endl;
 	std::cout << "[benchmark] frames over budget: " << overBudgetCount << " / " << frameCount << std::endl;
+	if (frameCount > 0)
+	{
+		std::cout << "[benchmark] average frame: game rules " << totalStepUs / frameCount << " us, draw calls (CPU) " << totalSubmitUs / frameCount
+			<< " us, waiting for GPU " << totalGpuWaitUs / frameCount << " us" << std::endl;
+	}
+
+	// 描く手順の区切りごとの、GPU の時間（1フレームあたりの平均）。どの効果が重いかを見る
+	const GpuProfiler& profiler = m_renderer.GetProfiler();
+	uint64_t gpuTotalUs = 0;
+	std::cout << "[benchmark] gpu time per frame (us):";
+	for (uint32_t i = 0; i < profiler.GetSectionCount(); i++)
+	{
+		std::cout << " " << profiler.GetSectionName(i) << " " << profiler.GetAverageUs(i);
+		gpuTotalUs += profiler.GetAverageUs(i);
+	}
+	std::cout << " | total " << gpuTotalUs << std::endl;
+	m_renderer.GetProfiler().SetEnabled(false);
 	std::cout << "[benchmark] d3d11 warnings/errors: " << messageCount << std::endl;
 	return (messageCount > 0) ? EXIT_GRAPHICS_ERRORS : EXIT_OK;
 }
