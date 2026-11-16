@@ -155,6 +155,10 @@ python tools\update_project.py
 .\shot.ps1 game_powers -Time 8      # 雷・衝撃波・リング拡大を最初から持たせた画面
 .\shot.ps1 game_boss -Time 18.4     # ボス戦を自動操縦で 18.4 秒進めた所（HP が減らない設定で撮る）
 .\shot.ps1 game -Time 30 -Difficulty hard   # むずかしさを変えて撮る（easy / normal / hard）
+.\shot.ps1 game -Time 12 -NoTaa     # 時間方向のアンチエイリアスを切って撮る（入・切の見比べ用）
+.\shot.ps1 model_cats              # モデルを近くから見る（画面の文字は出ない）。model_fusion / model_enemy / model_rat もある
+.\shot.ps1 model_rat_back          # 名前の後ろに _side / _back で横・後ろから、_top で遊ぶときに近い斜め上から
+.\shot.ps1 model_enemies_top       # 敵 4 種類を横に並べて、形で見分けられるかを見る
 
 .\bin\Release\ShadowFairy3D.exe --benchmark 600 --time 20    # 1フレームの時間を測る（60fps の予算は 16667 us）。
                                                               # 描く手順ごとの GPU の時間（gpu time per frame）と、1フレームの内訳の平均も出る
