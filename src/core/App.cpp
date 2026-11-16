@@ -1018,6 +1018,20 @@ int App::RunBenchmark(const CommandLine& commandLine)
 	// 「遅い」と出てしまう。何フレーム超えたかも数えておけば、たまたまの1回なのか、いつも遅いのかを見分けられる
 	uint32_t overBudgetCount = 0;
 
+	// 予算を超えたフレームの番号と内訳（最初の何回かだけ覚える）。毎回同じ番号で超えるなら、その場面の何かが重い。
+	// 毎回ちがう番号なら、ほかのアプリなど、このゲームの外の原因
+	struct SlowFrame
+	{
+		uint32_t frame;
+		uint64_t submitUs;
+		uint64_t gpuWaitUs;
+		size_t drawItemCount;
+		size_t particleCount;
+		size_t eventCount;
+	};
+	constexpr size_t MAX_SLOW_FRAME_LOG_COUNT = 16;
+	std::vector<SlowFrame> slowFrames;
+
 	// 内訳の合計（平均を出すため）。いちばん遅い1フレームは、ほかのアプリの影響を受けやすいので、平均も見る
 	uint64_t totalStepUs = 0;
 	uint64_t totalSubmitUs = 0;
@@ -1059,6 +1073,11 @@ int App::RunBenchmark(const CommandLine& commandLine)
 		if (frame >= WARM_UP_FRAME_COUNT && finishedUs - frameStartUs > TARGET_FRAME_US)
 		{
 			overBudgetCount++;
+			if (slowFrames.size() < MAX_SLOW_FRAME_LOG_COUNT)
+			{
+				slowFrames.push_back(SlowFrame{ frame - WARM_UP_FRAME_COUNT, submittedUs - steppedUs, finishedUs - submittedUs,
+					m_world.GetDrawItems().size(), m_world.GetParticles().size(), m_game.GetEvents().size() });
+			}
 		}
 		if (frame >= WARM_UP_FRAME_COUNT)
 		{
@@ -1091,6 +1110,11 @@ int App::RunBenchmark(const CommandLine& commandLine)
 	std::cout << "[benchmark] worst frame #" << worstFrame << ": game rules " << worstStepUs << " us, draw calls (CPU) " << worstSubmitUs
 		<< " us, waiting for GPU " << worstGpuWaitUs << " us, game events " << worstEventCount << std::endl;
 	std::cout << "[benchmark] frames over budget: " << overBudgetCount << " / " << frameCount << std::endl;
+	for (const SlowFrame& slow : slowFrames)
+	{
+		std::cout << "[benchmark] over budget at frame #" << slow.frame << ": draw calls (CPU) " << slow.submitUs << " us, waiting for GPU " << slow.gpuWaitUs
+			<< " us, draw items " << slow.drawItemCount << ", particles " << slow.particleCount << ", game events " << slow.eventCount << std::endl;
+	}
 	if (frameCount > 0)
 	{
 		std::cout << "[benchmark] average frame: game rules " << totalStepUs / frameCount << " us, draw calls (CPU) " << totalSubmitUs / frameCount
