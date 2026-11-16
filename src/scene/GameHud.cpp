@@ -206,7 +206,7 @@ namespace
 		AddStyledPanel(hud, centerX - plateWidth / 2.0f, top - 8.0f * scale, plateWidth, plateHeight, scale, appear, PANEL_BORDER_STRONG);
 		AddHeadingOrnament(hud, centerX, top - 8.0f * scale + plateHeight / 2.0f, plateWidth / 2.0f + 6.0f * scale, 34.0f * scale, scale, WithAlpha(GOLD, appear));
 		const int fontPx = static_cast<int>(BOSS_BANNER_SIZE * scale + 0.5f);
-		hud.AddText(text, centerX, top, fontPx, WithAlpha(color, appear), TextAlign::Center);
+		hud.AddText(text, centerX, top, fontPx, WithAlpha(color, appear), TextAlign::Center, TextStyle::Heading);
 	}
 }
 
@@ -298,7 +298,7 @@ void GameHud::AddCutscene(const GameView& view, HudRenderer& hud, float width, f
 	const float top = height * 0.70f;
 	const float plateWidth = 620.0f * scale;
 	AddStyledPanel(hud, centerX - plateWidth / 2.0f, top - 10.0f * scale, plateWidth, 100.0f * scale, scale, alpha);
-	hud.AddText(ENEMY_CAPTIONS[kind].name, centerX, top, ToPixels(CAPTION_NAME_SIZE, scale), WithAlpha(GOLD, alpha), TextAlign::Center);
+	hud.AddText(ENEMY_CAPTIONS[kind].name, centerX, top, ToPixels(CAPTION_NAME_SIZE, scale), WithAlpha(GOLD, alpha), TextAlign::Center, TextStyle::Heading);
 	hud.AddText(ENEMY_CAPTIONS[kind].description, centerX, top + 52.0f * scale, ToPixels(CAPTION_DESCRIPTION_SIZE, scale), WithAlpha(WHITE, alpha), TextAlign::Center);
 }
 
@@ -405,19 +405,19 @@ void GameHud::AddHurtFlash(const GameView& view, HudRenderer& hud, float width, 
 void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 {
 	const float scale = static_cast<float>(screenHeight) / REFERENCE_HEIGHT;
-	hud.PrepareText(UPGRADE_TITLE_TEXT, ToPixels(UPGRADE_TITLE_SIZE, scale));
+	hud.PrepareText(UPGRADE_TITLE_TEXT, ToPixels(UPGRADE_TITLE_SIZE, scale), TextStyle::Heading);
 	hud.PrepareText(UPGRADE_HINT_TEXT, ToPixels(UPGRADE_HINT_SIZE, scale));
 	hud.PrepareText(UPGRADE_NEW_TEXT, ToPixels(UPGRADE_LEVEL_SIZE, scale));
 	hud.PrepareText(UPGRADE_CURSOR_TEXT, ToPixels(UPGRADE_CURSOR_SIZE, scale));
 	for (const UpgradeLabel& label : UPGRADE_LABELS)
 	{
-		hud.PrepareText(label.name, ToPixels(UPGRADE_NAME_SIZE, scale));
+		hud.PrepareText(label.name, ToPixels(UPGRADE_NAME_SIZE, scale), TextStyle::Heading);
 		hud.PrepareText(label.description, ToPixels(UPGRADE_DESCRIPTION_SIZE, scale));
 	}
 
 	for (const EnemyCaption& caption : ENEMY_CAPTIONS)
 	{
-		hud.PrepareText(caption.name, ToPixels(CAPTION_NAME_SIZE, scale));
+		hud.PrepareText(caption.name, ToPixels(CAPTION_NAME_SIZE, scale), TextStyle::Heading);
 		hud.PrepareText(caption.description, ToPixels(CAPTION_DESCRIPTION_SIZE, scale));
 	}
 
@@ -426,13 +426,13 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 	hud.PrepareText(FUSION_READY_TEXT, ToPixels(FUSION_READY_SIZE, scale));
 
 	// ボス戦の文字。攻撃の名前は、予備動作が始まった瞬間に出すので、作るのが遅れると最初の1フレームが遅くなる
-	hud.PrepareText(BOSS_NAME_TEXT, ToPixels(BOSS_NAME_SIZE, scale));
+	hud.PrepareText(BOSS_NAME_TEXT, ToPixels(BOSS_NAME_SIZE, scale), TextStyle::Heading);
 	hud.PrepareText(BOSS_INTRO_TEXT, ToPixels(BOSS_INTRO_SIZE, scale), TextStyle::Heading);
-	hud.PrepareText(BOSS_BREAK_TEXT, ToPixels(BOSS_BANNER_SIZE, scale));
+	hud.PrepareText(BOSS_BREAK_TEXT, ToPixels(BOSS_BANNER_SIZE, scale), TextStyle::Heading);
 	hud.PrepareText(BOSS_RETRY_TEXT, ToPixels(24.0f, scale));
 	for (const BossAttackText& text : BOSS_ATTACK_TEXTS)
 	{
-		hud.PrepareText(text.name, ToPixels(BOSS_CAST_SIZE, scale));
+		hud.PrepareText(text.name, ToPixels(BOSS_CAST_SIZE, scale), TextStyle::Heading);
 		if (text.hint != nullptr)
 		{
 			hud.PrepareText(text.hint, ToPixels(BOSS_HINT_SIZE, scale));
@@ -462,7 +462,7 @@ void GameHud::BuildLobby(const Lobby& lobby, HudRenderer& hud, uint32_t screenWi
 	const float top = 14.0f * scale;
 	AddStyledPanel(hud, centerX - panelWidth / 2.0f, top, panelWidth, 84.0f * scale, scale, 1.0f);
 	AddHeadingOrnament(hud, centerX, top + 25.0f * scale, 92.0f * scale, 60.0f * scale, scale, GOLD);
-	hud.AddText(LOBBY_TITLE_TEXT, centerX, top + 8.0f * scale, ToPixels(28.0f, scale), GOLD, TextAlign::Center);
+	hud.AddText(LOBBY_TITLE_TEXT, centerX, top + 8.0f * scale, ToPixels(28.0f, scale), GOLD, TextAlign::Center, TextStyle::Heading);
 	hud.AddText(LOBBY_GUIDE_TEXT, centerX, top + 48.0f * scale, ToPixels(19.0f, scale), WHITE, TextAlign::Center);
 
 	// 左上：選んだ難しさ
@@ -484,7 +484,7 @@ void GameHud::BuildLobby(const Lobby& lobby, HudRenderer& hud, uint32_t screenWi
 		const float barWidth = 360.0f * scale;
 		const float barTop = bannerY + 42.0f * scale;
 		AddStyledPanel(hud, centerX - plateWidth / 2.0f, bannerY - 8.0f * scale, plateWidth, 70.0f * scale, scale, 1.0f, PANEL_BORDER_STRONG);
-		hud.AddText(LOBBY_DEPART_TEXT, centerX, bannerY, ToPixels(28.0f, scale), GOLD, TextAlign::Center);
+		hud.AddText(LOBBY_DEPART_TEXT, centerX, bannerY, ToPixels(28.0f, scale), GOLD, TextAlign::Center, TextStyle::Heading);
 		hud.AddRect(centerX - barWidth / 2.0f, barTop, barWidth, 10.0f * scale, SLOT_COLOR, 5.0f * scale);
 		hud.AddBar(centerX - barWidth / 2.0f, barTop, barWidth * lobby.GetPortalProgress(), 10.0f * scale, XMFLOAT4(0.72f, 0.45f, 1.0f, 1.0f), 5.0f * scale);
 	}
@@ -635,7 +635,7 @@ void GameHud::AddTutorial(const Tutorial& tutorial, const HudImages& images, Hud
 	}
 	else
 	{
-		hud.AddText(stepText.instruction, centerX, top + 32.0f * scale, ToPixels(30.0f, scale), WHITE, TextAlign::Center);
+		hud.AddText(stepText.instruction, centerX, top + 32.0f * scale, ToPixels(30.0f, scale), WHITE, TextAlign::Center, TextStyle::Heading);
 	}
 	hud.AddText(stepText.hint, centerX, top + 76.0f * scale, ToPixels(18.0f, scale), SOFT_WHITE, TextAlign::Center);
 
@@ -875,7 +875,7 @@ void GameHud::AddBossStatus(const Game& game, const GameView& view, HudRenderer&
 	hud.AddDiamond(plateLeft, diamondY, cornerDiamond, cornerDiamond * 1.6f, PANEL_BORDER_STRONG, noBorder, 0.0f);
 	hud.AddDiamond(plateLeft + plateWidth, diamondY, cornerDiamond, cornerDiamond * 1.6f, PANEL_BORDER_STRONG, noBorder, 0.0f);
 	AddHeadingOrnament(hud, centerX, margin + 9.0f * scale, 74.0f * scale, 40.0f * scale, scale, GOLD);
-	hud.AddText(BOSS_NAME_TEXT, centerX, margin - 4.0f * scale, ToPixels(BOSS_NAME_SIZE, scale), WHITE, TextAlign::Center);
+	hud.AddText(BOSS_NAME_TEXT, centerX, margin - 4.0f * scale, ToPixels(BOSS_NAME_SIZE, scale), WHITE, TextAlign::Center, TextStyle::Heading);
 
 	// HP：暗い受け皿の上に、つやのある赤い棒。残りの端には、明るい切り口の線を入れる
 	const float inset = 2.0f * scale;
@@ -911,7 +911,7 @@ void GameHud::AddBossStatus(const Game& game, const GameView& view, HudRenderer&
 		// 札が縦に長くならないよう、名前（左）と進み具合の棒（右）を 1 行に並べる
 		const float castTop = barTop + barHeight + 10.0f * scale;
 		const float castGap = 10.0f * scale;
-		hud.AddText(text.name, centerX - castGap, castTop, ToPixels(BOSS_CAST_SIZE, scale), WithAlpha(WHITE, castAppear), TextAlign::Right);
+		hud.AddText(text.name, centerX - castGap, castTop, ToPixels(BOSS_CAST_SIZE, scale), WithAlpha(WHITE, castAppear), TextAlign::Right, TextStyle::Heading);
 		const float castBarHeight = 10.0f * scale;
 		const float castBarTop = castTop + (BOSS_CAST_SIZE * scale - castBarHeight) / 2.0f + 2.0f * scale;
 		castLeft = centerX + castGap;
@@ -1088,7 +1088,7 @@ void GameHud::AddUpgradeChoice(const Game& game, const HudImages& images, HudRen
 
 	images.AddWord(hud, images.GetStageClear(), width / 2.0f, height * 0.14f, 110.0f * scale, WithAlpha(WHITE, fade), TextAlign::Center);
 	AddHeadingOrnament(hud, width / 2.0f, height * 0.32f + 16.0f * scale, 130.0f * scale, 80.0f * scale, scale, WithAlpha(GOLD, fade));
-	hud.AddText(UPGRADE_TITLE_TEXT, width / 2.0f, height * 0.32f, ToPixels(UPGRADE_TITLE_SIZE, scale), WithAlpha(WHITE, fade), TextAlign::Center);
+	hud.AddText(UPGRADE_TITLE_TEXT, width / 2.0f, height * 0.32f, ToPixels(UPGRADE_TITLE_SIZE, scale), WithAlpha(WHITE, fade), TextAlign::Center, TextStyle::Heading);
 
 	const float cardWidth = 300.0f * scale;
 	const float cardHeight = 170.0f * scale;
@@ -1138,7 +1138,7 @@ void GameHud::AddUpgradeChoice(const Game& game, const HudImages& images, HudRen
 		// 段階と名前の間に、細い区切りの線
 		const float dividerWidth = cardWidth * 0.5f;
 		hud.AddRect(centerX - dividerWidth / 2.0f, textTop + 50.0f * scale, dividerWidth, std::max(1.0f * scale, 1.0f), WithAlpha(PANEL_BORDER, cardAlpha * brightness));
-		hud.AddText(label.name, centerX, textTop + 58.0f * scale, ToPixels(UPGRADE_NAME_SIZE, scale), WithAlpha(WHITE, brightness * cardAlpha), TextAlign::Center);
+		hud.AddText(label.name, centerX, textTop + 58.0f * scale, ToPixels(UPGRADE_NAME_SIZE, scale), WithAlpha(WHITE, brightness * cardAlpha), TextAlign::Center, TextStyle::Heading);
 		hud.AddText(label.description, centerX, textTop + 116.0f * scale, ToPixels(UPGRADE_DESCRIPTION_SIZE, scale), WithAlpha(SOFT_WHITE, brightness * cardAlpha), TextAlign::Center);
 
 		if (isSelected)
