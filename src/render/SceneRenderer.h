@@ -172,6 +172,10 @@ private:
 	Microsoft::WRL::ComPtr<ID3D11BlendState> m_additiveBlendState;
 	// すでにある色に、描いた色を掛ける設定（1 より小さい色を描くと、そこだけ暗くなる）
 	Microsoft::WRL::ComPtr<ID3D11BlendState> m_multiplyBlendState;
+	// 予告の下の床の暗さ（0～1）を、重なった所では「大きいほう」を残して描くためのブレンド（RenderZoneShade）
+	Microsoft::WRL::ComPtr<ID3D11BlendState> m_maxBlendState;
+	// 予告の下の床を、どれだけ暗くするか（0～1）。予告の板をここへ描いてから、全画面で 1 回だけ HDR に掛ける（重なっても二重に暗くならない）
+	RenderTexture m_zoneShade;
 
 	// 光の粒をまとめて描くための入れ物。頂点は毎フレーム書き換える（粒1つにつき、四角の角 4 つ）。
 	// 頂点をつなぐ順番は、どの粒でも同じ形なので、最初に1回だけ作っておく
@@ -222,6 +226,8 @@ private:
 
 	// 敵の予告（円・扇・輪・直線）の範囲の中だけ、床を少し暗くする。光るものを足す前に呼ぶ
 	void RenderZoneShade(const RenderWorld& world);
+	// 床を暗くする、予告の形の板か
+	static bool IsZoneShadeKind(MaterialKind kind);
 
 	// 映り込み → 霧と光のすじ → ピントのぼけ、の順でかける
 	void RenderPostPasses(const RenderWorld& world);
