@@ -31,7 +31,8 @@ bool DepthOfFieldPass::Initialize(ID3D11Device* device, uint32_t width, uint32_t
 	const uint32_t halfWidth = std::max((width + 1) / HALF_DIVISOR, 1u);
 	const uint32_t halfHeight = std::max((height + 1) / HALF_DIVISOR, 1u);
 	return m_halfColorCoc.Create(device, halfWidth, halfHeight, DXGI_FORMAT_R16G16B16A16_FLOAT)
-		&& m_halfBlurred.Create(device, halfWidth, halfHeight, DXGI_FORMAT_R16G16B16A16_FLOAT);
+		&& m_halfBlurred.Create(device, halfWidth, halfHeight, DXGI_FORMAT_R16G16B16A16_FLOAT)
+		&& m_halfFilled.Create(device, halfWidth, halfHeight, DXGI_FORMAT_R16G16B16A16_FLOAT);
 }
 
 void DepthOfFieldPass::Render(FullscreenDrawer& drawer, const PostPassInputs& inputs, const RenderWorld& world, ID3D11RenderTargetView* target)
@@ -56,7 +57,11 @@ void DepthOfFieldPass::Render(FullscreenDrawer& drawer, const PostPassInputs& in
 	ID3D11ShaderResourceView* gatherSources[] = { m_halfColorCoc.GetShaderResourceView() };
 	drawer.Draw(SHADER_FILE, "PSGather", m_halfBlurred.GetRenderTargetView(), halfWidth, halfHeight, gatherSources, 1);
 
+	// 2.5. ぼかした絵に残るざらつきを、となりのピクセルとならして消す（t0 = 1. の絵、t1 は使わない、t2 = 2. の絵）
+	ID3D11ShaderResourceView* fillSources[] = { m_halfColorCoc.GetShaderResourceView(), nullptr, m_halfBlurred.GetShaderResourceView() };
+	drawer.Draw(SHADER_FILE, "PSFill", m_halfFilled.GetRenderTargetView(), halfWidth, halfHeight, fillSources, 3);
+
 	// 3. 元の大きさの絵と、ぼかした絵を混ぜる（ピントの合った所は元の絵のまま）
-	ID3D11ShaderResourceView* compositeSources[] = { inputs.color, inputs.depth, m_halfBlurred.GetShaderResourceView() };
+	ID3D11ShaderResourceView* compositeSources[] = { inputs.color, inputs.depth, m_halfFilled.GetShaderResourceView() };
 	drawer.Draw(SHADER_FILE, "PSComposite", target, inputs.width, inputs.height, compositeSources, 3);
 }

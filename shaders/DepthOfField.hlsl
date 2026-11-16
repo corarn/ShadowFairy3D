@@ -2,9 +2,10 @@
 // ぼかす強さは RenderWorld::GetCinematicAmount（0 = 遊んでいる最中、1 = タイトルやカットシーン）で変える。
 // 遊んでいる最中は、猫・敵・予告が見づらくならないことが最優先。広場の外の遠い背景だけを、少しぼかす。
 //
-// 3 回描く（DepthOfFieldPass.cpp）：
+// 4 回描く（DepthOfFieldPass.cpp）：
 //   PSDownsample : 半分の大きさへ縮める。a に「符号付きのぼけの大きさ（CoC = Circle of Confusion、ぼけの円の半径）」を入れる
 //   PSGather     : 半分の大きさのまま、円の形にサンプルを集めてぼかす。明るい点は、そのまま丸い玉ぼけになる
+//   PSFill       : ぼかした絵に残るざらつきを、となりとならして消す
 //   PSComposite  : 元の大きさの絵と、ぼかした絵を、ぼけの大きさに応じて混ぜる
 // CoC の単位は「半分の画像のピクセル」。プラスは奥のぼけ、マイナスは手前のぼけ。
 #include "Common.hlsli"
@@ -168,6 +169,50 @@ float4 PSGather(FullscreenOutput input) : SV_Target
 	const float nearCover = max(saturate(nearWeight / NEAR_TAP_COUNT * NEAR_COVER_SCALE), saturate(centerNear));
 
 	return float4(lerp(farColor, nearColor, nearCover), nearCover);
+}
+
+// 2.5 回め：ぼかした絵に残る「ざらつき」を、となりのピクセルとならして消す（半分の大きさ）。
+// 大きなぼけの円（半径 11 ピクセル = 約 380 ピクセルぶんの面積）を 48 個のサンプルで埋めているので、
+// 2 回めの結果には、ピクセルごとにばらつきが残る。3×3 の山形の重みで平均すると、ばらつきが約 4 割に減る。
+// ここでは t0 = 1 回めの絵（a = 符号付きの CoC）、t2 = 2 回めの絵（a = 手前のぼけの覆い）を読む
+float4 PSFill(FullscreenOutput input) : SV_Target
+{
+	uint width, height;
+	g_halfBlurred.GetDimensions(width, height);
+	const int2 maxPixel = int2(width, height) - 1;
+	const int2 pixel = int2(input.svPosition.xy);
+
+	const float4 center = g_halfBlurred.Load(int3(pixel, 0));
+	const float centerCoc = g_color.Load(int3(pixel, 0)).a;
+
+	// ぼかしていないピクセル（ピントの合った所）は、そのまま返す
+	if (centerCoc < MIN_BLUR_RADIUS && center.a <= 0.0f)
+	{
+		return center;
+	}
+
+	float4 sum = 0.0f;
+	float weightSum = 0.0f;
+	for (int y = -1; y <= 1; y++)
+	{
+		for (int x = -1; x <= 1; x++)
+		{
+			const int2 tapPixel = clamp(pixel + int2(x, y), int2(0, 0), maxPixel);
+			const float4 tap = g_halfBlurred.Load(int3(tapPixel, 0));
+			const float tapCoc = g_color.Load(int3(tapPixel, 0)).a;
+
+			// 山形の重み（真ん中 4、上下左右 2、斜め 1）
+			float weight = (2.0f - abs(x)) * (2.0f - abs(y));
+
+			// ピントの合ったとなり（ぼかしていない物）は混ぜない。混ぜると、くっきりした物の色が、ぼけた背景へにじむ
+			const bool isTapBlurred = (tapCoc >= MIN_BLUR_RADIUS) || (tap.a > 0.0f) || (x == 0 && y == 0);
+			weight *= isTapBlurred ? 1.0f : 0.0f;
+
+			sum += tap * weight;
+			weightSum += weight;
+		}
+	}
+	return sum / weightSum;
 }
 
 // 3 回め：元の大きさの絵と、ぼかした絵を混ぜる
