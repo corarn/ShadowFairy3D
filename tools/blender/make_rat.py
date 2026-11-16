@@ -647,16 +647,17 @@ def build_rat_eyes(seed):
 
 CROWN_POINT_COUNT = 5
 CROWN_SEGMENTS_PER_POINT = 8
-CROWN_RADIUS = 0.25
-CROWN_PEAK_HEIGHT = 0.34
-CROWN_VALLEY_HEIGHT = 0.17
+# 上から見ても王様と分かるよう、もとの約 1.3 倍にしてある
+CROWN_RADIUS = 0.32
+CROWN_PEAK_HEIGHT = 0.46
+CROWN_VALLEY_HEIGHT = 0.22
 CROWN_WALL_THICKNESS = 0.030
 # 上へ行くほど外へ開く割合
 CROWN_FLARE = 0.22
 # 下のふちの帯（出っぱり, 高さ）
 CROWN_BAND_DEPTH = 0.028
 CROWN_BAND_HEIGHT = 0.065
-CROWN_BALL_RADIUS = 0.048
+CROWN_BALL_RADIUS = 0.062
 # 王冠を置く場所（頭の座標。底の中心）と、傾ける角度
 CROWN_BASE = (0.02, 0.42, 1.08)
 CROWN_TILT_DEG = (-12.0, 13.0, 0.0)
@@ -992,6 +993,248 @@ def build_cheese(seed):
     return obj
 
 
+# ---------- 王様の飾り（マント・金の首飾り・宝石・ぬれた鼻） ----------
+
+COLOR_VELVET = display_color(0.70, 0.10, 0.14)
+COLOR_VELVET_DEEP = display_color(0.36, 0.04, 0.08)
+COLOR_ERMINE = display_color(0.97, 0.95, 0.90)
+COLOR_ERMINE_SPOT = display_color(0.10, 0.08, 0.09)
+COLOR_EMBROIDERY = display_color(0.98, 0.78, 0.30)
+COLOR_GEM_RED = display_color(1.00, 0.18, 0.22)
+COLOR_GEM_BLUE = display_color(0.25, 0.55, 1.00)
+COLOR_NOSE_DEEP = display_color(0.55, 0.22, 0.28)
+
+# マント（体の座標）。体の面から CAPE_OFFSET だけ浮かせた、厚さ CAPE_HALF_THICKNESS × 2 の布
+CAPE_OFFSET = 0.11
+CAPE_HALF_THICKNESS = 0.045
+# 前のふち（これより前 = +Y には掛けない。肩の関節と腕に重ならないように）
+CAPE_FRONT_Y = 0.02
+# すそ（背中の真ん中の高さ）と、すその波
+CAPE_HEM_Z = 0.98
+CAPE_HEM_WAVE = 0.10
+# ひだ（布が垂れてできる縦のしわ）の数と深さ。すそへ行くほど深い
+CAPE_FOLD_COUNT = 9
+CAPE_FOLD_DEPTH = 0.05
+# マントの縁取り：いちばん外が白い毛皮（アーミン）、その内側に金の刺しゅうの線
+CAPE_ERMINE_WIDTH = 0.16
+CAPE_EMBROIDERY_WIDTH = 0.05
+
+
+class RatCapeShape:
+    """背中を覆う赤いマント。首のたてがみの下から背中へ垂れる。"""
+
+    def __init__(self, seed):
+        self.body = RatBodyShape(seed)
+        self.noise = Noise3D(seed)
+
+    @staticmethod
+    def around_angle(points):
+        """背中の真ん中を 0 とした、縦の軸まわりの角度。"""
+        return np.arctan2(points[:, 0], -(points[:, 1] - CAPE_FRONT_Y))
+
+    def hem_height(self, points):
+        angle = self.around_angle(points)
+        return CAPE_HEM_Z + CAPE_HEM_WAVE * np.cos(angle * CAPE_FOLD_COUNT * 0.5) + 0.18 * np.abs(np.sin(angle))
+
+    def folds(self, points):
+        angle = self.around_angle(points)
+        return np.sin(angle * CAPE_FOLD_COUNT) * CAPE_FOLD_DEPTH * smoothstep(2.6, 1.2, points[:, 2])
+
+    def edge_distance(self, points):
+        """布のふち（すそ・前のふち）までの距離。"""
+        return np.minimum(points[:, 2] - self.hem_height(points), CAPE_FRONT_Y - points[:, 1])
+
+    def distance(self, points):
+        torso = self.body.torso_distance(points)
+        shell = np.abs(torso - CAPE_OFFSET - self.folds(points)) - CAPE_HALF_THICKNESS
+        # ふちの白い毛皮は、布より少し厚くふくらませる
+        ermine = smoothstep(CAPE_ERMINE_WIDTH, CAPE_ERMINE_WIDTH * 0.5, self.edge_distance(points))
+        shell = shell - ermine * 0.035
+        return smooth_intersect(shell, -self.edge_distance(points), 0.03)
+
+    def colors(self, mesh):
+        positions = get_positions(mesh)
+        edge = self.edge_distance(positions)
+        folds = self.folds(positions) / CAPE_FOLD_DEPTH
+        rgb = mix(np.tile(COLOR_VELVET, (len(positions), 1)), COLOR_VELVET_DEEP, smoothstep(0.2, -0.9, folds) * 0.8)
+        # ビロードの、細かい色むら
+        rgb = rgb * (0.9 + 0.2 * self.noise.fbm(positions * 2.0, 3.0, 2))[:, None]
+        embroidery = smoothstep(0.012, 0.0, np.abs(edge - CAPE_ERMINE_WIDTH - CAPE_EMBROIDERY_WIDTH * 0.5) - CAPE_EMBROIDERY_WIDTH * 0.5)
+        rgb = mix(rgb, COLOR_EMBROIDERY, embroidery)
+        ermine = smoothstep(CAPE_ERMINE_WIDTH + 0.01, CAPE_ERMINE_WIDTH - 0.01, edge)
+        # 白い毛皮の黒い斑点（アーミンの尾）。間をあけて、ぽつぽつと並ぶ
+        spots = smoothstep(0.66, 0.72, self.noise.fbm(positions * 1.0 + 31.0, 7.0, 2)) * smoothstep(0.03, 0.06, edge)
+        ermine_color = mix(np.tile(COLOR_ERMINE, (len(positions), 1)), COLOR_ERMINE_SPOT, spots)
+        rgb = rgb * (1.0 - ermine[:, None]) + ermine_color * ermine[:, None]
+        rgb = rgb * occlusion_shade(self.body.smooth_distance, mesh)[:, None]
+        # 毛皮のところだけ、毛すじを付ける
+        return rgb, ermine * (1.0 - spots * 0.5)
+
+
+def build_rat_cape(seed):
+    shape = RatCapeShape(seed)
+    obj = build_object("rat_cape", shape.distance, (-1.80, -2.00, 0.70), (1.80, 0.25, 3.20), 0.024, 7000, smooth_iterations=1)
+    rgb, fur = shape.colors(obj.data)
+    set_fur_colors(obj.data, rgb, fur)
+    return obj
+
+
+# 金の首飾り（体の座標）。首の前を回って、胸の真ん中へ垂れる
+CHAIN_HALF_ANGLE_DEG = 52.0
+CHAIN_BEAD_COUNT = 23
+CHAIN_BEAD_RADII = (0.062, 0.042)
+CHAIN_CENTER_Z = 1.80
+CHAIN_END_Z = 2.20
+CHAIN_LIFT = 0.04
+MEDALLION_Z = 1.52
+MEDALLION_RADIUS = 0.25
+MEDALLION_HALF_THICKNESS = 0.035
+MEDALLION_LIFT = 0.07
+MEDALLION_GEM_RADIUS = 0.11
+
+
+class RatRegaliaShape:
+    """金の首飾り（玉をつないだ鎖）と、胸の大きなメダル。"""
+
+    def __init__(self, seed):
+        self.body = RatBodyShape(seed)
+        self.beads = []
+        for index in range(CHAIN_BEAD_COUNT):
+            t = index / (CHAIN_BEAD_COUNT - 1) * 2.0 - 1.0
+            angle = math.radians(CHAIN_HALF_ANGLE_DEG) * t
+            height = CHAIN_CENTER_Z + (CHAIN_END_Z - CHAIN_CENTER_Z) * t * t
+            self.beads.append((self.on_chest(height, angle, CHAIN_LIFT), CHAIN_BEAD_RADII[index % 2]))
+        self.medallion_center, self.medallion_normal = self.on_chest_with_normal(MEDALLION_Z, 0.0, MEDALLION_LIFT)
+
+    def on_chest(self, height, angle, lift):
+        return self.on_chest_with_normal(height, angle, lift)[0]
+
+    def on_chest_with_normal(self, height, angle, lift):
+        """胸の面の上の点（体の中心の軸から、角度 angle の向きへ進んで面に出た所）と、その面の向き。"""
+        origin = vec(0.0, 0.25, height)
+        direction = vec(math.sin(angle), math.cos(angle), 0.0)
+        surface = origin + direction * trace_surface(self.body.torso_distance, origin, direction)
+        step = 0.01
+        gradient = np.array([
+            self.body.torso_distance((surface + vec(*axis) * step)[None, :])[0] - self.body.torso_distance((surface - vec(*axis) * step)[None, :])[0]
+            for axis in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))], dtype=FLOAT)
+        normal = normalized(gradient)
+        return surface + normal * lift, normal
+
+    def medallion_fields(self, points):
+        offset = points - self.medallion_center
+        depth = offset @ self.medallion_normal
+        radial = np.sqrt(np.maximum(np.einsum("ij,ij->i", offset, offset) - depth * depth, 0.0))
+        return radial, depth
+
+    def distance(self, points):
+        d = np.full(len(points), 1.0, dtype=FLOAT)
+        for center, radius in self.beads:
+            d = np.minimum(d, sd_sphere(points, center, radius))
+        # メダル：ふちが盛り上がった円盤。真ん中は宝石をはめるくぼみ
+        radial, depth = self.medallion_fields(points)
+        disc = np.maximum(radial - MEDALLION_RADIUS, np.abs(depth) - MEDALLION_HALF_THICKNESS) - 0.012
+        rim = np.sqrt((radial - MEDALLION_RADIUS * 0.88) ** 2 + (depth - MEDALLION_HALF_THICKNESS) ** 2) - 0.035
+        disc = smooth_union(disc, rim, 0.02)
+        # まわりに 8 本の、太陽の光のようなとがり
+        angle = np.arctan2(points[:, 0] - self.medallion_center[0], points[:, 2] - self.medallion_center[2])
+        ray = np.abs(np.cos(angle * 4.0))
+        rays = np.maximum(radial - (MEDALLION_RADIUS + 0.10 * ray ** 6), np.abs(depth) - MEDALLION_HALF_THICKNESS * 0.6) - 0.008
+        disc = smooth_union(disc, rays, 0.02)
+        disc = smooth_subtract(disc, sd_sphere(points, self.medallion_center + self.medallion_normal * 0.03, MEDALLION_GEM_RADIUS * 1.05), 0.01)
+        return np.minimum(d, disc)
+
+    def colors(self, mesh):
+        # 金の材質に掛ける明るさ。くぼみだけ暗くする
+        shade = occlusion_shade(self.distance, mesh)
+        return np.repeat(shade[:, None], 3, axis=1)
+
+
+def build_rat_regalia(seed):
+    shape = RatRegaliaShape(seed)
+    obj = build_object("rat_regalia", shape.distance, (-1.15, -0.10, 1.20), (1.15, 1.35, 2.55), 0.012, 5200, smooth_iterations=1)
+    set_colors(obj.data, shape.colors(obj.data))
+    return obj
+
+
+def gem_mesh(name, gems):
+    """宝石（中心, 半径, 向き, 色）を、カットした石の形（つぶした20面体）で並べる。"""
+    work = bmesh.new()
+    color_layer = []
+    for center, radius, facing, color in gems:
+        facing = normalized(facing)
+        # 20面体を、向きの方へつぶして、ブリリアントカットのような平たい石にする
+        squash = Matrix.Identity(3)
+        flat = np.eye(3) - 0.45 * np.outer(facing, facing)
+        for row in range(3):
+            for column in range(3):
+                squash[row][column] = float(flat[row][column])
+        matrix = Matrix.Translation(Vector(np.asarray(center, dtype=FLOAT).tolist())) @ squash.to_4x4()
+        result = bmesh.ops.create_icosphere(work, subdivisions=1, radius=radius, matrix=matrix)
+        color_layer.extend([color] * len(result["verts"]))
+    bmesh.ops.triangulate(work, faces=work.faces)
+    mesh = bpy.data.meshes.new(name)
+    work.to_mesh(mesh)
+    work.free()
+    # カットした面がきらっと光るよう、面ごとにくっきりさせる
+    mesh.shade_flat()
+    set_colors(mesh, np.array(color_layer, dtype=FLOAT))
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def build_rat_regalia_gems(seed):
+    """胸のメダルの宝石（体の座標）。"""
+    shape = RatRegaliaShape(seed)
+    center = shape.medallion_center + shape.medallion_normal * 0.03
+    return gem_mesh("rat_regalia_gems", [(center, MEDALLION_GEM_RADIUS, shape.medallion_normal, COLOR_GEM_RED)])
+
+
+# 王冠の宝石。とがりの下の壁に、赤と青を交互に
+CROWN_GEM_RADIUS = 0.058
+CROWN_GEM_HEIGHT = 0.15
+
+
+def build_rat_crown_gems(seed):
+    """王冠の宝石（頭の座標）。王冠と同じ置き方で、とがりの下の壁にはめる。"""
+    gems = []
+    tilt = rotation(*CROWN_TILT_DEG)
+    for point in range(CROWN_POINT_COUNT):
+        angle = 2.0 * math.pi * (point + 0.5) / CROWN_POINT_COUNT
+        outward = vec(math.cos(angle), math.sin(angle), 0.0)
+        radius = CROWN_RADIUS + CROWN_FLARE * CROWN_GEM_HEIGHT + 0.012
+        local = outward * radius + vec(0.0, 0.0, CROWN_GEM_HEIGHT)
+        center = tilt @ local + vec(*CROWN_BASE)
+        color = COLOR_GEM_RED if point % 2 == 0 else COLOR_GEM_BLUE
+        gems.append((center, CROWN_GEM_RADIUS, tilt @ outward, color))
+    return gem_mesh("rat_crown_gems", gems)
+
+
+# ぬれた鼻（頭の座標）。頭の鼻より少しだけ大きい玉に、鼻の穴のくぼみを付ける。つやつやの材質で別に描く
+NOSE_SHELL_GROWTH = 0.012
+NOSTRILS = (((0.055, 1.47, 0.36), 0.035), ((-0.055, 1.47, 0.36), 0.035))
+
+
+def build_rat_nose(seed):
+    def distance(points):
+        d = sd_sphere(points, RatHeadShape.NOSE_CENTER, RatHeadShape.NOSE_RADIUS + NOSE_SHELL_GROWTH)
+        # 鼻は少し横長のハート形：上を少しつぶし、左右にふくらませる
+        d = smooth_union(d, sd_ellipsoid(points - vec(0.0, 1.37, 0.40), (0.17, 0.11, 0.10)), 0.03)
+        for center, radius in NOSTRILS:
+            d = smooth_subtract(d, sd_sphere(points, center, radius), 0.015)
+        return d
+
+    obj = build_object("rat_nose", distance, (-0.30, 1.10, 0.15), (0.30, 1.65, 0.65), 0.010, 1400, smooth_iterations=1)
+    positions = get_positions(obj.data)
+    nostril = np.zeros(len(positions), dtype=FLOAT)
+    for center, radius in NOSTRILS:
+        nostril = np.maximum(nostril, smoothstep(radius + 0.02, radius - 0.01, length(positions - vec(*center))))
+    rgb = mix(np.tile(COLOR_NOSE, (len(positions), 1)), COLOR_NOSE_DEEP, nostril)
+    set_colors(obj.data, rgb)
+    return obj
+
+
 # ---------- 確認用の画像 ----------
 
 PREVIEW_VIEW_SIZE = 800
@@ -1120,6 +1363,11 @@ RAT_BUILDERS = [
     ("rat_arm_left", build_rat_arm_left),
     ("rat_tail_segment", build_rat_tail_segment),
     ("cheese", build_cheese),
+    ("rat_cape", build_rat_cape),
+    ("rat_regalia", build_rat_regalia),
+    ("rat_regalia_gems", build_rat_regalia_gems),
+    ("rat_crown_gems", build_rat_crown_gems),
+    ("rat_nose", build_rat_nose),
 ]
 
 # 左腕は右腕を鏡に映した形にするので、右腕と同じ種を使う
