@@ -1,4 +1,5 @@
 #include "render/HudRenderer.h"
+#include <algorithm>
 #include <cmath>
 
 using namespace DirectX;
@@ -6,6 +7,9 @@ using namespace DirectX;
 namespace
 {
 	const char* HUD_SHADER_FILE = "Hud.hlsl";
+
+	// 表示の位置を決めたときの、文字の画像の余白（ピクセル）。今の余白（TextRenderer::PADDING_PX）との差だけ、位置をずらしてそろえる
+	constexpr float LAYOUT_TEXT_PADDING_PX = 2.0f;
 }
 
 bool HudRenderer::Initialize(ID3D11Device* device, ShaderLibrary* shaders)
@@ -60,7 +64,8 @@ bool HudRenderer::Initialize(ID3D11Device* device, ShaderLibrary* shaders)
 
 void HudRenderer::AddRect(float x, float y, float width, float height, const XMFLOAT4& color, float cornerRadius)
 {
-	m_quads.push_back({ XMFLOAT4(x, y, width, height), color, cornerRadius, QuadKind::RoundedRect, nullptr });
+	m_quads.push_back({ XMFLOAT4(x, y, width, height), color, cornerRadius, QuadKind::RoundedRect, nullptr,
+		XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f), XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f) });
 }
 
 void HudRenderer::PrepareText(const std::wstring& text, int fontHeightPx)
@@ -83,12 +88,20 @@ void HudRenderer::AddText(const std::wstring& text, float x, float y, int fontHe
 	if (align == TextAlign::Right) { left = x - width; }
 
 	// 文字がにじまないよう、ちょうどピクセルの位置に置く
+	// 文字の画像の余白は、ふち取りのために広げてある。表示の位置は、もとの余白で決めてあるので、広げたぶんだけ左上へずらす
+	const float extraPadding = static_cast<float>(TextRenderer::PADDING_PX) - LAYOUT_TEXT_PADDING_PX;
+	if (align == TextAlign::Left) { left -= extraPadding; }
+	if (align == TextAlign::Right) { left += extraPadding; }
 	left = std::floor(left);
-	const float top = std::floor(y);
+	const float top = std::floor(y - extraPadding);
 
+	const XMFLOAT4 noOutline(0.0f, 0.0f, 0.0f, 0.0f);
+	const XMFLOAT4 noParams(0.0f, 0.0f, 0.0f, 0.0f);
+	const float outlinePx = std::clamp(static_cast<float>(fontHeightPx) * TEXT_OUTLINE_RATIO, TEXT_OUTLINE_MIN_PX, TEXT_OUTLINE_MAX_PX);
 	m_quads.push_back({ XMFLOAT4(left + TEXT_SHADOW_OFFSET_PX, top + TEXT_SHADOW_OFFSET_PX, width, height),
-		XMFLOAT4(0.0f, 0.0f, 0.0f, color.w * TEXT_SHADOW_ALPHA), 0.0f, QuadKind::Glyphs, image->view.Get() });
-	m_quads.push_back({ XMFLOAT4(left, top, width, height), color, 0.0f, QuadKind::Glyphs, image->view.Get() });
+		XMFLOAT4(0.0f, 0.0f, 0.0f, color.w * TEXT_SHADOW_ALPHA), 0.0f, QuadKind::Glyphs, image->view.Get(), noOutline, noParams });
+	m_quads.push_back({ XMFLOAT4(left, top, width, height), color, 0.0f, QuadKind::Glyphs, image->view.Get(),
+		TEXT_OUTLINE_COLOR, XMFLOAT4(outlinePx, 0.0f, 0.0f, 0.0f) });
 }
 
 void HudRenderer::AddImage(const ImageTexture& image, float x, float y, float width, float height, const XMFLOAT4& tint)
@@ -97,7 +110,38 @@ void HudRenderer::AddImage(const ImageTexture& image, float x, float y, float wi
 	{
 		return;
 	}
-	m_quads.push_back({ XMFLOAT4(x, y, width, height), tint, 0.0f, QuadKind::Image, image.view.Get() });
+	m_quads.push_back({ XMFLOAT4(x, y, width, height), tint, 0.0f, QuadKind::Image, image.view.Get(),
+		m_imageOutlineColor, XMFLOAT4(m_imageOutlinePx, 0.0f, 0.0f, 0.0f) });
+}
+
+void HudRenderer::SetImageOutline(float outlinePx, const XMFLOAT4& outlineColor)
+{
+	m_imageOutlinePx = outlinePx;
+	m_imageOutlineColor = outlineColor;
+}
+
+void HudRenderer::AddPanel(float x, float y, float width, float height, const XMFLOAT4& fill, const XMFLOAT4& border,
+	float cornerRadius, float borderPx, float shadowPx)
+{
+	// 影はシェーダーの中で描くので、影の広がりぶん大きい四角形を渡す
+	m_quads.push_back({ XMFLOAT4(x - shadowPx, y - shadowPx, width + shadowPx * 2.0f, height + shadowPx * 2.0f), fill, cornerRadius,
+		QuadKind::Panel, nullptr, border, XMFLOAT4(borderPx, shadowPx, PANEL_GRADIENT, 0.0f) });
+}
+
+void HudRenderer::AddBar(float x, float y, float width, float height, const XMFLOAT4& color, float cornerRadius)
+{
+	if (width <= 0.0f)
+	{
+		return;
+	}
+	m_quads.push_back({ XMFLOAT4(x, y, width, height), color, cornerRadius, QuadKind::Bar, nullptr,
+		XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f), XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f) });
+}
+
+void HudRenderer::AddDiamond(float centerX, float centerY, float width, float height, const XMFLOAT4& fill, const XMFLOAT4& border, float borderPx)
+{
+	m_quads.push_back({ XMFLOAT4(centerX - width / 2.0f, centerY - height / 2.0f, width, height), fill, 0.0f, QuadKind::Diamond, nullptr,
+		border, XMFLOAT4(borderPx, 0.0f, 0.0f, 0.0f) });
 }
 
 void HudRenderer::Render(ID3D11DeviceContext* context, ID3D11RenderTargetView* target, uint32_t screenWidth, uint32_t screenHeight)
@@ -131,6 +175,8 @@ void HudRenderer::Render(ID3D11DeviceContext* context, ID3D11RenderTargetView* t
 		constants.color = quad.color;
 		constants.params = XMFLOAT4(quad.cornerRadius, static_cast<float>(quad.kind),
 			static_cast<float>(screenWidth), static_cast<float>(screenHeight));
+		constants.color2 = quad.color2;
+		constants.params2 = quad.params2;
 		m_constantBuffer.Update(context, &constants, sizeof(constants));
 		context->PSSetShaderResources(0, 1, &quad.texture);
 

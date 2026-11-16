@@ -18,6 +18,62 @@ namespace
 		return XMFLOAT4(color.x, color.y, color.z, color.w * alpha);
 	}
 
+	XMFLOAT4 LerpColor(const XMFLOAT4& from, const XMFLOAT4& to, float amount)
+	{
+		return XMFLOAT4(from.x + (to.x - from.x) * amount, from.y + (to.y - from.y) * amount,
+			from.z + (to.z - from.z) * amount, from.w + (to.w - from.w) * amount);
+	}
+
+	// 0～1 を、終わりぎわがゆっくりになる形に曲げる（出てくる動きを、すっと止めるため）
+	float EaseOut(float amount)
+	{
+		const float clamped = std::clamp(amount, 0.0f, 1.0f);
+		const float remaining = 1.0f - clamped;
+		return 1.0f - remaining * remaining * remaining;
+	}
+
+	// --- 板の見た目（どの表示も、この調子にそろえる） ---
+	// 板の色は、夜空に合わせた青みのある黒。ふちの線は、ロゴと同じ くすんだ金色
+	const XMFLOAT4 PANEL_FILL(0.045f, 0.040f, 0.075f, 0.80f);
+	const XMFLOAT4 PANEL_BORDER(0.86f, 0.70f, 0.40f, 0.55f);
+	const XMFLOAT4 PANEL_BORDER_STRONG(1.0f, 0.80f, 0.38f, 1.0f);
+	const XMFLOAT4 PANEL_BORDER_DANGER(1.0f, 0.42f, 0.16f, 0.95f);
+	const XMFLOAT4 SLOT_COLOR(0.015f, 0.012f, 0.03f, 0.90f);
+	constexpr float PANEL_RADIUS = 8.0f;
+	constexpr float PANEL_BORDER_PX = 1.5f;
+	constexpr float PANEL_SHADOW_PX = 10.0f;
+
+	// 飾りの板を、倍率と濃さに合わせて描く
+	void AddStyledPanel(HudRenderer& hud, float x, float y, float width, float height, float scale, float alpha,
+		const XMFLOAT4& border = PANEL_BORDER, const XMFLOAT4& fill = PANEL_FILL)
+	{
+		hud.AddPanel(x, y, width, height, WithAlpha(fill, alpha), WithAlpha(border, alpha),
+			PANEL_RADIUS * scale, std::max(PANEL_BORDER_PX * scale, 1.0f), PANEL_SHADOW_PX * scale);
+	}
+
+	// 画面の下の帯（操作の早見表を置く）。上のふちに、細い金色の線を引いて、板と同じ調子にする
+	void AddBottomBand(HudRenderer& hud, float width, float height, float bandHeight, float scale)
+	{
+		const float lineThickness = std::max(1.0f * scale, 1.0f);
+		hud.AddRect(0.0f, height - bandHeight, width, bandHeight, XMFLOAT4(0.02f, 0.015f, 0.04f, 0.70f));
+		hud.AddRect(0.0f, height - bandHeight, width, lineThickness, WithAlpha(PANEL_BORDER, 0.8f));
+	}
+
+	// 見出しの両わきに置く、細い線とひし形の飾り（「ここからが一つのまとまり」と分かるように）
+	void AddHeadingOrnament(HudRenderer& hud, float centerX, float centerY, float halfGap, float lineLength, float scale, const XMFLOAT4& color)
+	{
+		const float diamondSize = 9.0f * scale;
+		const float lineThickness = std::max(1.5f * scale, 1.0f);
+		const XMFLOAT4 noBorder(0.0f, 0.0f, 0.0f, 0.0f);
+		for (const float side : { -1.0f, 1.0f })
+		{
+			const float diamondX = centerX + side * halfGap;
+			hud.AddDiamond(diamondX, centerY, diamondSize, diamondSize, color, noBorder, 0.0f);
+			const float lineLeft = (side < 0.0f) ? diamondX - diamondSize - lineLength : diamondX + diamondSize;
+			hud.AddRect(lineLeft, centerY - lineThickness / 2.0f, lineLength, lineThickness, WithAlpha(color, 0.6f));
+		}
+	}
+
 	// 強化の選択肢。並び順は UpgradeKind と同じにすること
 	struct UpgradeLabel
 	{
@@ -211,7 +267,7 @@ void GameHud::AddCutscene(const GameView& view, HudRenderer& hud, float width, f
 	const float centerX = width / 2.0f;
 	const float top = height * 0.70f;
 	const float plateWidth = 620.0f * scale;
-	hud.AddRect(centerX - plateWidth / 2.0f, top - 10.0f * scale, plateWidth, 100.0f * scale, WithAlpha(PANEL, alpha), 14.0f * scale);
+	AddStyledPanel(hud, centerX - plateWidth / 2.0f, top - 10.0f * scale, plateWidth, 100.0f * scale, scale, alpha);
 	hud.AddText(ENEMY_CAPTIONS[kind].name, centerX, top, ToPixels(CAPTION_NAME_SIZE, scale), WithAlpha(GOLD, alpha), TextAlign::Center);
 	hud.AddText(ENEMY_CAPTIONS[kind].description, centerX, top + 52.0f * scale, ToPixels(CAPTION_DESCRIPTION_SIZE, scale), WithAlpha(WHITE, alpha), TextAlign::Center);
 }
@@ -235,12 +291,14 @@ void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const Hud
 		const float textHeight = POPUP_TEXT_HEIGHT * scale * popup.sizeScale * pop;
 		const float top = screen.y - textHeight / 2.0f;
 
-		// 明るい床の上でも読めるように、少しずらした黒い影を先に描く
-		const float shadowOffset = 2.5f * scale;
+		// 明るい床の上でも読めるように、少しずらしたやわらかい影を先に描き、数字そのものには暗いふち取りを付ける
+		const float shadowOffset = 3.0f * scale;
 		images.AddLine(hud, nullptr, popup.value, NO_NUMBER, screen.x + shadowOffset, top + shadowOffset, textHeight,
-			XMFLOAT4(0.0f, 0.0f, 0.0f, 0.75f * alpha), TextAlign::Center);
+			XMFLOAT4(0.0f, 0.0f, 0.0f, 0.55f * alpha), TextAlign::Center);
+		hud.SetImageOutline(POPUP_OUTLINE_PX * scale * popup.sizeScale, XMFLOAT4(0.05f, 0.02f, 0.06f, 0.9f));
 		images.AddLine(hud, nullptr, popup.value, NO_NUMBER, screen.x, top, textHeight,
 			XMFLOAT4(popup.tint.x, popup.tint.y, popup.tint.z, alpha), TextAlign::Center);
+		hud.SetImageOutline(0.0f, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f));
 	}
 }
 
@@ -313,13 +371,14 @@ void GameHud::BuildLobby(const Lobby& lobby, HudRenderer& hud, uint32_t screenWi
 	// 上の真ん中：部屋の名前と、何をすればよいか
 	const float panelWidth = 640.0f * scale;
 	const float top = 14.0f * scale;
-	hud.AddRect(centerX - panelWidth / 2.0f, top, panelWidth, 84.0f * scale, PANEL, 14.0f * scale);
+	AddStyledPanel(hud, centerX - panelWidth / 2.0f, top, panelWidth, 84.0f * scale, scale, 1.0f);
+	AddHeadingOrnament(hud, centerX, top + 25.0f * scale, 92.0f * scale, 60.0f * scale, scale, GOLD);
 	hud.AddText(LOBBY_TITLE_TEXT, centerX, top + 8.0f * scale, ToPixels(28.0f, scale), GOLD, TextAlign::Center);
 	hud.AddText(LOBBY_GUIDE_TEXT, centerX, top + 48.0f * scale, ToPixels(19.0f, scale), WHITE, TextAlign::Center);
 
 	// 左上：選んだ難しさ
 	const std::wstring difficultyText = std::wstring(L"むずかしさ：") + DIFFICULTY_TEXTS[static_cast<int>(difficulty)].name;
-	hud.AddRect(MARGIN * scale, top, 230.0f * scale, 38.0f * scale, PANEL, 10.0f * scale);
+	AddStyledPanel(hud, MARGIN * scale, top, 230.0f * scale, 38.0f * scale, scale, 1.0f);
 	hud.AddText(difficultyText, MARGIN * scale + 14.0f * scale, top + 8.0f * scale, ToPixels(18.0f, scale), SOFT_WHITE, TextAlign::Left);
 
 	// 1体だけ円に入っているときは、もう1体を呼ぶ。2体そろったら、出発までの進み具合を棒で出す
@@ -328,22 +387,22 @@ void GameHud::BuildLobby(const Lobby& lobby, HudRenderer& hud, uint32_t screenWi
 	const float plateWidth = 420.0f * scale;
 	if (lobby.GetPlayersInPortal() == 1)
 	{
-		hud.AddRect(centerX - plateWidth / 2.0f, bannerY - 8.0f * scale, plateWidth, 48.0f * scale, PANEL, 12.0f * scale);
+		AddStyledPanel(hud, centerX - plateWidth / 2.0f, bannerY - 8.0f * scale, plateWidth, 48.0f * scale, scale, 1.0f);
 		hud.AddText(LOBBY_ONE_MORE_TEXT, centerX, bannerY, ToPixels(26.0f, scale), WithAlpha(WHITE, pulse), TextAlign::Center);
 	}
 	else if (lobby.GetPortalProgress() > 0.0f)
 	{
 		const float barWidth = 360.0f * scale;
 		const float barTop = bannerY + 42.0f * scale;
-		hud.AddRect(centerX - plateWidth / 2.0f, bannerY - 8.0f * scale, plateWidth, 70.0f * scale, PANEL, 12.0f * scale);
+		AddStyledPanel(hud, centerX - plateWidth / 2.0f, bannerY - 8.0f * scale, plateWidth, 70.0f * scale, scale, 1.0f, PANEL_BORDER_STRONG);
 		hud.AddText(LOBBY_DEPART_TEXT, centerX, bannerY, ToPixels(28.0f, scale), GOLD, TextAlign::Center);
-		hud.AddRect(centerX - barWidth / 2.0f, barTop, barWidth, 10.0f * scale, EMPTY_SEGMENT, 5.0f * scale);
-		hud.AddRect(centerX - barWidth / 2.0f, barTop, barWidth * lobby.GetPortalProgress(), 10.0f * scale, XMFLOAT4(0.72f, 0.45f, 1.0f, 1.0f), 5.0f * scale);
+		hud.AddRect(centerX - barWidth / 2.0f, barTop, barWidth, 10.0f * scale, SLOT_COLOR, 5.0f * scale);
+		hud.AddBar(centerX - barWidth / 2.0f, barTop, barWidth * lobby.GetPortalProgress(), 10.0f * scale, XMFLOAT4(0.72f, 0.45f, 1.0f, 1.0f), 5.0f * scale);
 	}
 
 	// 下の帯：操作の早見表
 	const float bandHeight = 44.0f * scale;
-	hud.AddRect(0.0f, height - bandHeight, width, bandHeight, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.55f));
+	AddBottomBand(hud, width, height, bandHeight, scale);
 	hud.AddText(L"1P（黒猫）：W A S D ／ 左スティック　　　2P（白猫）：矢印キー ／ 右スティック",
 		centerX, height - bandHeight + 10.0f * scale, ToPixels(18.0f, scale), SOFT_WHITE, TextAlign::Center);
 	hud.AddText(LOBBY_BACK_TEXT, width - MARGIN * scale, height - bandHeight + 11.0f * scale, ToPixels(16.0f, scale), SOFT_WHITE, TextAlign::Right);
@@ -360,36 +419,73 @@ void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t scr
 	hud.AddRect(0.0f, 0.0f, width, height * 0.56f, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.38f));
 	hud.AddRect(0.0f, height * 0.56f, width, height * 0.06f, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.19f));
 
-	images.AddWord(hud, images.GetTitle(), centerX, height * 0.045f, 150.0f * scale, WHITE, TextAlign::Center);
-	hud.AddText(L"ふたりの妖精猫を同時にあやつり、往復するリングで敵をたおす", centerX, height * 0.26f, ToPixels(24.0f, scale), WHITE, TextAlign::Center);
+	// 画面を開いた直後は、ロゴと項目を少し下からふわっと出す
+	const float appear = EaseOut(timeSec / TITLE_APPEAR_SEC);
+	const float rise = (1.0f - appear) * 18.0f * scale;
 
-	// 「押してね」の行は、ゆっくり明るくなったり暗くなったりさせて目を引く
+	// ロゴ：暗いふち取りで、明るい月や空の上でも形がくっきり見えるようにする
+	hud.SetImageOutline(3.0f * scale, XMFLOAT4(0.06f, 0.03f, 0.10f, 0.75f));
+	images.AddWord(hud, images.GetTitle(), centerX, height * 0.045f + rise, 150.0f * scale, WithAlpha(WHITE, appear), TextAlign::Center);
+	hud.SetImageOutline(0.0f, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f));
+	const float subtitleY = height * 0.258f + rise;
+	AddHeadingOrnament(hud, centerX, subtitleY + 16.0f * scale, 318.0f * scale, 70.0f * scale, scale, WithAlpha(GOLD, appear));
+	hud.AddText(L"ふたりの妖精猫を同時にあやつり、往復するリングで敵をたおす", centerX, subtitleY, ToPixels(22.0f, scale), WithAlpha(WHITE, appear), TextAlign::Center);
+
+	// 「押してね」の行は、金色のふちの板に入れて、ゆっくり明るくなったり暗くなったりさせて目を引く
 	const float pulse = 0.70f + 0.30f * std::sin(timeSec * 3.0f);
-	hud.AddText(L"Enter ／ ×：あそぶ", centerX, height * 0.330f, ToPixels(34.0f, scale), WithAlpha(WHITE, pulse), TextAlign::Center);
+	const float playTop = height * 0.300f + rise;
+	const float playWidth = 300.0f * scale;
+	const float playHeight = 50.0f * scale;
+	AddStyledPanel(hud, centerX - playWidth / 2.0f, playTop, playWidth, playHeight, scale, appear,
+		WithAlpha(PANEL_BORDER_STRONG, pulse), XMFLOAT4(0.10f, 0.075f, 0.05f, 0.86f));
+	hud.AddText(L"Enter ／ ×：あそぶ", centerX, playTop + 4.0f * scale, ToPixels(32.0f, scale), WithAlpha(WHITE, appear), TextAlign::Center);
 
-	// 難しさ。左右で選ぶ。選べる向きにだけ、三角を出す
+	// 難しさ：3つを横に並べ、選んでいるものだけ金色の板にする（今どれかが、ひと目で分かるように）。
+	// 左右で選ぶ。選べる向きにだけ、三角を出す
 	const int difficultyIndex = static_cast<int>(difficulty);
+	const int difficultyCount = static_cast<int>(Difficulty::Count);
 	const DifficultyText& difficultyText = DIFFICULTY_TEXTS[difficultyIndex];
-	const float rowY = height * 0.400f;
-	const float arrowOffset = 150.0f * scale;
-	hud.AddText(std::wstring(L"むずかしさ：") + difficultyText.name, centerX, rowY, ToPixels(26.0f, scale), GOLD, TextAlign::Center);
+	const float labelY = height * 0.385f + rise;
+	hud.AddText(L"むずかしさ", centerX, labelY, ToPixels(15.0f, scale), WithAlpha(GOLD, appear * 0.9f), TextAlign::Center);
+	const float tabWidth = 120.0f * scale;
+	const float tabHeight = 34.0f * scale;
+	const float tabGap = 10.0f * scale;
+	const float tabsWidth = tabWidth * static_cast<float>(difficultyCount) + tabGap * static_cast<float>(difficultyCount - 1);
+	const float tabTop = labelY + 24.0f * scale;
+	for (int i = 0; i < difficultyCount; i++)
+	{
+		const bool isSelected = (i == difficultyIndex);
+		const float tabLeft = centerX - tabsWidth / 2.0f + static_cast<float>(i) * (tabWidth + tabGap);
+		if (isSelected)
+		{
+			AddStyledPanel(hud, tabLeft, tabTop, tabWidth, tabHeight, scale, appear, PANEL_BORDER_STRONG, XMFLOAT4(0.42f, 0.30f, 0.10f, 0.92f));
+		}
+		else
+		{
+			AddStyledPanel(hud, tabLeft, tabTop, tabWidth, tabHeight, scale, appear * 0.85f, WithAlpha(PANEL_BORDER, 0.6f));
+		}
+		hud.AddText(DIFFICULTY_TEXTS[i].name, tabLeft + tabWidth / 2.0f, tabTop + 4.0f * scale, ToPixels(19.0f, scale),
+			WithAlpha(isSelected ? WHITE : SOFT_WHITE, appear * (isSelected ? 1.0f : 0.6f)), TextAlign::Center);
+	}
+	const float arrowY = tabTop + 3.0f * scale;
+	const float arrowOffset = tabsWidth / 2.0f + 26.0f * scale;
 	if (difficultyIndex > 0)
 	{
-		hud.AddText(L"◀", centerX - arrowOffset - 40.0f * scale, rowY, ToPixels(26.0f, scale), WithAlpha(GOLD, pulse), TextAlign::Center);
+		hud.AddText(L"◀", centerX - arrowOffset, arrowY, ToPixels(22.0f, scale), WithAlpha(GOLD, pulse * appear), TextAlign::Center);
 	}
-	if (difficultyIndex < static_cast<int>(Difficulty::Count) - 1)
+	if (difficultyIndex < difficultyCount - 1)
 	{
-		hud.AddText(L"▶", centerX + arrowOffset + 40.0f * scale, rowY, ToPixels(26.0f, scale), WithAlpha(GOLD, pulse), TextAlign::Center);
+		hud.AddText(L"▶", centerX + arrowOffset, arrowY, ToPixels(22.0f, scale), WithAlpha(GOLD, pulse * appear), TextAlign::Center);
 	}
-	hud.AddText(difficultyText.description, centerX, rowY + 36.0f * scale, ToPixels(17.0f, scale), SOFT_WHITE, TextAlign::Center);
-	hud.AddText(L"← → ／ 十字キー：むずかしさを変える", centerX, rowY + 62.0f * scale, ToPixels(15.0f, scale), SOFT_WHITE, TextAlign::Center);
+	hud.AddText(difficultyText.description, centerX, tabTop + tabHeight + 6.0f * scale, ToPixels(17.0f, scale), WithAlpha(WHITE, appear), TextAlign::Center);
+	hud.AddText(L"← → ／ 十字キー：むずかしさを変える", centerX, tabTop + tabHeight + 30.0f * scale, ToPixels(14.0f, scale), WithAlpha(SOFT_WHITE, appear * 0.85f), TextAlign::Center);
 
-	hud.AddText(L"T ／ △：チュートリアル（はじめての人はこちら）", centerX, height * 0.525f, ToPixels(22.0f, scale), GOLD, TextAlign::Center);
-	hud.AddText(L"Esc：おわる", centerX, height * 0.572f, ToPixels(17.0f, scale), SOFT_WHITE, TextAlign::Center);
+	hud.AddText(L"T ／ △：チュートリアル（はじめての人はこちら）", centerX, height * 0.535f + rise, ToPixels(20.0f, scale), WithAlpha(GOLD, appear), TextAlign::Center);
+	hud.AddText(L"Esc：おわる", centerX, height * 0.574f + rise, ToPixels(15.0f, scale), WithAlpha(SOFT_WHITE, appear), TextAlign::Center);
 
 	// 下の帯：操作の早見表
 	const float bandHeight = 44.0f * scale;
-	hud.AddRect(0.0f, height - bandHeight, width, bandHeight, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.55f));
+	AddBottomBand(hud, width, height, bandHeight, scale);
 	hud.AddText(L"1P（黒猫）：W A S D＋左 Shift ／ 左スティック＋L1　　　2P（白猫）：矢印キー＋右 Shift ／ 右スティック＋R1",
 		centerX, height - bandHeight + 10.0f * scale, ToPixels(18.0f, scale), SOFT_WHITE, TextAlign::Center);
 }

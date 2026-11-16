@@ -33,6 +33,9 @@ public:
 	// 作れなかったら nullptr
 	const TextImage* GetText(const std::wstring& text, int fontHeightPx);
 
+	// 文字のふちと、ふち取り（HudRenderer が付ける暗い線）が、画像の端で切れないように付ける余白（ピクセル）
+	static constexpr int PADDING_PX = 4;
+
 private:
 	ID3D11Device* m_device = nullptr;
 	std::map<std::pair<std::wstring, int>, TextImage> m_cache;
@@ -48,6 +51,4 @@ private:
 	// スコアのように次々変わる文字列でたまりすぎないよう、これを超えたら全部捨てて作り直す
 	static constexpr size_t MAX_CACHE_COUNT = 256;
 
-	// 文字のふちが画像の端で切れないように付ける余白（ピクセル）
-	static constexpr int PADDING_PX = 2;
 };
