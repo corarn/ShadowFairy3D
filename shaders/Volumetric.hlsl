@@ -14,7 +14,7 @@ cbuffer PassConstants : register(b2)
 };
 
 // ---- 霧の形を決める数（長さは m） ----
-static const int MARCH_STEP_COUNT = 24;				// カメラから進む歩数。少なくても、歩き始めをずらすので縞は目立たない
+static const int MARCH_STEP_COUNT = 20;				// カメラから進む歩数。少なくても、歩き始めをずらすので縞は目立たない
 static const float MAX_MARCH_DISTANCE = 90.0f;		// これより遠くは、Lighting.hlsl の遠くの霧に任せる
 static const float AMBIENT_DENSITY = 0.006f;		// どこにでもある薄い霧の濃さ（1m あたり）
 static const float VALLEY_DENSITY = 0.07f;			// 谷の底の霧の濃さ（1m あたり）
@@ -25,7 +25,7 @@ static const float ARENA_FADE_WIDTH = 4.0f;			// 広場の端から、霧がふ�
 static const float ARENA_DENSITY_SCALE = 0.12f;		// 広場の上の霧の濃さの倍率
 static const float NOISE_SCALE = 0.11f;				// 霧のむらの細かさ（1m あたりの模様の数）
 static const float3 WIND_VELOCITY = float3(0.35f, 0.04f, 0.18f);	// 霧のむらが流れる速さ（m/秒）
-static const int NOISE_OCTAVE_COUNT = 3;
+static const int NOISE_OCTAVE_COUNT = 2;			// むらを重ねる数。霧はぼやけたものなので 2 つで足りる（3 つにすると重い）
 
 // ---- 霧の光り方 ----
 static const float MOON_SCATTER_STRENGTH = 0.55f;	// 月の光を霧がどれだけ受けるか
