@@ -21,6 +21,14 @@ public:
 
 	bool HasErrors() const;
 
+	// コンパイルは通ったが、警告が出たシェーダーの数（警告の中身は、コンパイルしたときにログへ出している）
+	uint32_t GetWarningCount() const;
+
+	// 起動時の準備が終わったことを知らせる。これより後のコンパイルは「遊んでいる最中のコンパイル」として数え、ログに出す。
+	// コンパイルは 1 回 1 秒以上かかることがあり、遊んでいる最中に起きると画面が止まる。起動時に済ませ忘れたシェーダーを見つけるための仕組み
+	void SetWarmUpFinished();
+	uint32_t GetLateCompileCount() const;
+
 private:
 	ID3D11Device* m_device = nullptr;
 	std::wstring m_shaderDirectory;
@@ -28,6 +36,9 @@ private:
 	std::map<std::string, Microsoft::WRL::ComPtr<ID3D11PixelShader>> m_pixelShaders;
 	Microsoft::WRL::ComPtr<ID3D11InputLayout> m_meshInputLayout;
 	bool m_hasErrors = false;
+	bool m_isWarmUpFinished = false;
+	uint32_t m_lateCompileCount = 0;
+	uint32_t m_warningCount = 0;
 
 	Microsoft::WRL::ComPtr<ID3DBlob> Compile(const std::string& fileName, const std::string& entryPoint, const char* target);
 };

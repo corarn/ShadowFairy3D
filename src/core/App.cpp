@@ -161,6 +161,10 @@ bool App::Initialize(const CommandLine& commandLine)
 	GameHud::Prewarm(m_hud, m_height);
 	m_gameView.Update(m_game, 0.0f);
 	RenderGameFrame();
+	// 1 枚描いただけでは使われないシェーダー（予告で床を暗くする処理など）も、ここで済ませる。
+	// これより後にコンパイルが起きたら、済ませ忘れとして数える（撮影・計測・通しテストのログに数を出す）
+	m_renderer.PrecompileConditionalShaders();
+	m_shaders.SetWarmUpFinished();
 	std::cout << "[app] compiled shaders in " << (FrameTimer::GetNowUs() - warmUpStartUs) / 1000 << " ms" << std::endl;
 	return !m_shaders.HasErrors();
 }
@@ -1086,7 +1090,9 @@ int App::RunCapture(const CommandLine& commandLine)
 	}
 	std::cout << "[capture] " << (isSaved ? "saved " : "FAILED to save ") << commandLine.GetOutputPath()
 		<< "  (d3d11 warnings/errors: " << messageCount << ", shader errors: " << (m_shaders.HasErrors() ? "yes" : "no")
-		<< ", draw items: " << m_world.GetDrawItems().size() << ", lights: " << m_world.GetPointLights().size() << ")" << std::endl;
+		<< ", shader warnings: " << m_shaders.GetWarningCount()
+		<< ", draw items: " << m_world.GetDrawItems().size() << ", lights: " << m_world.GetPointLights().size()
+		<< ", late shader compiles: " << m_shaders.GetLateCompileCount() << ")" << std::endl;
 
 	if (!isSaved || m_shaders.HasErrors())
 	{
@@ -1272,6 +1278,8 @@ int App::RunBenchmark(const CommandLine& commandLine)
 	// 動かない物だけの影の地図を、計測の間（準備運動を含む全フレーム）に何回描き直したか。1 回なら、ずっと使い回せている
 	std::cout << "[benchmark] static shadow map rebuilds: " << m_renderer.GetStaticShadowRebuildCount() << " in " << frameCount + WARM_UP_FRAME_COUNT
 		<< " frames" << std::endl;
+	// 遊んでいる最中にコンパイルしたシェーダーの数。0 でないなら、起動時に済ませ忘れたシェーダーがあり、その瞬間に画面が止まっている
+	std::cout << "[benchmark] late shader compiles: " << m_shaders.GetLateCompileCount() << std::endl;
 	// 遊んでいる最中に新しく作った文字の画像の数。1 フレームにたくさん作ると、そのフレームだけ引っかかる
 	std::cout << "[benchmark] text images created: " << m_hud.GetCreatedTextImageTotal() << " (most in one frame: "
 		<< m_hud.GetMaxCreatedTextImagesPerFrame() << ")" << std::endl;
@@ -1431,7 +1439,8 @@ int App::RunWindowed(uint32_t smokeFrameCount, float volume)
 
 	if (isSmokeTest)
 	{
-		std::cout << "[smoke] " << frameCount << " frames through the swap chain, d3d11 warnings/errors: " << messageCount << std::endl;
+		std::cout << "[smoke] " << frameCount << " frames through the swap chain, d3d11 warnings/errors: " << messageCount
+			<< ", late shader compiles: " << m_shaders.GetLateCompileCount() << std::endl;
 		return (messageCount > 0) ? EXIT_GRAPHICS_ERRORS : EXIT_OK;
 	}
 	return EXIT_OK;

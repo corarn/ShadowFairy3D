@@ -43,6 +43,11 @@ public:
 	void SetSurfaceTextures(ID3D11ShaderResourceView* floorA, ID3D11ShaderResourceView* floorB,
 		ID3D11ShaderResourceView* wallA, ID3D11ShaderResourceView* wallB);
 
+	// 条件が合ったフレームでしか使わないシェーダー（予告で床を暗くする処理など）を、先にコンパイルしておく。
+	// シェーダーは最初に使うときにコンパイルされるので、起動時に 1 フレーム描くだけでは、そのフレームで使わなかったものが残り、
+	// 遊んでいる最中の「最初の予告」で画面が 1 秒以上止まる
+	void PrecompileConditionalShaders();
+
 	// 影を落とす範囲。小さいステージなので、ステージ全体が入る球を1つ決めて、その中だけ影を作る
 	void SetShadowBounds(const DirectX::XMFLOAT3& center, float radius);
 

@@ -92,6 +92,7 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 }
 
 // --- 演出の「形の部品」（GLOW_BLAST の中で、phase で選ぶ） ---
+// pow の底は、必ず saturate で 0～1 に収める（進み具合が 1 を少しでも超えると底が負になり、pow が NaN を返して、画面が黒く抜ける）
 // 「光る円盤」ではなく、輪・しみ・土煙・すじ・尾、という形で出来事を描き分ける。面を塗らないので、中の猫や敵を隠さない
 #define BLAST_STYLE_STRIDE 1000.0f
 
@@ -105,8 +106,8 @@ void BlastRing(float2 centered, float radius, float radiusPerPixel, float progre
 	if (!isInward)
 	{
 		// 速く出て、ゆっくり止まる（3 乗の減速）。最初の 3 割で半径の 66% まで走る
-		front = lerp(0.05f, 0.97f, 1.0f - pow(1.0f - progress, 3.0f));
-		strength = pow(1.0f - progress, 1.3f);
+		front = lerp(0.05f, 0.97f, 1.0f - pow(saturate(1.0f - progress), 3.0f));
+		strength = pow(saturate(1.0f - progress), 1.3f);
 	}
 	else
 	{
@@ -154,13 +155,13 @@ void BlastStain(float2 centered, float radius, float progress, float seed, out f
 void BlastDust(float2 centered, float radius, float progress, float seed, out float intensity)
 {
 	const float2 direction = centered / max(radius, 0.001f);
-	const float front = lerp(0.12f, 1.0f, 1.0f - pow(1.0f - progress, 2.2f));
+	const float front = lerp(0.12f, 1.0f, 1.0f - pow(saturate(1.0f - progress), 2.2f));
 	const float outside = radius - front;
 	const float behind = -outside;
 	const float band = (outside > 0.0f) ? exp(-outside * outside / 0.0009f) : exp(-behind * behind / (0.06f * front * front + 0.002f));
 	// もこもこのかたまり。外へ流れるように、模様を半径方向へずらす
 	const float puffs = Fbm(direction * 3.5f + float2(radius * 4.0f - progress * 3.0f, seed) + 150.0f, 1024.0f, 3);
-	intensity = band * (0.25f + 1.1f * puffs * puffs) * pow(1.0f - progress, 1.2f) * 0.8f;
+	intensity = band * (0.25f + 1.1f * puffs * puffs) * pow(saturate(1.0f - progress), 1.2f) * 0.8f;
 }
 
 // ③ 放射状のすじ。中心から外へ、長さのばらばらな細い線が飛び出していく。真ん中は空ける（出来事の点を隠さない）
@@ -186,8 +187,8 @@ void BlastStreaks(float2 centered, float radius, float radiusPerPixel, float pro
 	const float tail = head * saturate(0.15f + progress * 1.1f);
 	const float segment = smoothstep(tail, tail + 0.03f, radius) * (1.0f - smoothstep(head - 0.02f, head, radius));
 	const float towardHead = saturate((radius - tail) / max(head - tail, 0.01f));
-	intensity = rayLine * segment * (0.35f + 0.9f * towardHead) * alive * pow(1.0f - progress, 1.5f) * 2.0f;
-	white = intensity * 0.35f * pow(1.0f - progress, 3.0f);
+	intensity = rayLine * segment * (0.35f + 0.9f * towardHead) * alive * pow(saturate(1.0f - progress), 1.5f) * 2.0f;
+	white = intensity * 0.35f * pow(saturate(1.0f - progress), 3.0f);
 }
 
 // 弾の尾。板の uv.x = 1 が弾の頭、0 が尾の先。頭ほど太く明るく、先へ向かって細く消える
@@ -197,7 +198,7 @@ void BlastTail(float2 uv, float strength, out float intensity, out float white)
 	const float across = abs(uv.y * 2.0f - 1.0f);
 	const float halfWidth = 0.15f + 0.85f * along;
 	const float shape = saturate(1.0f - across / halfWidth);
-	intensity = shape * shape * pow(along, 1.6f) * strength;
+	intensity = shape * shape * pow(saturate(along), 1.6f) * strength;
 	white = 0.0f;
 }
 

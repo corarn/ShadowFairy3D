@@ -84,9 +84,31 @@ bool ShaderLibrary::HasErrors() const
 	return m_hasErrors;
 }
 
+void ShaderLibrary::SetWarmUpFinished()
+{
+	m_isWarmUpFinished = true;
+}
+
+uint32_t ShaderLibrary::GetLateCompileCount() const
+{
+	return m_lateCompileCount;
+}
+
+uint32_t ShaderLibrary::GetWarningCount() const
+{
+	return m_warningCount;
+}
+
 ComPtr<ID3DBlob> ShaderLibrary::Compile(const std::string& fileName, const std::string& entryPoint, const char* target)
 {
 	const std::wstring path = m_shaderDirectory + L"/" + std::wstring(fileName.begin(), fileName.end());
+
+	// 起動時の準備の後にここへ来たら、遊んでいる最中にコンパイルしている（画面が止まる）。数えて、ログに出す
+	if (m_isWarmUpFinished)
+	{
+		m_lateCompileCount++;
+		std::cout << "[shader] compiled late (after start-up): " << fileName << " (" << entryPoint << ")" << std::endl;
+	}
 
 	ComPtr<ID3DBlob> blob;
 	ComPtr<ID3DBlob> errors;
@@ -103,6 +125,11 @@ ComPtr<ID3DBlob> ShaderLibrary::Compile(const std::string& fileName, const std::
 		std::cout << "[shader] FAILED to compile " << fileName << " (" << entryPoint << ")" << std::endl;
 		m_hasErrors = true;
 		return nullptr;
+	}
+	// 通ったのにメッセージがあるなら、警告
+	if (errors != nullptr)
+	{
+		m_warningCount++;
 	}
 	return blob;
 }

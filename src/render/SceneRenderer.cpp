@@ -287,6 +287,19 @@ void SceneRenderer::SetSurfaceTextures(ID3D11ShaderResourceView* floorA, ID3D11S
 	m_surfaceTextures[3] = wallB;
 }
 
+void SceneRenderer::PrecompileConditionalShaders()
+{
+	// 予告があるフレームだけ：予告の範囲の床を暗くする 2 つ
+	m_shaders->GetPixelShader(MESH_SHADER_FILE, "PSGlowShade");
+	m_shaders->GetPixelShader(MESH_SHADER_FILE, "PSZoneShadeApply");
+	// 動く物があるフレームだけ：動く物の印と、取っておいた影の地図の書き戻し
+	m_shaders->GetPixelShader(MESH_SHADER_FILE, "PSDynamicMask");
+	m_shaders->GetPixelShader(LIGHTING_SHADER_FILE, "PSRestoreShadowDepth");
+	m_shaders->GetVertexShader(MESH_SHADER_FILE, "VSShadow");
+	// 光るものがあるフレームだけ
+	m_shaders->GetPixelShader(MESH_SHADER_FILE, "PSGlow");
+}
+
 void SceneRenderer::SetShadowBounds(const XMFLOAT3& center, float radius)
 {
 	m_shadowCenter = center;
