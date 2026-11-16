@@ -125,6 +125,10 @@ private:
 	RenderTexture m_hdrScratch;
 	RenderTexture* m_currentHdr = nullptr;
 
+	// ブルームとトーンマップが読む、仕上げ前の絵（HDR）。TAA が入なら TemporalPass の履歴の画像、切なら m_currentHdr。
+	// RenderTemporal が毎フレーム決める（TAA の結果を別の画像へ写さずに、そのまま読ませるため）
+	ID3D11ShaderResourceView* m_finishedHdr = nullptr;
+
 	RenderTexture m_bloomDown;
 	RenderTexture m_bloomUp;
 	// （仕上げ（ブルーム・色の調整）のための画像を足すときは、この行のすぐ下に足す）

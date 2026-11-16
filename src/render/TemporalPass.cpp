@@ -33,7 +33,6 @@ namespace
 
 bool TemporalPass::Initialize(ID3D11Device* device, uint32_t width, uint32_t height)
 {
-	device->GetImmediateContext(&m_context);
 	m_hasHistory = false;
 	m_writeIndex = 0;
 
@@ -71,7 +70,7 @@ ID3D11BlendState* TemporalPass::GetGlowBlendState() const
 	return m_glowBlendState.Get();
 }
 
-void TemporalPass::Render(FullscreenDrawer& drawer, const PostPassInputs& inputs, const RenderWorld& world, ID3D11RenderTargetView* target)
+ID3D11ShaderResourceView* TemporalPass::Render(FullscreenDrawer& drawer, const PostPassInputs& inputs, const RenderWorld& world)
 {
 	(void)world;
 	const uint32_t readIndex = 1 - m_writeIndex;
@@ -86,14 +85,10 @@ void TemporalPass::Render(FullscreenDrawer& drawer, const PostPassInputs& inputs
 		m_glowMask.GetShaderResourceView() };
 	drawer.Draw(SHADER_FILE, "PSMain", writeTexture.GetRenderTargetView(), inputs.width, inputs.height, sources, SOURCE_COUNT);
 
-	// 結果は履歴として残し、同じものを後のパス（ブルーム・トーンマップ）が読む画像へ写す。
-	// 2 か所へ同時に描く仕組みを足すより、写すほうが簡単で、かかる時間もごくわずか（画面 1 枚ぶん）
-	Microsoft::WRL::ComPtr<ID3D11Resource> targetResource;
-	target->GetResource(&targetResource);
-	m_context->CopyResource(targetResource.Get(), writeTexture.GetTexture());
-
+	// 結果は履歴として残し、後のパス（ブルーム・トーンマップ）も同じ画像を読む
 	m_writeIndex = readIndex;
 	m_hasHistory = true;
+	return writeTexture.GetShaderResourceView();
 }
 
 void TemporalPass::ResetHistory()

@@ -290,6 +290,8 @@ void SceneRenderer::PrepareTemporalFrame(const Camera& camera)
 
 void SceneRenderer::RenderTemporal(const RenderWorld& world)
 {
+	// ブルームとトーンマップが読む絵。TAA をかけないときは、後処理のパスが済んだ絵そのもの
+	m_finishedHdr = m_currentHdr->GetShaderResourceView();
 	if (!m_isTemporalEnabled || m_debugView != 0)
 	{
 		return;
@@ -307,10 +309,8 @@ void SceneRenderer::RenderTemporal(const RenderWorld& world)
 	inputs.width = m_width;
 	inputs.height = m_height;
 
-	// 今の絵ではないほうの HDR の画像へ描き、役目を入れ替える
-	RenderTexture* next = (m_currentHdr == &m_hdr) ? &m_hdrScratch : &m_hdr;
-	m_temporalPass.Render(m_drawer, inputs, world, next->GetRenderTargetView());
-	m_currentHdr = next;
+	// TAA の結果は TemporalPass の履歴の画像に描かれる。写さずに、その画像をブルームとトーンマップが直接読む
+	m_finishedHdr = m_temporalPass.Render(m_drawer, inputs, world);
 }
 
 GpuProfiler& SceneRenderer::GetProfiler()
@@ -817,7 +817,7 @@ void SceneRenderer::RenderBloom()
 	for (uint32_t mip = 0; mip < FilmSettings::BLOOM_MIP_COUNT; mip++)
 	{
 		const bool isFirst = (mip == 0);
-		ID3D11ShaderResourceView* source = isFirst ? m_currentHdr->GetShaderResourceView() : m_bloomDown.GetMipShaderResourceView(mip - 1);
+		ID3D11ShaderResourceView* source = isFirst ? m_finishedHdr : m_bloomDown.GetMipShaderResourceView(mip - 1);
 		const float sourceWidth = static_cast<float>(isFirst ? m_width : m_bloomDown.GetWidth(mip - 1));
 		const float sourceHeight = static_cast<float>(isFirst ? m_height : m_bloomDown.GetHeight(mip - 1));
 		SetPassConstants(1.0f / sourceWidth, 1.0f / sourceHeight, isFirst ? 1.0f : 0.0f, 0.0f);
@@ -870,7 +870,7 @@ void SceneRenderer::RenderTonemapAndAntialias()
 	// トーンマップと色の調整。t0 = 絵、t1 = ブルーム、t2 = 光のすじ
 	ID3D11ShaderResourceView* tonemapSources[] =
 	{
-		m_currentHdr->GetShaderResourceView(),
+		m_finishedHdr,
 		m_bloomUp.GetMipShaderResourceView(0),
 		m_streakWide.GetShaderResourceView(),
 	};

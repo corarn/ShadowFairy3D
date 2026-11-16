@@ -19,9 +19,10 @@ public:
 	// 履歴の画像（画面と同じ大きさの HDR を 2 枚）を作る。width・height は画面の大きさ（ピクセル）
 	bool Initialize(ID3D11Device* device, uint32_t width, uint32_t height);
 
-	// inputs.color（今の絵）と履歴を混ぜて、結果を target に描く。結果は次のフレームの履歴にもなる。
-	// target は、inputs.color とは別の、画面と同じ大きさの HDR の画像（R16G16B16A16_FLOAT）
-	void Render(FullscreenDrawer& drawer, const PostPassInputs& inputs, const RenderWorld& world, ID3D11RenderTargetView* target);
+	// inputs.color（今の絵）と履歴を混ぜて、結果を自分の履歴の画像に描き、その画像（読む用）を返す。
+	// 結果は次のフレームの履歴にもなるので、後のパス（ブルーム・トーンマップ）は、返した画像をそのまま読む
+	// （別の画像へ写すと、1080p で毎フレーム約 16 MB の読み書きになるため）。次の Render までは中身が変わらない
+	ID3D11ShaderResourceView* Render(FullscreenDrawer& drawer, const PostPassInputs& inputs, const RenderWorld& world);
 
 	// 履歴を捨てる（画面の切り替え・カメラが飛んだとき）。次の1フレームは、今の絵をそのまま使う
 	void ResetHistory();
@@ -42,7 +43,4 @@ private:
 	RenderTexture m_history[2];
 	uint32_t m_writeIndex = 0;
 	bool m_hasHistory = false;
-
-	// 描いた結果を、後のパスへ渡す画像（target）へ写すのに使う
-	Microsoft::WRL::ComPtr<ID3D11DeviceContext> m_context;
 };
