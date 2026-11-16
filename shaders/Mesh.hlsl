@@ -145,7 +145,8 @@ static const float FLOOR_BROKEN_TILT = 0.22f;
 static const float FLOOR_PATH_HALF_WIDTH = 0.75f;
 static const float FLOOR_PATH_BRIGHTEN = 0.45f;
 
-// 細かい目地を弱め始める・弱め終わるカメラからの距離（m）。遊ぶときのカメラは 15 ～ 30 m 離れている
+// 細かい目地を弱め始める・弱め終わるカメラからの距離（m）。遊ぶときのカメラは、見ている点から 11.5 ～ 30 m（ふだんは 12 ～ 16 m）。
+// 画面の手前～真ん中の床は、カメラから約 9 ～ 12 m なので、13 からにして、手前の目地は弱めない（弱まるのは画面の奥・カメラが引いたときだけ）
 static const float FLOOR_JOINT_FADE_NEAR = 13.0f;
 static const float FLOOR_JOINT_FADE_FAR = 30.0f;
 

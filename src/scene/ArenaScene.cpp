@@ -534,7 +534,7 @@ void ArenaScene::AddToWorld(RenderWorld& world, const Camera& camera, float time
 	world.SetNight(true);
 	world.SetSun(MOON_DIRECTION, MOON_COLOR);
 
-	AddGround(world, timeSec);
+	AddGround(world);
 
 	// 岩・石の建物・松・花。色はモデルの頂点の色に入っているので、材質の色は白のままにする
 	Material plain;
@@ -567,7 +567,7 @@ void ArenaScene::AddToWorld(RenderWorld& world, const Camera& camera, float time
 	m_motes.AddToWorld(world);
 }
 
-void ArenaScene::AddGround(RenderWorld& world, float timeSec) const
+void ArenaScene::AddGround(RenderWorld& world) const
 {
 	// 谷底の水面。つるつるで暗く、夜空を映す。青く光らせて、滝つぼの水が光っているように見せる
 	Material water;
@@ -589,7 +589,6 @@ void ArenaScene::AddGround(RenderWorld& world, float timeSec) const
 	// 真ん中の月の紋章は、床の模様（Mesh.hlsl の ShadeStoneFloor）の中で、石に彫った溝と、銀青の石のはめ込みとして描く。
 	// （前は足し算で光る板だったので、猫の足元の輪と同じ「白く光る細い線」に見え、照明も受けず、床から浮いて見えた。
 	//   光る白い線は、猫の輪と予告だけに使う）
-	(void)timeSec;
 }
 
 void ArenaScene::AddRailings(RenderWorld& world) const

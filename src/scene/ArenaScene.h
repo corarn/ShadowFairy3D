@@ -188,7 +188,7 @@ private:
 	MaterialKind GetPropKind(const Mesh* mesh) const;
 	void AddIsland(int kind, float x, float y, float z, float yawRad, float radius, int pineCount, Random& random);
 
-	void AddGround(RenderWorld& world, float timeSec) const;
+	void AddGround(RenderWorld& world) const;
 	void AddRailings(RenderWorld& world) const;
 	void AddLights(RenderWorld& world, const Camera& camera, float timeSec) const;
 	void AddWaterfalls(RenderWorld& world, float timeSec) const;
