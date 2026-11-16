@@ -61,7 +61,8 @@ float PSAmbientOcclusion(FullscreenOutput input) : SV_Target
 		const float4 clip = mul(float4(samplePosition, 1.0f), g_viewProj);
 		const float2 sampleUv = float2(clip.x / clip.w * 0.5f + 0.5f, 0.5f - clip.y / clip.w * 0.5f);
 		const float sceneDepth = g_depthTexture.SampleLevel(g_pointClamp, sampleUv, 0).r;
-		const float3 scenePosition = ReconstructSceneWorldPosition(sampleUv, sceneDepth);
+		// sampleUv は、ずらし込みの g_viewProj で画面へ戻した位置なので、逆算も同じずらし込みのまま行う（同じ視線の上で比べる）
+		const float3 scenePosition = ReconstructWorldPosition(sampleUv, sceneDepth);
 
 		// サンプルの点より手前に実際の面があれば、そこは物に埋まっている＝まわりがふさがれている
 		const float sceneDistance = length(scenePosition - g_cameraPos.xyz);

@@ -229,7 +229,8 @@ float ContactShadow(float3 worldPosition, float3 normal, float3 sunDirection, fl
 			break;
 		}
 		const float sceneDepth = g_depth.SampleLevel(g_pointClamp, sampleUv, 0).r;
-		const float sceneDistance = length(ReconstructSceneWorldPosition(sampleUv, sceneDepth) - g_cameraPos.xyz);
+		// sampleUv は、ずらし込みの g_viewProj で画面へ戻した位置なので、逆算も同じずらし込みのまま行う（同じ視線の上で比べる）
+		const float sceneDistance = length(ReconstructWorldPosition(sampleUv, sceneDepth) - g_cameraPos.xyz);
 		const float sampleDistance = length(samplePosition - g_cameraPos.xyz);
 
 		// 実際の面が、たどっている点より手前にあり、しかも厚みの範囲内なら「さえぎられた」。

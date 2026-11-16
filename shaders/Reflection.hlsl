@@ -218,7 +218,10 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 		return sceneSample;
 	}
 
-	const float3 worldPosition = ReconstructSceneWorldPosition(input.uv, depth);
+	// ここは、ずらし込みのまま逆算する（ReconstructSceneWorldPosition にしない）。光線をたどる MarchRay は、ずらし込みの g_viewProj で
+	// 画面へ戻して奥行きと比べるので、出発点も同じずらし込みの空間で求めないと、動く物の上で、出発点の自分の面に毎フレーム違う量でぶつかり、
+	// かえってちらつく（ロビーの猫の上で、ちらつくピクセルが 0.04% → 0.14% に増えた）
+	const float3 worldPosition = ReconstructWorldPosition(input.uv, depth);
 	const float3 normal = SafeNormalize(normalRoughness.xyz);
 	const float3 viewRay = normalize(worldPosition - g_cameraPos.xyz);
 	const float3 viewDirection = -viewRay;
