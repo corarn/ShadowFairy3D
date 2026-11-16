@@ -111,7 +111,7 @@ static const float RIM_MIN_DEPTH_STEP = 0.15f;
 static const float RIM_MAX_DEPTH_STEP = 0.8f;
 static const float RIM_FRESNEL_POWER = 1.5f;
 // リムライトの色と明るさ（月の青白い光）。黒猫が暗い床に埋もれないための光なので、表面の色にはあまりよらない
-static const float3 RIM_COLOR = float3(0.30f, 0.36f, 0.70f);
+static const float3 RIM_COLOR = float3(0.90f, 1.05f, 2.00f);
 // 月の影に入っている所でも、この割合はふちの光を残す（まわりの空からの光のふちとして）
 static const float RIM_SHADOWED_AMOUNT = 0.45f;
 

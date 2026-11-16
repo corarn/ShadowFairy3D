@@ -11,7 +11,8 @@ struct LightingSettings
 	// くぼみの暗さ（SSAO）：画面の何分の1の大きさで計算するか・調べる半径（m）・暗くする強さ
 	static constexpr uint32_t AMBIENT_OCCLUSION_DOWNSCALE = 2;
 	static constexpr float AMBIENT_OCCLUSION_RADIUS = 0.7f;
-	static constexpr float AMBIENT_OCCLUSION_STRENGTH = 1.6f;
+	// 面の正面にある物ほど強く数える計算に変えて、平均の暗さが少し弱まったので、そのぶん強くしてある
+	static constexpr float AMBIENT_OCCLUSION_STRENGTH = 2.0f;
 
 	// 遠くをかすませる霧：濃さ・高い所ほど薄くなる速さ・かすみ始める距離（m）
 	static constexpr float FOG_DENSITY = 0.007f;
