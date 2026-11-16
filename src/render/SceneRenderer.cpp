@@ -37,6 +37,8 @@ bool SceneRenderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* contex
 	isCreated &= m_hdrScratch.Create(device, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT);
 	isCreated &= m_bloomDown.Create(device, width / 2, height / 2, DXGI_FORMAT_R16G16B16A16_FLOAT, FilmSettings::BLOOM_MIP_COUNT);
 	isCreated &= m_bloomUp.Create(device, width / 2, height / 2, DXGI_FORMAT_R16G16B16A16_FLOAT, FilmSettings::BLOOM_MIP_COUNT);
+	isCreated &= m_streak.Create(device, width / FilmSettings::STREAK_WIDTH_DIVISOR, height / FilmSettings::STREAK_HEIGHT_DIVISOR, DXGI_FORMAT_R16G16B16A16_FLOAT);
+	isCreated &= m_streakWide.Create(device, width / FilmSettings::STREAK_WIDTH_DIVISOR, height / FilmSettings::STREAK_HEIGHT_DIVISOR, DXGI_FORMAT_R16G16B16A16_FLOAT);
 	isCreated &= m_tonemapped.Create(device, width, height, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
 	isCreated &= m_output.Create(device, width, height, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
 	isCreated &= m_skyCube.Create(device, SKY_CUBE_SIZE, SKY_CUBE_SIZE, DXGI_FORMAT_R16G16B16A16_FLOAT, 0, true);
@@ -590,7 +592,8 @@ void SceneRenderer::RenderBloom()
 			m_bloomDown.GetWidth(mip), m_bloomDown.GetHeight(mip), &source, 1);
 	}
 
-	// いちばん小さい段から順に、広げながら足し戻していく
+	// いちばん小さい段から順に、広げながら足し戻していく。
+	// 段ごとに重みを掛けて足すので、細かい段（芯の強い小さなにじみ）と粗い段（広くやわらかいにじみ）の割合を変えられる
 	const uint32_t lastMip = FilmSettings::BLOOM_MIP_COUNT - 1;
 	for (uint32_t step = 1; step <= lastMip; step++)
 	{
@@ -601,21 +604,52 @@ void SceneRenderer::RenderBloom()
 			isFirst ? m_bloomDown.GetMipShaderResourceView(lastMip) : m_bloomUp.GetMipShaderResourceView(mip + 1),
 			m_bloomDown.GetMipShaderResourceView(mip),
 		};
-		SetPassConstants(1.0f / static_cast<float>(m_bloomDown.GetWidth(mip + 1)), 1.0f / static_cast<float>(m_bloomDown.GetHeight(mip + 1)), 0.0f, 0.0f);
+		// 最初の1回は、いちばん小さい段そのものを読むので、その段の重みを掛ける。2回目からは足し終わった絵なので 1 のまま
+		const float coarseWeight = isFirst ? FilmSettings::BLOOM_MIP_WEIGHTS[lastMip] : 1.0f;
+		SetPassConstants(1.0f / static_cast<float>(m_bloomDown.GetWidth(mip + 1)), 1.0f / static_cast<float>(m_bloomDown.GetHeight(mip + 1)),
+			FilmSettings::BLOOM_MIP_WEIGHTS[mip], coarseWeight);
 		DrawFullscreen(POST_SHADER_FILE, "PSBloomUpsample", m_bloomUp.GetRenderTargetView(mip),
 			m_bloomUp.GetWidth(mip), m_bloomUp.GetHeight(mip), sources, static_cast<uint32_t>(std::size(sources)));
 	}
+
+	// 光のすじ（アナモルフィック）：少し縮めた段から、とても明るい所だけを横に伸ばす。
+	// 1回目は細かい間隔で（しきい値もここでかける）、2回目は広い間隔で読んで、長くなめらかなすじにする
+	const float streakTexelWidth = 1.0f / static_cast<float>(m_streak.GetWidth());
+	ID3D11ShaderResourceView* streakSource = m_bloomDown.GetMipShaderResourceView(FilmSettings::STREAK_SOURCE_MIP);
+	SetPassConstants(streakTexelWidth, FilmSettings::STREAK_FIRST_SPACING, FilmSettings::STREAK_THRESHOLD, m_exposure);
+	DrawFullscreen(POST_SHADER_FILE, "PSBloomStreak", m_streak.GetRenderTargetView(), m_streak.GetWidth(), m_streak.GetHeight(), &streakSource, 1);
+
+	ID3D11ShaderResourceView* streakFirst = m_streak.GetShaderResourceView();
+	SetPassConstants(streakTexelWidth, FilmSettings::STREAK_SECOND_SPACING, 0.0f, m_exposure);
+	DrawFullscreen(POST_SHADER_FILE, "PSBloomStreak", m_streakWide.GetRenderTargetView(), m_streakWide.GetWidth(), m_streakWide.GetHeight(), &streakFirst, 1);
 }
 
 void SceneRenderer::RenderTonemapAndAntialias()
 {
-	// 足し合わせた段の数だけ明るくなっているので、段の数で割って平均にする
-	const float bloomStrength = FilmSettings::BLOOM_STRENGTH / static_cast<float>(FilmSettings::BLOOM_MIP_COUNT);
-	ID3D11ShaderResourceView* tonemapSources[] = { m_currentHdr->GetShaderResourceView(), m_bloomUp.GetMipShaderResourceView(0) };
-	SetPassConstants(bloomStrength, FilmSettings::VIGNETTE_STRENGTH, 0.0f, 0.0f);
+	// 段に掛けた重みの合計だけ明るくなっているので、合計で割って平均にする
+	float bloomWeightSum = 0.0f;
+	for (uint32_t mip = 0; mip < FilmSettings::BLOOM_MIP_COUNT; mip++)
+	{
+		bloomWeightSum += FilmSettings::BLOOM_MIP_WEIGHTS[mip];
+	}
+	const float bloomStrength = FilmSettings::BLOOM_STRENGTH / bloomWeightSum;
+
+	// トーンマップと色の調整。t0 = 絵、t1 = ブルーム、t2 = 光のすじ
+	ID3D11ShaderResourceView* tonemapSources[] =
+	{
+		m_currentHdr->GetShaderResourceView(),
+		m_bloomUp.GetMipShaderResourceView(0),
+		m_streakWide.GetShaderResourceView(),
+	};
+	m_drawer.SetPassConstants(
+		XMFLOAT4(bloomStrength, FilmSettings::STREAK_STRENGTH, FilmSettings::CHROMATIC_ABERRATION, FilmSettings::GRADE_BLACK_LIFT),
+		XMFLOAT4(FilmSettings::GRADE_CONTRAST, FilmSettings::GRADE_SATURATION, FilmSettings::GRADE_SHADOW_TINT, FilmSettings::GRADE_HIGHLIGHT_TINT));
 	DrawFullscreen(POST_SHADER_FILE, "PSTonemap", m_tonemapped.GetRenderTargetView(), m_width, m_height,
 		tonemapSources, static_cast<uint32_t>(std::size(tonemapSources)));
 
+	// ギザギザ消し → ぼやけを戻すシャープ → 四すみの暗さ → フィルムの粒。
+	// 粒は FXAA にぼかされないよう、いちばん最後にかける
+	SetPassConstants(FilmSettings::SHARPEN_STRENGTH, FilmSettings::VIGNETTE_STRENGTH, FilmSettings::GRAIN_STRENGTH, 0.0f);
 	ID3D11ShaderResourceView* antialiasSource = m_tonemapped.GetShaderResourceView();
 	DrawFullscreen(POST_SHADER_FILE, "PSFxaa", m_output.GetRenderTargetView(), m_width, m_height, &antialiasSource, 1);
 }
