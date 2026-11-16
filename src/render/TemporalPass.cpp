@@ -1,0 +1,63 @@
+#include "render/TemporalPass.h"
+
+using namespace DirectX;
+
+namespace
+{
+	const char* SHADER_FILE = "Temporal.hlsl";
+
+	// 止まっているときに、新しい絵を混ぜる割合。小さいほどよく平均されてざらつきが消えるが、変化への追いつきが遅くなる
+	const float BLEND_STILL = 0.1f;
+
+	// 動いているとき・履歴を大きく押し込んだときの割合。大きいほど、ぼやけと尾引きが出にくい
+	const float BLEND_MOVING = 0.25f;
+
+	// 割合を BLEND_MOVING へ近づけきる動きの大きさ（1フレームに何ピクセル動いたか）
+	const float MOTION_PIXELS_FOR_MOVING = 6.0f;
+
+	// 履歴の明るさを、これだけ以上押し込んだ所は、BLEND_MOVING まで新しい絵を強める（明るさを押さえた空間での差）
+	const float CLIPPED_LUMA_FOR_MOVING = 0.15f;
+
+	// 履歴を押し込む色の範囲の広さ（まわり 3×3 の標準偏差の何倍か）。小さいほど尾引きは減るが、ちらつきが残る
+	const float COLOR_BOX_SCALE = 1.25f;
+
+	const uint32_t SOURCE_COUNT = 3;
+}
+
+bool TemporalPass::Initialize(ID3D11Device* device, uint32_t width, uint32_t height)
+{
+	device->GetImmediateContext(&m_context);
+	m_hasHistory = false;
+	m_writeIndex = 0;
+	return m_history[0].Create(device, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT)
+		&& m_history[1].Create(device, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT);
+}
+
+void TemporalPass::Render(FullscreenDrawer& drawer, const PostPassInputs& inputs, const RenderWorld& world, ID3D11RenderTargetView* target)
+{
+	(void)world;
+	const uint32_t readIndex = 1 - m_writeIndex;
+	RenderTexture& writeTexture = m_history[m_writeIndex];
+
+	drawer.SetPassConstants(
+		XMFLOAT4(BLEND_STILL, BLEND_MOVING, m_hasHistory ? 1.0f : 0.0f, COLOR_BOX_SCALE),
+		XMFLOAT4(MOTION_PIXELS_FOR_MOVING, CLIPPED_LUMA_FOR_MOVING, 0.0f, 0.0f));
+
+	// t0 = 今の絵、t1 = 奥行き、t2 = 前のフレームまでの履歴
+	ID3D11ShaderResourceView* sources[SOURCE_COUNT] = { inputs.color, inputs.depth, m_history[readIndex].GetShaderResourceView() };
+	drawer.Draw(SHADER_FILE, "PSMain", writeTexture.GetRenderTargetView(), inputs.width, inputs.height, sources, SOURCE_COUNT);
+
+	// 結果は履歴として残し、同じものを後のパス（ブルーム・トーンマップ）が読む画像へ写す。
+	// 2 か所へ同時に描く仕組みを足すより、写すほうが簡単で、かかる時間もごくわずか（画面 1 枚ぶん）
+	Microsoft::WRL::ComPtr<ID3D11Resource> targetResource;
+	target->GetResource(&targetResource);
+	m_context->CopyResource(targetResource.Get(), writeTexture.GetTexture());
+
+	m_writeIndex = readIndex;
+	m_hasHistory = true;
+}
+
+void TemporalPass::ResetHistory()
+{
+	m_hasHistory = false;
+}

@@ -25,6 +25,8 @@ cbuffer FrameConstants : register(b0)
 	float4 g_misc;				// x = 確認用の表示番号, y = 露出, z = 点光源の数, w = 空の画像の縮小版の枚数
 	float4 g_lightPosRadius[MAX_POINT_LIGHTS];	// xyz = 位置, w = 届く距離
 	float4 g_lightColor[MAX_POINT_LIGHTS];		// rgb = 色（明るさ込み）
+	float4x4 g_previousViewProj;	// 前のフレームの viewProj（ずらし無し）。時間方向のアンチエイリアス（TAA）で、前の絵のどこにあったかを調べる
+	float4 g_temporalParams;		// xy = 今のフレームの射影のずらし（画面の 0～1 の単位。y は下向き）, z = フレーム番号（0～63 で回る）, w = 1 なら TAA が入
 };
 
 SamplerState g_linearWrap : register(s0);
@@ -52,9 +54,11 @@ float Luminance(float3 color)
 	return dot(color, float3(0.2126f, 0.7152f, 0.0722f));
 }
 
-// 画面の位置から、毎ピクセル違う 0～1 の値を作る（影やAOのサンプル位置を散らして、縞を目立たなくする）
+// 画面の位置から、毎ピクセル違う 0～1 の値を作る（影やAOのサンプル位置を散らして、縞を目立たなくする）。
+// フレームごとに模様をずらす（TAA が何フレームぶんかを平均して、ざらつきを消す）。TAA が切のときはフレーム番号が 0 のままなので、模様は動かない
 float InterleavedGradientNoise(float2 pixel)
 {
+	pixel += 5.588238f * g_temporalParams.z;
 	return frac(52.9829189f * frac(dot(pixel, float2(0.06711056f, 0.00583715f))));
 }
 

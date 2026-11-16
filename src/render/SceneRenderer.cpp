@@ -58,9 +58,12 @@ bool SceneRenderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* contex
 	{
 		return false;
 	}
+	// 画面の大きさが変わったら作り直すので、前のフレームの情報もここで捨てる
+	m_hasPreviousFrame = false;
 	return m_reflectionPass.Initialize(device, width, height)
 		&& m_volumetricPass.Initialize(device, width, height)
-		&& m_depthOfFieldPass.Initialize(device, width, height);
+		&& m_depthOfFieldPass.Initialize(device, width, height)
+		&& m_temporalPass.Initialize(device, width, height);
 }
 
 bool SceneRenderer::CreateStates()
@@ -178,7 +181,12 @@ void SceneRenderer::Render(const RenderWorld& world, const Camera& camera)
 	// 区切りごとに、GPU の時間を測る（計測モードのときだけ。ふだんは何もしない）
 	m_profiler.BeginFrame(m_context);
 	m_profiler.Mark(m_context, "setup");
-	UpdateFrameConstants(world, camera);
+
+	// TAA が入のときは、G バッファから後ろのパスまで、同じ（少しずらした）射影で描く。HUD と影の地図はずらさない
+	PrepareTemporalFrame(camera);
+	Camera jitteredCamera = camera;
+	jitteredCamera.SetProjectionJitter(m_jitterPixels, m_width, m_height);
+	UpdateFrameConstants(world, jitteredCamera);
 	BakeSkyIfNeeded(world);
 	m_profiler.Mark(m_context, "shadow");
 	RenderShadowMap(world);
@@ -191,6 +199,7 @@ void SceneRenderer::Render(const RenderWorld& world, const Camera& camera)
 	m_profiler.Mark(m_context, "glow");
 	RenderGlow(world);
 	RenderPostPasses(world);
+	RenderTemporal(world);
 	m_profiler.Mark(m_context, "bloom");
 	RenderBloom();
 	m_profiler.Mark(m_context, "tonemap_fxaa");
@@ -231,6 +240,60 @@ void SceneRenderer::SetExposure(float exposure)
 	m_exposure = exposure;
 }
 
+void SceneRenderer::SetTemporalEnabled(bool isEnabled)
+{
+	m_isTemporalEnabled = isEnabled;
+	ResetTemporalHistory();
+}
+
+void SceneRenderer::ResetTemporalHistory()
+{
+	m_temporalPass.ResetHistory();
+	m_hasPreviousFrame = false;
+}
+
+void SceneRenderer::PrepareTemporalFrame(const Camera& camera)
+{
+	// カメラが一度に大きく動いたら（場面の切り替え・カメラが飛んだ）、前のフレームの絵は別の景色なので使わない。
+	// App から ResetTemporalHistory が呼ばれなかった場合の備え
+	const XMFLOAT3 position = camera.GetPosition();
+	const float movedDistance = XMVectorGetX(XMVector3Length(XMLoadFloat3(&position) - XMLoadFloat3(&m_previousCameraPosition)));
+	if (m_hasPreviousFrame && movedDistance > CAMERA_CUT_DISTANCE)
+	{
+		ResetTemporalHistory();
+	}
+	m_previousCameraPosition = position;
+
+	// 確認用の表示（色だけ・面の向きだけ）では、後処理をかけないので、ずらさない
+	const bool isTemporalActive = m_isTemporalEnabled && m_debugView == 0;
+	m_frameIndex++;
+	m_jitterPixels = isTemporalActive ? Camera::GetHaltonJitter(m_frameIndex) : XMFLOAT2(0.0f, 0.0f);
+}
+
+void SceneRenderer::RenderTemporal(const RenderWorld& world)
+{
+	if (!m_isTemporalEnabled || m_debugView != 0)
+	{
+		return;
+	}
+	m_profiler.Mark(m_context, "temporal");
+
+	PostPassInputs inputs;
+	inputs.color = m_currentHdr->GetShaderResourceView();
+	inputs.depth = m_depth.GetShaderResourceView();
+	inputs.normalRoughness = m_normalRoughness.GetShaderResourceView();
+	inputs.albedoMetallic = m_albedoMetallic.GetShaderResourceView();
+	inputs.shadowMap = m_shadowMap.GetShaderResourceView();
+	inputs.skyCube = m_skyCube.GetShaderResourceView();
+	inputs.width = m_width;
+	inputs.height = m_height;
+
+	// 今の絵ではないほうの HDR の画像へ描き、役目を入れ替える
+	RenderTexture* next = (m_currentHdr == &m_hdr) ? &m_hdrScratch : &m_hdr;
+	m_temporalPass.Render(m_drawer, inputs, world, next->GetRenderTargetView());
+	m_currentHdr = next;
+}
+
 GpuProfiler& SceneRenderer::GetProfiler()
 {
 	return m_profiler;
@@ -246,6 +309,9 @@ void SceneRenderer::UpdateFrameConstants(const RenderWorld& world, const Camera&
 	const XMMATRIX view = camera.GetViewMatrix();
 	const XMMATRIX proj = camera.GetProjectionMatrix();
 	const XMMATRIX viewProj = view * proj;
+
+	// 前のフレームとの位置合わせには、ずらしを含まない行列を使う（ずらしは「動き」に数えない）
+	const XMMATRIX unjitteredViewProj = view * camera.GetUnjitteredProjectionMatrix();
 
 	// 影用のカメラ：太陽の向きから、ステージ全体が入る箱をまっすぐ（遠近なしで）見下ろす
 	const XMFLOAT3 sunDirectionValue = world.GetSunDirection();
@@ -279,6 +345,20 @@ void SceneRenderer::UpdateFrameConstants(const RenderWorld& world, const Camera&
 		constants.lightColor[i] = XMFLOAT4(lights[i].color.x, lights[i].color.y, lights[i].color.z, 0.0f);
 	}
 	constants.misc = XMFLOAT4(static_cast<float>(m_debugView), m_exposure, static_cast<float>(lightCount), static_cast<float>(m_skyCube.GetMipCount()));
+
+	// TAA：前のフレームの viewProj（最初のフレームは今のもの）・射影のずらし（画面の 0～1 の単位）・ノイズを回すフレーム番号。
+	// TAA が切のときは、フレーム番号を 0 のままにして、ノイズの模様を動かさない
+	if (!m_hasPreviousFrame)
+	{
+		XMStoreFloat4x4(&m_previousViewProj, unjitteredViewProj);
+	}
+	constants.previousViewProj = m_previousViewProj;
+	const bool isTemporalActive = m_isTemporalEnabled && m_debugView == 0;
+	const float noiseFrame = isTemporalActive ? static_cast<float>(m_frameIndex % NOISE_FRAME_PERIOD) : 0.0f;
+	constants.temporalParams = XMFLOAT4(m_jitterPixels.x / static_cast<float>(m_width), m_jitterPixels.y / static_cast<float>(m_height),
+		noiseFrame, isTemporalActive ? 1.0f : 0.0f);
+	XMStoreFloat4x4(&m_previousViewProj, unjitteredViewProj);
+	m_hasPreviousFrame = true;
 
 	m_frameBuffer.Update(m_context, &constants, sizeof(constants));
 }

@@ -22,7 +22,43 @@ XMMATRIX Camera::GetViewMatrix() const
 	return XMMatrixLookAtLH(XMLoadFloat3(&m_position), XMLoadFloat3(&m_target), up);
 }
 
+void Camera::SetProjectionJitter(const XMFLOAT2& offsetPixels, uint32_t width, uint32_t height)
+{
+	// 1 ピクセルは、クリップ空間では 2 ÷ 画面の大きさ。画面の y は下向き、クリップ空間の y は上向きなので符号を反対にする
+	m_jitterClip.x = (width > 0) ? offsetPixels.x * 2.0f / static_cast<float>(width) : 0.0f;
+	m_jitterClip.y = (height > 0) ? -offsetPixels.y * 2.0f / static_cast<float>(height) : 0.0f;
+}
+
+XMFLOAT2 Camera::GetHaltonJitter(uint32_t frameIndex)
+{
+	// Halton 数列：基数で割った余りを、小数点の反対側へ並べ直す。0 番は (0, 0) なので 1 番から使う
+	const auto halton = [](uint32_t index, uint32_t base)
+	{
+		float fraction = 1.0f;
+		float result = 0.0f;
+		while (index > 0)
+		{
+			fraction /= static_cast<float>(base);
+			result += fraction * static_cast<float>(index % base);
+			index /= base;
+		}
+		return result;
+	};
+	const uint32_t index = (frameIndex % HALTON_SAMPLE_COUNT) + 1;
+	return XMFLOAT2(halton(index, 2) - 0.5f, halton(index, 3) - 0.5f);
+}
+
 XMMATRIX Camera::GetProjectionMatrix() const
+{
+	// 行ベクトル × 行列なので、3 行目（z に掛かる行）に足すと、w（= 奥行き）で割った後に、画面上で同じ量だけずれる
+	XMFLOAT4X4 projection;
+	XMStoreFloat4x4(&projection, GetUnjitteredProjectionMatrix());
+	projection._31 += m_jitterClip.x;
+	projection._32 += m_jitterClip.y;
+	return XMLoadFloat4x4(&projection);
+}
+
+XMMATRIX Camera::GetUnjitteredProjectionMatrix() const
 {
 	return XMMatrixPerspectiveFovLH(m_fovYRad, m_aspectRatio, m_nearClip, m_farClip);
 }

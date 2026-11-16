@@ -110,6 +110,7 @@
     <ClCompile Include="src\render\SceneRenderer.cpp" />
     <ClCompile Include="src\render\ScreenCapture.cpp" />
     <ClCompile Include="src\render\ShaderLibrary.cpp" />
+    <ClCompile Include="src\render\TemporalPass.cpp" />
     <ClCompile Include="src\render\TextRenderer.cpp" />
     <ClCompile Include="src\render\TextureBaker.cpp" />
     <ClCompile Include="src\render\VolumetricPass.cpp" />
@@ -168,6 +169,7 @@
     <ClInclude Include="src\render\SceneRenderer.h" />
     <ClInclude Include="src\render\ScreenCapture.h" />
     <ClInclude Include="src\render\ShaderLibrary.h" />
+    <ClInclude Include="src\render\TemporalPass.h" />
     <ClInclude Include="src\render\TextRenderer.h" />
     <ClInclude Include="src\render\TextureBaker.h" />
     <ClInclude Include="src\render\VolumetricPass.h" />
@@ -195,6 +197,7 @@
     <None Include="shaders\Reflection.hlsl" />
     <None Include="shaders\Sky.hlsli" />
     <None Include="shaders\SkyBake.hlsl" />
+    <None Include="shaders\Temporal.hlsl" />
     <None Include="shaders\Volumetric.hlsl" />
     <None Include="shaders\Water.hlsli" />
   </ItemGroup>

@@ -7,7 +7,14 @@ void CommandLine::Parse(int argc, char** argv)
 	{
 		const std::string option = argv[i];
 
-		// どの引数も「名前 値」の2つ1組なので、値が無ければ読み飛ばす
+		// 値を持たない切り替え
+		if (option == "--no-taa")
+		{
+			m_isTemporalEnabled = false;
+			continue;
+		}
+
+		// ほかの引数は「名前 値」の2つ1組なので、値が無ければ読み飛ばす
 		if (i + 1 >= argc)
 		{
 			break;
@@ -105,6 +112,11 @@ uint32_t CommandLine::GetBotTestGames() const
 bool CommandLine::StartsAtBoss() const
 {
 	return m_startScene == "boss";
+}
+
+bool CommandLine::IsTemporalEnabled() const
+{
+	return m_isTemporalEnabled;
 }
 
 const std::string& CommandLine::GetAudioDumpFolder() const

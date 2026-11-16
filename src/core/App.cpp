@@ -90,6 +90,7 @@ bool App::Initialize(const CommandLine& commandLine)
 		m_textureBaker.GetFloorA().GetShaderResourceView(), m_textureBaker.GetFloorB().GetShaderResourceView(),
 		m_textureBaker.GetWallA().GetShaderResourceView(), m_textureBaker.GetWallB().GetShaderResourceView());
 	m_renderer.SetDebugView(commandLine.GetDebugView());
+	m_renderer.SetTemporalEnabled(commandLine.IsTemporalEnabled());
 	m_renderer.SetShadowBounds(DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f), ARENA_SHADOW_RADIUS);
 
 	const std::wstring modelDirectory = root + L"/assets/models";
@@ -177,6 +178,7 @@ void App::ShowTitle()
 	m_game.StartTutorial();
 	m_gameView.SetCameraMode(CameraMode::Title);
 	m_gameView.SnapCamera();
+	m_renderer.ResetTemporalHistory();
 	m_fadeRemainingSec = FADE_SEC;
 	m_screenElapsedSec = 0.0f;
 }
@@ -187,6 +189,7 @@ void App::StartTutorial()
 	m_tutorial.Start(m_game);
 	m_gameView.SetCameraMode(CameraMode::Follow);
 	m_gameView.SnapCamera();
+	m_renderer.ResetTemporalHistory();
 	m_fadeRemainingSec = FADE_SEC;
 	m_screenElapsedSec = 0.0f;
 }
@@ -197,6 +200,7 @@ void App::StartLobby()
 	m_lobby.Start(m_game);
 	m_gameView.SetCameraMode(CameraMode::Follow);
 	m_gameView.SnapCamera();
+	m_renderer.ResetTemporalHistory();
 	m_fadeRemainingSec = FADE_SEC;
 	m_screenElapsedSec = 0.0f;
 }
@@ -214,6 +218,7 @@ void App::StartGame()
 	}
 	m_gameView.SetCameraMode(CameraMode::Follow);
 	m_gameView.SnapCamera();
+	m_renderer.ResetTemporalHistory();
 	m_fadeRemainingSec = FADE_SEC;
 	m_screenElapsedSec = 0.0f;
 }
@@ -610,14 +615,37 @@ int App::RunCapture(const CommandLine& commandLine)
 {
 	const std::string& scene = commandLine.GetCaptureScene();
 	constexpr uint64_t HOLD_STEP_COUNT = 150;
+
+	// 時間方向のアンチエイリアス（TAA）が入のときは、最後の 8 フレームぶんを、ゲームを進めながら毎フレーム描いて、履歴をためる
+	// （1枚だけ描くと履歴が無く、実際に遊んでいるときと違う絵になるため）。撮る時刻は TAA の入・切で同じ
+	constexpr uint64_t CAPTURE_HISTORY_FRAME_COUNT = 8;
+	const uint64_t historyFrameCount = commandLine.IsTemporalEnabled() ? CAPTURE_HISTORY_FRAME_COUNT : 1;
+
+	// stepOnce を stepCount 回呼ぶ。最後の1回の手前の (historyFrameCount - 1) 回は、進めるたびに描く（最後の1枚は呼び出し側が描く）
+	const auto stepWithHistory = [&](uint64_t stepCount, const auto& stepOnce)
+	{
+		for (uint64_t step = 0; step < stepCount; step++)
+		{
+			stepOnce(step);
+			const bool isHistoryFrame = (step + historyFrameCount >= stepCount) && (step + 1 < stepCount);
+			if (isHistoryFrame)
+			{
+				RenderGameFrame();
+			}
+		}
+	};
+	const auto stepIdle = [&](uint64_t) { StepGame(GameInput(), FIXED_STEP_US); };
+
 	if (scene == "game_upgrade")
 	{
-		SimulateUntil(GameState::UpgradeChoice, true, HOLD_STEP_COUNT);
+		SimulateUntil(GameState::UpgradeChoice, true, HOLD_STEP_COUNT - CAPTURE_HISTORY_FRAME_COUNT);
+		stepWithHistory(CAPTURE_HISTORY_FRAME_COUNT, stepIdle);
 		RenderGameFrame();
 	}
 	else if (scene == "game_over")
 	{
-		SimulateUntil(GameState::GameOver, false, HOLD_STEP_COUNT);
+		SimulateUntil(GameState::GameOver, false, HOLD_STEP_COUNT - CAPTURE_HISTORY_FRAME_COUNT);
+		stepWithHistory(CAPTURE_HISTORY_FRAME_COUNT, stepIdle);
 		RenderGameFrame();
 	}
 	else if (scene == "game_boss_over" || scene == "game_boss_retry")
@@ -625,16 +653,19 @@ int App::RunCapture(const CommandLine& commandLine)
 		// ボス戦で、何も操作せずに倒れた所。game_boss_retry は、そこから「もう一度」を押して少し進めた所まで撮る
 		m_game.StartBossFight(false);
 		m_gameView.SnapCamera();
-		SimulateUntil(GameState::GameOver, false, HOLD_STEP_COUNT);
-		if (scene == "game_boss_retry")
+		m_renderer.ResetTemporalHistory();
+		const bool isRetry = (scene == "game_boss_retry");
+		SimulateUntil(GameState::GameOver, false, isRetry ? HOLD_STEP_COUNT : HOLD_STEP_COUNT - CAPTURE_HISTORY_FRAME_COUNT);
+		if (!isRetry)
+		{
+			stepWithHistory(CAPTURE_HISTORY_FRAME_COUNT, stepIdle);
+		}
+		else
 		{
 			GameInput retry;
 			retry.isRetryPressed = true;
 			StepGame(retry, FIXED_STEP_US);
-			for (uint64_t step = 0; step < HOLD_STEP_COUNT; step++)
-			{
-				StepGame(GameInput(), FIXED_STEP_US);
-			}
+			stepWithHistory(HOLD_STEP_COUNT, stepIdle);
 			const Enemy* bossEnemy = m_game.GetBossEnemy();
 			std::cout << "[capture] after retry: playing " << ((m_game.GetState() == GameState::Playing) ? "yes" : "no")
 				<< ", stage " << m_game.GetStage() << ", party hp " << m_game.GetPartyHp() << " / " << m_game.GetPartyMaxHp()
@@ -652,19 +683,14 @@ int App::RunCapture(const CommandLine& commandLine)
 			// 2体をポータルの前に立たせて、出発の少し前（進み具合が 6 割くらい）まで進める
 			m_game.PlacePlayers(Vec2(Lobby::PORTAL_X - 0.9f, Lobby::PORTAL_Z), Vec2(Lobby::PORTAL_X + 0.9f, Lobby::PORTAL_Z));
 			m_gameView.SnapCamera();
+			m_renderer.ResetTemporalHistory();
 			constexpr uint64_t PORTAL_STEP_COUNT = 58;
-			for (uint64_t step = 0; step < PORTAL_STEP_COUNT; step++)
-			{
-				StepScreen(GameInput(), FIXED_STEP_US);
-			}
+			stepWithHistory(PORTAL_STEP_COUNT, [&](uint64_t) { StepScreen(GameInput(), FIXED_STEP_US); });
 		}
 		else
 		{
 			const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
-			for (uint64_t step = 0; step <= stepCount; step++)
-			{
-				StepScreen(m_demoPilot.Update(m_game), FIXED_STEP_US);
-			}
+			stepWithHistory(stepCount + 1, [&](uint64_t) { StepScreen(m_demoPilot.Update(m_game), FIXED_STEP_US); });
 		}
 		RenderGameFrame();
 	}
@@ -675,14 +701,12 @@ int App::RunCapture(const CommandLine& commandLine)
 		m_game.GrantShards(Game::FUSION_SHARD_COST);
 		m_gameView.SetCameraMode(CameraMode::Title);
 		m_gameView.SnapCamera();
+		m_renderer.ResetTemporalHistory();
 		GameInput fuse;
 		fuse.isFuseDown = true;
 		StepGame(fuse, FIXED_STEP_US);
 		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
-		for (uint64_t step = 0; step < stepCount; step++)
-		{
-			StepGame(GameInput(), FIXED_STEP_US);
-		}
+		stepWithHistory(stepCount, stepIdle);
 		RenderGameFrame();
 	}
 	else if (scene == "title" || scene == "tutorial")
@@ -693,16 +717,17 @@ int App::RunCapture(const CommandLine& commandLine)
 		m_fadeRemainingSec = 0.0f;
 
 		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
-		for (uint64_t step = 0; step <= stepCount; step++)
-		{
-			StepScreen(m_demoPilot.Update(m_game), FIXED_STEP_US);
-		}
+		stepWithHistory(stepCount + 1, [&](uint64_t) { StepScreen(m_demoPilot.Update(m_game), FIXED_STEP_US); });
 		RenderGameFrame();
 	}
 	else if (scene.rfind("model_", 0) == 0)
 	{
+		// モデルを近くで見る場面は、準備の中でゲームを進めきっているので、同じ場面を何回か描いて履歴をためる
 		PrepareInspectScene(scene, commandLine.GetSimulateSec());
-		RenderGameFrame();
+		for (uint64_t frame = 0; frame < historyFrameCount; frame++)
+		{
+			RenderGameFrame();
+		}
 	}
 	else if (IsGameScene(scene))
 	{
@@ -721,6 +746,7 @@ int App::RunCapture(const CommandLine& commandLine)
 		{
 			m_game.StartBossFight(true);
 			m_gameView.SnapCamera();
+			m_renderer.ResetTemporalHistory();
 		}
 
 		// 雷・衝撃波・大きいリングの見た目を確かめる画面では、最初から強化を持たせておく
@@ -735,17 +761,21 @@ int App::RunCapture(const CommandLine& commandLine)
 
 		// 自動操縦で、指定された秒数だけ遊ばせてから撮る
 		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
-		for (uint64_t step = 0; step <= stepCount; step++)
+		stepWithHistory(stepCount + 1, [&](uint64_t step)
 		{
 			StepGame(m_demoPilot.Update(m_game), FIXED_STEP_US);
 			LogShortLivedEvents(static_cast<float>(step * FIXED_STEP_US) / US_PER_SEC);
-		}
+		});
 		RenderGameFrame();
 	}
 	else
 	{
+		// 動かない場面（arena_low・materials など）は、同じ場面を何回か描いて履歴をためる
 		BuildStaticFrame(scene, commandLine.GetSimulateSec());
-		m_renderer.Render(m_world, m_camera);
+		for (uint64_t frame = 0; frame < historyFrameCount; frame++)
+		{
+			m_renderer.Render(m_world, m_camera);
+		}
 	}
 
 	// 模様そのものを確かめたいときは、焼き込んだテクスチャをそのまま保存する

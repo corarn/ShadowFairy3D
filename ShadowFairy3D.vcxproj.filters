@@ -144,6 +144,9 @@
     <ClCompile Include="src\render\ShaderLibrary.cpp">
       <Filter>src\render</Filter>
     </ClCompile>
+    <ClCompile Include="src\render\TemporalPass.cpp">
+      <Filter>src\render</Filter>
+    </ClCompile>
     <ClCompile Include="src\render\TextRenderer.cpp">
       <Filter>src\render</Filter>
     </ClCompile>
@@ -318,6 +321,9 @@
     <ClInclude Include="src\render\ShaderLibrary.h">
       <Filter>src\render</Filter>
     </ClInclude>
+    <ClInclude Include="src\render\TemporalPass.h">
+      <Filter>src\render</Filter>
+    </ClInclude>
     <ClInclude Include="src\render\TextRenderer.h">
       <Filter>src\render</Filter>
     </ClInclude>
@@ -397,6 +403,9 @@
       <Filter>shaders</Filter>
     </None>
     <None Include="shaders\SkyBake.hlsl">
+      <Filter>shaders</Filter>
+    </None>
+    <None Include="shaders\Temporal.hlsl">
       <Filter>shaders</Filter>
     </None>
     <None Include="shaders\Volumetric.hlsl">

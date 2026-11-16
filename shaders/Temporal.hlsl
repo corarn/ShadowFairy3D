@@ -1,0 +1,169 @@
+// 時間方向のアンチエイリアス（TAA = Temporal Anti-Aliasing）。
+// 毎フレーム、射影をピクセルより細かくずらして描き（Camera::SetProjectionJitter）、ノイズの模様もフレームごとに変える（InterleavedGradientNoise）。
+// その絵を、前のフレームまでにためた絵（履歴）と少しずつ混ぜると、何フレームぶんかの平均になり、
+// 細い線のギザギザと、影のふち・映り込み・SSAO・ぼけのざらつきが、まとめて消える。
+// 動く物が尾を引かないよう、履歴の色は、今のフレームのまわり 3×3 の色の範囲に押し込んでから混ぜる。
+#include "Common.hlsli"
+
+// TemporalPass.cpp の値と同じ並びにすること
+cbuffer PassConstants : register(b2)
+{
+	float4 g_passParams0;	// x = 止まっているときに新しい絵を混ぜる割合, y = 動いているときの割合, z = 1 なら履歴あり, w = 色の範囲の広さ（標準偏差の何倍か）
+	float4 g_passParams1;	// x = 割合を y へ近づけきる動きの大きさ（ピクセル）, y = 履歴を押し込んだ量が、この差を超えたら新しい絵を強める
+};
+
+Texture2D g_current : register(t0);			// 今のフレームの絵（HDR。ずらして描いたもの）
+Texture2D<float> g_depth : register(t1);	// 今のフレームの奥行き
+Texture2D g_history : register(t2);			// 前のフレームまでにためた絵（HDR）
+
+// 明るい点（HDR）が、混ぜたときにちらつきの元にならないよう、明るさを押さえた空間で混ぜる（混ぜ終わったら戻す）。
+// 露出を掛けた明るさで割るので、画面での見え方に近い重みになる
+float3 CompressBrightness(float3 color)
+{
+	return color / (1.0f + Luminance(color) * g_misc.y);
+}
+
+float3 ExpandBrightness(float3 color)
+{
+	// 押さえた後の明るさは 1 ÷ 露出 を超えないので、割る数が 0 にならないよう少し手前で止める
+	return color / max(1.0f - Luminance(color) * g_misc.y, 0.001f);
+}
+
+// 色を「明るさ・オレンジ～青・緑～赤紫」に分ける（YCoCg）。明るさと色合いを別々に範囲へ押し込めるので、色ずれが出にくい
+float3 RgbToYCoCg(float3 color)
+{
+	return float3(
+		dot(color, float3(0.25f, 0.5f, 0.25f)),
+		dot(color, float3(0.5f, 0.0f, -0.5f)),
+		dot(color, float3(-0.25f, 0.5f, -0.25f)));
+}
+
+float3 YCoCgToRgb(float3 color)
+{
+	return float3(color.x + color.y - color.z, color.x + color.z, color.x - color.y - color.z);
+}
+
+// 履歴の色を、箱（今のフレームのまわりの色の範囲）の中へ、箱の中心へ向かってまっすぐ引き寄せる。
+// 角へ押し込む（clamp）より、色合いが変わりにくい
+float3 ClipToBox(float3 history, float3 boxMin, float3 boxMax)
+{
+	const float3 center = (boxMax + boxMin) * 0.5f;
+	const float3 halfSize = max((boxMax - boxMin) * 0.5f, 0.0001f);
+	const float3 offset = history - center;
+	const float3 ratio = abs(offset / halfSize);
+	const float largest = max(ratio.x, max(ratio.y, ratio.z));
+	return (largest > 1.0f) ? center + offset / largest : history;
+}
+
+// 履歴を、4×4 ピクセルの重み（Catmull-Rom）で読む。ふつうの線形補間で読むと、毎フレーム少しずつぼやけていくため。
+// 本来 16 回読むところを、線形補間を利用して 5 回で済ませる（四すみは重みが小さいので省く）
+float3 SampleHistoryCatmullRom(float2 uv)
+{
+	const float2 size = g_screenSize.xy;
+	const float2 samplePosition = uv * size;
+	const float2 center = floor(samplePosition - 0.5f) + 0.5f;
+	const float2 f = samplePosition - center;
+
+	const float2 w0 = f * (-0.5f + f * (1.0f - 0.5f * f));
+	const float2 w1 = 1.0f + f * f * (-2.5f + 1.5f * f);
+	const float2 w2 = f * (0.5f + f * (2.0f - 1.5f * f));
+	const float2 w3 = f * f * (-0.5f + 0.5f * f);
+
+	const float2 w12 = w1 + w2;
+	const float2 offset12 = w2 / w12;
+	const float2 uv0 = (center - 1.0f) * g_screenSize.zw;
+	const float2 uv3 = (center + 2.0f) * g_screenSize.zw;
+	const float2 uv12 = (center + offset12) * g_screenSize.zw;
+
+	float3 color = 0.0f;
+	color += g_history.SampleLevel(g_linearClamp, float2(uv12.x, uv0.y), 0).rgb * (w12.x * w0.y);
+	color += g_history.SampleLevel(g_linearClamp, float2(uv0.x, uv12.y), 0).rgb * (w0.x * w12.y);
+	color += g_history.SampleLevel(g_linearClamp, float2(uv12.x, uv12.y), 0).rgb * (w12.x * w12.y);
+	color += g_history.SampleLevel(g_linearClamp, float2(uv3.x, uv12.y), 0).rgb * (w3.x * w12.y);
+	color += g_history.SampleLevel(g_linearClamp, float2(uv12.x, uv3.y), 0).rgb * (w12.x * w3.y);
+	const float weightSum = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+
+	// 重みに負の値があるので、暗い所の横で少し負になることがある。0 未満は 0 にする
+	return max(color / weightSum, 0.0f);
+}
+
+float4 PSMain(FullscreenOutput input) : SV_Target
+{
+	const int2 pixel = int2(input.svPosition.xy);
+	const int2 maxPixel = int2(g_screenSize.xy) - 1;
+
+	// まわり 3×3 の色の平均と散らばり（YCoCg、明るさを押さえた空間）と、いちばん手前の奥行きを集める。
+	// 位置合わせに「いちばん手前」を使うのは、動く物のふちで、後ろの背景の動きを拾わないため
+	float3 current = 0.0f;
+	float3 sum = 0.0f;
+	float3 sumSquared = 0.0f;
+	float3 boxMin = 1.0e9f;
+	float3 boxMax = -1.0e9f;
+	float closestDepth = 1.0f;
+	int2 closestOffset = int2(0, 0);
+	[unroll]
+	for (int y = -1; y <= 1; y++)
+	{
+		[unroll]
+		for (int x = -1; x <= 1; x++)
+		{
+			const int2 samplePixel = clamp(pixel + int2(x, y), int2(0, 0), maxPixel);
+			const float3 color = RgbToYCoCg(CompressBrightness(g_current.Load(int3(samplePixel, 0)).rgb));
+			sum += color;
+			sumSquared += color * color;
+			boxMin = min(boxMin, color);
+			boxMax = max(boxMax, color);
+			if (x == 0 && y == 0)
+			{
+				current = color;
+			}
+			const float depth = g_depth.Load(int3(samplePixel, 0));
+			if (depth < closestDepth)
+			{
+				closestDepth = depth;
+				closestOffset = int2(x, y);
+			}
+		}
+	}
+
+	// 履歴が無い（最初のフレーム・リセットの直後）ときは、今の絵をそのまま使う
+	if (g_passParams0.z < 0.5f)
+	{
+		return float4(ExpandBrightness(YCoCgToRgb(current)), 1.0f);
+	}
+
+	// 奥行きから 3D の位置に戻し、前のフレームのカメラで、画面のどこに映っていたかを求める（カメラの動きのぶん）。
+	// 今のフレームはずらして描いているので、ずらしを引いた位置と比べる（ずらしそのものは動きに数えない）
+	const float2 closestUv = (float2(pixel + closestOffset) + 0.5f) * g_screenSize.zw;
+	const float3 worldPosition = ReconstructWorldPosition(closestUv, closestDepth);
+	const float4 previousClip = mul(float4(worldPosition, 1.0f), g_previousViewProj);
+	const float2 previousUv = float2(previousClip.x, -previousClip.y) / previousClip.w * 0.5f + 0.5f;
+	const float2 velocity = (closestUv - g_temporalParams.xy) - previousUv;
+	const float2 historyUv = input.uv - velocity;
+
+	// 前のフレームでは画面の外だった所（端から入ってきた所）は、履歴が無いので今の絵を使う
+	if (any(historyUv < 0.0f) || any(historyUv > 1.0f) || previousClip.w <= 0.0f)
+	{
+		return float4(ExpandBrightness(YCoCgToRgb(current)), 1.0f);
+	}
+
+	// 色の範囲：平均 ± 標準偏差の何倍か。ただし、実際の最小・最大より外へは広げない
+	const float SAMPLE_COUNT = 9.0f;
+	const float3 mean = sum / SAMPLE_COUNT;
+	const float3 deviation = sqrt(abs(sumSquared / SAMPLE_COUNT - mean * mean));
+	const float3 clipMin = max(mean - deviation * g_passParams0.w, boxMin);
+	const float3 clipMax = min(mean + deviation * g_passParams0.w, boxMax);
+
+	const float3 rawHistory = RgbToYCoCg(CompressBrightness(SampleHistoryCatmullRom(historyUv)));
+	const float3 history = ClipToBox(rawHistory, clipMin, clipMax);
+
+	// 新しい絵を混ぜる割合。止まっているときは小さく（よく平均してざらつきを消す）、動いているほど大きく（ぼやけと尾引きを防ぐ）。
+	// 履歴を大きく押し込んだ所（動く猫・敵・弾が通った所）も、新しい絵を強めて、残像を早く消す
+	const float motionPixels = length(velocity * g_screenSize.xy);
+	float blend = lerp(g_passParams0.x, g_passParams0.y, saturate(motionPixels / g_passParams1.x));
+	const float clippedAmount = abs(rawHistory.x - history.x);
+	blend = lerp(blend, g_passParams0.y, saturate(clippedAmount / g_passParams1.y));
+
+	const float3 result = lerp(history, current, blend);
+	return float4(ExpandBrightness(YCoCgToRgb(result)), 1.0f);
+}

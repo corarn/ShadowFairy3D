@@ -17,6 +17,7 @@
 #include "render/RenderTexture.h"
 #include "render/RenderWorld.h"
 #include "render/ShaderLibrary.h"
+#include "render/TemporalPass.h"
 #include "render/VolumetricPass.h"
 
 // 1フレームの絵を作る手順をまとめたクラス。次の順番で描く。
@@ -25,6 +26,7 @@
 //   3. SSAO（くぼみの暗さ）
 //   4. ライティング（太陽・空・点光源・霧）と、光るもの（羽・炎・光の粒）
 //   5. 後処理のパス：映り込み（ReflectionPass）→ 霧と光のすじ（VolumetricPass）→ ピントのぼけ（DepthOfFieldPass）
+//      → 時間方向のアンチエイリアス（TemporalPass。射影を毎フレーム少しずつずらして描き、前のフレームまでの絵と混ぜる）
 //   6. ブルーム（光のにじみ）
 //   7. トーンマップ（画面に出せる色へ）
 //   8. FXAA（ギザギザ消し）
@@ -46,6 +48,12 @@ public:
 	// "final" 以外を選ぶと、途中の情報をそのまま表示する（albedo / normal / roughness / ao / shadow / metallic）
 	void SetDebugView(const std::string& name);
 	void SetExposure(float exposure);
+
+	// 時間方向のアンチエイリアス（TAA）・射影のずらし・ノイズのフレームごとの変化を、まとめて入れる／切る（既定は入）
+	void SetTemporalEnabled(bool isEnabled);
+
+	// 前のフレームまでにためた絵を捨てる。画面の切り替え・カメラが飛んだときに呼ぶ（古い絵が混ざって残像になるのを防ぐ）
+	void ResetTemporalHistory();
 
 	const RenderTexture& GetOutput() const;
 
@@ -69,6 +77,8 @@ private:
 		DirectX::XMFLOAT4 misc;
 		DirectX::XMFLOAT4 lightPosRadius[16];
 		DirectX::XMFLOAT4 lightColor[16];
+		DirectX::XMFLOAT4X4 previousViewProj;	// 前のフレームの viewProj（ずらし無し）
+		DirectX::XMFLOAT4 temporalParams;		// xy = 射影のずらし（画面の 0～1 の単位）, z = フレーム番号, w = TAA が入なら 1
 	};
 
 	// Mesh.hlsl の ObjectConstants と同じ並びにすること
@@ -127,6 +137,15 @@ private:
 	ReflectionPass m_reflectionPass;
 	VolumetricPass m_volumetricPass;
 	DepthOfFieldPass m_depthOfFieldPass;
+	TemporalPass m_temporalPass;
+
+	// --- 時間方向のアンチエイリアス（TAA）のための、フレームをまたいで覚えておくもの ---
+	bool m_isTemporalEnabled = true;
+	uint32_t m_frameIndex = 0;
+	DirectX::XMFLOAT2 m_jitterPixels = DirectX::XMFLOAT2(0.0f, 0.0f);
+	DirectX::XMFLOAT4X4 m_previousViewProj = {};
+	DirectX::XMFLOAT3 m_previousCameraPosition = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
+	bool m_hasPreviousFrame = false;
 
 	// --- 設定のかたまり ---
 	ConstantBuffer m_frameBuffer;
@@ -176,6 +195,12 @@ private:
 	// 映り込み → 霧と光のすじ → ピントのぼけ、の順でかける
 	void RenderPostPasses(const RenderWorld& world);
 
+	// ぼけの後・ブルームの前に、前のフレームまでの絵と混ぜる（TAA）
+	void RenderTemporal(const RenderWorld& world);
+
+	// 今のフレームの射影のずらし量を決め、カメラが飛んでいたら履歴を捨てる
+	void PrepareTemporalFrame(const Camera& camera);
+
 	// 光の粒を、全部まとめて1回で描く（RenderGlow の中から呼ぶ）
 	bool CreateParticleBuffers();
 	void RenderParticles(const RenderWorld& world);
@@ -201,4 +226,10 @@ private:
 	static constexpr uint32_t INDICES_PER_PARTICLE = 6;
 	static constexpr uint32_t SHADER_RESOURCE_SLOT_COUNT = 8;
 	static constexpr float DEFAULT_SHADOW_RADIUS = 24.0f;
+
+	// ノイズの模様を何フレームで1周させるか（InterleavedGradientNoise のずらし）
+	static constexpr uint32_t NOISE_FRAME_PERIOD = 64;
+
+	// 1フレームでカメラがこれ以上（m）動いたら、場面が切り替わったとみなして履歴を捨てる
+	static constexpr float CAMERA_CUT_DISTANCE = 4.0f;
 };
