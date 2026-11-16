@@ -47,7 +47,8 @@ static const float NEAR_SCALE = 0.7f;
 
 // --- 遊んでいる最中 ---
 // くっきり残す半径（g_passParams1.w）の外から、この距離（m）をかけて、いちばん強いぼけまで上げる（境目が見えないように）
-static const float GAMEPLAY_BLUR_RAMP = 35.0f;
+// （35 m だと、遊ぶカメラから見える手すりの外（中心から 13～30 m）は、ほとんどぼけなかった。手すりのすぐ外から効くように詰めた）
+static const float GAMEPLAY_BLUR_RAMP = 20.0f;
 
 // --- 集め方 ---
 static const int FAR_TAP_COUNT = 48;		// 奥のぼけで集めるサンプルの数

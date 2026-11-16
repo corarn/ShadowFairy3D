@@ -243,7 +243,8 @@ private:
 
 	// 花びらと、あずまやの灯りを光らせる強さ
 	// （0.6 だと、画面の上の背景に細かい光の点が高いコントラストで並び、遊ぶ場所と目を取り合っていた）
-	static constexpr float FLOWER_GLOW = 0.3f;
+	// （0.3 でもまだ、花の光の点が遊ぶ場所と競っていたので、さらに 0.6 倍にした。ランタンは暖かい色の見せ場なので変えない）
+	static constexpr float FLOWER_GLOW = 0.18f;
 	static constexpr float GAZEBO_GLOW = 5.0f;
 
 	// --- 谷 ---
