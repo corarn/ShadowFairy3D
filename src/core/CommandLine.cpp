@@ -36,6 +36,7 @@ void CommandLine::Parse(int argc, char** argv)
 		else if (option == "--start") { m_startScene = value; }
 		else if (option == "--difficulty") { m_difficultyName = value; }
 		else if (option == "--bot-test") { m_botTestGames = static_cast<uint32_t>(std::atoi(value.c_str())); }
+		else if (option == "--flicker") { m_flickerFrames = static_cast<uint32_t>(std::atoi(value.c_str())); }
 	}
 }
 
@@ -117,6 +118,11 @@ bool CommandLine::StartsAtBoss() const
 bool CommandLine::IsTemporalEnabled() const
 {
 	return m_isTemporalEnabled;
+}
+
+uint32_t CommandLine::GetFlickerFrames() const
+{
+	return m_flickerFrames;
 }
 
 const std::string& CommandLine::GetAudioDumpFolder() const

@@ -1,14 +1,54 @@
 #include "core/App.h"
+#include <cmath>
 #include <iostream>
+#include <vector>
 #include "audio/AudioDump.h"
 #include "core/BotTest.h"
 #include <Windows.h>
 #include <wrl/client.h>
 #include "core/FrameTimer.h"
 #include "core/KeyboardInput.h"
+#include "core/PngWriter.h"
 #include "core/Window.h"
 #include "render/ScreenCapture.h"
 #include "scene/GameHud.h"
+
+namespace
+{
+	// できあがった絵（8 ビットの RGBA）を CPU へ読み戻し、ピクセルごとの明るさ（0～255）にする。ちらつきの計測用
+	bool ReadLuminance(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* texture, std::vector<float>& luminance)
+	{
+		D3D11_TEXTURE2D_DESC description{};
+		texture->GetDesc(&description);
+		description.Usage = D3D11_USAGE_STAGING;
+		description.BindFlags = 0;
+		description.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+		description.MiscFlags = 0;
+		Microsoft::WRL::ComPtr<ID3D11Texture2D> staging;
+		if (FAILED(device->CreateTexture2D(&description, nullptr, &staging)))
+		{
+			return false;
+		}
+		context->CopyResource(staging.Get(), texture);
+		D3D11_MAPPED_SUBRESOURCE mapped{};
+		if (FAILED(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped)))
+		{
+			return false;
+		}
+		luminance.resize(static_cast<size_t>(description.Width) * description.Height);
+		for (uint32_t y = 0; y < description.Height; y++)
+		{
+			const uint8_t* row = static_cast<const uint8_t*>(mapped.pData) + static_cast<size_t>(y) * mapped.RowPitch;
+			for (uint32_t x = 0; x < description.Width; x++)
+			{
+				const uint8_t* texel = row + static_cast<size_t>(x) * 4;
+				luminance[static_cast<size_t>(y) * description.Width + x] = 0.2126f * texel[0] + 0.7152f * texel[1] + 0.0722f * texel[2];
+			}
+		}
+		context->Unmap(staging.Get(), 0);
+		return true;
+	}
+}
 
 int App::Run(const CommandLine& commandLine)
 {
@@ -635,6 +675,93 @@ int App::RunCapture(const CommandLine& commandLine)
 		}
 	};
 	const auto stepIdle = [&](uint64_t) { StepGame(GameInput(), FIXED_STEP_US); };
+
+	// ちらつきの計測（--flicker）：動かない場面で、カメラを毎フレーム決まった角度だけ横へ振る。
+	// 画面の真ん中あたりは、絵がちょうど決まったピクセル数ずつ横へずれるので、前のフレームをそのぶんずらして比べれば、
+	// 残る差は「物と一緒に動かない」ちらつき（画面に貼りついたノイズ・はい回るギザギザ・TAA のゆれ）になる
+	if (commandLine.GetFlickerFrames() > 0)
+	{
+		constexpr uint32_t FLICKER_WARM_UP_FRAME_COUNT = 16;
+		constexpr int SHIFT_PIXEL_OPTIONS[] = { 0, 1, 3 };
+		constexpr float CENTER_REGION_RATIO = 0.4f;		// 比べるのは、画面の真ん中の、縦横この割合の範囲（端ほど、ずれる量が均一でなくなるため）
+		constexpr float VISIBLE_FLICKER_LEVEL = 6.0f;	// 明るさ（0～255）の差がこれ以上なら、目に見えるちらつきとして数える
+		constexpr float HEATMAP_GAIN = 16.0f;			// ちらつきの画像で、差を何倍の明るさで描くか
+		std::vector<uint8_t> heatmap(static_cast<size_t>(m_width) * m_height * 4, 0);
+
+		BuildStaticFrame(scene, commandLine.GetSimulateSec());
+		const DirectX::XMFLOAT3 eye = m_camera.GetPosition();
+		const DirectX::XMFLOAT3 target = m_camera.GetTarget();
+		DirectX::XMFLOAT4X4 projection;
+		DirectX::XMStoreFloat4x4(&projection, m_camera.GetUnjitteredProjectionMatrix());
+		const float focalPixels = projection._22 * static_cast<float>(m_height) * 0.5f;
+		const DirectX::XMVECTOR eyeVector = DirectX::XMLoadFloat3(&eye);
+		const DirectX::XMVECTOR forward = DirectX::XMVectorSubtract(DirectX::XMLoadFloat3(&target), eyeVector);
+
+		const uint32_t left = static_cast<uint32_t>(m_width * (0.5f - CENTER_REGION_RATIO * 0.5f));
+		const uint32_t right = static_cast<uint32_t>(m_width * (0.5f + CENTER_REGION_RATIO * 0.5f));
+		const uint32_t top = static_cast<uint32_t>(m_height * (0.5f - CENTER_REGION_RATIO * 0.5f));
+		const uint32_t bottom = static_cast<uint32_t>(m_height * (0.5f + CENTER_REGION_RATIO * 0.5f));
+		for (const int shiftPixels : SHIFT_PIXEL_OPTIONS)
+		{
+			m_renderer.ResetTemporalHistory();
+			const float stepRad = std::atan(static_cast<float>(shiftPixels) / focalPixels);
+			std::vector<float> previous;
+			std::vector<float> current;
+			float differenceSum = 0.0f;
+			uint64_t sampleCount = 0;
+			uint64_t visibleCount = 0;
+			const uint32_t totalFrameCount = FLICKER_WARM_UP_FRAME_COUNT + commandLine.GetFlickerFrames();
+			for (uint32_t frame = 0; frame < totalFrameCount; frame++)
+			{
+				// 右へ回すと、景色は画面の左へずれる（今の x の所に、前のフレームの x + ずれ の所が来る）
+				const DirectX::XMMATRIX yaw = DirectX::XMMatrixRotationY(stepRad * static_cast<float>(frame));
+				DirectX::XMFLOAT3 turnedTarget;
+				DirectX::XMStoreFloat3(&turnedTarget, DirectX::XMVectorAdd(eyeVector, DirectX::XMVector3TransformNormal(forward, yaw)));
+				m_camera.SetLookAt(eye, turnedTarget);
+				m_renderer.Render(m_world, m_camera);
+				if (frame < FLICKER_WARM_UP_FRAME_COUNT)
+				{
+					continue;
+				}
+				ReadLuminance(m_graphics.GetDevice(), m_graphics.GetContext(), m_renderer.GetOutput().GetTexture(), current);
+				if (!previous.empty())
+				{
+					std::fill(heatmap.begin(), heatmap.end(), static_cast<uint8_t>(0));
+					for (uint32_t y = top; y < bottom; y++)
+					{
+						for (uint32_t x = left; x < right; x++)
+						{
+							const float difference = std::fabs(current[static_cast<size_t>(y) * m_width + x] - previous[static_cast<size_t>(y) * m_width + x + shiftPixels]);
+							differenceSum += difference;
+							visibleCount += (difference >= VISIBLE_FLICKER_LEVEL) ? 1 : 0;
+							sampleCount++;
+
+							// 差を HEATMAP_GAIN 倍した明るさで、どこがちらついているかを画像にする（最後のフレームのぶんが残る）
+							const uint8_t level = static_cast<uint8_t>(std::fmin(difference * HEATMAP_GAIN, 255.0f));
+							uint8_t* texel = &heatmap[(static_cast<size_t>(y) * m_width + x) * 4];
+							texel[0] = texel[1] = texel[2] = level;
+							texel[3] = 255;
+						}
+					}
+				}
+				std::swap(previous, current);
+			}
+			const float averageDifference = (sampleCount > 0) ? differenceSum / static_cast<float>(sampleCount) : 0.0f;
+			const float visiblePercent = (sampleCount > 0) ? 100.0f * static_cast<float>(visibleCount) / static_cast<float>(sampleCount) : 0.0f;
+			std::cout << "[flicker] " << scene << " taa " << (commandLine.IsTemporalEnabled() ? "on" : "off") << ", pan " << shiftPixels
+				<< " px/frame: mean luminance change " << averageDifference << " / 255, pixels changing " << VISIBLE_FLICKER_LEVEL
+				<< "+ levels " << visiblePercent << " %" << std::endl;
+
+			// どこがちらついているかの画像を、--out の名前の後ろに _pan<ずれ> を付けて保存する
+			std::string heatmapPath = commandLine.GetOutputPath();
+			const size_t extension = heatmapPath.rfind(".png");
+			heatmapPath.insert((extension == std::string::npos) ? heatmapPath.size() : extension, "_pan" + std::to_string(shiftPixels));
+			PngWriter::Save(heatmapPath, m_width, m_height, heatmap);
+		}
+		const int flickerMessageCount = m_graphics.ReportDebugMessages();
+		std::cout << "[flicker] d3d11 warnings/errors: " << flickerMessageCount << std::endl;
+		return (flickerMessageCount > 0) ? EXIT_GRAPHICS_ERRORS : EXIT_OK;
+	}
 
 	if (scene == "game_upgrade")
 	{

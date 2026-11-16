@@ -20,6 +20,9 @@
 //                       回数は「難しさ × 腕前」の組み合わせ1つあたりの、遊ばせる回数
 //   --no-taa            時間方向のアンチエイリアス（TAA）・射影のずらし・ノイズのフレームごとの変化を、まとめて切る
 //                       （値を持たない。見比べ用と、問題が出たときの逃げ道）
+//   --flicker <回数>    --capture の動かない場面（arena_low など）で、カメラを少しずつ横へ振りながら指定の回数だけ描き、
+//                       となり合うフレームの明るさの差（ちらつき）を測ってログに出す。
+//                       どこがちらついているかの画像を、--out の名前に _pan<ずれ> を付けて保存する
 class CommandLine
 {
 public:
@@ -42,9 +45,11 @@ public:
 	uint32_t GetBotTestGames() const;
 	const std::string& GetAudioDumpFolder() const;
 	bool IsTemporalEnabled() const;
+	uint32_t GetFlickerFrames() const;
 
 private:
 	bool m_isTemporalEnabled = true;
+	uint32_t m_flickerFrames = 0;
 	std::string m_captureScene;
 	std::string m_debugView = "final";
 	std::string m_outputPath = "capture.png";
