@@ -239,6 +239,9 @@ private:
 	// カメラに収めたい点（猫・近い敵・弾・予告の端）。毎フレーム作り直すので、メモリを取り直さないよう持っておく
 	std::vector<DirectX::XMFLOAT3> m_framePoints;
 
+	// m_framePoints のうち、この番号から後ろは「なるべく収める点」（引く量に上限がある）。前は「必ず収める点」
+	size_t m_softFramePointStart = 0;
+
 	// カメラが回り込んでいる角度（ラジアン）。0 のとき手前（-Z）から奥を見る。ばねで目標へ近づけるので、速さも持ち越す
 	float m_cameraYawRad = 0.0f;
 	float m_cameraYawVelocity = 0.0f;
@@ -353,8 +356,9 @@ private:
 	static constexpr float THREAT_BULLET_FAR = 9.0f;
 	static constexpr float THREAT_AOE_NEAR = 6.0f;
 	static constexpr float THREAT_AOE_FAR = 10.0f;
-	static constexpr float THREAT_BOSS_ZONE_NEAR = 6.0f;
-	static constexpr float THREAT_BOSS_ZONE_FAR = 11.0f;
+	// ボスの予告は大きいので、猫の近く（逃げる先）の端だけを収める。遠い側の端まで収めると、引きすぎて猫が豆粒になる
+	static constexpr float THREAT_BOSS_ZONE_NEAR = 4.5f;
+	static constexpr float THREAT_BOSS_ZONE_FAR = 9.0f;
 
 	// ボスの予告のうち、舞台ぜんたいのような大きなものは、中心からこの半径までを収める（全部を収めると引きすぎて、猫が豆粒になる）
 	static constexpr float BOSS_ZONE_FRAME_LIMIT = 8.0f;
@@ -365,6 +369,11 @@ private:
 	// のしかかりの予備動作が始まったら、跳んだ時の高さまで先に上へ振って・少し引いておく（跳んでから引くと、上へ消えたボスを追いかけることになる）。
 	// 一番高い所（足の高さ 7 m。BossView の SLAM_JUMP_HEIGHT）では体の下半分が見えればよい。頭まで全部収めると、引きすぎて猫が豆粒になる
 	static constexpr float BOSS_SLAM_FRAME_HEIGHT = 9.0f;
+
+	// 「なるべく収める点」（跳んだボス）のために、「必ず収める点」で決まる距離からさらに引いてよい上限（m）
+	static constexpr float CAMERA_SOFT_MAX_EXTRA_PULL = 2.0f;
+	// 同じく、上へ振ってよい上限（画面の縦の向きで、m）
+	static constexpr float CAMERA_SOFT_MAX_SHIFT = 1.5f;
 
 	// --- 回り込み ---
 	// ばねの硬さ。大きいほど早く回り込む。行き過ぎずに最速で着く減衰（臨界減衰）と組にして使う

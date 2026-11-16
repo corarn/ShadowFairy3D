@@ -291,20 +291,28 @@ void GameView::UpdateCamera(const Game& game, float deltaSec)
 	float maxRight = 0.0f;
 	float minUp = 0.0f;
 	float maxUp = 0.0f;
+	float softMaxUp = 0.0f;
 	for (size_t i = 0; i < m_framePoints.size(); i++)
 	{
 		const XMFLOAT3& point = m_framePoints[i];
 		const Vec2 offset = Vec2(point.x, point.z) - middle;
 		const float alongRight = offset.Dot(right);
 		const float alongUp = offset.Dot(forward) * sinPitch + point.y * cosPitch;
+		if (i >= m_softFramePointStart)
+		{
+			softMaxUp = std::max(softMaxUp, alongUp);
+			continue;
+		}
 		minRight = (i == 0) ? alongRight : std::min(minRight, alongRight);
 		maxRight = (i == 0) ? alongRight : std::max(maxRight, alongRight);
 		minUp = (i == 0) ? alongUp : std::min(minUp, alongUp);
 		maxUp = (i == 0) ? alongUp : std::max(maxUp, alongUp);
 	}
 
-	// 注視点は、収めたい範囲のまん中（2 体のまん中ではなく）。脅威が片側にあれば、そちらへ少し寄せて、引きすぎずに収める
-	const float centerUp = (minUp + maxUp) * 0.5f;
+	// 注視点は、収めたい範囲のまん中（2 体のまん中ではなく）。脅威が片側にあれば、そちらへ少し寄せて、引きすぎずに収める。
+	// 「なるべく収める点」が上にはみ出すなら、CAMERA_SOFT_MAX_SHIFT まで上へ振る
+	const float softShift = std::clamp((softMaxUp - maxUp) * 0.5f, 0.0f, CAMERA_SOFT_MAX_SHIFT);
+	const float centerUp = (minUp + maxUp) * 0.5f + softShift;
 	const Vec2 goalTarget = middle + right * ((minRight + maxRight) * 0.5f) + forward * (centerUp / sinPitch);
 
 	// 注視点から見た各点が、画面の安全な枠に入る距離を求める。
@@ -315,9 +323,13 @@ void GameView::UpdateCamera(const Game& game, float deltaSec)
 	const float sideLimit = halfTan * ASPECT_RATIO * (1.0f - CAMERA_SAFE_SIDE);
 	const float topLimit = halfTan * (1.0f - CAMERA_SAFE_TOP);
 	const float bottomLimit = halfTan * (1.0f - CAMERA_SAFE_BOTTOM);
+	// 「必ず収める点」だけで要る距離と、のしかかりの跳んだボス（m_softFramePointStart から後ろ）まで含めて要る距離を、別に求める
 	float neededDistance = CAMERA_MIN_DISTANCE;
-	for (const XMFLOAT3& point : m_framePoints)
+	float neededSoftDistance = CAMERA_MIN_DISTANCE;
+	for (size_t i = 0; i < m_framePoints.size(); i++)
 	{
+		const XMFLOAT3& point = m_framePoints[i];
+		float& needed = (i < m_softFramePointStart) ? neededDistance : neededSoftDistance;
 		const Vec2 offset = Vec2(point.x, point.z) - goalTarget;
 		const float alongRight = offset.Dot(right);
 		const float alongForward = offset.Dot(forward);
@@ -325,9 +337,12 @@ void GameView::UpdateCamera(const Game& game, float deltaSec)
 		const float screenUp = alongForward * sinPitch + height * cosPitch;
 		const float depth = alongForward * cosPitch - height * sinPitch;
 		const float verticalLimit = (screenUp > 0.0f) ? topLimit : bottomLimit;
-		neededDistance = std::max(neededDistance, std::abs(alongRight) / sideLimit - depth);
-		neededDistance = std::max(neededDistance, std::abs(screenUp) / verticalLimit - depth);
+		needed = std::max(needed, std::abs(alongRight) / sideLimit - depth);
+		needed = std::max(needed, std::abs(screenUp) / verticalLimit - depth);
 	}
+
+	// 跳んだボスのためには、上へ振ったうえで、引くのは CAMERA_SOFT_MAX_EXTRA_PULL までにする（頭まで全部収めようと引くと、猫が豆粒になる）
+	neededDistance = std::max(neededDistance, std::min(neededSoftDistance, neededDistance + CAMERA_SOFT_MAX_EXTRA_PULL));
 	const float goalDistance = std::min(neededDistance, CAMERA_MAX_DISTANCE);
 	m_cameraGoalDistance = goalDistance;
 
@@ -417,12 +432,10 @@ void GameView::CollectFramePoints(const Game& game)
 	{
 		const Boss& boss = game.GetBoss();
 		const Vec2 position = bossEnemy->GetPosition();
-		const bool isSlamming = (boss.GetState() == BossState::Casting && boss.GetAttack() == BossAttack::BodySlam);
-		const float topHeight = isSlamming ? BOSS_SLAM_FRAME_HEIGHT : BOSS_TOP_HEIGHT;
 		m_framePoints.push_back(ToWorld(position + right * Boss::BODY_RADIUS, 0.0f));
 		m_framePoints.push_back(ToWorld(position - right * Boss::BODY_RADIUS, 0.0f));
 		m_framePoints.push_back(ToWorld(position - forward * Boss::BODY_RADIUS, 0.0f));
-		m_framePoints.push_back(ToWorld(position, topHeight));
+		m_framePoints.push_back(ToWorld(position, BOSS_TOP_HEIGHT));
 
 		// 出ている予告。形ごとに端の点をとる。大きすぎる予告は、中心から BOSS_ZONE_FRAME_LIMIT までに切る
 		for (const BossZone& zone : boss.GetZones())
@@ -441,6 +454,16 @@ void GameView::CollectFramePoints(const Game& game)
 				for (const Vec2& offset : offsets)
 				{
 					AddThreatPoint(game, ToWorld(zone.center + offset, 0.0f), THREAT_BOSS_ZONE_NEAR, THREAT_BOSS_ZONE_FAR);
+				}
+				// 輪は、内側の安全な円の端も必ず収める（逃げ込む先なので）
+				if (zone.shape == ZoneShape::Donut)
+				{
+					const float inner = zone.innerRadius;
+					const Vec2 innerOffsets[] = { right * inner, right * -inner, forward * inner, forward * -inner };
+					for (const Vec2& offset : innerOffsets)
+					{
+						m_framePoints.push_back(ToWorld(zone.center + offset, 0.0f));
+					}
 				}
 				break;
 			}
@@ -470,6 +493,17 @@ void GameView::CollectFramePoints(const Game& game)
 				break;
 			}
 			}
+		}
+	}
+
+	// ここから後ろは「なるべく収める点」。のしかかりの予備動作に入ったら、跳んだボスの高さの点を足す（上へ振って、少しだけ引く）
+	m_softFramePointStart = m_framePoints.size();
+	if (bossEnemy != nullptr)
+	{
+		const Boss& boss = game.GetBoss();
+		if (boss.GetState() == BossState::Casting && boss.GetAttack() == BossAttack::BodySlam)
+		{
+			m_framePoints.push_back(ToWorld(bossEnemy->GetPosition(), BOSS_SLAM_FRAME_HEIGHT));
 		}
 	}
 }
