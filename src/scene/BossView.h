@@ -134,7 +134,7 @@ private:
 	// --- 演出 ---
 	static constexpr float INTRO_FALL_HEIGHT = 24.0f;
 	// 跳ぶ高さ（m）。高すぎると、遊ぶときのカメラの外（上）へ出て、何が来るか見えなくなる
-	static constexpr float SLAM_JUMP_HEIGHT = 4.5f;
+	static constexpr float SLAM_JUMP_HEIGHT = 3.2f;
 	static constexpr float YAW_FOLLOW_SPEED = 9.0f;
 	// 予備動作の間の、向きを追いかける速さ（0.2 秒ほどで向き終える）
 	static constexpr float YAW_CAST_FOLLOW_SPEED = 18.0f;

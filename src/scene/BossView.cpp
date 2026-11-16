@@ -68,7 +68,7 @@ namespace
 	// ---- なぐる ----
 	constexpr float PUNCH_WINDUP_PITCH = -3.3f;
 	constexpr float PUNCH_ARM_SPREAD = 0.45f;
-	constexpr float PUNCH_WINDUP_TWIST = -0.25f;
+	constexpr float PUNCH_WINDUP_TWIST = -0.18f;
 	constexpr float PUNCH_WINDUP_LEAN = -0.15f;
 	// 振り抜いたときに、体ごと前へ出る量（m。見た目だけ）
 	constexpr float PUNCH_LUNGE = 0.5f;
@@ -544,7 +544,7 @@ void BossView::ApplyStrikePose(Pose& pose, BossAttack attack, float elapsedSec, 
 	case BossAttack::Punch:
 		pose.armPitch[0] = Swing(Deep(REST_ARM_PITCH, PUNCH_WINDUP_PITCH), -0.95f, REST_ARM_PITCH, t, d);
 		pose.armSpread[0] = Swing(Deep(REST_ARM_SPREAD, PUNCH_ARM_SPREAD), 0.0f, REST_ARM_SPREAD, t, d);
-		pose.twist = Swing(Deep(0.0f, PUNCH_WINDUP_TWIST), 0.15f, 0.0f, t, d);
+		pose.twist = Swing(Deep(0.0f, PUNCH_WINDUP_TWIST), 0.06f, 0.0f, t, d);
 		pose.lean = Swing(Deep(0.0f, PUNCH_WINDUP_LEAN), 0.40f, 0.0f, t, d);
 		pose.lunge = Swing(0.0f, PUNCH_LUNGE, 0.0f, t, d);
 		break;
