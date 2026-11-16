@@ -215,7 +215,7 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 		return sceneSample;
 	}
 
-	const float3 worldPosition = ReconstructWorldPosition(input.uv, depth);
+	const float3 worldPosition = ReconstructSceneWorldPosition(input.uv, depth);
 	const float3 normal = normalize(normalRoughness.xyz);
 	const float3 viewRay = normalize(worldPosition - g_cameraPos.xyz);
 	const float3 viewDirection = -viewRay;

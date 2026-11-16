@@ -134,7 +134,7 @@ float4 PSScatter(FullscreenOutput input) : SV_Target
 	const float cinematic = g_passParams0.z;
 
 	// 空（何も描かれていない所）は、決まった距離まで進む。崖の下の空間にたまった霧が見えるように
-	const float3 farPosition = ReconstructWorldPosition(input.uv, depth);
+	const float3 farPosition = ReconstructSceneWorldPosition(input.uv, depth);
 	const float3 toFar = farPosition - cameraPosition;
 	const float surfaceDistance = (depth >= 1.0f) ? MAX_MARCH_DISTANCE : length(toFar);
 	const float3 rayDirection = toFar / max(length(toFar), 1.0e-4f);
@@ -185,7 +185,7 @@ static const float BLUR_SIGMA = 1.5f;				// 釣り鐘形の重みの広がり（
 float HalfResDistance(float2 uv)
 {
 	const float depth = g_depth.SampleLevel(g_pointClamp, uv, 0).r;
-	return length(ReconstructWorldPosition(uv, depth) - g_cameraPos.xyz);
+	return length(ReconstructSceneWorldPosition(uv, depth) - g_cameraPos.xyz);
 }
 
 // 2. 1/4 の大きさのまま、横か縦の一方向にぼかす（2 回呼んで、横 → 縦）。
@@ -215,7 +215,7 @@ float4 PSComposite(FullscreenOutput input) : SV_Target
 {
 	const float3 sceneColor = g_color.SampleLevel(g_pointClamp, input.uv, 0).rgb;
 	const float depth = g_depth.SampleLevel(g_pointClamp, input.uv, 0).r;
-	const float distanceHere = length(ReconstructWorldPosition(input.uv, depth) - g_cameraPos.xyz);
+	const float distanceHere = length(ReconstructSceneWorldPosition(input.uv, depth) - g_cameraPos.xyz);
 
 	// 近くにある 1/4 の大きさの 4 ピクセルを、位置の近さ × 奥行きの近さで混ぜる
 	const float2 halfTexel = g_passParams0.xy;
@@ -232,7 +232,7 @@ float4 PSComposite(FullscreenOutput input) : SV_Target
 			const float2 sampleUv = (basePixel + float2(x, y) + 0.5f) * halfTexel;
 			// PSScatter が、その 1/4 の大きさのピクセルで読んだのと同じ奥行き
 			const float sampleDepth = g_depth.SampleLevel(g_pointClamp, sampleUv, 0).r;
-			const float sampleDistance = length(ReconstructWorldPosition(sampleUv, sampleDepth) - g_cameraPos.xyz);
+			const float sampleDistance = length(ReconstructSceneWorldPosition(sampleUv, sampleDepth) - g_cameraPos.xyz);
 			const float bilinear = (x == 0 ? 1.0f - fraction.x : fraction.x) * (y == 0 ? 1.0f - fraction.y : fraction.y);
 			const float depthDifference = abs(sampleDistance - distanceHere) / max(distanceHere, 1.0f);
 			const float weight = bilinear * exp(-depthDifference * DEPTH_WEIGHT_SHARPNESS * DEPTH_WEIGHT_SHARPNESS) + 1.0e-4f;

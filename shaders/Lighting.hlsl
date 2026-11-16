@@ -229,7 +229,7 @@ float ContactShadow(float3 worldPosition, float3 normal, float3 sunDirection, fl
 			break;
 		}
 		const float sceneDepth = g_depth.SampleLevel(g_pointClamp, sampleUv, 0).r;
-		const float sceneDistance = length(ReconstructWorldPosition(sampleUv, sceneDepth) - g_cameraPos.xyz);
+		const float sceneDistance = length(ReconstructSceneWorldPosition(sampleUv, sceneDepth) - g_cameraPos.xyz);
 		const float sampleDistance = length(samplePosition - g_cameraPos.xyz);
 
 		// 実際の面が、たどっている点より手前にあり、しかも厚みの範囲内なら「さえぎられた」。
@@ -264,7 +264,7 @@ float RimMask(float2 uv, float3 normal, float3 worldPosition, float nDotV)
 	float silhouette = 1.0f;
 	if (sampleDepth < 1.0f)
 	{
-		const float3 samplePosition = ReconstructWorldPosition(sampleUv, sampleDepth);
+		const float3 samplePosition = ReconstructSceneWorldPosition(sampleUv, sampleDepth);
 		const float sampleDistance = length(samplePosition - g_cameraPos.xyz);
 		// 後ろにあり、しかも「この面をのばした平面」から外れている所だけを、別の物（背景）とみなす。
 		// 斜めに見る広い床では、となりのピクセルでも距離が大きく違うが、同じ平面の上なので輪郭ではない
@@ -308,7 +308,7 @@ float SampleAmbientOcclusion(float2 uv, float distanceHere)
 			const float2 sampleUv = (basePixel + float2(x, y) + 0.5f) * occlusionTexel;
 			// SSAO を計算したときに、その半分の大きさのピクセルで読んだのと同じ奥行き
 			const float sampleDepth = g_depth.SampleLevel(g_pointClamp, sampleUv, 0).r;
-			const float sampleDistance = length(ReconstructWorldPosition(sampleUv, sampleDepth) - g_cameraPos.xyz);
+			const float sampleDistance = length(ReconstructSceneWorldPosition(sampleUv, sampleDepth) - g_cameraPos.xyz);
 			const float bilinear = (x == 0 ? 1.0f - fraction.x : fraction.x) * (y == 0 ? 1.0f - fraction.y : fraction.y);
 			const float depthDifference = abs(sampleDistance - distanceHere) / max(distanceHere, 1.0f);
 			const float weight = bilinear * exp(-depthDifference * AMBIENT_OCCLUSION_DEPTH_SHARPNESS * AMBIENT_OCCLUSION_DEPTH_SHARPNESS) + 1.0e-4f;
@@ -332,7 +332,7 @@ LightingOutput PSMain(FullscreenOutput input)
 {
 	LightingOutput output;
 	const float depth = g_depth.SampleLevel(g_pointClamp, input.uv, 0).r;
-	const float3 worldPosition = ReconstructWorldPosition(input.uv, depth);
+	const float3 worldPosition = ReconstructSceneWorldPosition(input.uv, depth);
 	const float3 viewRay = normalize(worldPosition - g_cameraPos.xyz);
 	const float3 sunDirection = g_sunDirection.xyz;
 

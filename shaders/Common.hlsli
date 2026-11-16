@@ -82,6 +82,18 @@ float InterleavedGradientNoiseForScene(float2 pixel, float2 uv)
 	return (isDynamic > 0.5f) ? InterleavedGradientNoiseStill(pixel) : InterleavedGradientNoise(pixel);
 }
 
+// G バッファに描いた物の、3D 空間の位置を逆算する（ReconstructWorldPosition の、動く物に対応した版）。
+// g_invViewProj はずらし込みの射影の逆行列なので、「ずらして描いた物は、ずらす前の位置 uv - ずらし にある」として逆算する。
+// 動く物（印の付いたピクセル）は VSMain でずらしを打ち消して描いてあり、ずらす前の位置 uv そのものにある。
+// そのまま逆算すると、ずらしの量だけ位置が毎フレーム揺れる（影・接地の影・輪郭の光・SSR・霧の調べる位置が動く）ので、
+// 印の付いた所では、uv にずらし（g_temporalParams.xy。ずらした絵では、物は uv + ずらし に写る）を足してから逆算する
+float3 ReconstructSceneWorldPosition(float2 uv, float depth)
+{
+	const float isDynamic = g_sceneDynamicMask.SampleLevel(g_pointClamp, uv, 0);
+	const float2 unjitterOffset = (isDynamic > 0.5f) ? g_temporalParams.xy : float2(0.0f, 0.0f);
+	return ReconstructWorldPosition(uv + unjitterOffset, depth);
+}
+
 // ---------- 焼いておいた 3D のノイズを読む ----------
 // 起動時に焼いた 3D テクスチャ（TextureBaker::BakeNoiseVolume）。毎フレームの最初に t12 に付け、外さない（ほかのパスは t0～t7 しか使わない）。
 // rgba に、細かさの違う 4 段のノイズが入っている。Noise.hlsli の Fbm3 / ValueNoise3 を毎ピクセル計算する代わりに、1 回の読み出しで済ませる
