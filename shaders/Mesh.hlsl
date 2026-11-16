@@ -185,11 +185,16 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 
 // 中庭の外の地面：土と、まばらな草。
 // 画面の広い範囲に映るのに、目が行く場所ではない。ノイズの計算は必要なぶんだけに絞ってある
+// 地面の模様を読む、3D のノイズの高さ（どこでもよい。岩や霧と同じ模様の切り口にならないよう、ずらしておく）
+static const float GROUND_NOISE_SLICE = 3.7f;
+
 void ShadeGround(VSOutput input, inout float3 albedo, inout float3 normal, inout float roughness)
 {
 	const float2 p = input.worldPosition.xz;
-	const float patches = Fbm(p * 0.13f + 3.0f, 1024.0f, 3);
-	const float detail = Fbm(p * 2.1f, 1024.0f, 4);
+	// 焼いた 3D のノイズを、水平な 1 枚の面で切って読む（2D の Fbm を 7 段ぶん計算する代わりに、2 回の読み出し）。
+	// 縮小版も使うので、遠くの地面の細かいむらがちらつかない
+	const float patches = NoiseVolumeFbm(float3(p.x, GROUND_NOISE_SLICE, p.y) * 0.13f + 3.0f, 3);
+	const float detail = NoiseVolumeFbm(float3(p.x, GROUND_NOISE_SLICE, p.y) * 2.1f, 4);
 	const float3 dirt = float3(0.17f, 0.125f, 0.085f);
 	const float3 grass = float3(0.085f, 0.125f, 0.040f);
 	albedo = lerp(dirt, grass, smoothstep(0.42f, 0.58f, patches + (detail - 0.5f) * 0.35f)) * (0.65f + detail * 0.7f) * g_baseColor.rgb;
@@ -277,20 +282,21 @@ void ShadeRock(VSOutput input, inout float3 albedo, inout float3 normal, inout f
 
 	const float3 p = input.worldPosition;
 	const float3 surfaceNormal = normalize(input.normal);
+	// ノイズは、どれも焼いた 3D のノイズの読み出し（前は 1 ピクセルで ValueNoise3 を約 12 回計算していた）
 
 	// 地層：高さ方向にくり返す「のこぎりの歯」の形。歯の付け根が、層と層のすき間（暗いすじ）になる
-	const float warp = Fbm3(p * 0.30f, 2);
+	const float warp = NoiseVolumeFbm(p * 0.30f, 2);
 	const float layerCoord = (p.y + (warp - 0.5f) * STRATA_WARP * 2.0f) / STRATA_THICKNESS;
 	const float layer = frac(layerCoord);
 	const float layerId = floor(layerCoord);
 	const float seam = 1.0f - smoothstep(0.0f, 0.10f, layer);
 
 	// 割れ目：縦に長いひび。ノイズの値がちょうど真ん中（0.5）になる細い線を使う
-	const float crackNoise = Fbm3(p * float3(0.75f, 0.28f, 0.75f) + 17.0f, 3);
+	const float crackNoise = NoiseVolumeFbm(p * float3(0.75f, 0.28f, 0.75f) + 17.0f, 3);
 	const float crack = 1.0f - smoothstep(0.0f, 0.030f, abs(crackNoise - 0.5f));
 
 	// 細かいざらざら（近くで見たときの岩肌）
-	const float grain = Fbm3(p * 5.0f, 2);
+	const float grain = NoiseVolumeFbm(p * 5.0f, 2);
 
 	const float height = layer * STRATA_STEP_HEIGHT - seam * 0.02f - crack * CRACK_DEPTH + grain * GRAIN_HEIGHT;
 	const float3 rockNormal = PerturbNormalByHeight(input, surfaceNormal, height);
@@ -305,7 +311,7 @@ void ShadeRock(VSOutput input, inout float3 albedo, inout float3 normal, inout f
 
 	// こけ：上を向いた岩の面と、割れ目のまわりに、まだらに生える
 	const float upFacing = smoothstep(0.45f, 0.85f, rockNormal.y);
-	const float mossNoise = Fbm3(p * 0.9f + 40.0f, 2);
+	const float mossNoise = NoiseVolumeFbm(p * 0.9f + 40.0f, 2);
 	const float moss = saturate(smoothstep(0.42f, 0.62f, mossNoise) * upFacing + crack * smoothstep(0.5f, 0.7f, mossNoise) * 0.6f);
 	const float3 mossColor = float3(0.050f, 0.095f, 0.045f) * (0.75f + grain * 0.5f);
 	rockColor = lerp(rockColor, mossColor, moss * 0.85f);
@@ -313,8 +319,8 @@ void ShadeRock(VSOutput input, inout float3 albedo, inout float3 normal, inout f
 
 	// 草（頂点の色が緑の所）：細かい草の葉の明暗。ところどころ土がのぞく
 	const float grass = GrassAmount(input.color.rgb);
-	const float blades = ValueNoise3(p * float3(14.0f, 3.0f, 14.0f));
-	const float dirt = smoothstep(0.62f, 0.74f, Fbm3(p * 0.6f + 9.0f, 2));
+	const float blades = NoiseVolumeValue(p * float3(14.0f, 3.0f, 14.0f));
+	const float dirt = smoothstep(0.62f, 0.74f, NoiseVolumeFbm(p * 0.6f + 9.0f, 2));
 	float3 grassColor = albedo * lerp(0.62f, 1.22f, blades);
 	grassColor = lerp(grassColor, float3(0.10f, 0.075f, 0.055f) * (0.8f + blades * 0.4f), dirt * 0.55f);
 	const float3 grassNormal = PerturbNormalByHeight(input, surfaceNormal, blades * 0.012f);
@@ -364,15 +370,15 @@ void ShadeMasonry(VSOutput input, inout float3 albedo, inout float3 normal, inou
 
 	// 風化：縦に流れた雨だれの黒ずみと、石の表面の細かいざらざら
 	const float3 w = input.worldPosition;
-	const float streak = smoothstep(0.50f, 0.85f, Fbm3(w * float3(3.5f, 0.35f, 3.5f) + 3.0f, 3));
-	const float grime = Fbm3(w * 1.3f + 21.0f, 2);
+	const float streak = smoothstep(0.50f, 0.85f, NoiseVolumeFbm(w * float3(3.5f, 0.35f, 3.5f) + 3.0f, 3));
+	const float grime = NoiseVolumeFbm(w * 1.3f + 21.0f, 2);
 	stoneColor *= 1.0f - streak * 0.30f;
 	stoneColor *= lerp(0.80f, 1.10f, grime);
 
 	// こけ：建物の下のほう（モデルの足元）と、上を向いた出っぱりに。継ぎ目（高さの低い所）から先に生える
 	const float lowness = saturate(1.0f - input.localPosition.y * 0.55f);
 	const float upFacing = smoothstep(0.55f, 0.90f, surfaceNormal.y);
-	const float mossNoise = Fbm3(w * 1.1f + 60.0f, 2);
+	const float mossNoise = NoiseVolumeFbm(w * 1.1f + 60.0f, 2);
 	const float mossGrowth = saturate(lowness * 0.85f + upFacing * 0.55f) + (0.5f - a.a) * 0.6f;
 	const float moss = smoothstep(0.62f, 0.86f, mossNoise * 0.6f + mossGrowth * 0.55f);
 	stoneColor = lerp(stoneColor, float3(0.045f, 0.090f, 0.045f) * (0.7f + grime * 0.6f), moss * 0.8f);
@@ -396,9 +402,9 @@ void ShadeFoliage(VSOutput input, inout float3 albedo, inout float3 normal, inou
 	const float3 surfaceNormal = normalize(input.normal);
 
 	// 房：枝の先にかたまった葉。房の中ほどが盛り上がり、すき間は暗い
-	const float tuft = Fbm3(q * TUFT_FREQUENCY, 3);
+	const float tuft = NoiseVolumeFbm(q * TUFT_FREQUENCY, 3);
 	// 針葉：さらに細かい、すじ状の明暗
-	const float needle = ValueNoise3(q * NEEDLE_FREQUENCY);
+	const float needle = NoiseVolumeValue(q * NEEDLE_FREQUENCY);
 
 	// 枝の段：段ごとに、上が明るく（月に照らされる枝先）、下が暗い（上の枝の陰）。段の位置は少し波打たせる
 	const float layer = frac(q.y / BRANCH_LAYER_SPACING + tuft * 0.6f);

@@ -8,7 +8,7 @@
 
 // ボリュームフォグ。空気の中の霧が光を受けて見える「光のすじ」（月の光・ランタン・水晶）と、谷にたまる霧を足す。
 // シェーダーは shaders/Volumetric.hlsl。
-// 霧は細かい形を持たないので、画面の半分の大きさで計算して（重さが 4 分の 1）、奥行きを見ながら拡大して重ねる。
+// 霧は細かい形を持たないので、画面の縦横 1/4 の大きさで計算して（ピクセル数は 16 分の 1。半分の大きさで計算していたときより、さらに軽い）、奥行きを見ながら拡大して重ねる。
 class VolumetricPass
 {
 public:
@@ -20,7 +20,7 @@ public:
 	void Render(FullscreenDrawer& drawer, const PostPassInputs& inputs, const RenderWorld& world, ID3D11RenderTargetView* target);
 
 private:
-	// 半分の大きさの霧の計算結果（rgb = 霧が受けた光, a = 霧の向こうが透けて見える割合）
+	// 1/4 の大きさの霧の計算結果（rgb = 霧が受けた光, a = 霧の向こうが透けて見える割合）
 	RenderTexture m_fogHalf;
 	// 横にぼかした途中の結果（同じ大きさ・同じ形式）。縦にぼかして m_fogHalf へ戻す
 	RenderTexture m_fogBlur;

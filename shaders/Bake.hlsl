@@ -246,3 +246,59 @@ BakeOutput PSBakeWall(FullscreenOutput input)
 	const float heightDown = EvaluateWall(input.uv + float2(0.0f, BAKE_TEXEL)).height;
 	return Finish(center, heightRight, heightDown, BUMP_STRENGTH);
 }
+
+// ---------- 3D のノイズ：霧・岩・石・松の模様が読む、なめらかにつながるむら ----------
+// TextureBaker::BakeNoiseVolume が、1 層（z）ずつ描く。rgba に、細かさの違う 4 段のノイズを入れる。
+// どの段も、1 辺のマスの数が画像の 1 辺を割り切るので、上下左右前後がつながり、繰り返しても継ぎ目が出ない
+
+// x = 今描いている層の番号, y = 1 辺のテクセル数
+cbuffer BakeConstants : register(b2)
+{
+	float4 g_bakeParams;
+};
+
+// 段ごとの、画像の 1 辺あたりのマスの数（r がいちばん粗い）。Common.hlsli の NOISE_VOLUME_TILE（= r のマスの数）と合わせること
+static const float4 NOISE_VOLUME_CELLS = float4(8.0f, 16.0f, 32.0f, 64.0f);
+// 段ごとに別の模様にするための、ずらし
+static const float4 NOISE_VOLUME_SEEDS = float4(0.0f, 131.0f, 257.0f, 389.0f);
+
+// マスの番号を 0 ～ period-1 に折り返す（3D 版）
+float3 WrapCell3(float3 cell, float period)
+{
+	return cell - period * floor((cell + 0.5f) / period);
+}
+
+// period マスごとに同じ模様が繰り返す、なめらかな 0～1 のノイズ（Noise.hlsli の ValueNoise3 の、繰り返す版）
+float PeriodicValueNoise3(float3 p, float period, float seed)
+{
+	const float3 cell = floor(p);
+	float3 f = frac(p);
+	f = f * f * (3.0f - 2.0f * f);
+	const float n000 = Hash31(WrapCell3(cell + float3(0, 0, 0), period) + seed);
+	const float n100 = Hash31(WrapCell3(cell + float3(1, 0, 0), period) + seed);
+	const float n010 = Hash31(WrapCell3(cell + float3(0, 1, 0), period) + seed);
+	const float n110 = Hash31(WrapCell3(cell + float3(1, 1, 0), period) + seed);
+	const float n001 = Hash31(WrapCell3(cell + float3(0, 0, 1), period) + seed);
+	const float n101 = Hash31(WrapCell3(cell + float3(1, 0, 1), period) + seed);
+	const float n011 = Hash31(WrapCell3(cell + float3(0, 1, 1), period) + seed);
+	const float n111 = Hash31(WrapCell3(cell + float3(1, 1, 1), period) + seed);
+	return lerp(
+		lerp(lerp(n000, n100, f.x), lerp(n010, n110, f.x), f.y),
+		lerp(lerp(n001, n101, f.x), lerp(n011, n111, f.x), f.y), f.z);
+}
+
+float4 PSBakeNoiseVolume(FullscreenOutput input) : SV_Target
+{
+	// テクセルの番号（0 ～ 1辺-1）。テクセルの真ん中ではなく番号そのもので計算するので、いちばん細かい段（1 テクセル = 1 マス）でも、
+	// マスの角の値がそのまま入り、読むときの 3 軸の線形補間で、なめらかなノイズになる
+	const float size = g_bakeParams.y;
+	const float3 texel = float3(floor(input.svPosition.xy), g_bakeParams.x);
+	float4 noise;
+	[unroll]
+	for (int i = 0; i < 4; i++)
+	{
+		const float cells = NOISE_VOLUME_CELLS[i];
+		noise[i] = PeriodicValueNoise3(texel * (cells / size), cells, NOISE_VOLUME_SEEDS[i]);
+	}
+	return noise;
+}
