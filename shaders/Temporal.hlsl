@@ -25,6 +25,9 @@ static const float MAX_COMPRESSED_LUMINANCE = 0.98f;
 // 動く光るものの印（光の明るさ）の、まわり 3×3 の差に掛ける数。差がこの逆数（明るさ 0.5）以上なら、今の絵をそのまま使う
 static const float GLOW_EDGE_GAIN = 2.0f;
 
+// 動くキャラクターの輪郭の外側 1 ピクセル（背景の床）で、新しい絵を混ぜる割合。キャラクターの上（BLEND_DYNAMIC = 0.9）より控えめ
+static const float OUTLINE_BLEND = 0.4f;
+
 // 明るい点（HDR）が、混ぜたときにちらつきの元にならないよう、明るさを押さえた空間で混ぜる（混ぜ終わったら戻す）。
 // 露出を掛けた明るさで割るので、画面での見え方に近い重みになる
 float3 CompressBrightness(float3 color)
@@ -120,6 +123,8 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	int2 closestOffset = int2(0, 0);
 	// まわり 3×3 に、動くキャラクターが 1 ピクセルでも写っていれば 1（ふちの外側 1 ピクセルまで含めて、輪郭がぼやけないようにする）
 	float dynamicAmount = 0.0f;
+	// そのピクセル自身に、動くキャラクターが写っているか（0 なら、輪郭の外側 = 背景の床）
+	float dynamicCenter = 0.0f;
 	// まわり 3×3 の、動く光るものの印の最大と最小。差が大きい所が、細い線・小さい弾・面のふち（光の外側 1 ピクセルまで含む）
 	float glowMax = 0.0f;
 	float glowMin = 1.0e9f;
@@ -138,6 +143,7 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 			if (x == 0 && y == 0)
 			{
 				current = color;
+				dynamicCenter = g_dynamicMask.Load(int3(samplePixel, 0));
 			}
 			dynamicAmount = max(dynamicAmount, g_dynamicMask.Load(int3(samplePixel, 0)));
 			const float glowMark = g_glowMask.Load(int3(samplePixel, 0));
@@ -201,7 +207,11 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	// 動くキャラクターは、カメラの動きだけでは「前のフレームの位置」が分からない（物そのものが動いているため）。
 	// 履歴を混ぜすぎると模様や輪郭がぼやけ、混ぜなさすぎると毎フレーム変わるノイズ（影のふち・SSAO）がちらつく。
 	// 新しい絵を多めに混ぜ、残像は狭い色の範囲で押し込んで抑える
-	blend = max(blend, dynamicAmount * g_passParams1.z);
+	// 輪郭の外側 1 ピクセル（まわりにだけ印がある所）は背景の床なので、新しい絵は控えめにする。
+	// 床はずらして描いていて、影・SSAO のノイズも毎フレーム変わるので、0.9 だと猫や敵のまわりに細くちらつくふちが出る。
+	// 残像は、狭い色の範囲（boxScale）で押し込んで抑える
+	const float dynamicBlend = lerp(OUTLINE_BLEND, g_passParams1.z, dynamicCenter);
+	blend = max(blend, dynamicAmount * dynamicBlend);
 
 	// 動く光るものは、奥行きを書かないので、位置合わせが後ろの床の動きになり、前の絵の床の色が混ざる。
 	// 細い線・小さい弾・面のふちは、まわり 3×3 に光と床が両方入り、色の範囲が床まで広がって押し込みが効かないので、
