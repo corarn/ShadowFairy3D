@@ -225,9 +225,6 @@ private:
 	static constexpr float VEIL_WIDTH = 2.1f;
 	static constexpr float VEIL_HEIGHT = 1.5f;
 
-	// 床の真ん中の、月の紋章。地面の明かりは、紋章より下に置く（重なった面がちらつかないよう、高さを少しずつ変える）
-	static constexpr float EMBLEM_DIAMETER = 11.5f;
-	static constexpr float DECAL_HEIGHT = 0.03f;
 	static constexpr float POOL_HEIGHT = 0.02f;
 
 	// --- まわり ---
