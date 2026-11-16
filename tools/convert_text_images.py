@@ -174,6 +174,10 @@ def main():
         width, height, pixels = read_png(os.path.join(SOURCE_DIR, file_name))
         fill_transparent_color(width, height, pixels)
 
+        if name == "digits":
+            # 数字は tools/make_digit_images.py で、見分けやすい書体で描き直している。ここで上書きしない
+            print("  digits.png は飛ばした（数字は make_digit_images.py で作る）")
+            continue
         if name != "digits":
             write_sft(name, width, height, pixels)
             continue

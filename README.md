@@ -207,7 +207,7 @@ python tools\check_audio.py captures\audio                    # 書き出した 
 
 ## 文字の画像を作り直す
 
-タイトルや「Good !」「STAGE」「SCORE」などの英字と数字は、[Cool Text](https://ja.cooltext.com/) の「Fantasy」スタイルで作った画像。
+タイトルや「Good !」「STAGE」「SCORE」などの英字は、[Cool Text](https://ja.cooltext.com/) の「Fantasy」スタイルで作った画像。
 日本語の説明文だけは、Cool Text の書体に日本語が無いので、パソコンに入っている書体で描いている。
 
 1. Cool Text で文字を作り、PNG を `assets/text_source/` に保存する（ファイル名は今あるものに合わせる）
@@ -217,7 +217,15 @@ python tools\check_audio.py captures\audio                    # 書き出した 
 python tools\convert_text_images.py
 ```
 
-`digits.png`（`0123456789/` を1枚に並べたもの）は、変換のときに1文字ずつに切り分けられる。
+数字（`0`〜`9`）と `/` だけは、Fantasy 書体だと「1」が「I」に・「0」が「O」に見えて点数やダメージが読めなかったので、
+パソコンに入っている書体（Cambria Bold）で描き直している。色は HUD の金色（HP のマス・日本語の見出しと同じ）、
+ふち取り・影・浮き彫りは英字の画像に合わせてある。作り直すときは（Pillow が必要）:
+
+```powershell
+python tools\make_digit_images.py
+```
+
+`convert_text_images.py` は、`digits.png` を変換しない（上の数字を上書きしないため）。
 
 ## フォルダ
 
