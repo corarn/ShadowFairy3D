@@ -149,6 +149,7 @@ private:
 	std::vector<StaticShadowCaster> m_previousShadowCandidates;	// 前のフレームの、置物の候補（置き場所が変わったかを比べる）
 	std::vector<uint32_t> m_frameShadowCandidateIndices;		// 候補が、描くものの一覧の何番目か
 	std::vector<uint8_t> m_isShadowCandidateMoving;				// 候補ごとに、前のフレームから置き場所が変わったことがあれば 1
+	std::vector<uint8_t> m_inheritedShadowMoving;				// 並びが変わったフレームに、前の覚えを引き継いで作り直す入れ物（使い回す）
 	DirectX::XMFLOAT3 m_staticShadowSunDirection = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
 	DirectX::XMFLOAT3 m_staticShadowCenter = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
 	float m_staticShadowRadius = 0.0f;

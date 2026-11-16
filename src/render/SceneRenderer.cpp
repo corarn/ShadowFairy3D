@@ -626,7 +626,7 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 
 	// 1. 舞台の置物（動く物の印が無い物）の候補を集め、前のフレームと比べる。
 	// 一覧の並び（形の並び）が前と同じなら、置き場所（行列）が前と違った候補は「動く置物」（浮いて揺れる水晶など）として覚え、
-	// その舞台の間は毎フレーム描く側に回す。並びが変わったら（舞台の切り替え・物が増えた／減った）、覚えたことを捨てて数え直す
+	// その舞台の間は毎フレーム描く側に回す。並びが変わったら（舞台の切り替え・物が増えた／減った）、覚えを「形と行列の組」で引き継ぐ
 	const std::vector<DrawItem>& items = world.GetDrawItems();
 	m_frameShadowCandidates.clear();
 	m_frameShadowCandidateIndices.clear();
@@ -643,9 +643,39 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 	{
 		isSameLayout = (m_frameShadowCandidates[i].mesh == m_previousShadowCandidates[i].mesh);
 	}
+	bool hasUnknownCandidate = false;
 	if (!isSameLayout)
 	{
-		m_isShadowCandidateMoving.assign(m_frameShadowCandidates.size(), 0);
+		// 前は、並びが変わると覚えを全部捨てていたので、そのフレームで動く置物ごと地図を描き、次のフレームで動いたと分かってもう一度描き直していた。
+		// 前のフレームに、同じ形・同じ行列の候補があれば、その覚えを引き継ぐ。無ければ、同じ形の動く置物が前にあったときだけ「動く」とみなす
+		// （行列が毎フレーム変わる動く置物は、行列では見つからないため）
+		m_inheritedShadowMoving.assign(m_frameShadowCandidates.size(), 0);
+		for (size_t i = 0; i < m_frameShadowCandidates.size(); i++)
+		{
+			bool hasExactMatch = false;
+			bool hasMovingSameMesh = false;
+			for (size_t j = 0; j < m_previousShadowCandidates.size(); j++)
+			{
+				if (m_previousShadowCandidates[j].mesh != m_frameShadowCandidates[i].mesh)
+				{
+					continue;
+				}
+				hasMovingSameMesh = hasMovingSameMesh || (m_isShadowCandidateMoving[j] != 0);
+				if (std::memcmp(&m_previousShadowCandidates[j].world, &m_frameShadowCandidates[i].world, sizeof(XMFLOAT4X4)) == 0)
+				{
+					m_inheritedShadowMoving[i] = m_isShadowCandidateMoving[j];
+					hasExactMatch = true;
+					break;
+				}
+			}
+			if (!hasExactMatch && hasMovingSameMesh)
+			{
+				m_inheritedShadowMoving[i] = 1;
+			}
+			// 前のフレームに同じ形・同じ行列の物が無かった候補は、動くかどうかがまだ分からない
+			hasUnknownCandidate = hasUnknownCandidate || !hasExactMatch;
+		}
+		m_isShadowCandidateMoving.swap(m_inheritedShadowMoving);
 	}
 	else
 	{
@@ -658,6 +688,25 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 		}
 	}
 	m_previousShadowCandidates.swap(m_frameShadowCandidates);
+
+	// 動くかどうか分からない候補があるフレームは、取っておく地図を作らず、影を落とす物を全部この 1 枚に直接描く。
+	// 次のフレームで、動いた物（浮いて揺れる水晶など）が分かってから 1 回だけ作る（作ってすぐ、動く置物のせいで作り直すのを防ぐ）
+	if (hasUnknownCandidate)
+	{
+		m_hasStaticShadowMap = false;
+		m_shadowDirtyRects.clear();
+		m_context->OMSetRenderTargets(0, nullptr, m_shadowMap.GetDepthStencilView());
+		m_context->ClearDepthStencilView(m_shadowMap.GetDepthStencilView(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+		for (const DrawItem& item : items)
+		{
+			if (item.castsShadow && !item.isGlow)
+			{
+				drawCaster(item, false);
+			}
+		}
+		m_context->OMSetRenderTargets(0, nullptr, nullptr);
+		return;
+	}
 
 	// 2. 動かない物だけの影の地図は、取っておいたものを使い回す。
 	// 影の地図の中身を決めるのは「月から見た範囲（月の向き・影の範囲の中心と半径）」と「動かない物の形と置き場所」だけ
