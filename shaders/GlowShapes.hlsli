@@ -41,6 +41,11 @@ float3 WhiteHot(float amount)
 // ふちの線（= 当たり判定のふち）は、いつも細くくっきり描く。形の大きさは変えない
 void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, float progress, float time, out float intensity, out float white)
 {
+	// 形の外では、ふちまでの距離が負になる。そのまま exp(-距離) に入れると、遠い所（数百ピクセル以上）であふれて無限大になり、
+	// 「形の外 = 0」と掛けたときに NaN（壊れた値）になる（カメラが寄って予告が大きく映ると、画面の一部が 1 コマ真っ黒に抜けた）。
+	// 形の外は、どのみち inside = 0 で消すので、距離は 0 で止めておく
+	edgePixels = max(edgePixels, 0.0f);
+
 	// 進み具合が負なら「攻撃が当たった直後」：ふちの線だけを光らせる（範囲の中は塗らない。中の猫やボスを白く飛ばさないように）
 	if (progress < 0.0f)
 	{
