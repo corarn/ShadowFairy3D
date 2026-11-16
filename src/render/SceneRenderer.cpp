@@ -761,20 +761,17 @@ void SceneRenderer::RenderGlow(const RenderWorld& world)
 	RenderZoneShade(world);
 
 	// 奥行きは「読むだけ」で付けるので、壁や体の後ろにある光はちゃんと隠れる
-	// TAA が入のときは、2 枚目の描き込み先に「動く光るものの印」を付けて、色と一緒に描く（印は大きいほうを残す）
-	const bool isTemporalActive = m_isTemporalEnabled && m_debugView == 0;
+	// 2 枚目の描き込み先に「動く光るものの印」を付けて、色と一緒に描く（印は大きいほうを残す）。印は、TAA が使う。
+	// TAA が切のとき・確認用の表示のときは、印は使わないが、2 枚目は付けたままにする。光るもののシェーダー（PSGlow）は
+	// いつも 2 枚目にも書くので、付けていないと、D3D11 が「描き込み先が付いていない」という警告を出すため
 	ID3D11RenderTargetView* targets[] = { m_hdr.GetRenderTargetView(), m_temporalPass.GetGlowMaskTarget() };
-	if (isTemporalActive)
-	{
-		const float clearMask[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-		m_context->ClearRenderTargetView(targets[1], clearMask);
-	}
-	const UINT targetCount = isTemporalActive ? 2 : 1;
-	m_context->OMSetRenderTargets(targetCount, targets, m_depth.GetReadOnlyDepthStencilView());
+	const float clearMask[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	m_context->ClearRenderTargetView(targets[1], clearMask);
+	m_context->OMSetRenderTargets(static_cast<UINT>(std::size(targets)), targets, m_depth.GetReadOnlyDepthStencilView());
 	SetViewport(m_width, m_height);
 	m_context->RSSetState(m_noCullRasterizerState.Get());
 	m_context->OMSetDepthStencilState(m_depthReadState.Get(), 0);
-	m_context->OMSetBlendState(isTemporalActive ? m_temporalPass.GetGlowBlendState() : m_additiveBlendState.Get(), nullptr, 0xFFFFFFFF);
+	m_context->OMSetBlendState(m_temporalPass.GetGlowBlendState(), nullptr, 0xFFFFFFFF);
 
 	m_context->IASetInputLayout(m_shaders->GetMeshInputLayout());
 	m_context->VSSetShader(m_shaders->GetVertexShader(MESH_SHADER_FILE, "VSMain"), nullptr, 0);

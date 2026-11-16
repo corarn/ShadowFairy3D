@@ -173,7 +173,7 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		// 派手さは、外へ広がる輪・光のすじ・火の粉で出す
 		// 面の光は、最初の一瞬（寿命の 1 割ほど）だけにする。fade の 3 乗だと、輪が広がりきるまで面が残って、
 		// 何体かの演出が重なったときに、画面の真ん中が光の水たまりになる。12 乗なら、パッと光ってすぐ消える
-		const float flash = pow(fade, 12.0f) * (0.40f + 0.25f * rayNoise) * 0.6f;
+		const float flash = pow(saturate(fade), 12.0f) * (0.40f + 0.25f * rayNoise) * 0.6f;
 
 		// 外へ広がる衝撃の輪を 3 重にする。1 本めがいちばん速く細く明るく、後の輪は遅れて、太く弱く追いかける
 		float waves = 0.0f;
