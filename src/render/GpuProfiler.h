@@ -41,6 +41,14 @@ public:
 	// その区切りの、1フレームあたりの平均（マイクロ秒）
 	uint64_t GetAverageUs(uint32_t index) const;
 
+	// いちばん新しく測り始めたフレームの通し番号（測っていないときは 0）。
+	// 計測モードは、描いた直後にこれを覚えておき、GPU がそのフレームを終えた後で ReadFrameResult に渡す
+	uint64_t GetCurrentFrameSerial() const;
+
+	// 通し番号 serial のフレームの、GPU の時間（区切りの合計）と、時計が途中で狂ったか（disjoint）を読む。
+	// GPU がそのフレームをもう終えていること（目印が済んだこと）を確かめてから呼ぶ。もう組を使い回して分からなければ false
+	bool ReadFrameResult(ID3D11DeviceContext* context, uint64_t serial, uint64_t& gpuUs, bool& isDisjoint);
+
 private:
 	// 区切りの数 + 1 個（最後の区切りの終わりを読むぶん）
 	static constexpr uint32_t TIMESTAMP_COUNT = MAX_SECTION_COUNT + 1;
@@ -58,10 +66,17 @@ private:
 
 		// GPU に頼んだが、まだ結果を読んでいない
 		bool isPending = false;
+
+		// このフレームの通し番号と、読んだ結果（区切りの合計・時計が狂ったか）
+		uint64_t serial = 0;
+		bool hasResult = false;
+		uint64_t resultUs = 0;
+		bool isResultDisjoint = false;
 	};
 
 	FrameSlot m_slots[FRAME_SLOT_COUNT];
 	uint32_t m_currentSlot = 0;
+	uint64_t m_frameSerial = 0;
 	const char* m_names[MAX_SECTION_COUNT] = {};
 	uint64_t m_totalUs[MAX_SECTION_COUNT] = {};
 	uint32_t m_sectionCount = 0;
