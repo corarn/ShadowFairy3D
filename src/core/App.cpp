@@ -579,6 +579,32 @@ void App::PrepareInspectScene(const std::string& sceneName, float simulateSec)
 		distance = 9.0f;
 		eyeRise = 0.8f;
 	}
+	else if (sceneName.find("model_enemies") == 0)
+	{
+		// 敵 4 種類を横に並べて見る（形で見分けられるかの確認用）。敵が出ない練習用の状態に、攻撃してこない敵を置く
+		constexpr float ENEMY_GAP = 2.6f;
+		constexpr float ENEMY_ROW_Z = 3.0f;
+		// 猫は、カメラの後ろ（広場の手前の端）に下げておく。近いと、カメラの前に入って敵が隠れる
+		constexpr float CAT_ROW_Z = -9.0f;
+		constexpr uint64_t ENEMIES_SETTLED_STEP_COUNT = 90;
+		const EnemyKind kinds[] = { EnemyKind::Basic, EnemyKind::Tank, EnemyKind::Ranged, EnemyKind::Turret };
+		const float kindCount = static_cast<float>(std::size(kinds));
+		m_game.StartTutorial();
+		m_game.PlacePlayers(Vec2(-1.0f, CAT_ROW_Z), Vec2(1.0f, CAT_ROW_Z));
+		for (size_t i = 0; i < std::size(kinds); i++)
+		{
+			const float x = (static_cast<float>(i) - (kindCount - 1.0f) * 0.5f) * ENEMY_GAP;
+			m_game.SpawnEnemyAt(kinds[i], Vec2(x, ENEMY_ROW_Z), true);
+		}
+		for (uint64_t step = 0; step < ENEMIES_SETTLED_STEP_COUNT + stepCount; step++)
+		{
+			StepGame(GameInput(), FIXED_STEP_US);
+		}
+		targetPosition = Vec2(0.0f, ENEMY_ROW_Z);
+		targetHeight = 0.7f;
+		distance = 9.5f;
+		eyeRise = 1.4f;
+	}
 	else if (sceneName.find("model_enemy") == 0)
 	{
 		// ふつうのステージを、操作なしで進める。最初に出てきた敵を見る
@@ -640,6 +666,15 @@ void App::PrepareInspectScene(const std::string& sceneName, float simulateSec)
 	float angleDeg = FRONT_ANGLE_DEG;
 	if (sceneName.find("_side") != std::string::npos) { angleDeg = SIDE_ANGLE_DEG; }
 	if (sceneName.find("_back") != std::string::npos) { angleDeg = BACK_ANGLE_DEG; }
+	if (sceneName.find("_top") != std::string::npos)
+	{
+		// 遊ぶときのカメラに近い、斜め上からの見下ろし。影絵（シルエット）で見分けられるかを確かめる用
+		constexpr float TOP_EXTRA_DISTANCE = 4.0f;
+		constexpr float TOP_EXTRA_RISE = 10.0f;
+		angleDeg = 0.0f;
+		distance += TOP_EXTRA_DISTANCE;
+		eyeRise += TOP_EXTRA_RISE;
+	}
 	const float angleRad = DirectX::XMConvertToRadians(angleDeg);
 
 	// 顔の向きを、角度のぶんだけ回した方向に、カメラを置く

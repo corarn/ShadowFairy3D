@@ -802,7 +802,11 @@ void SceneRenderer::RenderTonemapAndAntialias()
 
 	// ギザギザ消し → ぼやけを戻すシャープ → 四すみの暗さ → フィルムの粒。
 	// 粒は FXAA にぼかされないよう、いちばん最後にかける
-	SetPassConstants(FilmSettings::SHARPEN_STRENGTH, FilmSettings::VIGNETTE_STRENGTH, FilmSettings::GRAIN_STRENGTH, 0.0f);
+	// 時間方向のアンチエイリアスが入のときは、そちらがギザギザを消すので、FXAA はかけない（二重にかけると絵が甘くなる）。
+	// 4 つめの値が、FXAA をかけるか（1 = かける、0 = かけない）
+	const bool isTemporalActive = m_isTemporalEnabled && m_debugView == 0;
+	SetPassConstants(isTemporalActive ? FilmSettings::SHARPEN_STRENGTH_WITH_TEMPORAL : FilmSettings::SHARPEN_STRENGTH,
+		FilmSettings::VIGNETTE_STRENGTH, FilmSettings::GRAIN_STRENGTH, isTemporalActive ? 0.0f : 1.0f);
 	ID3D11ShaderResourceView* antialiasSource = m_tonemapped.GetShaderResourceView();
 	DrawFullscreen(POST_SHADER_FILE, "PSFxaa", m_output.GetRenderTargetView(), m_width, m_height, &antialiasSource, 1);
 }

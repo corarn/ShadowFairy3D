@@ -435,7 +435,8 @@ void GameView::HandleEvents(const Game& game)
 			EmitGroundRing(event.position, event.radius, 9.0f, Scale(bodyColor, 8.0f), 44, 0.6f, 0.16f);
 			EmitFountain(event.position, 0.4f, Scale(bodyColor, 9.0f), 36, 9.0f);
 			m_blasts.push_back({ event.position, event.radius * 4.0f, Scale(bodyColor, KILL_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC * 0.7f });
-			AddFlash(event.position, 0.9f, XMFLOAT3(14.0f, 12.0f, 9.0f), 7.0f, 0.3f);
+			// 床を照らす光は控えめにする（強いと、床に白い円盤ができて、近くの猫と予告の輪が見えなくなる）。派手さは、広がる輪と火花で出す
+			AddFlash(event.position, 0.9f, XMFLOAT3(6.0f, 5.2f, 4.0f), 4.5f, 0.3f);
 			break;
 		}
 		case GameEventKind::PlayerHurt:
@@ -572,7 +573,8 @@ void GameView::HandleEvents(const Game& game)
 			break;
 		case GameEventKind::ShockwaveBurst:
 			m_blasts.push_back({ event.position, event.radius, Scale(RING_COLOR, SHOCKWAVE_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC });
-			AddFlash(event.position, 0.8f, RING_COLOR, event.radius * 2.5f, 0.2f);
+			// 衝撃波は広いので、床を照らす光は弱く・狭くする（金色の円盤が、中にいる猫と予告を隠していた）
+			AddFlash(event.position, 0.8f, Scale(RING_COLOR, 0.4f), event.radius * 1.5f, 0.2f);
 
 			// 輪といっしょに、金色の粒も外へ走らせる。粒は空気で減速するので、輪の端に届くよう、半径の約 3.3 倍の速さで出す
 			EmitGroundRing(event.position, 0.5f, event.radius * 3.3f, Scale(RING_COLOR, 0.7f), 60, 0.5f, 0.14f);

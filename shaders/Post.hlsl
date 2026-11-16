@@ -275,12 +275,17 @@ float GrainHash(float2 pixel, float frame)
 	return frac((p.x + p.y) * p.z);
 }
 
-// g_passParams0.x = シャープの強さ、y = 四すみの暗さの強さ、z = フィルムの粒の強さ
+// g_passParams0.x = シャープの強さ、y = 四すみの暗さの強さ、z = フィルムの粒の強さ、w = FXAA をかけるか（1 = かける、0 = かけない）
 float4 PSFxaa(FullscreenOutput input) : SV_Target
 {
 	const float3 colorCenter = g_source.SampleLevel(g_linearClamp, input.uv, 0).rgb;
 	bool isEdge = false;
-	float3 color = Fxaa(input.uv, colorCenter, isEdge);
+	float3 color = colorCenter;
+	// 時間方向のアンチエイリアスが入のときは、ギザギザはもう消えているので、FXAA は飛ばす（シャープ・四すみ・粒だけかける）
+	if (g_passParams0.w > 0.5f)
+	{
+		color = Fxaa(input.uv, colorCenter, isEdge);
+	}
 
 	// 確認用の表示のときは、ギザギザ消しだけにする
 	if ((int)g_misc.x != 0)

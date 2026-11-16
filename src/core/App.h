@@ -45,7 +45,8 @@
 //   tutorial         … 自動操縦で --time 秒だけ進めたチュートリアル
 //   arena / arena_low … 舞台だけ（ゲームと同じ見下ろし / 地面に近い高さ）
 //   model_cats / model_fusion / model_enemy / model_rat … モデルを近くから見る（画面の文字は出さない。モデルの作りの確認用）。
-//                      名前の後ろに _side / _back を付けると、横・後ろから見る。model_enemy は --time 秒だけ進めて、最初の敵を見る
+//                      名前の後ろに _side / _back を付けると、横・後ろから見る。_top は、遊ぶときに近い斜め上から。
+//                      model_enemy は --time 秒だけ進めて、最初の敵を見る。model_enemies は、敵 4 種類を横に並べて見る
 //   materials        … 球を並べた、光と材質の確認画面
 //   floorA / floorB / wallA / wallB … 起動時に焼き込んだ模様そのもの
 // 今どの画面を出しているか

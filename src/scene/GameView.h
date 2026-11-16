@@ -320,7 +320,7 @@ private:
 	// 敵が出てきたとき・倒されたときに地面を走る輪の明るさ（その敵の色に掛ける）。
 	// 強すぎると輪の中が真っ白になって、火花や数字が見えなくなる
 	static constexpr float SPAWN_BLAST_BRIGHTNESS = 1.6f;
-	static constexpr float KILL_BLAST_BRIGHTNESS = 1.8f;
+	static constexpr float KILL_BLAST_BRIGHTNESS = 1.4f;
 
 	// 敵に当てたとき、体がぷるんと横に広がる割合
 	static constexpr float HIT_WOBBLE = 0.18f;
@@ -350,7 +350,7 @@ private:
 	static constexpr float ENEMY_CORE_BRIGHTNESS = 2.2f;
 
 	// 敵がダメージを受けた瞬間に白く光る強さ
-	static constexpr float HURT_FLASH_STRENGTH = 0.4f;
+	static constexpr float HURT_FLASH_STRENGTH = 0.24f;
 	static constexpr float RING_HEIGHT = 0.80f;
 	static constexpr float BULLET_HEIGHT = 0.75f;
 	static constexpr float GROUND_DECAL_HEIGHT = 0.04f;
@@ -371,7 +371,7 @@ private:
 	// 爆発の明るさ（元の色に掛ける）。強すぎると範囲の中が真っ白になって、猫や敵が見えなくなる。
 	// 敵の攻撃は「危ない」と伝えたいので強め、自分の衝撃波は邪魔にならないよう弱めにする
 	static constexpr float AOE_BLAST_BRIGHTNESS = 0.6f;
-	static constexpr float SHOCKWAVE_BLAST_BRIGHTNESS = 0.16f;
+	static constexpr float SHOCKWAVE_BLAST_BRIGHTNESS = 0.10f;
 	static constexpr float BOLT_LIFE_SEC = 0.28f;
 	static constexpr float BOLT_HEIGHT = 11.0f;
 	static constexpr float BOLT_WIDTH = 2.6f;

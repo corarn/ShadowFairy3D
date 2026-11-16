@@ -9,7 +9,7 @@ using namespace DirectX;
 namespace
 {
 	// 予告の色。危ない所は赤、ギミックは「何をすればよいか」が色で分かるように変える
-	const XMFLOAT3 DANGER_COLOR(7.0f, 0.7f, 0.35f);
+	const XMFLOAT3 DANGER_COLOR(8.0f, 1.6f, 0.15f);
 	const XMFLOAT3 STACK_COLOR(7.5f, 5.5f, 1.0f);	// 集合：金色（リングと同じ色＝2体で1つ）
 	const XMFLOAT3 SPREAD_COLOR(7.0f, 1.0f, 5.5f);	// 散開：赤紫
 	const XMFLOAT3 CLEARED_COLOR(2.5f, 7.0f, 6.0f);	// ギミックをこなせたときの光
