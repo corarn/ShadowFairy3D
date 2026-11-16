@@ -300,8 +300,8 @@ void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const Hud
 			continue;
 		}
 
-		// 出た瞬間だけ大きくして「ぽん」と弾ませ、最後の 4 割の時間で消す
-		const float pop = 1.0f + 0.7f * std::max(1.0f - popup.ageSec / POPUP_POP_SEC, 0.0f);
+		// 出た瞬間（と、弾の数字に足された瞬間）だけ大きくして「ぽん」と弾ませ、最後の 4 割の時間で消す
+		const float pop = 1.0f + 0.7f * popup.bounceStrength * std::max(1.0f - popup.bounceSec / POPUP_POP_SEC, 0.0f);
 		const float progress = popup.ageSec / popup.lifeSec;
 		constexpr float FADE_START = 0.6f;
 		const float alpha = (progress < FADE_START) ? 1.0f : 1.0f - (progress - FADE_START) / (1.0f - FADE_START);

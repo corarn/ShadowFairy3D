@@ -43,7 +43,8 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 	for (HitPopup& popup : m_popups)
 	{
 		popup.ageSec += deltaSec;
-		popup.position.y += POPUP_RISE_SPEED * deltaSec;
+		popup.bounceSec += deltaSec;
+		popup.position.y += popup.riseSpeed * deltaSec;
 	}
 	m_popups.erase(std::remove_if(m_popups.begin(), m_popups.end(),
 		[](const HitPopup& popup) { return popup.ageSec >= popup.lifeSec; }), m_popups.end());
@@ -69,7 +70,7 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 			}
 			else
 			{
-				AddPopup(event.position, POPUP_HEIGHT - 0.3f, event.value, BULLET_POPUP_TINT, BULLET_POPUP_SCALE, BULLET_POPUP_LIFE_SEC, random);
+				AddBulletPopup(event.position, event.value, random);
 			}
 			break;
 
@@ -197,11 +198,50 @@ void ImpactEffects::AddPopup(const Vec2& position, float height, int value, cons
 	}
 	if (m_popups.size() >= MAX_POPUP_COUNT)
 	{
-		m_popups.erase(m_popups.begin());
+		// 小さい弾の数字が残っていれば、その中でいちばん古いものを捨てる。無ければ、いちばん古いものを捨てる
+		const auto mergeable = std::find_if(m_popups.begin(), m_popups.end(), [](const HitPopup& popup) { return popup.isMergeable; });
+		m_popups.erase((mergeable != m_popups.end()) ? mergeable : m_popups.begin());
 	}
 
 	// 同じ敵に続けて当てても数字が重ならないよう、出す場所を少しずつずらす
 	constexpr float SCATTER = 0.45f;
-	const XMFLOAT3 start(position.x + random.NextRange(-SCATTER, SCATTER), height + random.NextRange(0.0f, 0.3f), position.y + random.NextRange(-SCATTER, SCATTER));
-	m_popups.push_back({ start, value, tint, sizeScale, 0.0f, lifeSec });
+	HitPopup popup;
+	popup.position = XMFLOAT3(position.x + random.NextRange(-SCATTER, SCATTER), height + random.NextRange(0.0f, 0.3f), position.y + random.NextRange(-SCATTER, SCATTER));
+	popup.value = value;
+	popup.tint = tint;
+	popup.sizeScale = sizeScale;
+	popup.ageSec = 0.0f;
+	popup.lifeSec = lifeSec;
+	popup.source = position;
+	popup.bounceStrength = 1.0f;
+	popup.riseSpeed = POPUP_RISE_SPEED;
+	m_popups.push_back(popup);
+}
+
+void ImpactEffects::AddBulletPopup(const Vec2& position, int value, Random& random)
+{
+	// 同じ相手に、少し前に当てた弾の数字があれば、そこへ足す。位置はそのままで、少し弾ませて「増えた」と分かるようにする
+	for (HitPopup& popup : m_popups)
+	{
+		const Vec2 offset = popup.source - position;
+		const bool isSameTarget = offset.Length() <= BULLET_MERGE_DISTANCE;
+		if (popup.isMergeable && isSameTarget && popup.ageSec <= BULLET_MERGE_SEC)
+		{
+			popup.value += value;
+			popup.source = position;
+			popup.ageSec = 0.0f;
+			popup.bounceSec = 0.0f;
+			popup.bounceStrength = MERGE_BOUNCE_STRENGTH;
+			return;
+		}
+	}
+
+	// 新しく出す（value が 0 以下なら AddPopup は何も足さないので、先に抜けておく）
+	if (value <= 0)
+	{
+		return;
+	}
+	AddPopup(position, POPUP_HEIGHT - 0.3f, value, BULLET_POPUP_TINT, BULLET_POPUP_SCALE, BULLET_POPUP_LIFE_SEC, random);
+	m_popups.back().isMergeable = true;
+	m_popups.back().riseSpeed = BULLET_POPUP_RISE_SPEED;
 }
