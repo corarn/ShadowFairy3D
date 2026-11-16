@@ -105,7 +105,7 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 			// 白い光は、ここでは出さない（止まって・敵がつぶれた後に、GameView が白い芯と破片を出す。同じ瞬間に出すと「溜め」が無くなる）
 			HitStop(HIT_STOP_KILL_SEC);
 			Shake(SHAKE_KILL);
-			AddScoreGain(event.position, HIT_HEIGHT, event.value);
+			AddScoreGain(event.position, HIT_HEIGHT, event.value, KILL_SCORE_DELAY_SEC);
 			break;
 
 		case GameEventKind::PlayerHurt:
@@ -269,7 +269,7 @@ int ImpactEffects::ChooseLane(const Vec2& position)
 	return lane;
 }
 
-void ImpactEffects::AddScoreGain(const Vec2& position, float height, int value)
+void ImpactEffects::AddScoreGain(const Vec2& position, float height, int value, float delaySec)
 {
 	// 演出中（ボスの登場）でも得点は入らないが、0 以下は飛ばさない
 	if (value <= 0)
@@ -280,7 +280,7 @@ void ImpactEffects::AddScoreGain(const Vec2& position, float height, int value)
 	{
 		m_scoreGains.erase(m_scoreGains.begin());
 	}
-	m_scoreGains.push_back({ XMFLOAT3(position.x, height, position.y), value, 0.0f });
+	m_scoreGains.push_back({ XMFLOAT3(position.x, height, position.y), value, -delaySec });
 }
 
 const std::vector<ScoreGain>& ImpactEffects::GetScoreGains() const

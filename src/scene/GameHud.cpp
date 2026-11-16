@@ -822,7 +822,8 @@ void GameHud::AddScoreOrbs(const GameView& view, const Camera& camera, HudRender
 	const XMFLOAT2 target(width - MARGIN * scale - 40.0f * scale, MARGIN * scale + 20.0f * scale);
 	for (const ScoreGain& gain : view.GetImpact().GetScoreGains())
 	{
-		if (gain.ageSec >= ImpactEffects::SCORE_FLY_SEC)
+		// 着いた後と、まだ飛び立っていない（待っている）間は描かない
+		if (gain.ageSec >= ImpactEffects::SCORE_FLY_SEC || gain.ageSec < 0.0f)
 		{
 			continue;
 		}

@@ -62,6 +62,7 @@ struct ScoreGain
 	// 倒した場所（3D 空間）。光が飛び立つ所
 	DirectX::XMFLOAT3 position;
 	int value;
+	// 飛び立ってからの秒数。負の間は、まだ飛び立っていない（待っている）
 	float ageSec;
 };
 
@@ -135,8 +136,8 @@ private:
 	// 数字を 1 つ足す。出さなかったとき（0 以下・ボスの登場の演出中）は false
 	bool AddPopup(const Vec2& position, float height, int value, const DirectX::XMFLOAT3& tint, float sizeScale, float lifeSec, Random& random);
 
-	// 入った得点を、SCORE へ飛ばす一覧に足す（0 以下は足さない）
-	void AddScoreGain(const Vec2& position, float height, int value);
+	// 入った得点を、SCORE へ飛ばす一覧に足す（0 以下は足さない）。delaySec だけ待ってから飛び立つ
+	void AddScoreGain(const Vec2& position, float height, int value, float delaySec = 0.0f);
 
 	// 新しい数字を出す列を決める。同じ相手（近くの場所）に今出ている数字が使っていない列を、真ん中 → 右 → 左 の順に選ぶ
 	int ChooseLane(const Vec2& position);
@@ -219,5 +220,9 @@ private:
 	static constexpr size_t MAX_POPUP_COUNT = 20;
 	// 得点の光の数の上限（まとめて倒しても、光で画面が埋まらないように）
 	static constexpr size_t MAX_SCORE_GAIN_COUNT = 16;
+
+	// 倒したときの得点の光が飛び立つまでの待ち（秒）。敵が止まって（0.07 秒）つぶれて（0.05 秒）、はじけた瞬間に合わせる（GameView の撃破の流れ）。
+	// 倒した瞬間に飛ばすと、つぶれる「溜め」の間に光が先に出て、はじける瞬間が弱くなる
+	static constexpr float KILL_SCORE_DELAY_SEC = 0.12f;
 	static constexpr size_t MAX_SPARK_COUNT = 32;
 };
