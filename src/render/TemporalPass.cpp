@@ -57,7 +57,7 @@ bool TemporalPass::Initialize(ID3D11Device* device, uint32_t width, uint32_t hei
 
 	return m_history[0].Create(device, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT)
 		&& m_history[1].Create(device, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT)
-		&& m_glowMask.Create(device, width, height, DXGI_FORMAT_R8_UNORM);
+		&& m_glowMask.Create(device, width, height, DXGI_FORMAT_R16_FLOAT);
 }
 
 ID3D11RenderTargetView* TemporalPass::GetGlowMaskTarget() const

@@ -6,6 +6,7 @@
 #include "core/BotTest.h"
 #include <Windows.h>
 #include <wrl/client.h>
+#include <DirectXPackedVector.h>
 #include "core/FrameTimer.h"
 #include "core/KeyboardInput.h"
 #include "core/PngWriter.h"
@@ -16,7 +17,7 @@
 namespace
 {
 	// できあがった絵（8 ビットの RGBA）を CPU へ読み戻し、ピクセルごとの明るさ（0～255）にする。ちらつきの計測用。
-	// 1 チャンネルの画像（R8。動く物の印）なら、その値（0～255）をそのまま返す
+	// 1 チャンネルの画像なら、その値をそのまま返す（R8 = 動くキャラクターの印は 0～255、R16F = 動く光るものの印は光の明るさ）
 	bool ReadLuminance(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* texture, std::vector<float>& luminance)
 	{
 		D3D11_TEXTURE2D_DESC description{};
@@ -37,6 +38,7 @@ namespace
 			return false;
 		}
 		const bool isSingleChannel = (description.Format == DXGI_FORMAT_R8_UNORM);
+		const bool isHalfFloat = (description.Format == DXGI_FORMAT_R16_FLOAT);
 		luminance.resize(static_cast<size_t>(description.Width) * description.Height);
 		for (uint32_t y = 0; y < description.Height; y++)
 		{
@@ -47,6 +49,11 @@ namespace
 				if (isSingleChannel)
 				{
 					value = static_cast<float>(row[x]);
+					continue;
+				}
+				if (isHalfFloat)
+				{
+					value = DirectX::PackedVector::XMConvertHalfToFloat(reinterpret_cast<const DirectX::PackedVector::HALF*>(row)[x]);
 					continue;
 				}
 				const uint8_t* texel = row + static_cast<size_t>(x) * 4;
@@ -765,7 +772,7 @@ int App::RunCapture(const CommandLine& commandLine)
 		// 分け方：0 = キャラクター（そのピクセル自身に印）、1 = キャラクターのふちの外側 1 ピクセル（まわりにだけ印）、
 		// 2 = 動く光るものの下（光の印があり、まわりにキャラクターが無い。予告の面・合体の光・リングの光など）、3 = それ以外
 		constexpr int GROUP_COUNT = 4;
-		constexpr float GLOW_MASK_THRESHOLD = 64.0f;	// 光の印（0～255）がこれ以上なら「光の下」（光の明るさ 約 0.06 以上）
+		constexpr float GLOW_MASK_THRESHOLD = 0.0625f;	// 光の印（光の明るさ）がこれ以上なら「光の下」
 		std::vector<float> previous;
 		std::vector<float> current;
 		std::vector<float> mask;
