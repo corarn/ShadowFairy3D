@@ -67,6 +67,9 @@ public:
 	// 手順の区切りごとに GPU の時間を測る道具（計測モードが、有効にして結果を読む）
 	GpuProfiler& GetProfiler();
 
+	// 動かない物だけの影の地図を描き直した回数（計測モードが、取っておいた地図が使い回せているかを見るのに使う）
+	uint32_t GetStaticShadowRebuildCount() const;
+
 private:
 	// Common.hlsli の FrameConstants と同じ並びにすること
 	struct FrameConstants
@@ -123,6 +126,34 @@ private:
 	RenderTexture m_ambientOcclusion;
 	RenderTexture m_ambientOcclusionBlur;
 	// （光・影のための画像を足すときは、この行のすぐ下に足す）
+
+	// 光の計算が出す「映り込みのくぼみの暗さ」（R32_FLOAT）。映り込みのパスが、空を引く量をそろえるのに読む
+	RenderTexture m_specularOcclusion;
+
+	// 動かない物（舞台の置物）だけを描いた影の地図。月から見た範囲か、動かない物の形・置き場所が変わったときだけ描き直し、
+	// 毎フレームはこれを m_shadowMap へ写してから、動く物を描き足す。描き直すかどうかは、前に描いたときの一覧と比べて決める
+	struct StaticShadowCaster
+	{
+		const Mesh* mesh;
+		DirectX::XMFLOAT4X4 world;
+	};
+	DepthTexture m_staticShadowMap;
+	std::vector<StaticShadowCaster> m_staticShadowCasters;		// 取っておいた地図を描いたときの、動かない物の一覧
+	std::vector<StaticShadowCaster> m_frameStaticShadowCasters;	// このフレームの、動かない物の一覧（入れ物は使い回す）
+	std::vector<StaticShadowCaster> m_frameShadowCandidates;	// このフレームの、置物の候補（動く物の印が無く、影を落とす物）
+	std::vector<StaticShadowCaster> m_previousShadowCandidates;	// 前のフレームの、置物の候補（置き場所が変わったかを比べる）
+	std::vector<uint32_t> m_frameShadowCandidateIndices;		// 候補が、描くものの一覧の何番目か
+	std::vector<uint8_t> m_isShadowCandidateMoving;				// 候補ごとに、前のフレームから置き場所が変わったことがあれば 1
+	DirectX::XMFLOAT3 m_staticShadowSunDirection = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
+	DirectX::XMFLOAT3 m_staticShadowCenter = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
+	float m_staticShadowRadius = 0.0f;
+	bool m_hasStaticShadowMap = false;
+	uint32_t m_staticShadowRebuildCount = 0;
+
+	// 前のフレームで動く物を描き足した、影の地図の四角（ピクセル）。次のフレームの始めに、そこだけ取っておいた地図の値に戻す
+	std::vector<D3D11_RECT> m_shadowDirtyRects;
+	std::vector<D3D11_RECT> m_frameShadowDirtyRects;
+	Microsoft::WRL::ComPtr<ID3D11DepthStencilState> m_shadowRestoreDepthState;	// 比べずに必ず奥行きを書く（四角を元に戻す用）
 
 	// 光の計算が済んだ絵（HDR）。後処理のパスは、片方を読んでもう片方へ描き、1パス終わるごとに役目を入れ替える。
 	// m_currentHdr が、今いちばん新しい絵のあるほうを指す
@@ -216,6 +247,12 @@ private:
 	void UpdateObjectConstants(const DrawItem& item);
 	void BakeSkyIfNeeded(const RenderWorld& world);
 	void RenderShadowMap(const RenderWorld& world);
+
+	// 影の地図を取っておける物か（影を落とし、光るものでも動く物でもなく、頂点シェーダーで形が揺れない）
+	static bool IsStaticShadowCaster(const DrawItem& item);
+
+	// 前のフレームで動く物を描き足した四角だけ、影の地図を、取っておいた動かない物だけの地図の値に戻す
+	void RestoreShadowRects();
 	// カメラの視錐台の外にある物は描かない。奥行きだけを近い順に先に描いてから、色を足した順に描く
 	void RenderGBuffer(const RenderWorld& world, const Camera& camera);
 	void RenderAmbientOcclusion();
@@ -263,6 +300,9 @@ private:
 	static constexpr uint32_t INDICES_PER_PARTICLE = 6;
 	static constexpr uint32_t SHADER_RESOURCE_SLOT_COUNT = 8;
 	static constexpr float DEFAULT_SHADOW_RADIUS = 24.0f;
+
+	// 影の地図の四角を元に戻すとき、包む球の四角のまわりに足す余白（ピクセル）。三角形の端の丸めのぶん
+	static constexpr LONG SHADOW_RESTORE_MARGIN_TEXELS = 2;
 
 	// ノイズの模様を何フレームで1周させるか（InterleavedGradientNoise のずらし）
 	static constexpr uint32_t NOISE_FRAME_PERIOD = 64;

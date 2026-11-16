@@ -56,6 +56,11 @@ ID3D11ShaderResourceView* DepthTexture::GetShaderResourceView() const
 	return m_shaderResourceView.Get();
 }
 
+ID3D11Texture2D* DepthTexture::GetTexture() const
+{
+	return m_texture.Get();
+}
+
 uint32_t DepthTexture::GetWidth() const
 {
 	return m_width;

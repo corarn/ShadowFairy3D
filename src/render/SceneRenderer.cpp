@@ -1,6 +1,7 @@
 #include "render/SceneRenderer.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <iostream>
 #include "core/FrameTimer.h"
 
@@ -49,6 +50,11 @@ bool SceneRenderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* contex
 	isCreated &= m_dynamicMask.Create(device, width, height, DXGI_FORMAT_R8_UNORM);
 	isCreated &= m_depth.Create(device, width, height);
 	isCreated &= m_shadowMap.Create(device, LightingSettings::SHADOW_MAP_SIZE, LightingSettings::SHADOW_MAP_SIZE);
+	isCreated &= m_staticShadowMap.Create(device, LightingSettings::SHADOW_MAP_SIZE, LightingSettings::SHADOW_MAP_SIZE);
+	// 光の計算の 2 枚目の描き込み先（映り込みのくぼみの暗さ）。32bit の小数のまま渡して、映り込みが同じ値を使えるようにする
+	isCreated &= m_specularOcclusion.Create(device, width, height, DXGI_FORMAT_R32_FLOAT);
+	// 作り直したら、取っておいた動かない物の影は無いものとする
+	m_hasStaticShadowMap = false;
 	// SSAO は縦横半分の大きさで計算する。ぼんやりした暗さなので粗くても目立たず、計算するピクセルは 1/4 で済む
 	// （フル HD では、ここが1フレームの半分を占めていた）
 	isCreated &= m_ambientOcclusion.Create(device, width / LightingSettings::AMBIENT_OCCLUSION_DOWNSCALE, height / LightingSettings::AMBIENT_OCCLUSION_DOWNSCALE, DXGI_FORMAT_R8_UNORM);
@@ -480,10 +486,14 @@ void SceneRenderer::BakeSkyIfNeeded(const RenderWorld& world)
 	m_skyCube.GenerateMips(m_context);
 }
 
+bool SceneRenderer::IsStaticShadowCaster(const DrawItem& item)
+{
+	// スライムは、頂点シェーダーが時間で形を揺らすので、置物の扱いにしない（毎フレーム描く）
+	return item.castsShadow && !item.isGlow && !item.isDynamic && item.material.kind != MaterialKind::Slime;
+}
+
 void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 {
-	m_context->OMSetRenderTargets(0, nullptr, m_shadowMap.GetDepthStencilView());
-	m_context->ClearDepthStencilView(m_shadowMap.GetDepthStencilView(), D3D11_CLEAR_DEPTH, 1.0f, 0);
 	SetViewport(LightingSettings::SHADOW_MAP_SIZE, LightingSettings::SHADOW_MAP_SIZE);
 	m_context->RSSetState(m_shadowRasterizerState.Get());
 	m_context->OMSetDepthStencilState(m_depthWriteState.Get(), 0);
@@ -503,14 +513,11 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 	constexpr float SHADOW_NEAR_CLIP = 0.1f;
 	const float shadowFarClip = m_shadowRadius * 4.0f;
 
-	for (const DrawItem& item : world.GetDrawItems())
+	// 球の中心を月から見た座標へ直し、箱（横と縦は ±半径、奥行きは近い面～遠い面）から球ごと外れていたら描かない。
+	// isRecordingRect なら、描いた物が影の地図のどの四角に収まるか（ピクセル）を覚える（次のフレームで、そこだけ元に戻すため）
+	const float texelsPerMeter = static_cast<float>(LightingSettings::SHADOW_MAP_SIZE) / (m_shadowRadius * 2.0f);
+	const auto drawCaster = [&](const DrawItem& item, bool isRecordingRect)
 	{
-		if (!item.castsShadow || item.isGlow)
-		{
-			continue;
-		}
-
-		// 球の中心を月から見た座標へ直し、箱（横と縦は ±半径、奥行きは近い面～遠い面）から球ごと外れていたら描かない
 		const BoundingSphere bounds = GetWorldBounds(item);
 		XMFLOAT3 lightSpace;
 		XMStoreFloat3(&lightSpace, XMVector3TransformCoord(XMLoadFloat3(&bounds.Center), shadowView));
@@ -518,12 +525,206 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 		if (std::fabs(lightSpace.x) > reach || std::fabs(lightSpace.y) > reach
 			|| lightSpace.z < SHADOW_NEAR_CLIP - bounds.Radius || lightSpace.z > shadowFarClip + bounds.Radius)
 		{
-			continue;
+			return;
 		}
 		UpdateObjectConstants(item);
 		item.mesh->Draw(m_context);
+		if (isRecordingRect)
+		{
+			// 月から見た横・縦（-半径～+半径）を、影の地図のピクセル（左上が 0）に直す。球の外には描かれないので、球の四角＋余白で足りる
+			const float centerX = (lightSpace.x + m_shadowRadius) * texelsPerMeter;
+			const float centerY = (m_shadowRadius - lightSpace.y) * texelsPerMeter;
+			const float radius = bounds.Radius * texelsPerMeter;
+			const LONG size = static_cast<LONG>(LightingSettings::SHADOW_MAP_SIZE);
+			D3D11_RECT rect;
+			rect.left = std::clamp(static_cast<LONG>(std::floor(centerX - radius)) - SHADOW_RESTORE_MARGIN_TEXELS, 0L, size);
+			rect.top = std::clamp(static_cast<LONG>(std::floor(centerY - radius)) - SHADOW_RESTORE_MARGIN_TEXELS, 0L, size);
+			rect.right = std::clamp(static_cast<LONG>(std::ceil(centerX + radius)) + SHADOW_RESTORE_MARGIN_TEXELS, 0L, size);
+			rect.bottom = std::clamp(static_cast<LONG>(std::ceil(centerY + radius)) + SHADOW_RESTORE_MARGIN_TEXELS, 0L, size);
+			if (rect.right > rect.left && rect.bottom > rect.top)
+			{
+				m_frameShadowDirtyRects.push_back(rect);
+			}
+		}
+	};
+
+	// 1. 舞台の置物（動く物の印が無い物）の候補を集め、前のフレームと比べる。
+	// 一覧の並び（形の並び）が前と同じなら、置き場所（行列）が前と違った候補は「動く置物」（浮いて揺れる水晶など）として覚え、
+	// その舞台の間は毎フレーム描く側に回す。並びが変わったら（舞台の切り替え・物が増えた／減った）、覚えたことを捨てて数え直す
+	const std::vector<DrawItem>& items = world.GetDrawItems();
+	m_frameShadowCandidates.clear();
+	m_frameShadowCandidateIndices.clear();
+	for (uint32_t index = 0; index < static_cast<uint32_t>(items.size()); index++)
+	{
+		if (IsStaticShadowCaster(items[index]))
+		{
+			m_frameShadowCandidates.push_back(StaticShadowCaster{ items[index].mesh, items[index].world });
+			m_frameShadowCandidateIndices.push_back(index);
+		}
+	}
+	bool isSameLayout = (m_frameShadowCandidates.size() == m_previousShadowCandidates.size());
+	for (size_t i = 0; isSameLayout && i < m_frameShadowCandidates.size(); i++)
+	{
+		isSameLayout = (m_frameShadowCandidates[i].mesh == m_previousShadowCandidates[i].mesh);
+	}
+	if (!isSameLayout)
+	{
+		m_isShadowCandidateMoving.assign(m_frameShadowCandidates.size(), 0);
+	}
+	else
+	{
+		for (size_t i = 0; i < m_frameShadowCandidates.size(); i++)
+		{
+			if (std::memcmp(&m_frameShadowCandidates[i].world, &m_previousShadowCandidates[i].world, sizeof(XMFLOAT4X4)) != 0)
+			{
+				m_isShadowCandidateMoving[i] = 1;
+			}
+		}
+	}
+	m_previousShadowCandidates.swap(m_frameShadowCandidates);
+
+	// 2. 動かない物だけの影の地図は、取っておいたものを使い回す。
+	// 影の地図の中身を決めるのは「月から見た範囲（月の向き・影の範囲の中心と半径）」と「動かない物の形と置き場所」だけ
+	// （VSShadow が読むのは g_world と g_shadowViewProj。時間で形が変わるスライムは、動かない物に入れない）。
+	// 今の動かない物の一覧が、前に地図を描いたときの一覧と1つでも違えば（ビット単位で比べる）、描き直す
+	m_frameStaticShadowCasters.clear();
+	for (size_t i = 0; i < m_previousShadowCandidates.size(); i++)
+	{
+		if (m_isShadowCandidateMoving[i] == 0)
+		{
+			m_frameStaticShadowCasters.push_back(m_previousShadowCandidates[i]);
+		}
+	}
+	const bool isSameView = m_hasStaticShadowMap
+		&& std::memcmp(&m_staticShadowSunDirection, &sunDirectionValue, sizeof(XMFLOAT3)) == 0
+		&& std::memcmp(&m_staticShadowCenter, &m_shadowCenter, sizeof(XMFLOAT3)) == 0
+		&& std::memcmp(&m_staticShadowRadius, &m_shadowRadius, sizeof(float)) == 0;
+	bool isSameCasters = (m_frameStaticShadowCasters.size() == m_staticShadowCasters.size());
+	for (size_t i = 0; isSameCasters && i < m_frameStaticShadowCasters.size(); i++)
+	{
+		const StaticShadowCaster& now = m_frameStaticShadowCasters[i];
+		const StaticShadowCaster& before = m_staticShadowCasters[i];
+		isSameCasters = (now.mesh == before.mesh) && std::memcmp(&now.world, &before.world, sizeof(XMFLOAT4X4)) == 0;
+	}
+	if (!isSameView || !isSameCasters)
+	{
+		m_context->OMSetRenderTargets(0, nullptr, m_staticShadowMap.GetDepthStencilView());
+		m_context->ClearDepthStencilView(m_staticShadowMap.GetDepthStencilView(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+		for (size_t i = 0; i < m_frameShadowCandidateIndices.size(); i++)
+		{
+			if (m_isShadowCandidateMoving[i] == 0)
+			{
+				drawCaster(items[m_frameShadowCandidateIndices[i]], false);
+			}
+		}
+		m_context->OMSetRenderTargets(0, nullptr, nullptr);
+		m_staticShadowCasters.swap(m_frameStaticShadowCasters);
+		m_staticShadowSunDirection = sunDirectionValue;
+		m_staticShadowCenter = m_shadowCenter;
+		m_staticShadowRadius = m_shadowRadius;
+		m_hasStaticShadowMap = true;
+		m_staticShadowRebuildCount++;
+
+		// 毎フレーム使う地図は、まるごと写し直す（4096 四方の写しは GPU で 0.3 ms ほどかかるので、描き直したときだけ）
+		m_context->CopyResource(m_shadowMap.GetTexture(), m_staticShadowMap.GetTexture());
+		m_shadowDirtyRects.clear();
+	}
+	else
+	{
+		// 3. 前のフレームで動く物を描き足した四角だけ、取っておいた地図の奥行きで元に戻す。
+		// 奥行きのテクスチャは一部だけを写すこと（CopySubresourceRegion）ができないので、その四角を、地図の値をそのまま奥行きとして出す
+		// ピクセルシェーダーで塗る（比べずに必ず書く）。32bit の小数を 32bit の奥行きへそのまま書くので、値は変わらない
+		RestoreShadowRects();
+	}
+
+	// 4. それ以外の影を落とす物（猫・敵・ボス・リング・スライム・動く置物）だけを描き足し、描いた四角を覚えておく。
+	// 奥行きは「いちばん手前」が残るだけなので、描く順や、2回に分けて描くことで結果は変わらない
+	m_frameShadowDirtyRects.clear();
+	m_context->OMSetRenderTargets(0, nullptr, m_shadowMap.GetDepthStencilView());
+	size_t candidate = 0;
+	for (uint32_t index = 0; index < static_cast<uint32_t>(items.size()); index++)
+	{
+		const DrawItem& item = items[index];
+		if (!item.castsShadow || item.isGlow)
+		{
+			continue;
+		}
+		const bool isCandidate = (candidate < m_frameShadowCandidateIndices.size() && m_frameShadowCandidateIndices[candidate] == index);
+		if (isCandidate)
+		{
+			const bool isMoving = (m_isShadowCandidateMoving[candidate] != 0);
+			candidate++;
+			if (!isMoving)
+			{
+				continue;
+			}
+		}
+		drawCaster(item, true);
 	}
 	m_context->OMSetRenderTargets(0, nullptr, nullptr);
+	m_shadowDirtyRects.swap(m_frameShadowDirtyRects);
+}
+
+void SceneRenderer::RestoreShadowRects()
+{
+	if (m_shadowDirtyRects.empty())
+	{
+		return;
+	}
+	// 比べずに必ず書く奥行きの設定（初めて使うときに作る）
+	if (m_shadowRestoreDepthState == nullptr)
+	{
+		D3D11_DEPTH_STENCIL_DESC depth{};
+		depth.DepthEnable = TRUE;
+		depth.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+		depth.DepthFunc = D3D11_COMPARISON_ALWAYS;
+		if (FAILED(m_device->CreateDepthStencilState(&depth, &m_shadowRestoreDepthState)))
+		{
+			// 作れなければ、まるごと写して済ませる
+			m_context->CopyResource(m_shadowMap.GetTexture(), m_staticShadowMap.GetTexture());
+			m_shadowDirtyRects.clear();
+			return;
+		}
+	}
+
+	// 画面全体の三角形を、四角ごとの描画範囲（ビューポート）で描く。t4 に取っておいた地図を付け、そのピクセルの値を奥行きとして書く
+	m_context->OMSetRenderTargets(0, nullptr, m_shadowMap.GetDepthStencilView());
+	m_context->OMSetDepthStencilState(m_shadowRestoreDepthState.Get(), 0);
+	m_context->RSSetState(m_rasterizerState.Get());
+	m_context->IASetInputLayout(nullptr);
+	m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	m_context->VSSetShader(m_shaders->GetVertexShader(FULLSCREEN_SHADER_FILE, "VSMain"), nullptr, 0);
+	m_context->PSSetShader(m_shaders->GetPixelShader(LIGHTING_SHADER_FILE, "PSRestoreShadowDepth"), nullptr, 0);
+	constexpr UINT SHADOW_MAP_SLOT = 4;
+	ID3D11ShaderResourceView* source = m_staticShadowMap.GetShaderResourceView();
+	m_context->PSSetShaderResources(SHADOW_MAP_SLOT, 1, &source);
+	constexpr UINT FULLSCREEN_TRIANGLE_VERTEX_COUNT = 3;
+	for (const D3D11_RECT& rect : m_shadowDirtyRects)
+	{
+		D3D11_VIEWPORT viewport{};
+		viewport.TopLeftX = static_cast<float>(rect.left);
+		viewport.TopLeftY = static_cast<float>(rect.top);
+		viewport.Width = static_cast<float>(rect.right - rect.left);
+		viewport.Height = static_cast<float>(rect.bottom - rect.top);
+		viewport.MaxDepth = 1.0f;
+		m_context->RSSetViewports(1, &viewport);
+		m_context->Draw(FULLSCREEN_TRIANGLE_VERTEX_COUNT, 0);
+	}
+	ID3D11ShaderResourceView* empty = nullptr;
+	m_context->PSSetShaderResources(SHADOW_MAP_SLOT, 1, &empty);
+
+	// 動く物を描く設定に戻す
+	SetViewport(LightingSettings::SHADOW_MAP_SIZE, LightingSettings::SHADOW_MAP_SIZE);
+	m_context->RSSetState(m_shadowRasterizerState.Get());
+	m_context->OMSetDepthStencilState(m_depthWriteState.Get(), 0);
+	m_context->IASetInputLayout(m_shaders->GetMeshInputLayout());
+	m_context->VSSetShader(m_shaders->GetVertexShader(MESH_SHADER_FILE, "VSShadow"), nullptr, 0);
+	m_context->PSSetShader(nullptr, nullptr, 0);
+}
+
+uint32_t SceneRenderer::GetStaticShadowRebuildCount() const
+{
+	return m_staticShadowRebuildCount;
 }
 
 void SceneRenderer::RenderGBuffer(const RenderWorld& world, const Camera& camera)
@@ -678,8 +879,27 @@ void SceneRenderer::RenderLighting()
 		m_skyCube.GetShaderResourceView(),
 		m_ambientOcclusion.GetShaderResourceView(),
 	};
-	DrawFullscreen(LIGHTING_SHADER_FILE, "PSMain", m_hdr.GetRenderTargetView(), m_width, m_height,
-		sources, static_cast<uint32_t>(std::size(sources)));
+
+	// 描き込み先は 2 枚：光の計算が済んだ色（HDR）と、映り込みのくぼみの暗さ（映り込みのパスが読む）。
+	// 画面全体を描く道具（FullscreenDrawer）は 1 枚にしか描けないので、ここでは同じ手順を直接書く
+	ID3D11RenderTargetView* targets[] = { m_hdr.GetRenderTargetView(), m_specularOcclusion.GetRenderTargetView() };
+	m_context->OMSetRenderTargets(static_cast<UINT>(std::size(targets)), targets, nullptr);
+	SetViewport(m_width, m_height);
+	m_context->RSSetState(m_rasterizerState.Get());
+	m_context->OMSetDepthStencilState(m_depthDisabledState.Get(), 0);
+	m_context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+	m_context->IASetInputLayout(nullptr);
+	m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	m_context->VSSetShader(m_shaders->GetVertexShader(FULLSCREEN_SHADER_FILE, "VSMain"), nullptr, 0);
+	m_context->PSSetShader(m_shaders->GetPixelShader(LIGHTING_SHADER_FILE, "PSMain"), nullptr, 0);
+	m_context->PSSetShaderResources(0, static_cast<UINT>(std::size(sources)), sources);
+	constexpr UINT FULLSCREEN_TRIANGLE_VERTEX_COUNT = 3;
+	m_context->Draw(FULLSCREEN_TRIANGLE_VERTEX_COUNT, 0);
+
+	// 描いた画像を、次のパスが読めるように外す
+	m_context->OMSetRenderTargets(0, nullptr, nullptr);
+	ID3D11ShaderResourceView* empty[std::size(sources)] = {};
+	m_context->PSSetShaderResources(0, static_cast<UINT>(std::size(empty)), empty);
 }
 
 void SceneRenderer::RenderZoneShade(const RenderWorld& world)
@@ -927,8 +1147,7 @@ void SceneRenderer::RenderPostPasses(const RenderWorld& world)
 	inputs.albedoMetallic = m_albedoMetallic.GetShaderResourceView();
 	inputs.shadowMap = m_shadowMap.GetShaderResourceView();
 	inputs.skyCube = m_skyCube.GetShaderResourceView();
-	inputs.emissiveOcclusion = m_emissiveOcclusion.GetShaderResourceView();
-	inputs.ambientOcclusion = m_ambientOcclusion.GetShaderResourceView();
+	inputs.specularOcclusion = m_specularOcclusion.GetShaderResourceView();
 	inputs.width = m_width;
 	inputs.height = m_height;
 	RenderTexture* next = &m_hdrScratch;
