@@ -66,8 +66,11 @@ namespace
 	constexpr float DURATION_ESTIMATE_MIN_PROGRESS = 0.02f;
 
 	// ---- なぐる ----
-	constexpr float PUNCH_WINDUP_PITCH = -3.3f;
-	constexpr float PUNCH_ARM_SPREAD = 0.45f;
+	// 構え：腕を体の横から後ろへ大きく引く（＋で後ろ）。振り抜き：前へまっすぐ突き出す。
+	// （頭の上へ振りかぶる形は、遊ぶときの斜め上のカメラからは、腕がカメラの方を向いて縮んで見え、大きな頭にも隠れて読めなかった）
+	constexpr float PUNCH_WINDUP_PITCH = 1.3f;
+	constexpr float PUNCH_STRIKE_PITCH = -1.45f;
+	constexpr float PUNCH_ARM_SPREAD = 0.55f;
 	constexpr float PUNCH_WINDUP_TWIST = -0.18f;
 	constexpr float PUNCH_WINDUP_LEAN = -0.15f;
 	// 振り抜いたときに、体ごと前へ出る量（m。見た目だけ）
@@ -542,8 +545,8 @@ void BossView::ApplyStrikePose(Pose& pose, BossAttack attack, float elapsedSec, 
 	switch (attack)
 	{
 	case BossAttack::Punch:
-		pose.armPitch[0] = Swing(Deep(REST_ARM_PITCH, PUNCH_WINDUP_PITCH), -0.95f, REST_ARM_PITCH, t, d);
-		pose.armSpread[0] = Swing(Deep(REST_ARM_SPREAD, PUNCH_ARM_SPREAD), 0.0f, REST_ARM_SPREAD, t, d);
+		pose.armPitch[0] = Swing(Deep(REST_ARM_PITCH, PUNCH_WINDUP_PITCH), PUNCH_STRIKE_PITCH, REST_ARM_PITCH, t, d);
+		pose.armSpread[0] = Swing(Deep(REST_ARM_SPREAD, PUNCH_ARM_SPREAD), 0.05f, REST_ARM_SPREAD, t, d);
 		pose.twist = Swing(Deep(0.0f, PUNCH_WINDUP_TWIST), 0.06f, 0.0f, t, d);
 		pose.lean = Swing(Deep(0.0f, PUNCH_WINDUP_LEAN), 0.40f, 0.0f, t, d);
 		pose.lunge = Swing(0.0f, PUNCH_LUNGE, 0.0f, t, d);
