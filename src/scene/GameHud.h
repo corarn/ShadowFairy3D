@@ -87,10 +87,11 @@ private:
 	// 知らせの帯が広がって出てくるまでの秒数
 	static constexpr float BANNER_APPEAR_SEC = 0.15f;
 	// 続けて出た数字を左右へずらす幅（ピクセル。縦 720 のとき）。
-	// （26px = 約 0.35 m では、2 けたの数字どうしが横に重なって「1125」のように読めたので、2 けたの幅より少し広くした）
-	static constexpr float POPUP_LANE_OFFSET = 56.0f;
+	// （26px = 約 0.35 m では、2 けたの数字どうしが横に重なって「1125」のように読めたので、2 けたの幅より少し広くした。
+	//   56px でも、大きくしたリングの数字と雷の数字が「7925」と続いて読めたので、さらに広げた）
+	static constexpr float POPUP_LANE_OFFSET = 74.0f;
 	// 左右の列は、少し下へもずらす（同じ高さに並ぶと、3 つの数字が 1 つの長い数字に読めた）
-	static constexpr float POPUP_LANE_DROP = 16.0f;
+	static constexpr float POPUP_LANE_DROP = 22.0f;
 
 	// 合体ゲージ（画面の下の真ん中）の板の大きさと、かけら1つぶんの印の大きさ
 	static constexpr float FUSION_PANEL_WIDTH = 300.0f;

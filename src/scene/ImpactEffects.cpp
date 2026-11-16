@@ -274,7 +274,9 @@ void ImpactEffects::AddMergedPopup(const Vec2& position, int value, const XMFLOA
 	{
 		const Vec2 offset = popup.source - position;
 		const bool isSameTarget = offset.Length() <= MERGE_DISTANCE;
-		if (popup.isMergeable && popup.mergeGroup == mergeGroup && isSameTarget && popup.ageSec <= MERGE_SEC && popup.totalSec <= MAX_MERGE_TOTAL_SEC)
+		// リングは、前の数字が見えている間（消え始める前）なら足す（同じ相手に続けて当たると「25」が 2 つ並んでいた）
+		const float mergeSec = (mergeGroup == MERGE_GROUP_RING) ? RING_MERGE_SEC : MERGE_SEC;
+		if (popup.isMergeable && popup.mergeGroup == mergeGroup && isSameTarget && popup.ageSec <= mergeSec && popup.totalSec <= MAX_MERGE_TOTAL_SEC)
 		{
 			popup.value += value;
 			popup.source = position;
