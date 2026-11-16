@@ -21,6 +21,10 @@
 // ボスの予告は舞台より大きく描くことがあるので、壁の外にはみ出したぶんをここで切り落とす
 #define ARENA_RADIUS 11.0f
 
+// 毛（MATERIAL_FUR）で、材質の「模様の繰り返し」（g_materialParams.w）がこの値以上なら、ボスの毛として描く。
+// 猫は 1 のままなので、猫の見た目は変わらない（BossView.cpp の BOSS_FUR_STYLE と合わせること）
+#define BOSS_FUR_STYLE_THRESHOLD 1.5f
+
 // SceneRenderer.h の ObjectConstants と同じ並びにすること
 cbuffer ObjectConstants : register(b1)
 {
@@ -396,6 +400,52 @@ void ShadeFoliage(VSOutput input, inout float3 albedo, inout float3 normal, inou
 	occlusion = (0.62f + tuft * 0.38f) * (1.0f - underside * 0.25f);
 }
 
+// ボス（おおネズミ王）の毛。模型は「1 = 1m」の大きさのまま置くので、小さく縮めて置く猫とは毛すじの細かさの単位が違う。だから別の式にする。
+// 頂点の色の a に「毛の量」（1 = 毛、0 = 肌・歯・つめ）が入っている。肌の所には毛すじを付けない
+void ShadeBossFur(VSOutput input, inout float3 albedo, inout float3 normal, inout float roughness, inout float occlusion, inout float3 emissive)
+{
+	// 毛のかたまり（房）と毛すじの細かさ（1m あたりの数）。流れに直角な向きは細かく、流れの向きは粗くして、すじに見せる
+	static const float CLUMP_ACROSS = 6.5f;
+	static const float CLUMP_ALONG = 1.7f;
+	static const float STRAND_ACROSS = 42.0f;
+	static const float STRAND_ALONG = 4.5f;
+	// 房のすき間の深さと、毛すじの深さ（m）。面の向きを傾けて、光の当たり方に凹凸を出す
+	static const float CLUMP_DEPTH = 0.030f;
+	static const float STRAND_DEPTH = 0.004f;
+	// 夜の舞台で黒いかたまりにならないための、絵本ふうの補助の光（カメラ側の斜め上から当たる）。色に掛ける明るさ
+	static const float3 FILL_COLOR = float3(0.58f, 0.52f, 0.62f);
+	static const float FILL_UP_BIAS = 0.9f;
+
+	const float3 p = input.localPosition;
+	const float furAmount = input.color.a;
+
+	// 模型の座標での面の向き（となりのピクセルとの差から出す）。横（±X）を向いた面だけ、すじを縦に流す式へ切り替える。
+	// （前後・上を向いた面は、X を細かくするだけで「縦に垂れる」「前から後ろへ流れる」すじになる）
+	const float3 localFace = normalize(cross(ddx(p), ddy(p)) + 1e-7f);
+	const float side = smoothstep(0.45f, 0.80f, abs(localFace.x));
+	const float clump = lerp(Fbm3(p * float3(CLUMP_ACROSS, CLUMP_ALONG, CLUMP_ALONG), 2),
+		Fbm3(p * float3(CLUMP_ALONG, CLUMP_ALONG, CLUMP_ACROSS) + 13.0f, 2), side);
+	const float strand = lerp(Fbm3(p * float3(STRAND_ACROSS, STRAND_ALONG, STRAND_ALONG) + 5.0f, 2),
+		Fbm3(p * float3(STRAND_ALONG, STRAND_ALONG, STRAND_ACROSS) + 29.0f, 2), side);
+
+	// 房の盛り上がり（0 = すき間、1 = 房の上）
+	const float tuft = smoothstep(0.28f, 0.58f, clump);
+	const float height = (tuft * CLUMP_DEPTH + strand * STRAND_DEPTH) * furAmount;
+	normal = PerturbNormalByHeight(input, normal, height);
+
+	// すき間は暗く、房の上と毛先は少し明るく
+	const float furShade = lerp(0.72f, 1.06f, tuft) * lerp(0.86f, 1.10f, strand);
+	albedo *= lerp(1.0f, furShade, furAmount);
+	occlusion *= lerp(1.0f, lerp(0.72f, 1.0f, tuft), furAmount);
+	// 肌・布（毛のない所）は材質のざらつきのまま。つるつるにすると、マントが風船のように光ってしまう
+	roughness = lerp(roughness, lerp(0.74f, 0.95f, strand), furAmount);
+
+	const float3 viewDirection = normalize(g_cameraPos.xyz - input.worldPosition);
+	const float3 fillDirection = normalize(viewDirection + float3(0.0f, FILL_UP_BIAS, 0.0f));
+	const float wrap = saturate(dot(normal, fillDirection) * 0.5f + 0.5f);
+	emissive += albedo * FILL_COLOR * (wrap * wrap) * occlusion;
+}
+
 // 谷底の水面は、Water.hlsli が決める
 #include "Water.hlsli"
 
@@ -449,11 +499,19 @@ GBufferOutput PSGBuffer(VSOutput input)
 	}
 	else if (kind == MATERIAL_FUR)
 	{
-		// 毛の流れに沿った細かい明暗と凹凸
-		const float strand = Fbm3(input.localPosition * float3(60.0f, 14.0f, 60.0f), 3);
-		albedo *= lerp(0.72f, 1.12f, strand);
-		roughness = lerp(roughness, 1.0f, strand * 0.4f);
-		normal = normalize(normal + (strand - 0.5f) * 0.35f * float3(0.7f, 0.0f, 0.7f));
+		if (g_materialParams.w >= BOSS_FUR_STYLE_THRESHOLD)
+		{
+			// ボス（おおネズミ王）だけの毛。猫は下の、もとの式のまま
+			ShadeBossFur(input, albedo, normal, roughness, occlusion, emissive);
+		}
+		else
+		{
+			// 毛の流れに沿った細かい明暗と凹凸
+			const float strand = Fbm3(input.localPosition * float3(60.0f, 14.0f, 60.0f), 3);
+			albedo *= lerp(0.72f, 1.12f, strand);
+			roughness = lerp(roughness, 1.0f, strand * 0.4f);
+			normal = normalize(normal + (strand - 0.5f) * 0.35f * float3(0.7f, 0.0f, 0.7f));
+		}
 	}
 
 	// ダメージを受けた瞬間などに、体全体を白く光らせる

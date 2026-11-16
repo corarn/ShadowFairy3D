@@ -62,6 +62,13 @@ private:
 	Mesh m_eyes;
 	Mesh m_crown;
 
+	// 王様の飾り。マント・金の首飾り・胸の宝石は体と同じ座標、王冠の宝石・ぬれた鼻は頭と同じ座標で作ってある
+	Mesh m_cape;
+	Mesh m_regalia;
+	Mesh m_regaliaGems;
+	Mesh m_crownGems;
+	Mesh m_nose;
+
 	// [0] が右、[1] が左。肩がモデルの原点になっているので、回すだけで振れる
 	Mesh m_arms[2];
 	Mesh m_tailSegment;

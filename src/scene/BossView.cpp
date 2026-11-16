@@ -27,6 +27,10 @@ namespace
 	const XMFLOAT3 GOLD_GLOW(0.16f, 0.10f, 0.02f);
 	const XMFLOAT3 AURA_COLOR(8.0f, 1.6f, 0.5f);
 
+	// 宝石とぬれた鼻の、自分で光る強さ（頂点の色が掛かる）。夜の舞台でも色が沈まないように
+	const XMFLOAT3 GEM_GLOW(0.9f, 0.9f, 0.9f);
+	const XMFLOAT3 NOSE_GLOW(0.10f, 0.10f, 0.10f);
+
 	// 腕を何もしていないときの角度。肩がおなかの丸みの内側にあるので、真下に下ろすと手がおなかに埋まる。
 	// 前へ約 35 度・外へ約 6 度出して、手をおなかの前に構えた形にする
 	constexpr float REST_ARM_PITCH = -0.61f;
@@ -38,6 +42,9 @@ namespace
 	// なぐるときに、腕を外へ開く角度
 	constexpr float PUNCH_ARM_SPREAD = 0.45f;
 	constexpr float SETTLE_START_RATIO = 0.45f;
+
+	// 毛の材質の「模様の繰り返し」に入れる値。Mesh.hlsl の BOSS_FUR_STYLE_THRESHOLD（1.5）以上で、ボスだけの毛の描き方になる
+	constexpr float BOSS_FUR_STYLE = 2.0f;
 
 	// 0→1 へ、最初と最後がゆるやかな S 字で進むカーブ
 	float Ease(float t)
@@ -72,6 +79,11 @@ bool BossView::Initialize(ID3D11Device* device, const std::wstring& modelDirecto
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_head.sfm", m_head);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_eyes.sfm", m_eyes);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_crown.sfm", m_crown);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_cape.sfm", m_cape);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_regalia.sfm", m_regalia);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_regalia_gems.sfm", m_regaliaGems);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_crown_gems.sfm", m_crownGems);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_nose.sfm", m_nose);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_arm_right.sfm", m_arms[0]);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_arm_left.sfm", m_arms[1]);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_tail_segment.sfm", m_tailSegment);
@@ -488,9 +500,13 @@ void BossView::AddRat(const Game& game, RenderWorld& world, const Camera& camera
 	fur.kind = MaterialKind::Fur;
 	fur.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
 	fur.roughness = 0.72f;
+	// ボスだけの毛の描き方（Mesh.hlsl の ShadeBossFur）に切り替える。猫は 1 のままなので変わらない
+	fur.textureScale = BOSS_FUR_STYLE;
 	const float hurtRemaining = 1.0f - body->GetHurtProgress();
 	fur.effectParam = hurtRemaining * hurtRemaining * hurtRemaining * HURT_FLASH_STRENGTH;
 	world.AddMesh(&m_body, bodyMatrix, fur);
+	// マントも同じ毛の材質で描く（布の所は頂点色の a が 0 なので毛すじは付かず、ふちの白い毛皮にだけ付く）
+	world.AddMesh(&m_cape, bodyMatrix, fur);
 
 	// 頭・目・王冠は、首の関節を中心に回す（3つとも同じ座標で作ってあるので、同じ行列で重なる）
 	const XMMATRIX headMatrix = XMMatrixRotationX(pose.headPitch) * XMMatrixRotationY(pose.headYaw)
@@ -509,6 +525,22 @@ void BossView::AddRat(const Game& game, RenderWorld& world, const Camera& camera
 	gold.roughness = 0.30f;
 	gold.emissive = GOLD_GLOW;
 	world.AddMesh(&m_crown, headMatrix, gold);
+	world.AddMesh(&m_regalia, bodyMatrix, gold);
+
+	// 宝石。色は頂点の色（王冠は赤と青、胸は赤）。つるつるにして、少し光らせる
+	Material gem;
+	gem.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+	gem.roughness = 0.06f;
+	gem.emissive = GEM_GLOW;
+	world.AddMesh(&m_crownGems, headMatrix, gem, false);
+	world.AddMesh(&m_regaliaGems, bodyMatrix, gem, false);
+
+	// ぬれた鼻。つやつやにして、月の光をきらっと返す。色は頂点の色
+	Material nose;
+	nose.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+	nose.roughness = 0.12f;
+	nose.emissive = NOSE_GLOW;
+	world.AddMesh(&m_nose, headMatrix, nose, false);
 
 	// 腕は、肩の関節を中心に回す。前後に振ってから、横へ開く
 	for (int side = 0; side < 2; side++)
