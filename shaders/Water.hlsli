@@ -48,6 +48,25 @@ float NearestPlazaFallDistance(float2 position)
 	return min(length(position - fallA), length(position - fallB));
 }
 
+// 滝の落ちる所の泡の輪。外へ広がっていく白い輪を、ノイズでちぎる。
+// fallDistance = いちばん近い滝までの距離（m）。滝のまわりだけで呼ぶ（遠い所は計算を飛ばして軽くする）
+void ApplyWaterFoam(float2 position, float fallDistance, float time, inout float3 albedo, inout float3 normal, inout float roughness, inout float3 emissive)
+{
+	const float ringPhase = frac((fallDistance - time * WATER_FOAM_SPEED) / WATER_FOAM_RING_SPACING);
+	const float ring = smoothstep(0.0f, 0.25f, ringPhase) * (1.0f - smoothstep(0.25f, 0.55f, ringPhase));
+	const float breakUp = smoothstep(0.35f, 0.65f, Fbm(position * 1.4f + float2(time * 0.3f, -time * 0.2f), WATER_NOISE_PERIOD, 3));
+	const float foamFade = 1.0f - smoothstep(1.0f, WATER_FOAM_RADIUS, fallDistance);
+	// 落ちる所のすぐそばは、輪ではなく一面の泡
+	const float foamCore = 1.0f - smoothstep(0.6f, 2.4f, fallDistance + (breakUp - 0.5f) * 1.5f);
+	const float foam = saturate(max(ring * breakUp * foamFade, foamCore));
+
+	albedo = lerp(albedo, float3(0.55f, 0.70f, 0.80f), foam * 0.8f);
+	roughness = lerp(roughness, WATER_FOAM_ROUGHNESS, foam);
+	normal = normalize(lerp(normal, float3(0.0f, 1.0f, 0.0f), foam * 0.7f));
+	// 泡は、滝の青い光を受けて、うっすら水色に光る
+	emissive += float3(0.10f, 0.32f, 0.45f) * foam;
+}
+
 // 材質の値（ArenaScene.cpp の water）は使わず、ここで全部決め直す
 void ShadeWater(VSOutput input, inout float3 albedo, inout float3 normal, inout float roughness, inout float3 emissive)
 {
@@ -65,9 +84,10 @@ void ShadeWater(VSOutput input, inout float3 albedo, inout float3 normal, inout 
 	const float2 drift = float2(0.35f, 0.20f) * time;
 	const float rippleStep = 0.08f;
 	const float rippleScale = 1.8f;
-	const float ripple0 = Fbm(position * rippleScale + drift, WATER_NOISE_PERIOD, 3);
-	const float rippleX = Fbm((position + float2(rippleStep, 0.0f)) * rippleScale + drift, WATER_NOISE_PERIOD, 3);
-	const float rippleZ = Fbm((position + float2(0.0f, rippleStep)) * rippleScale + drift, WATER_NOISE_PERIOD, 3);
+	// 水面は画面の広い所をおおうので、ノイズは 2 段だけにして軽くする
+	const float ripple0 = Fbm(position * rippleScale + drift, WATER_NOISE_PERIOD, 2);
+	const float rippleX = Fbm((position + float2(rippleStep, 0.0f)) * rippleScale + drift, WATER_NOISE_PERIOD, 2);
+	const float rippleZ = Fbm((position + float2(0.0f, rippleStep)) * rippleScale + drift, WATER_NOISE_PERIOD, 2);
 	const float2 rippleSlope = float2(rippleX - ripple0, rippleZ - ripple0) / rippleStep * 0.05f;
 
 	// 遠くの水面は、細かい波がピクセルより小さくなってちらつくので、遠いほど平らにする
@@ -89,8 +109,8 @@ void ShadeWater(VSOutput input, inout float3 albedo, inout float3 normal, inout 
 	// 水は崖から外へ流れていくので、網目を「流れの向き（広場から外向き）」に引きのばして、すじに見せる
 	const float2 outward = position / max(fromCenter, 1.0f);
 	const float2 flowPosition = float2(dot(position, outward) * 0.35f, dot(position, float2(-outward.y, outward.x)));
-	const float2 warp = float2(Fbm(position * 0.12f + time * 0.05f, WATER_NOISE_PERIOD, 2),
-		Fbm(position * 0.12f + 31.0f - time * 0.04f, WATER_NOISE_PERIOD, 2)) * 2.0f;
+	const float2 warp = float2(ValueNoise(position * 0.12f + time * 0.05f, WATER_NOISE_PERIOD),
+		ValueNoise(position * 0.12f + 31.0f - time * 0.04f, WATER_NOISE_PERIOD)) * 2.0f;
 	const float2 cellsA = Voronoi((flowPosition + warp) * 0.45f - float2(time * 0.12f, 0.0f), WATER_NOISE_PERIOD);
 	const float2 cellsB = Voronoi((flowPosition - warp) * 0.70f - float2(time * 0.20f, 0.0f) + 13.0f, WATER_NOISE_PERIOD);
 	const float lineA = exp(-cellsA.y * cellsA.y / 0.020f);
@@ -111,19 +131,11 @@ void ShadeWater(VSOutput input, inout float3 albedo, inout float3 normal, inout 
 	emissive += float3(0.006f, 0.022f, 0.045f) * (0.4f + streak * 0.5f);
 
 	// ---- 滝の落ちる所の泡の輪：外へ広がっていく白い輪を、ノイズでちぎる ----
-	const float ringPhase = frac((fallDistance - time * WATER_FOAM_SPEED) / WATER_FOAM_RING_SPACING);
-	const float ring = smoothstep(0.0f, 0.25f, ringPhase) * (1.0f - smoothstep(0.25f, 0.55f, ringPhase));
-	const float breakUp = smoothstep(0.35f, 0.65f, Fbm(position * 1.4f + float2(time * 0.3f, -time * 0.2f), WATER_NOISE_PERIOD, 3));
-	const float foamFade = 1.0f - smoothstep(1.0f, WATER_FOAM_RADIUS, fallDistance);
-	// 落ちる所のすぐそばは、輪ではなく一面の泡
-	const float foamCore = 1.0f - smoothstep(0.6f, 2.4f, fallDistance + (breakUp - 0.5f) * 1.5f);
-	const float foam = saturate(max(ring * breakUp * foamFade, foamCore));
-
-	albedo = lerp(albedo, float3(0.55f, 0.70f, 0.80f), foam * 0.8f);
-	roughness = lerp(roughness, WATER_FOAM_ROUGHNESS, foam);
-	normal = normalize(lerp(normal, float3(0.0f, 1.0f, 0.0f), foam * 0.7f));
-	// 泡は、滝の青い光を受けて、うっすら水色に光る
-	emissive += float3(0.10f, 0.32f, 0.45f) * foam;
+	// 泡は滝のまわりだけなので、遠い所は計算を飛ばす（水面の大部分は、ここに入らない）
+	if (fallDistance < WATER_FOAM_RADIUS)
+	{
+		ApplyWaterFoam(position, fallDistance, time, albedo, normal, roughness, emissive);
+	}
 }
 
 #endif
