@@ -55,6 +55,9 @@ namespace
 	const XMFLOAT3 STONE_DEBRIS_COLOR(0.20f, 0.17f, 0.15f);
 	const XMFLOAT3 CORE_COLOR(9.0f, 8.6f, 8.0f);
 
+	// 敵が出てくる印の色（月明かりのような、うすい青灰色。遊びで使う色 = 赤橙・紫・水色・金のどれにも見えない明るさと鮮やかさ）
+	const XMFLOAT3 SPAWN_MARK_COLOR(0.75f, 0.80f, 1.05f);
+
 	// 合体した猫に付ける羽（上の組と下の組）。付け根の位置は、合体した猫の体のモデルの座標。
 	// tools/blender/make_fusion.py で作った体に合わせて決めた値
 	struct FusionWing
@@ -178,7 +181,7 @@ void GameView::Update(const Game& game, float deltaSec)
 	m_lastGameElapsedSec = game.GetElapsedSec();
 
 	HandleEvents(game);
-	UpdateBulletOwners(game);
+	UpdateBulletOwners(game, deltaSec);
 	UpdateDelayedEffects(deltaSec);
 	m_impact.Update(game, deltaSec, m_random);
 	UpdateCutscene(game, deltaSec);
@@ -225,13 +228,13 @@ void GameView::Update(const Game& game, float deltaSec)
 	m_cores.erase(std::remove_if(m_cores.begin(), m_cores.end(),
 		[](const Core& core) { return core.ageSec >= core.lifeSec; }), m_cores.end());
 
-	// つぶす動きは、はじけるまで覚えておけば十分
+	// つぶす動きは、敵が消えきるまで覚えておく（早く忘れると、ゲームの時間で消える前に、体がまた見えてしまう）
 	for (KillSquash& squash : m_killSquashes)
 	{
 		squash.ageSec += deltaSec;
 	}
 	m_killSquashes.erase(std::remove_if(m_killSquashes.begin(), m_killSquashes.end(),
-		[](const KillSquash& squash) { return squash.ageSec >= KILL_BURST_DELAY_SEC * 2.0f; }), m_killSquashes.end());
+		[](const KillSquash& squash) { return squash.ageSec >= KILL_SQUASH_MEMORY_SEC; }), m_killSquashes.end());
 	UpdateDebris(deltaSec);
 }
 
@@ -270,11 +273,18 @@ int GameView::FindNearestPlayer(const Game& game, const Vec2& position) const
 	return (distanceSq0 <= distanceSq1) ? 0 : 1;
 }
 
-void GameView::UpdateBulletOwners(const Game& game)
+XMFLOAT3 GameView::CatEffectColor(const Game& game, const Vec2& position) const
+{
+	// 合体中は 2P の位置が合体した時のまま残っているので、近さで選ばず、合体の色にする
+	return game.IsFused() ? Scale(FUSION_COLOR, FUSION_LIGHT_RATIO) : CAT_PALETTES[FindNearestPlayer(game, position)].light;
+}
+
+void GameView::UpdateBulletOwners(const Game& game, float deltaSec)
 {
 	// 弾は撃ち手を覚えていないので、見た目の側で覚える。向きは飛んでいる間変わらないので、
-	// 「同じ向きで、前のフレームの位置の近くにある弾」を同じ弾とみなし、撃ち手を引き継ぐ
+	// 「同じ向きで、前のフレームの位置から 1 フレームで進める距離の中にある弾」を同じ弾とみなし、撃ち手を引き継ぐ
 	const std::vector<Bullet>& bullets = game.GetBullets();
+	const float trackDistance = Game::BULLET_SPEED * deltaSec * BULLET_TRACK_SLACK + BULLET_TRACK_MIN_DISTANCE;
 	m_bulletOwners.assign(bullets.size(), -1);
 	for (size_t i = 0; i < bullets.size(); i++)
 	{
@@ -283,8 +293,9 @@ void GameView::UpdateBulletOwners(const Game& game)
 		{
 			continue;
 		}
-		int owner = -1;
-		float bestDistance = BULLET_TRACK_DISTANCE;
+		// 新しい弾の撃ち手：合体中は合体した猫、そうでなければ、いちばん近い猫
+		int owner = game.IsFused() ? FUSED_OWNER : -1;
+		float bestDistance = trackDistance;
 		for (const BulletTrack& track : m_bulletTracks)
 		{
 			const float distance = Vec2::Distance(track.position, bullet.position);
@@ -315,7 +326,16 @@ XMFLOAT3 GameView::BulletColor(const Bullet& bullet, size_t index) const
 	}
 	// 自分の弾は、撃った猫の色（黒猫 = 紫、白猫 = 水色）。光の粒の白と見分けがつくように
 	const int owner = (index < m_bulletOwners.size()) ? m_bulletOwners[index] : -1;
-	return (owner >= 0) ? Scale(CAT_PALETTES[owner].light, 1.5f) : PLAYER_BULLET_COLOR;
+	return OwnerColor(owner, PLAYER_BULLET_LIGHT_SCALE);
+}
+
+XMFLOAT3 GameView::OwnerColor(int owner, float scale) const
+{
+	if (owner == FUSED_OWNER)
+	{
+		return Scale(FUSION_COLOR, scale * FUSION_LIGHT_RATIO);
+	}
+	return (owner >= 0 && owner < Game::PLAYER_COUNT) ? Scale(CAT_PALETTES[owner].light, scale) : PLAYER_BULLET_COLOR;
 }
 
 void GameView::AddBlast(const Vec2& center, float radius, const XMFLOAT3& color, float lifeSec, BlastStyle style)
@@ -350,11 +370,12 @@ void GameView::EmitDebris(const Vec2& center, float spread, const XMFLOAT3& colo
 		piece.velocity = XMFLOAT3(std::cos(angle) * flatSpeed, speed * m_random.NextRange(0.7f, 1.3f), std::sin(angle) * flatSpeed);
 		piece.yawRad = m_random.NextRange(0.0f, XM_2PI);
 		piece.pitchRad = m_random.NextRange(0.0f, XM_2PI);
-		piece.yawSpeed = m_random.NextRange(-14.0f, 14.0f);
-		piece.pitchSpeed = m_random.NextRange(-14.0f, 14.0f);
+		piece.yawSpeed = m_random.NextRange(-DEBRIS_MAX_SPIN, DEBRIS_MAX_SPIN);
+		piece.pitchSpeed = m_random.NextRange(-DEBRIS_MAX_SPIN, DEBRIS_MAX_SPIN);
 		piece.size = (isJelly ? JELLY_DEBRIS_SIZE : STONE_DEBRIS_SIZE) * m_random.NextRange(0.6f, 1.4f);
 		piece.ageSec = 0.0f;
-		piece.lifeSec = isJelly ? m_random.NextRange(0.45f, 0.65f) : m_random.NextRange(0.9f, 1.4f);
+		// ゼリーは空中ではじけて消える（短く）、石は地面に落ちて転がってから消える（長く）
+		piece.lifeSec = isJelly ? m_random.NextRange(JELLY_DEBRIS_MIN_LIFE_SEC, JELLY_DEBRIS_MAX_LIFE_SEC) : m_random.NextRange(STONE_DEBRIS_MIN_LIFE_SEC, STONE_DEBRIS_MAX_LIFE_SEC);
 		piece.color = color;
 		piece.isJelly = isJelly;
 		m_debris.push_back(piece);
@@ -415,11 +436,16 @@ void GameView::PlayDelayedEffect(const DelayedEffect& effect)
 	case DelayedEffectKind::EnemyBurst:
 	{
 		// つぶれきった敵が、はじける。① 白い芯（一瞬）→ ④ 敵の色のゼリーのかたまりと、しぶき（放物線で落ちる）→ ② 細い輪 → ③ すじ → ⑤ しみ
+		// 数字は「明るさ（体の色に掛ける）・数・速さ m/秒・寿命 秒・大きさ m」。敵の体の色は暗い（最大 0.9）ので、光として見せるには 5～9 倍が要る
 		const float radius = effect.radius;
+		// 芯：体の中ほどの高さ（0.5 m）に、直径 2.2 m の十字の光を一瞬
 		AddCore(effect.position, 0.5f, CORE_COLOR, 2.2f, CORE_LIFE_SEC);
+		// ゼリーのかたまり：体の半径の半分の所から、5.5 m/秒で放物線に飛ばす
 		EmitDebris(effect.position, radius * 0.5f, effect.color, KILL_DEBRIS_COUNT, 5.5f, true);
+		// 落ちるしぶき 36 粒（かたまりより速く遠くへ）と、まっすぐ飛ぶ速い火花 24 粒（はじけた勢い）
 		EmitArcBurst(effect.position, 0.5f, Scale(effect.color, 9.0f), 36, 8.5f, 0.6f, 0.16f);
 		m_particles.EmitBurst(ToWorld(effect.position, 0.5f), Scale(effect.color, 7.0f), 24, 12.0f, 0.3f, 0.12f, m_random);
+		// 輪（0.38 秒）とすじ（輪の 9 割の大きさ、0.24 秒で先に消える）と、しみ
 		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO, Scale(effect.color, 5.0f), 0.38f, BlastStyle::Ring);
 		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO * 0.9f, Scale(effect.color, 4.0f), 0.24f, BlastStyle::Streaks);
 		AddBlast(effect.position, radius * KILL_STAIN_RADIUS_RATIO, Scale(effect.color, 1.6f), KILL_STAIN_LIFE_SEC, BlastStyle::Stain);
@@ -964,7 +990,7 @@ void GameView::HandleEvents(const Game& game)
 		{
 			// 当たった弾の撃ち手の色（前のフレームの弾のうち、いちばん近いもの）。分からなければ、近いほうの猫の色
 			int owner = -1;
-			float bestDistance = 3.0f;
+			float bestDistance = BULLET_HIT_MATCH_DISTANCE;
 			for (const BulletTrack& track : m_bulletTracks)
 			{
 				const float distance = Vec2::Distance(track.position, event.position);
@@ -976,9 +1002,10 @@ void GameView::HandleEvents(const Game& game)
 			}
 			if (owner < 0)
 			{
-				owner = FindNearestPlayer(game, event.position);
+				owner = game.IsFused() ? FUSED_OWNER : FindNearestPlayer(game, event.position);
 			}
-			m_particles.EmitBurst(ToWorld(event.position, 0.7f), Scale(CAT_PALETTES[owner].light, 1.3f), 10, 7.0f, 0.25f, 0.10f, m_random);
+			// 当たった所に、撃ち手の色の小さな火花（数 10・速さ 7 m/秒・寿命 0.25 秒・大きさ 0.1 m。弾は続けて当たるので、小さく短く）
+			m_particles.EmitBurst(ToWorld(event.position, 0.7f), OwnerColor(owner, BULLET_HIT_LIGHT_SCALE), 10, 7.0f, 0.25f, 0.10f, m_random);
 			break;
 		}
 		case GameEventKind::EnemyKilled:
@@ -1005,12 +1032,16 @@ void GameView::HandleEvents(const Game& game)
 			break;
 		case GameEventKind::EnemySpawned:
 		{
-			// 出てくる場所へ、その敵の色の細い輪が外から縮んでいき（「ここへ出てくる」が読める）、粒が立ち昇る。面は塗らない
+			// 出てくる場所に、細い破線の輪（月明かりの色。赤橙でも金でもない）が回りながら縮み、うすい粒が立ち昇る。
+			// 攻撃の予告（赤橙・面を塗る・満ちていく・太い外枠）と、形でも色でも別物にする。明るさも予告より下。
+			// （前は敵の体の色の輪だったので、赤い敵・黄色い敵では「攻撃の予告」や「金色＝強化」に見えた）
 			const EnemyKind kind = static_cast<EnemyKind>(event.value);
 			const XMFLOAT3 bodyColor = EnemyColor(kind);
-			AddBlast(event.position, event.radius * 3.2f, Scale(bodyColor, 5.0f), 0.5f, BlastStyle::RingInward);
-			EmitRisingSparks(event.position, event.radius * 1.4f, Scale(bodyColor, 7.0f), 34);
-			AddFlash(event.position, 0.6f, Scale(bodyColor, 5.0f), 3.0f, 0.35f);
+			const float gray = (bodyColor.x + bodyColor.y + bodyColor.z) / 3.0f;
+			const XMFLOAT3 mutedBody(gray + (bodyColor.x - gray) * SPAWN_MOTE_SATURATION, gray + (bodyColor.y - gray) * SPAWN_MOTE_SATURATION,
+				gray + (bodyColor.z - gray) * SPAWN_MOTE_SATURATION);
+			AddBlast(event.position, event.radius * 2.6f, SPAWN_MARK_COLOR, SPAWN_MARK_LIFE_SEC, BlastStyle::SpawnMark);
+			EmitRisingSparks(event.position, event.radius * 1.2f, Scale(mutedBody, 3.0f), 22);
 
 			// 初めて出てくる種類なら、カメラを寄せて紹介する（練習中は、説明の邪魔になるのでやらない）
 			if (!game.IsTutorial())
@@ -1146,7 +1177,7 @@ void GameView::HandleEvents(const Game& game)
 		{
 			// 自分の攻撃なので、当てた猫の色（黒猫 = 紫、白猫 = 水色）の細い輪。0.25 秒で半径いっぱいまで走り、少し遅れて 2 本めが追いかける。
 			// 面は塗らない（中にいる猫と予告を隠さない）。地面のほこりを外へ吹き飛ばす粒を足す
-			const XMFLOAT3 catColor = game.IsFused() ? FUSION_COLOR : CAT_PALETTES[FindNearestPlayer(game, event.position)].light;
+			const XMFLOAT3 catColor = CatEffectColor(game, event.position);
 			AddBlast(event.position, event.radius, Scale(catColor, 0.9f), SHOCKWAVE_RING_LIFE_SEC, BlastStyle::Ring);
 			m_delayedEffects.push_back({ DelayedEffectKind::EchoRing, event.position, SHOCKWAVE_ECHO_DELAY_SEC, Scale(catColor, 0.45f), event.radius * 0.92f });
 			AddFlash(event.position, 0.8f, Scale(catColor, 0.5f), event.radius * 1.2f, 0.15f);
@@ -1158,7 +1189,7 @@ void GameView::HandleEvents(const Game& game)
 		case GameEventKind::Dodged:
 		{
 			// よけた！ よけた猫の色の細い輪と粒を広げて「今のはうまかった」と伝える。足元は塗らない（猫が光に沈まないように）
-			const XMFLOAT3 catColor = CAT_PALETTES[FindNearestPlayer(game, event.position)].light;
+			const XMFLOAT3 catColor = CatEffectColor(game, event.position);
 			m_particles.EmitBurst(ToWorld(event.position, 0.9f), Scale(catColor, 1.4f), 30, 8.0f, 0.45f, 0.13f, m_random);
 			EmitFountain(event.position, 0.3f, Scale(catColor, 1.1f), 16, 6.5f);
 			AddBlast(event.position, 1.9f, Scale(catColor, 0.9f), 0.35f, BlastStyle::Ring);
@@ -1274,7 +1305,7 @@ void GameView::EmitCatSparkles(const Game& game)
 	}
 }
 
-// 弾の後ろに、短い光の尾を残す。弾の向きと速さが読みやすくなる（敵の弾は赤、自分の弾は水色）
+// 弾の後ろに、短い光の粒を残す。弾の向きと速さが読みやすくなる（敵の弾は赤、自分の弾は撃った猫の色。合体中は合体の色）
 void GameView::EmitBulletTrails(const Game& game)
 {
 	const std::vector<Bullet>& bullets = game.GetBullets();
@@ -1446,14 +1477,17 @@ void GameView::AddPlayer(const PlayerState& player, int index, RenderWorld& worl
 	// 輪郭を、その猫の色（黒猫 = 紫、白猫 = 水色）で光らせる。暗い床・予告の中・演出の光の中でも、形と「どちらの猫か」が読めるように
 	fur.rimColor = Scale(palette.glow, CAT_RIM_STRENGTH);
 
-	// 食らった瞬間は体を赤く光らせる。その後、次を食らわない間は白く点滅させる（今は当たらない、と見て分かるように）
-	fur.emissive = XMFLOAT3(2.4f * hurtRemaining * hurtRemaining, 0.12f * hurtRemaining, 0.08f * hurtRemaining);
+	// 食らった瞬間は、ほんの一瞬だけ体を白く光らせ（芯）、そのあとは輪郭の光（その猫の色）を強くする。
+	// 前は体ぜんたいを赤く塗っていたので、黒猫が桃色〜肌色に染まり、どちらの猫か分からなくなっていた（ゲームオーバーの絵でも残った）。
+	// 次を食らわない間は、輪郭の光を点滅させる（体の色は変えないので、黒猫は黒・白猫は白のまま）
+	if (player.hurtElapsedSec < HURT_CORE_SEC)
+	{
+		fur.effectParam = HURT_CORE_FLASH;
+	}
 	const bool isInvincible = (player.hurtElapsedSec < Game::INVINCIBLE_SEC);
 	const bool isBlinkOn = (std::fmod(player.hurtElapsedSec, HURT_BLINK_SEC) < HURT_BLINK_SEC / 2.0f);
-	if (isInvincible && isBlinkOn)
-	{
-		fur.effectParam = 0.16f;
-	}
+	const float rimBoost = 1.0f + HURT_RIM_BOOST * hurtRemaining * hurtRemaining + ((isInvincible && isBlinkOn) ? HURT_BLINK_RIM_BOOST : 0.0f);
+	fur.rimColor = Scale(palette.glow, CAT_RIM_STRENGTH * rimBoost);
 	world.AddMesh(&m_catBody, body, fur);
 
 	// 耳の内側・鼻・肉球。ピンクはモデルの頂点の色に入っているので、材質は白のまま
@@ -1842,19 +1876,23 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 
 		// 倒されたら、まず 0.05 秒で縦 0.6 倍・横 1.4 倍までつぶれ（溜め）、そこで、はじけてすぐ消える（解放は EnemyBurst の破片と輪）
 		const float death = enemy.GetDeathProgress();
-		// つぶし方は、本当の時間（ヒットストップ中も進む）とゲームの時間の、進んでいるほうを使う
+		// つぶし方も消え方も、本当の時間（ヒットストップ中も進む。はじける EnemyBurst と同じ時計）とゲームの時間の、進んでいるほうを使う。
+		// ゲームの時間だけで消すと、ヒットストップの間は止まるので、破片と輪が出た後も、つぶれた体が残っていた
 		float squashAmount = Ease(death / KILL_SQUASH_END);
+		float pop = std::clamp((death - KILL_SQUASH_END) / (KILL_POP_END - KILL_SQUASH_END), 0.0f, 1.0f);
 		if (enemy.IsDying())
 		{
 			for (const KillSquash& squash : m_killSquashes)
 			{
-				if (Vec2::Distance(squash.position, enemy.GetPosition()) < 0.01f)
+				if (Vec2::Distance(squash.position, enemy.GetPosition()) < SAME_PLACE_DISTANCE)
 				{
 					squashAmount = std::max(squashAmount, Ease(squash.ageSec / KILL_SQUASH_SEC));
+					// はじける瞬間（KILL_BURST_DELAY_SEC）に、ちょうど消えきるように縮める
+					const float popReal = std::clamp((squash.ageSec - (KILL_BURST_DELAY_SEC - KILL_POP_SEC)) / KILL_POP_SEC, 0.0f, 1.0f);
+					pop = std::max(pop, popReal);
 				}
 			}
 		}
-		const float pop = std::clamp((death - KILL_SQUASH_END) / (KILL_POP_END - KILL_SQUASH_END), 0.0f, 1.0f);
 		const float popScale = 1.0f - pop * pop;
 		const float widen = 1.0f + (KILL_SQUASH_WIDTH - 1.0f) * squashAmount;
 		const float size = radius * widen * popScale * spawnScale;
@@ -1946,20 +1984,36 @@ void GameView::AddBullets(const Game& game, RenderWorld& world, const Camera& ca
 		Material core;
 		core.baseColor = XMFLOAT3(0.0f, 0.0f, 0.0f);
 		core.emissive = Scale(color, bullet.isEnemyBullet ? 2.0f : 1.1f);
-		world.AddMesh(&m_sphere, XMMatrixScaling(0.13f, 0.13f, 0.13f) * XMMatrixTranslation(position.x, position.y, position.z), core, false);
+		const float coreSize = bullet.isEnemyBullet ? ENEMY_BULLET_CORE_SIZE : 0.13f;
+		world.AddMesh(&m_sphere, XMMatrixScaling(coreSize, coreSize, coreSize) * XMMatrixTranslation(position.x, position.y, position.z), core, false);
+		if (bullet.isEnemyBullet)
+		{
+			// 敵の弾は、玉のまわりに暗い縁取り（平たい黒い円盤を、玉の少し下に敷く）。上から見ると、玉が黒いふちで囲まれ、
+			// 床の明るい所・数字・火花の上でも「赤い玉」の形が読める
+			Material rim;
+			rim.baseColor = XMFLOAT3(0.02f, 0.01f, 0.01f);
+			rim.roughness = 1.0f;
+			world.AddMesh(&m_sphere, XMMatrixScaling(ENEMY_BULLET_RIM_SIZE, ENEMY_BULLET_RIM_SIZE * 0.25f, ENEMY_BULLET_RIM_SIZE)
+				* XMMatrixTranslation(position.x, position.y - coreSize * 0.6f, position.z), rim, false);
+		}
 		world.AddGlow(&m_quad, MakeBillboard(position, BULLET_GLOW_SIZE, BULLET_GLOW_SIZE, camera), Scale(color, 0.45f), MaterialKind::GlowSoft);
 
 		// 色の付いた短い尾。弾の後ろへ、向きに沿って伸ばした板を、面がカメラを向くように立てる（uv.x = 1 が弾の頭）
 		const XMVECTOR along = XMVectorSet(bullet.direction.x, 0.0f, bullet.direction.y, 0.0f);
 		const XMFLOAT3 middle(position.x - bullet.direction.x * BULLET_TAIL_LENGTH * 0.5f, position.y, position.z - bullet.direction.y * BULLET_TAIL_LENGTH * 0.5f);
 		const XMVECTOR toCamera = XMVector3Normalize(XMLoadFloat3(&cameraPosition) - XMLoadFloat3(&middle));
-		const XMVECTOR across = XMVector3Normalize(XMVector3Cross(along, toCamera));
-		XMMATRIX tail;
-		tail.r[0] = along * BULLET_TAIL_LENGTH;
-		tail.r[1] = XMVectorSetW(toCamera, 0.0f);
-		tail.r[2] = XMVectorSetW(across * BULLET_TAIL_WIDTH, 0.0f);
-		tail.r[3] = XMVectorSet(middle.x, middle.y, middle.z, 1.0f);
-		world.AddGlow(&m_quad, tail, Scale(color, 0.55f), MaterialKind::GlowBlast, 1.0f, static_cast<float>(BlastStyle::Tail) * BLAST_STYLE_STRIDE);
+		const XMVECTOR acrossRaw = XMVector3Cross(along, toCamera);
+		// 弾がほぼカメラへまっすぐ飛ぶときは、尾の幅の向きが決まらない（外積が 0 に近い）ので、尾を描かない
+		if (XMVectorGetX(XMVector3LengthSq(acrossRaw)) >= MIN_TAIL_CROSS_SQ)
+		{
+			const XMVECTOR across = XMVector3Normalize(acrossRaw);
+			XMMATRIX tail;
+			tail.r[0] = along * BULLET_TAIL_LENGTH;
+			tail.r[1] = XMVectorSetW(toCamera, 0.0f);
+			tail.r[2] = XMVectorSetW(across * BULLET_TAIL_WIDTH, 0.0f);
+			tail.r[3] = XMVectorSet(middle.x, middle.y, middle.z, 1.0f);
+			world.AddGlow(&m_quad, tail, Scale(color, 0.55f), MaterialKind::GlowBlast, 1.0f, static_cast<float>(BlastStyle::Tail) * BLAST_STYLE_STRIDE);
+		}
 
 		if (lightCount < MAX_BULLET_LIGHT_COUNT)
 		{

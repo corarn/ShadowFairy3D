@@ -85,7 +85,7 @@ private:
 	// | 撃破               | 止める 0.07 秒 → 敵を 0.05 秒つぶす    | 0.12 秒で ① 白い芯 0.05 → ④ 敵の色の破片 10 + しぶき → ② 輪 → ③ → ⑤ しみ 1.3 秒 | 敵の色（芯だけ白） |
 	// | 衝撃波（自分）     | ② 輪が 0.25 秒で半径いっぱい + ほこり  | 0.06 秒で 2 本めの細い輪が追いかける                    | 当てた猫の色       |
 	// | 雷                 | 縦のすじ + ① + ③ + 火花 + ② 小さく    | ―                                                       | 雷の青白           |
-	// | 敵が出てくる       | ② 輪が外から内へ縮む + 立ち昇る粒      | ―                                                       | 敵の色             |
+	// | 敵が出てくる       | 細い破線の輪 2 本が回りながら縮む + うすい粒 | ―（予告と形・色・明るさで別物にする）              | 月明かりの青灰     |
 	// | よけた             | ② 細い輪 + 粒                          | ―                                                       | よけた猫の色       |
 	// | 食らった           | ② 赤い細い輪 + 赤い粒 + 体の赤い光     | 画面の赤は四すみだけ 0.25 秒（GameHud に依頼）          | 赤                 |
 	// | 敵の範囲攻撃の爆発 | ② 範囲のふちまで走る輪 + ③ + 火の粉    | ―                                                       | 赤・橙             |
@@ -127,6 +127,7 @@ private:
 		Dust = 3,			// ⑥ 土煙の輪
 		Streaks = 4,		// ③ 放射状のすじ
 		Tail = 5,			// 弾の尾（地面ではなく、弾の後ろに立てる）
+		SpawnMark = 6,		// 敵が出てくる印（細い破線の輪が 2 本、回りながら縮む。面は塗らない）
 	};
 
 	// ① 白い芯。カメラを向いた十字の光を、ほんの一瞬だけ出す
@@ -382,9 +383,13 @@ private:
 	void EmitArcBurst(const Vec2& center, float height, const DirectX::XMFLOAT3& color, int count, float speed, float lifeSec, float size);
 	void UpdateDebris(float deltaSec);
 	// 弾の撃ち手を、前のフレームの弾から引き継ぐ（新しい弾は、いちばん近い猫が撃ったとみなす）
-	void UpdateBulletOwners(const Game& game);
+	void UpdateBulletOwners(const Game& game, float deltaSec);
 	int FindNearestPlayer(const Game& game, const Vec2& position) const;
 	DirectX::XMFLOAT3 BulletColor(const Bullet& bullet, size_t index) const;
+	// 撃ち手（猫の番号か FUSED_OWNER）の光の色に scale を掛けた色。分からなければ、自分の弾の決まった色
+	DirectX::XMFLOAT3 OwnerColor(int owner, float scale) const;
+	// 自分の攻撃の演出（衝撃波・よけた）の色。position にいちばん近い猫の色（合体中は合体の色）
+	DirectX::XMFLOAT3 CatEffectColor(const Game& game, const Vec2& position) const;
 	void AddCores(RenderWorld& world, const Camera& camera) const;
 	void AddDebris(RenderWorld& world) const;
 
@@ -547,6 +552,45 @@ private:
 	// 食らった後、次を食らわない間は点滅させる。その1回ぶんの長さ
 	static constexpr float HURT_BLINK_SEC = 0.12f;
 
+	// 食らった瞬間に体を白く光らせる秒数と強さ（Mesh.hlsl の HURT_FLASH_GAIN に掛かる）。一瞬だけにして、体の色を塗り替えない
+	static constexpr float HURT_CORE_SEC = 0.06f;
+	static constexpr float HURT_CORE_FLASH = 0.12f;
+	// 食らった直後に、輪郭の光（その猫の色）を何倍まで強くするか。点滅中は、点いているコマだけさらに足す
+	static constexpr float HURT_RIM_BOOST = 2.0f;
+	static constexpr float HURT_BLINK_RIM_BOOST = 1.2f;
+
+	// 敵が出てくる印：出している秒数と、立ち昇る粒の色の鮮やかさ（敵の体の色を、この割合だけ残して灰色に寄せる）
+	static constexpr float SPAWN_MARK_LIFE_SEC = 0.7f;
+	static constexpr float SPAWN_MOTE_SATURATION = 0.35f;
+
+	// 敵の弾：芯の玉の大きさ（m）と、その下に敷く暗い縁取りの円盤の大きさ（m）。数字や火花の上でも、玉の形が読めるように
+	static constexpr float ENEMY_BULLET_CORE_SIZE = 0.19f;
+	static constexpr float ENEMY_BULLET_RIM_SIZE = 0.34f;
+
+	// 出来事の場所と敵の位置が、この距離（m）より近ければ、同じ敵とみなす（出来事は敵の足元の位置そのものを持っているので、ほぼ 0）
+	static constexpr float SAME_PLACE_DISTANCE = 0.01f;
+	// 撃破：はじける直前の、この秒数で体を縮めて消す（はじけた後に、つぶれた体が残らないように）
+	static constexpr float KILL_POP_SEC = 0.03f;
+	// つぶしを覚えておく秒数（本当の時間）。死ぬ動き（ゲームの時間で 0.6 秒）より十分長く
+	static constexpr float KILL_SQUASH_MEMORY_SEC = 1.0f;
+
+	// 弾の撃ち手を引き継ぐ：1 フレームで進める距離（弾の速さ × 経過時間）に掛ける余裕と、それに足す最低の距離（m）。
+	// フレームが止まって長い時間が経っても、引き継ぎに失敗して色が途中で変わらないように、経過時間に合わせて広げる
+	static constexpr float BULLET_TRACK_SLACK = 2.0f;
+	static constexpr float BULLET_TRACK_MIN_DISTANCE = 0.5f;
+	// 弾が当たった出来事の場所から、この距離（m）以内の前のフレームの弾を、当たった弾とみなす
+	static constexpr float BULLET_HIT_MATCH_DISTANCE = 3.0f;
+	// 弾の尾を描く向きの外積の長さの 2 乗が、これより小さいとき（弾がほぼカメラへまっすぐ飛ぶとき）は尾を描かない
+	static constexpr float MIN_TAIL_CROSS_SQ = 0.0025f;
+
+	// 弾の撃ち手の印。0・1 は猫の番号、FUSED_OWNER は合体した猫
+	static constexpr int FUSED_OWNER = 2;
+	// 合体の色（明るさ約 9）を、猫の光の色（明るさ約 5）とそろえる割合
+	static constexpr float FUSION_LIGHT_RATIO = 0.5f;
+	// 自分の弾の光（猫の光の色に掛ける）と、弾が当たった火花の明るさ
+	static constexpr float PLAYER_BULLET_LIGHT_SCALE = 1.5f;
+	static constexpr float BULLET_HIT_LIGHT_SCALE = 1.3f;
+
 
 	// 猫の輪郭の光の強さ（猫の色に掛ける）。強すぎると体ぜんたいが光って見え、弱いと黒猫が暗い床に溶ける
 	static constexpr float CAT_RIM_STRENGTH = 1.6f;
@@ -629,6 +673,12 @@ private:
 	// 寿命のこの割合を過ぎたら、小さくして消す
 	static constexpr float DEBRIS_SHRINK_FRACTION = 0.7f;
 	static constexpr float STONE_DEBRIS_SIZE = 0.30f;
+	// 破片が回る速さの上限（ラジアン/秒。約 2 回転/秒。速いほど「強くはじかれた」に見える）と、寿命（秒）
+	static constexpr float DEBRIS_MAX_SPIN = 14.0f;
+	static constexpr float JELLY_DEBRIS_MIN_LIFE_SEC = 0.45f;
+	static constexpr float JELLY_DEBRIS_MAX_LIFE_SEC = 0.65f;
+	static constexpr float STONE_DEBRIS_MIN_LIFE_SEC = 0.9f;
+	static constexpr float STONE_DEBRIS_MAX_LIFE_SEC = 1.4f;
 	static constexpr float JELLY_DEBRIS_SIZE = 0.13f;
 	// ゼリーのかたまりを自分で光らせる強さ（夜でも敵の色が読めるように。石の色は GameView.cpp の STONE_DEBRIS_COLOR）
 	static constexpr float JELLY_DEBRIS_GLOW = 1.4f;
@@ -661,8 +711,6 @@ private:
 	// 弾の尾：長さ（m）・幅（m）
 	static constexpr float BULLET_TAIL_LENGTH = 1.3f;
 	static constexpr float BULLET_TAIL_WIDTH = 0.34f;
-	// 前のフレームの弾と同じ弾とみなす距離（m。1 フレームで進む距離より十分大きく、となりの弾より小さく）
-	static constexpr float BULLET_TRACK_DISTANCE = 1.5f;
 
 	// --- 出しっぱなしの粒 ---
 	// 1/60 秒を1回ぶんとして出す。フレームが大きく飛んでも、まとめて出すのは 3 回ぶんまで

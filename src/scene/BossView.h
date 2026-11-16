@@ -53,7 +53,7 @@ private:
 		float crownTilt = 0.0f;		// 冠の傾き（ラジアン。ブレイクで落ちかける）
 	};
 
-	// 判定が済んだ予告。少しの間だけ、形ぜんたいを強く光らせる
+	// 判定が済んだ予告。ふちの線だけを 0.15 秒光らせる（落ちたチーズのつぶれる動きには、ZONE_FLASH_SEC の間使う）
 	struct ZoneFlash
 	{
 		BossZone zone;
