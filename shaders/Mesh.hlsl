@@ -143,6 +143,9 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 		const float fromCenter = length(input.worldPosition.xz);
 		clip(plazaRadius - fromCenter);
 
+		// 遊ぶ場所の真ん中を明るく、手すりへ向かって少し落とす（真ん中も端も同じ明るさで、目の集まる所が無かった）
+		albedo *= lerp(1.0f, 0.70f, smoothstep(ARENA_RADIUS * 0.45f, ARENA_RADIUS, fromCenter));
+
 		// 真ん中の、月の紋章の下に、少し青い丸い石の盤。そのふちに、明るい石の輪。
 		// （前は 0.46, 0.52, 0.84 倍の濃い紺で、広場の真ん中に大きな暗い円ができ、そこに入った黒猫が見えにくかった）
 		const float inlay = 1.0f - smoothstep(PLAZA_INLAY_RADIUS - 0.06f, PLAZA_INLAY_RADIUS, fromCenter);

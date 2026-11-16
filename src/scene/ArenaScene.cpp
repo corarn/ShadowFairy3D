@@ -9,10 +9,11 @@ namespace
 {
 	// 月は高い所から、広場ぜんたいを青白く照らす。影が短いので、敵や予告の形が影に埋もれない
 	const XMFLOAT3 MOON_DIRECTION(-0.38f, 0.66f, 0.64f);
-	const XMFLOAT3 MOON_COLOR(3.2f, 3.2f, 4.9f);
+	// （月の光・床の色・仕上げの「影を青緑へ」が 3 重に青を足して、床が青紫一色になっていた。月の青みを少し抜く）
+	const XMFLOAT3 MOON_COLOR(3.4f, 3.4f, 4.3f);
 
-	// 石畳に掛ける色（月明かりの下の、青みがかった灰色）
-	const XMFLOAT3 FLOOR_TINT(0.62f, 0.67f, 0.86f);
+	// 石畳に掛ける色（月明かりの下の、少し青い灰色。前の 0.62, 0.67, 0.86 は青すぎた）
+	const XMFLOAT3 FLOOR_TINT(0.70f, 0.70f, 0.80f);
 
 	// 光の色（明るさ込み）
 	const XMFLOAT3 LANTERN_COLOR(10.0f, 5.2f, 1.8f);
