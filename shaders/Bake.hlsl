@@ -46,7 +46,7 @@ Surface EvaluateFloor(float2 uv)
 	static const float COLUMN_COUNT = 5.0f;
 
 	// 継ぎ目の幅の半分（段の高さを 1 としたときの割合。段が 50cm なら約 1cm）
-	static const float JOINT_HALF_WIDTH = 0.020f;
+	static const float JOINT_HALF_WIDTH = 0.017f;
 
 	// 石を2つに割る割合。横に割る（細長い石が2本）・縦に割る（四角い石が2つ）
 	static const float SPLIT_ACROSS_CHANCE = 0.22f;
@@ -143,7 +143,8 @@ Surface EvaluateFloor(float2 uv)
 	// 継ぎ目：土。ところどころ苔と小さな草が生えて、石のふちへ少しはみ出す
 	const float moss = smoothstep(0.44f, 0.66f, Fbm(uv * 6.0f + 5.5f, 6.0f, 5));
 	const float tufts = smoothstep(0.55f, 0.75f, Fbm(uv * 48.0f + 1.3f, 48.0f, 3)) * moss;
-	const float3 jointColor = lerp(float3(0.070f, 0.058f, 0.046f), float3(0.060f, 0.110f, 0.038f), moss) * (0.8f + tufts * 0.5f);
+	// 継ぎ目の土は、真っ黒にしない（暗すぎると、床が太い黒線の格子に見え、猫や敵より目立つ）
+	const float3 jointColor = lerp(float3(0.105f, 0.090f, 0.074f), float3(0.075f, 0.125f, 0.048f), moss) * (0.8f + tufts * 0.5f);
 	const float mossCreep = (1.0f - smoothstep(JOINT_HALF_WIDTH, 0.12f + tufts * 0.05f, edge)) * moss;
 	surface.color = lerp(jointColor, stoneColor, stoneMask);
 	surface.color = lerp(surface.color, float3(0.075f, 0.125f, 0.042f), mossCreep * 0.6f);
@@ -174,29 +175,44 @@ Surface EvaluateWall(float2 uv)
 	// 石のふちまでの距離（横長なので、横は長さの比で直す）
 	const float2 toEdge = min(f, 1.0f - f) * float2(COLUMN_COUNT > 1.0f ? 2.0f : 1.0f, 1.0f);
 	const float edgeNoise = (Fbm(uv * 24.0f, 24.0f, 3) - 0.5f) * 0.05f;
-	const float edge = min(toEdge.x, toEdge.y) + edgeNoise;
+	const float edgeBase = min(toEdge.x, toEdge.y) + edgeNoise;
+
+	// 角の大きな欠け：ふちの近くだけ、ところどころ石がえぐれて、継ぎ目が太く見える
+	const float bigChip = smoothstep(0.64f, 0.80f, Fbm(uv * 16.0f + 7.0f, 16.0f, 3)) * (1.0f - smoothstep(0.04f, 0.22f, edgeBase));
+	const float edge = edgeBase - bigChip * 0.09f;
 
 	const float blockMask = smoothstep(0.035f, 0.10f, edge);
 	const float coarse = Fbm(uv * 10.0f + 2.0f, 10.0f, 5);
 	const float fine = Fbm(uv * 72.0f, 72.0f, 4);
 	const float chips = smoothstep(0.60f, 0.78f, Fbm(uv * 28.0f + 4.4f, 28.0f, 4));
 
+	// 石の面のふくらみ：手で切り出した石は、真ん中が少し盛り上がり、ふちに向かって丸く落ちる
+	const float pillow = smoothstep(0.0f, 0.24f, edge);
+
+	// ひび：3割くらいの石にだけ、折れ曲がった細い割れ目（ボロノイの境目）を入れる
+	const float2 crackCell = Voronoi(uv * 5.0f + 1.7f, 5.0f);
+	// 線の途中を所々切って、網目に見えないようにする
+	const float crackBreak = smoothstep(0.45f, 0.58f, Fbm(uv * 9.0f + 50.0f, 9.0f, 3));
+	const float crack = (1.0f - smoothstep(0.004f, 0.014f, crackCell.y)) * step(0.70f, Hash21(block + 41.0f)) * crackBreak * blockMask;
+
 	// 縦に流れた雨だれの跡
 	const float streak = smoothstep(0.45f, 0.80f, Fbm(float2(uv.x * 22.0f, uv.y * 3.0f) + 8.0f, 22.0f, 4));
 
 	Surface surface;
-	surface.height = blockMask * (0.70f + blockId * 0.16f) + coarse * 0.13f + fine * 0.05f - chips * 0.12f * blockMask;
+	surface.height = blockMask * (0.62f + pillow * 0.14f + blockId * 0.16f) + coarse * 0.13f + fine * 0.05f - chips * 0.12f * blockMask - crack * 0.12f;
 
 	const float3 stoneLight = float3(0.56f, 0.51f, 0.43f);
 	const float3 stoneDark = float3(0.38f, 0.36f, 0.34f);
 	float3 stoneColor = lerp(stoneDark, stoneLight, blockId) * (0.72f + coarse * 0.5f);
 	stoneColor *= 1.0f - streak * 0.28f;
-	stoneColor *= 1.0f - chips * 0.25f;
+	stoneColor *= 1.0f - chips * 0.25f - crack * 0.45f;
+	// 欠けた所は、風雨にさらされた時間が短いので、少し明るい生地が見える
+	stoneColor *= 1.0f + bigChip * blockMask * 0.18f;
 	const float3 mortarColor = float3(0.13f, 0.115f, 0.10f);
 	surface.color = lerp(mortarColor, stoneColor, blockMask);
 
 	surface.roughness = lerp(0.96f, lerp(0.62f, 0.90f, coarse), blockMask);
-	surface.occlusion = lerp(0.40f, 1.0f, smoothstep(0.0f, 0.16f, edge)) * (1.0f - chips * 0.25f);
+	surface.occlusion = lerp(0.40f, 1.0f, smoothstep(0.0f, 0.16f, edge)) * (1.0f - chips * 0.25f - crack * 0.3f);
 	return surface;
 }
 
