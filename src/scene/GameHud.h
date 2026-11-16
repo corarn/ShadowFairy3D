@@ -99,6 +99,10 @@ private:
 	static constexpr float POPUP_POP_SEC = 0.10f;
 	// 命中の数字のまわりに付ける、暗いふち取りの太さ（ピクセル。倍率 1 のとき）
 	static constexpr float POPUP_OUTLINE_PX = 2.5f;
+	// 命中の数字を出さない、画面の上の HUD の帯の下端（ピクセル。縦 720 のとき。ボスの札がのびたときの下端より少し下）と、
+	// その手前で薄れて消えるまでの幅（ピクセル）
+	static constexpr float POPUP_HUD_LIMIT = 118.0f;
+	static constexpr float POPUP_HUD_FADE = 24.0f;
 	// タイトル画面を開いたとき、ロゴと項目が下からふわっと出てくるまでの秒数
 	static constexpr float TITLE_APPEAR_SEC = 0.6f;
 	// タイトルのロゴの後ろのかげり：重ねる枚数と、1 枚の濃さ（全部重なる真ん中で、約 0.45 の濃さになる）

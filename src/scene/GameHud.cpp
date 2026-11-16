@@ -293,6 +293,11 @@ void GameHud::AddCutscene(const GameView& view, HudRenderer& hud, float width, f
 // 命中の数字：当てた敵の頭の上に、与えたダメージ（倒したときは得点）を飛び出させる
 void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud, float width, float height, float scale)
 {
+	// カメラが寄っている演出（敵の紹介など）の最中は、数字を出さない
+	if (view.GetCutsceneAmount() > 0.0f)
+	{
+		return;
+	}
 	for (const HitPopup& popup : view.GetImpact().GetPopups())
 	{
 		XMFLOAT2 screen;
@@ -305,20 +310,37 @@ void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const Hud
 		const float pop = 1.0f + 0.7f * popup.bounceStrength * std::max(1.0f - popup.bounceSec / POPUP_POP_SEC, 0.0f);
 		const float progress = popup.ageSec / popup.lifeSec;
 		constexpr float FADE_START = 0.6f;
-		const float alpha = (progress < FADE_START) ? 1.0f : 1.0f - (progress - FADE_START) / (1.0f - FADE_START);
+		const float fadeAlpha = (progress < FADE_START) ? 1.0f : 1.0f - (progress - FADE_START) / (1.0f - FADE_START);
 		const float textHeight = POPUP_TEXT_HEIGHT * scale * popup.sizeScale * pop;
 		// 続けて出た数字は、列ごとに左右へ（左右の列は少し下へも）ずらす（縦に積み重ならず、横に並んで 1 つの数に見えないように）
 		screen.x += static_cast<float>(popup.lane) * POPUP_LANE_OFFSET * scale;
 		screen.y += std::abs(static_cast<float>(popup.lane)) * POPUP_LANE_DROP * scale;
 		const float top = screen.y - textHeight / 2.0f;
 
-		// 明るい床の上でも読めるように、少しずらしたやわらかい影を先に描き、数字そのものには暗いふち取りを付ける
+		// 画面の上の HUD（HP・ボスの札）の所まで上がった数字は、HUD に入る手前で消す（ボスの札の中に数字が透けていた）
+		const float hudBottom = POPUP_HUD_LIMIT * scale;
+		const float hudFade = std::clamp((top - hudBottom) / (POPUP_HUD_FADE * scale), 0.0f, 1.0f);
+		const float alpha = fadeAlpha * hudFade;
+		if (alpha <= 0.0f)
+		{
+			continue;
+		}
+
+		// 明るい床の上でも読めるように、少しずらしたやわらかい影を先に描き、数字そのものには暗いふち取りを付ける。
+		// 色を掛ける数字（弾・雷・衝撃波・よけた）は白い数字の画像に、リングと得点は金の数字の画像のまま描く
 		const float shadowOffset = 3.0f * scale;
-		images.AddLine(hud, nullptr, popup.value, NO_NUMBER, screen.x + shadowOffset, top + shadowOffset, textHeight,
-			XMFLOAT4(0.0f, 0.0f, 0.0f, 0.55f * alpha), TextAlign::Center);
-		hud.SetImageOutline(POPUP_OUTLINE_PX * scale * popup.sizeScale, XMFLOAT4(0.05f, 0.02f, 0.06f, 0.9f));
-		images.AddLine(hud, nullptr, popup.value, NO_NUMBER, screen.x, top, textHeight,
-			XMFLOAT4(popup.tint.x, popup.tint.y, popup.tint.z, alpha), TextAlign::Center);
+		const XMFLOAT4 shadowColor(0.0f, 0.0f, 0.0f, 0.55f * alpha);
+		const XMFLOAT4 color(popup.tint.x, popup.tint.y, popup.tint.z, alpha);
+		images.AddLine(hud, nullptr, popup.value, NO_NUMBER, screen.x + shadowOffset, top + shadowOffset, textHeight, shadowColor, TextAlign::Center);
+		hud.SetImageOutline(POPUP_OUTLINE_PX * scale * popup.sizeScale, XMFLOAT4(0.05f, 0.02f, 0.06f, 0.9f * alpha));
+		if (popup.isTinted)
+		{
+			images.AddTintedNumber(hud, popup.value, screen.x, top, textHeight, color, TextAlign::Center);
+		}
+		else
+		{
+			images.AddLine(hud, nullptr, popup.value, NO_NUMBER, screen.x, top, textHeight, color, TextAlign::Center);
+		}
 		hud.SetImageOutline(0.0f, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f));
 	}
 }

@@ -35,6 +35,9 @@ struct HitPopup
 
 	// 画面の横の列（-1 = 左、0 = 真ん中、1 = 右）。続けて出た数字が縦に積み重ならないよう、GameHud が左右にずらして描く
 	int lane = 0;
+
+	// true なら白い数字の画像に tint を掛けて描く（弾・雷・衝撃波・よけた）。false なら金の数字の画像のまま（リング・得点）
+	bool isTinted = false;
 };
 
 // 「当てた」「食らった」瞬間の手ごたえを作る演出をまとめたもの。
@@ -89,9 +92,20 @@ private:
 	// 次に出す数字の列（LANE_ORDER の何番め）
 	int m_nextLane = 0;
 
+	// このフレームの、ボスの登場の演出中か・ボスがいるか・ボスの位置（数字の出し方を変えるのに使う）
+	bool m_isBossIntro = false;
+	bool m_hasBoss = false;
+	Vec2 m_bossPosition;
+
 	void HitStop(float durationSec);
 	void AddSpark(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float size, Random& random);
-	void AddPopup(const Vec2& position, float height, int value, const DirectX::XMFLOAT3& tint, float sizeScale, float lifeSec, Random& random);
+	// 数字を 1 つ足す。出さなかったとき（0 以下・ボスの登場の演出中）は false
+	bool AddPopup(const Vec2& position, float height, int value, const DirectX::XMFLOAT3& tint, float sizeScale, float lifeSec, Random& random);
+
+	// ボスへの数字を出す高さ（m。胸のあたり）と、上がる速さの倍率。出来事の場所がボスの位置からこの距離（m）以内なら、ボスへの数字とみなす
+	static constexpr float BOSS_POPUP_HEIGHT = 1.6f;
+	static constexpr float BOSS_RISE_RATIO = 0.5f;
+	static constexpr float BOSS_MATCH_DISTANCE = 0.3f;
 
 	// 弾・衝撃波・雷のダメージを出す。同じ相手に少し前に当てたこれらの数字が残っていれば、そこへ足して弾ませる（数字が何個も重ならないように）。
 	// リングの数字は、いちばん大事な手ごたえなので、まとめずに別に出す
