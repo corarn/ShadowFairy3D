@@ -148,10 +148,15 @@ float4 PSMain(HudOutput input) : SV_Target
 		// ゲージの中身。上半分を明るく、下のほうを暗くして、つやのある棒に見せる
 		const float distance = RoundedRectDistance(fromCenter, halfSize, g_params.x);
 		const float vertical = input.uv.y;
-		const float shine = 1.0f + 0.45f * saturate(1.0f - vertical * 2.2f) - 0.35f * saturate(vertical * 1.6f - 0.6f);
+		// （上を 1.45 倍まで明るくしていたが、HP のマスの金色が白っぽいレモン色になり、同じ GOLD の日本語の文字と別の色に見えた。1.15 倍までにする）
+		const float shine = 1.0f + 0.15f * saturate(1.0f - vertical * 2.2f) - 0.30f * saturate(vertical * 1.6f - 0.6f);
 		// 上のふちの細い光
 		const float topLine = saturate(1.0f - abs(fromCenter.y + halfSize.y - 1.5f) / 1.2f) * 0.35f;
-		const float3 color = g_color.rgb * shine + topLine;
+		// 明るくした色が 1 を超えると、強い成分だけ頭打ちになって色みが変わる（金 1.0, 0.72, 0.22 が、レモン色に見えていた）。
+		// いちばん強い成分が 1 を超えたら、全体を同じ割合で下げて、色みを保つ
+		float3 shined = g_color.rgb * shine;
+		shined /= max(1.0f, max(shined.r, max(shined.g, shined.b)));
+		const float3 color = shined + topLine * shined;
 		return float4(color, g_color.a * saturate(0.5f - distance));
 	}
 

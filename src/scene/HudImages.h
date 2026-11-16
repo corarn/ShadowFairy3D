@@ -6,8 +6,9 @@
 #include "render/ImageLoader.h"
 
 // 画面に出す「文字の画像」をまとめて持つ。
-// 文字は Cool Text（https://ja.cooltext.com/）の「Fantasy」スタイルで作った画像で、文字ごと・単語ごとに1枚ずつある。
-// スコアのように数が変わるものは、0～9 の画像を1桁ずつ並べて作る。
+// 単語は Cool Text（https://ja.cooltext.com/）の「Fantasy」スタイルで作った画像で、単語ごとに1枚ずつある。
+// スコアのように数が変わるものは、0～9 の画像を1桁ずつ並べて作る。数字だけは、「1」が「I」に・「0」が「O」に見えないよう、
+// パソコンの書体（Cambria Bold）で描き直してある（tools/make_digit_images.py）。
 class HudImages
 {
 public:
@@ -61,12 +62,12 @@ private:
 	float LayoutNumber(HudRenderer* hud, int number, float x, float y, float height, const DirectX::XMFLOAT4& tint) const;
 
 	// 画像には文字のまわりに影の余白が付いている。そのまま並べると間が空きすぎるので、少し重ねて詰める（高さに対する割合）
-	static constexpr float DIGIT_OVERLAP_RATIO = 0.10f;
+	static constexpr float DIGIT_OVERLAP_RATIO = 0.07f;
 
 	// 単語と数の間、数と「/」の間に空けるすき間（高さに対する割合）
-	static constexpr float WORD_GAP_RATIO = 0.22f;
+	static constexpr float WORD_GAP_RATIO = 0.16f;
 
-	// この書体の数字は、もともと大文字より背が低い形（1 や 2 は小文字くらいの高さ）。
-	// 単語と同じ大きさで並べると数字だけ小さくて読みにくいので、単語より大きめに描く（単語の高さに対する割合）
-	static constexpr float DIGIT_HEIGHT_RATIO = 1.25f;
+	// 数字の画像（tools/make_digit_images.py で作る）は、単語の画像と同じ高さ 176 で、数字の下端を単語の文字の下端にそろえてある。
+	// なので、単語と同じ高さで並べればよい（前の Fantasy 書体の数字は背が低く、1.25 倍に大きくしていた）
+	static constexpr float DIGIT_HEIGHT_RATIO = 1.0f;
 };

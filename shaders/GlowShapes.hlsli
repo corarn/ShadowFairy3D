@@ -68,9 +68,11 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 	// まだ埋まっていない所：10 等分の目盛り（あとどれだけで埋まるかの物差し）
 	const float tickBand = frac(fillCoord * 10.0f);
 	const float tickPixels = min(tickBand, 1.0f - tickBand) * 0.1f * pixelsPerUnit;
-	const float ticks = (1.0f - smoothstep(0.5f, 1.5f, tickPixels)) * (1.0f - filled) * 0.16f;
+	// （0.16 だと、細い同心円が 10 本並んで、床の紋章やリングの線とまざり、危ない範囲が「面」に見えなかった。うっすら残すだけにする）
+	const float ticks = (1.0f - smoothstep(0.5f, 1.5f, tickPixels)) * (1.0f - filled) * 0.05f;
 
-	intensity = inside * ((outline * 1.9f + edgeHalo + fillBody + ticks + 0.08f) * pulse + frontLine * 1.3f);
+	// まだ埋まっていない所にも、うすい面を敷く（0.08 → 0.14）。範囲ぜんたいが、ひとかたまりの「危ない面」に見えるように
+	intensity = inside * ((outline * 1.9f + edgeHalo + fillBody + ticks + 0.14f) * pulse + frontLine * 1.3f);
 	white = inside * (outline * 0.35f * pulse + frontLine * 0.55f);
 }
 
@@ -165,8 +167,9 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		const float rayReach = lerp(0.35f, 1.0f, sqrt(saturate(param * 1.6f)));
 		const float rayLight = rays * (1.0f - smoothstep(rayReach - 0.25f, rayReach, radius)) * fade * fade * 2.2f;
 
-		// 範囲全体の光（最初の一瞬だけ強い）
-		const float flash = fade * fade * fade * (0.40f + 0.25f * rayNoise) * 0.8f;
+		// 範囲全体の光（最初の一瞬だけ強い）。0.8 だと面が白く塗られて、猫や予告を隠していたので 0.3 にした。
+		// 派手さは、外へ広がる輪・光のすじ・火の粉で出す
+		const float flash = fade * fade * fade * (0.40f + 0.25f * rayNoise) * 0.3f;
 
 		// 外へ広がる衝撃の輪を 3 重にする。1 本めがいちばん速く細く明るく、後の輪は遅れて、太く弱く追いかける
 		float waves = 0.0f;
@@ -279,8 +282,9 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		// 累乗の数が小さいほど、とがった腕が細くなる（0.5 だと細すぎて見えず、0.72 だと太すぎて白い菱形になった）
 		// 最後に 2.2 乗して、腕から離れた所を急に暗くする（1.2 乗のときは、腕の間まで白く埋まって、夜の舞台では白い四角に見えた）
 		const float star = saturate(1.0f - (pow(abs(centered.x), 0.64f) + pow(abs(centered.y), 0.64f)));
-		const float core = saturate(1.0f - radius * 1.8f);
-		intensity = (pow(star, 2.2f) * 3.0f + core * core * 0.9f) * param;
+		// 真ん中の丸い光は、0.9 だと倒した瞬間の大きな星（5.6 m）で白い円盤になり、猫や予告を隠した。とがった腕を主役にして、丸は弱くする
+		const float core = saturate(1.0f - radius * 2.2f);
+		intensity = (pow(star, 2.2f) * 3.0f + core * core * 0.5f) * param;
 	}
 
 	else if (kind == GLOW_CIRCLE)
@@ -320,7 +324,8 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		const float pulse = 0.88f + 0.12f * sin(time * 1.6f);
 		// param が 1 のとき（戦いの舞台）は、猫を描かずに三日月だけにする
 		cat *= 1.0f - step(0.5f, param);
-		intensity = (saturate(lines) + spikes * 0.55f + dots * 0.9f + max(moon, cat) * 0.75f) * pulse;
+		// 三日月（と猫）は面なので、線より弱くする（0.75 だと、床でいちばん目立つ形になっていた）
+		intensity = (saturate(lines) + spikes * 0.55f + dots * 0.9f + max(moon, cat) * 0.4f) * pulse;
 	}
 	else if (kind == GLOW_PAW)
 	{

@@ -19,6 +19,19 @@ struct HitPopup
 	float sizeScale;
 	float ageSec;
 	float lifeSec;
+
+	// 当たった相手の足元（地面の位置）。弾の数字を、同じ相手への続けての命中で 1 つにまとめるときに使う
+	Vec2 source;
+
+	// 弾の数字なら true（続けて当たると、新しく出さずにこの数字へ足していく）
+	bool isMergeable = false;
+
+	// 「ぽん」と弾ませてからの秒数と、弾ませる強さ（出た瞬間は大きく、足されたときは小さく弾ませる）
+	float bounceSec = 0.0f;
+	float bounceStrength = 0.0f;
+
+	// 上へ昇る速さ（m/秒）。まとめる弾の数字は、読んでいる途中で逃げないよう、ゆっくりにする
+	float riseSpeed = 0.0f;
 };
 
 // 「当てた」「食らった」瞬間の手ごたえを作る演出をまとめたもの。
@@ -74,6 +87,9 @@ private:
 	void AddSpark(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float size, Random& random);
 	void AddPopup(const Vec2& position, float height, int value, const DirectX::XMFLOAT3& tint, float sizeScale, float lifeSec, Random& random);
 
+	// 弾のダメージを出す。同じ相手に少し前に当てた弾の数字が残っていれば、そこへ足して弾ませる（数字が何個も重ならないように）
+	void AddBulletPopup(const Vec2& position, int value, Random& random);
+
 	// --- ヒットストップの長さ（秒）。60fps の 1 フレームが約 0.017 秒 ---
 	// 何度も続けて起きるものほど短く、めったに起きない大きな出来事ほど長くしてある。
 	// 長くしすぎると操作が引っかかって感じるので、ふだんの命中は 2～3 フレームに抑える
@@ -102,7 +118,17 @@ private:
 	static constexpr float BULLET_POPUP_SCALE = 0.62f;
 	static constexpr float BULLET_POPUP_LIFE_SEC = 0.5f;
 
-	// 数が多すぎると重くなり、読めもしないので、これ以上は古いものから捨てる
-	static constexpr size_t MAX_POPUP_COUNT = 48;
+	// 弾の数字をまとめる条件：前の命中からこの秒数以内で、相手の足元がこの距離（m）以内なら、同じ相手とみなして足す
+	static constexpr float BULLET_MERGE_SEC = 0.3f;
+	static constexpr float BULLET_MERGE_DISTANCE = 0.6f;
+
+	// 弾の数字が昇る速さ（m/秒）と、足されたときの弾み（出た瞬間の弾みは GameHud が決める 1 倍）
+	static constexpr float BULLET_POPUP_RISE_SPEED = 0.35f;
+	static constexpr float MERGE_BOUNCE_STRENGTH = 0.45f;
+
+	// 数が多すぎると、画面が数字で埋まって読めない。これ以上は古いものから捨てる
+	// （弾の数字は 1 相手 1 つにまとめたので、ふつうは 10 も出ない。前は 48 個まで重なっていた）。
+	// あふれたときは、小さい弾の数字から先に捨てる（大きい当たりの数字を残す）
+	static constexpr size_t MAX_POPUP_COUNT = 20;
 	static constexpr size_t MAX_SPARK_COUNT = 32;
 };
