@@ -25,6 +25,12 @@ struct PostPassInputs
 	// 空の画像（立方体。縮小版はぼけた空）
 	ID3D11ShaderResourceView* skyCube = nullptr;
 
+	// rgb = 自分で光る色、a = 模型に焼き込んだくぼみの暗さ（G バッファ。光の計算の occlusion の片方）
+	ID3D11ShaderResourceView* emissiveOcclusion = nullptr;
+
+	// 画面から求めたくぼみの暗さ（SSAO。画面の半分の大きさ・R8。光の計算の occlusion のもう片方）
+	ID3D11ShaderResourceView* ambientOcclusion = nullptr;
+
 	// 画面の大きさ（ピクセル）
 	uint32_t width = 0;
 	uint32_t height = 0;

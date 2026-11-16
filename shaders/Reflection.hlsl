@@ -28,6 +28,15 @@ Texture2D g_normalRoughness : register(t2);
 Texture2D g_albedoMetallic : register(t3);
 // 遨ｺ縺ｮ逕ｻ蜒擾ｼ亥・縺ｮ險育ｮ励′雜ｳ縺励◆遨ｺ縺ｮ譏繧願ｾｼ縺ｿ繧偵√・縺､縺九▲縺滓園縺縺大ｷｮ縺玲崛縺医ｋ縺溘ａ縺ｫ隱ｭ繧・・
 TextureCube g_skyCube : register(t4);
+// a = 模型に焼き込んだくぼみの暗さ（rgb は使わない）
+Texture2D g_emissiveOcclusion : register(t5);
+// 画面から求めたくぼみの暗さ（SSAO。画面の半分の大きさ）
+Texture2D g_ambientOcclusion : register(t6);
+
+// 光の計算（Lighting.hlsl）と同じ、ざらつきの下限。ここで切らないと、つるつるの面で引く空の量が光の計算と合わない
+static const float MIN_ROUGHNESS = 0.045f;
+// 半分の大きさの SSAO を拡大するときに、奥行きの差をどれだけ厳しく見るか（Lighting.hlsl と同じ値）
+static const float AMBIENT_OCCLUSION_DEPTH_SHARPNESS = 6.0f;
 
 // --- 繝ｬ繧､繝槭・繝√・險ｭ螳・---
 static const int MARCH_STEP_COUNT = 28;			// 蜈臥ｷ壹ｒ騾ｲ繧√ｋ蝗樊焚
@@ -193,6 +202,40 @@ float3 ReflectPointLights(float3 origin, float3 normal, float3 direction, float 
 	return sum;
 }
 
+// 半分の大きさの SSAO を、奥行きを見ながら拡大して読む。Lighting.hlsl の同じ名前の関数と、まったく同じ中身にすること
+// （光の計算が使ったくぼみの暗さと、ここで使う値がずれると、空を引く量がまた合わなくなる）
+float SampleAmbientOcclusion(float2 uv, float distanceHere)
+{
+	float occlusionWidth;
+	float occlusionHeight;
+	g_ambientOcclusion.GetDimensions(occlusionWidth, occlusionHeight);
+	const float2 occlusionTexel = 1.0f / float2(occlusionWidth, occlusionHeight);
+	const float2 occlusionPixel = uv / occlusionTexel - 0.5f;
+	const float2 basePixel = floor(occlusionPixel);
+	const float2 fraction = occlusionPixel - basePixel;
+
+	float occlusion = 0.0f;
+	float totalWeight = 0.0f;
+	[unroll]
+	for (int y = 0; y <= 1; y++)
+	{
+		[unroll]
+		for (int x = 0; x <= 1; x++)
+		{
+			const float2 sampleUv = (basePixel + float2(x, y) + 0.5f) * occlusionTexel;
+			// SSAO を計算したときに、その半分の大きさのピクセルで読んだのと同じ奥行き
+			const float sampleDepth = g_depth.SampleLevel(g_pointClamp, sampleUv, 0).r;
+			const float sampleDistance = length(ReconstructWorldPosition(sampleUv, sampleDepth) - g_cameraPos.xyz);
+			const float bilinear = (x == 0 ? 1.0f - fraction.x : fraction.x) * (y == 0 ? 1.0f - fraction.y : fraction.y);
+			const float depthDifference = abs(sampleDistance - distanceHere) / max(distanceHere, 1.0f);
+			const float weight = bilinear * exp(-depthDifference * AMBIENT_OCCLUSION_DEPTH_SHARPNESS * AMBIENT_OCCLUSION_DEPTH_SHARPNESS) + 1.0e-4f;
+			occlusion += g_ambientOcclusion.SampleLevel(g_pointClamp, sampleUv, 0).r * weight;
+			totalWeight += weight;
+		}
+	}
+	return occlusion / totalWeight;
+}
+
 float4 PSMain(FullscreenOutput input) : SV_Target
 {
 	// a は後のパスが使う値なので、そのまま渡す
@@ -219,7 +262,16 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	const float4 albedoMetallic = g_albedoMetallic.SampleLevel(g_pointClamp, input.uv, 0);
 	const float3 f0 = lerp(float3(0.04f, 0.04f, 0.04f), albedoMetallic.rgb, albedoMetallic.a);
 	const float roughnessFade = smoothstep(ROUGHNESS_CUTOFF, ROUGHNESS_FULL, roughness);
-	const float3 specularWeight = EnvironmentBrdf(f0, roughness, max(nDotV, 0.0001f)) * roughnessFade;
+	// 空の映り込みの強さ・空の画像のぼけ具合は、光の計算と同じ下限で切ったざらつきで出す（引く量を、足した量とそろえるため）
+	const float brdfRoughness = clamp(roughness, MIN_ROUGHNESS, 1.0f);
+	const float brdfNDotV = max(dot(normal, viewDirection), 0.0001f);
+	const float3 specularWeight = EnvironmentBrdf(f0, brdfRoughness, brdfNDotV) * roughnessFade;
+
+	// 映り込みのくぼみの暗さ。光の計算（Lighting.hlsl の PSMain）とまったく同じ式で出す。
+	// 光の計算は、空の映り込みにこれを掛けて足しているので、引くときも同じだけ掛けないと、くぼみ（継ぎ目・壁ぎわ・足元）で引きすぎて黒く沈む
+	const float screenOcclusion = SampleAmbientOcclusion(input.uv, length(worldPosition - g_cameraPos.xyz));
+	const float occlusion = g_emissiveOcclusion.SampleLevel(g_pointClamp, input.uv, 0).a * screenOcclusion;
+	const float specularOcclusion = saturate(pow(abs(brdfNDotV + occlusion), exp2(-16.0f * brdfRoughness - 1.0f)) - 1.0f + occlusion);
 
 	// 髴ｧ縲ょ・縺ｮ險育ｮ励→蜷後§蠑上〒縲・□縺上・蠎翫・譏繧願ｾｼ縺ｿ縺ｯ髴ｧ縺ｫ豐医ａ繧・
 	const float distanceToCamera = length(worldPosition - g_cameraPos.xyz);
@@ -254,7 +306,8 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 
 	// 蜈峨・險育ｮ励・縲∫ｩｺ縺ｮ譏繧願ｾｼ縺ｿ繧偵ｂ縺・ｶｳ縺励※縺・ｋ縲ゅ・縺､縺九▲縺滓園縺ｯ縲√◎縺ｮ遨ｺ繧偵√・縺､縺九▲縺溽黄縺ｮ濶ｲ縺ｫ蟾ｮ縺玲崛縺医ｋ
 	const float mipCount = g_misc.w;
-	const float3 skyReflection = g_skyCube.SampleLevel(g_linearClamp, direction, roughness * (mipCount - 2.0f)).rgb;
+	// 光の計算が足したのは「空 × 強さ × 映り込みのくぼみの暗さ」なので、引く量にも、くぼみの暗さを掛ける
+	const float3 skyReflection = g_skyCube.SampleLevel(g_linearClamp, direction, brdfRoughness * (mipCount - 2.0f)).rgb * specularOcclusion;
 	// 蠑ｷ縺輔ｒ謗帙￠繧九・縺ｯ縲√・縺､縺九▲縺溽黄縺ｮ濶ｲ縺縺代らｩｺ縺ｯ蜈峨・險育ｮ励′1蝗槭・繧楢ｶｳ縺励※縺・ｋ縺ｮ縺ｧ縲√■繧・≧縺ｩ1蝗槭・繧薙□縺大ｼ輔￥
 	// ・亥ｼｷ縺輔ｒ遨ｺ縺ｫ繧よ寺縺代ｋ縺ｨ縲∝ｼ輔″縺吶℃縺ｦ蠎翫′鮟偵￥縺ｪ繧翫∝・縺ｮ險育ｮ励′雜ｳ縺励◆轤ｹ蜈画ｺ舌・縺､繧・∪縺ｧ豸医∴縺ｦ縺励∪縺・ｼ・
 	float3 added = (traced * g_passParams0.x - skyReflection) * confidence;
