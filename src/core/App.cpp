@@ -367,13 +367,24 @@ void App::BuildGameFrame()
 		m_camera.SetLookAt(DirectX::XMFLOAT3(0.0f, 15.5f, -16.5f), DirectX::XMFLOAT3(0.0f, 0.0f, 1.2f));
 		m_camera.SetPerspective(DirectX::XMConvertToRadians(44.0f), GetAspectRatio(), 0.5f, 300.0f);
 	}
+	if (m_usesInspectCamera)
+	{
+		// モデルの確認用。望遠ぎみ（画角を狭く）にして、形がゆがまないようにする
+		constexpr float INSPECT_FOV_DEG = 30.0f;
+		m_camera.SetLookAt(m_inspectEye, m_inspectTarget);
+		m_camera.SetPerspective(DirectX::XMConvertToRadians(INSPECT_FOV_DEG), GetAspectRatio(), 0.1f, 300.0f);
+	}
 
 	// ピントは、2体の真ん中（猫の浮いている高さ）に合わせる。カメラが敵やボスへ寄っている間は、カメラが見ている所に合わせる。
 	// 映画らしさ（背景をどれだけぼかしてよいか）は、タイトルでは最大、遊んでいる最中は 0、カメラが寄っている間はその度合い
 	constexpr float FOCUS_HEIGHT = 0.9f;
 	const float cutsceneAmount = m_gameView.GetCutsceneAmount();
 	const Vec2 middle = Vec2::Lerp(m_game.GetPlayer(0).position, m_game.GetPlayer(1).position, 0.5f);
-	const DirectX::XMFLOAT3 focusPoint = (cutsceneAmount > 0.5f) ? m_camera.GetTarget() : DirectX::XMFLOAT3(middle.x, FOCUS_HEIGHT, middle.y);
+	DirectX::XMFLOAT3 focusPoint = (cutsceneAmount > 0.5f) ? m_camera.GetTarget() : DirectX::XMFLOAT3(middle.x, FOCUS_HEIGHT, middle.y);
+	if (m_usesInspectCamera)
+	{
+		focusPoint = m_inspectTarget;
+	}
 	m_world.SetFocus(focusPoint, (m_screen == AppScreen::Title) ? 1.0f : cutsceneAmount);
 
 	// 控室は夜の庭、それ以外は夜の「月の広場」
@@ -393,7 +404,11 @@ void App::RenderGameFrame()
 	BuildGameFrame();
 	m_renderer.Render(m_world, m_camera);
 
-	if (m_screen == AppScreen::Title)
+	if (m_usesInspectCamera)
+	{
+		// モデルの確認用の画面では、モデルが隠れないように、画面の文字を出さない
+	}
+	else if (m_screen == AppScreen::Title)
 	{
 		GameHud::BuildTitle(m_hudImages, m_hud, m_width, m_height, m_screenElapsedSec, m_difficulty);
 	}
@@ -487,6 +502,106 @@ void App::BuildStaticFrame(const std::string& sceneName, float timeSec)
 	m_arenaScene.AddToWorld(m_world, m_camera, timeSec);
 }
 
+void App::PrepareInspectScene(const std::string& sceneName, float simulateSec)
+{
+	// 見る相手ごとの、カメラの置き方（どの高さを見るか・どれだけ離れるか・カメラをどれだけ高くするか）
+	float targetHeight = 0.85f;
+	float distance = 3.4f;
+	float eyeRise = 0.35f;
+	Vec2 targetPosition(0.0f, 0.0f);
+
+	// 相手の顔が向いている向き（長さ1）。カメラは、この向きを基準に回り込む
+	Vec2 facing(0.0f, 1.0f);
+
+	// 操作なしで進める回数。相手が出てきて、動きが落ち着くまで待つ
+	const uint64_t stepCount = static_cast<uint64_t>(simulateSec * US_PER_SEC) / FIXED_STEP_US;
+
+	if (sceneName.find("model_rat") == 0)
+	{
+		// ボスは、登場の演出（空から落ちてくる）が済むまで待ってから見る
+		constexpr uint64_t BOSS_LANDED_STEP_COUNT = 300;
+		m_game.StartBossFight(true);
+		for (uint64_t step = 0; step < BOSS_LANDED_STEP_COUNT + stepCount; step++)
+		{
+			StepGame(GameInput(), FIXED_STEP_US);
+		}
+		const Enemy* bossEnemy = m_game.GetBossEnemy();
+		if (bossEnemy != nullptr)
+		{
+			targetPosition = bossEnemy->GetPosition();
+		}
+		targetHeight = 1.9f;
+		distance = 9.0f;
+		eyeRise = 0.8f;
+	}
+	else if (sceneName.find("model_enemy") == 0)
+	{
+		// ふつうのステージを、操作なしで進める。最初に出てきた敵を見る
+		constexpr uint64_t ENEMY_SPAWNED_STEP_COUNT = 150;
+		m_game.Reset();
+		for (uint64_t step = 0; step < ENEMY_SPAWNED_STEP_COUNT + stepCount; step++)
+		{
+			StepGame(GameInput(), FIXED_STEP_US);
+		}
+		if (!m_game.GetEnemies().empty())
+		{
+			targetPosition = m_game.GetEnemies().front().GetPosition();
+		}
+		targetHeight = 0.45f;
+		distance = 2.6f;
+		eyeRise = 0.45f;
+	}
+	else
+	{
+		// 猫。敵が出ない練習用の状態で、2体を並べる。model_fusion は、そこで合体のボタンを押す
+		constexpr float CAT_HALF_GAP = 0.75f;
+		m_game.StartTutorial();
+		m_game.PlacePlayers(Vec2(-CAT_HALF_GAP, 0.0f), Vec2(CAT_HALF_GAP, 0.0f));
+		if (sceneName.find("model_fusion") == 0)
+		{
+			m_game.GrantShards(Game::FUSION_SHARD_COST);
+			GameInput fuse;
+			fuse.isFuseDown = true;
+			StepGame(fuse, FIXED_STEP_US);
+			targetHeight = 1.0f;
+			distance = 3.0f;
+		}
+		constexpr uint64_t CAT_SETTLED_STEP_COUNT = 90;
+		for (uint64_t step = 0; step < CAT_SETTLED_STEP_COUNT + stepCount; step++)
+		{
+			StepGame(GameInput(), FIXED_STEP_US);
+		}
+		targetPosition = Vec2::Lerp(m_game.GetPlayer(0).position, m_game.GetPlayer(1).position, 0.5f);
+		facing = m_game.GetPlayer(0).facing;
+		distance = 4.2f;
+	}
+	m_gameView.SnapCamera();
+
+	// 敵とボスは、猫のほうを向いている
+	const Vec2 playersMiddle = Vec2::Lerp(m_game.GetPlayer(0).position, m_game.GetPlayer(1).position, 0.5f);
+	if (Vec2::Distance(playersMiddle, targetPosition) > 0.01f)
+	{
+		facing = (playersMiddle - targetPosition).Normalized();
+	}
+
+	// 見る向き。何も付けなければ斜め前、_side なら真横、_back なら斜め後ろから
+	constexpr float FRONT_ANGLE_DEG = 25.0f;
+	constexpr float SIDE_ANGLE_DEG = 90.0f;
+	constexpr float BACK_ANGLE_DEG = 155.0f;
+	float angleDeg = FRONT_ANGLE_DEG;
+	if (sceneName.find("_side") != std::string::npos) { angleDeg = SIDE_ANGLE_DEG; }
+	if (sceneName.find("_back") != std::string::npos) { angleDeg = BACK_ANGLE_DEG; }
+	const float angleRad = DirectX::XMConvertToRadians(angleDeg);
+
+	// 顔の向きを、角度のぶんだけ回した方向に、カメラを置く
+	const float cosAngle = std::cos(angleRad);
+	const float sinAngle = std::sin(angleRad);
+	const Vec2 eyeDirection(facing.x * cosAngle - facing.y * sinAngle, facing.x * sinAngle + facing.y * cosAngle);
+	m_inspectTarget = DirectX::XMFLOAT3(targetPosition.x, targetHeight, targetPosition.y);
+	m_inspectEye = DirectX::XMFLOAT3(targetPosition.x + eyeDirection.x * distance, targetHeight + eyeRise, targetPosition.y + eyeDirection.y * distance);
+	m_usesInspectCamera = true;
+}
+
 int App::RunCapture(const CommandLine& commandLine)
 {
 	const std::string& scene = commandLine.GetCaptureScene();
@@ -578,6 +693,11 @@ int App::RunCapture(const CommandLine& commandLine)
 		{
 			StepScreen(m_demoPilot.Update(m_game), FIXED_STEP_US);
 		}
+		RenderGameFrame();
+	}
+	else if (scene.rfind("model_", 0) == 0)
+	{
+		PrepareInspectScene(scene, commandLine.GetSimulateSec());
 		RenderGameFrame();
 	}
 	else if (IsGameScene(scene))

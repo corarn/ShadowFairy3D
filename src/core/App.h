@@ -44,6 +44,8 @@
 //   title            … タイトル画面（--time 秒だけ進めた所）
 //   tutorial         … 自動操縦で --time 秒だけ進めたチュートリアル
 //   arena / arena_low … 舞台だけ（ゲームと同じ見下ろし / 地面に近い高さ）
+//   model_cats / model_fusion / model_enemy / model_rat … モデルを近くから見る（画面の文字は出さない。モデルの作りの確認用）。
+//                      名前の後ろに _side / _back を付けると、横・後ろから見る。model_enemy は --time 秒だけ進めて、最初の敵を見る
 //   materials        … 球を並べた、光と材質の確認画面
 //   floorA / floorB / wallA / wallB … 起動時に焼き込んだ模様そのもの
 // 今どの画面を出しているか
@@ -79,6 +81,11 @@ private:
 
 	// true の間、部屋ぜんたいが入る高い位置のカメラで描く（撮影モードで、控室の並びを確かめる用）
 	bool m_usesOverviewCamera = false;
+
+	// true の間、モデルを近くから見るカメラで描く（撮影モードの model_… で、キャラクターの作りを確かめる用）。画面の文字は描かない
+	bool m_usesInspectCamera = false;
+	DirectX::XMFLOAT3 m_inspectEye = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
+	DirectX::XMFLOAT3 m_inspectTarget = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
 
 	// 撮影・計測モードは、タイトルを通らずに直接ゲームから始める
 	AppScreen m_screen = AppScreen::Game;
@@ -144,6 +151,9 @@ private:
 
 	// ゲームを動かさない確認用の画面を作る
 	void BuildStaticFrame(const std::string& sceneName, float timeSec);
+
+	// モデルを近くから見る画面（model_…）の用意をする。見たい相手を出して、カメラの位置を決める
+	void PrepareInspectScene(const std::string& sceneName, float simulateSec);
 
 	int RunCapture(const CommandLine& commandLine);
 	int RunBenchmark(const CommandLine& commandLine);
