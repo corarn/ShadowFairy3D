@@ -479,7 +479,8 @@ void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t scr
 		}
 		else
 		{
-			AddStyledPanel(hud, tabLeft, tabTop, tabWidth, tabHeight, scale, appear * 0.85f, WithAlpha(PANEL_BORDER, 0.6f));
+			// 選んでいない札は、後ろの景色が透けて文字がまぎれないよう、板を濃いめにする
+			AddStyledPanel(hud, tabLeft, tabTop, tabWidth, tabHeight, scale, appear, WithAlpha(PANEL_BORDER, 0.6f), WithAlpha(PANEL_FILL, 1.12f));
 		}
 		hud.AddText(DIFFICULTY_TEXTS[i].name, tabLeft + tabWidth / 2.0f, tabTop + 4.0f * scale, ToPixels(19.0f, scale),
 			WithAlpha(isSelected ? WHITE : SOFT_WHITE, appear * (isSelected ? 1.0f : 0.6f)), TextAlign::Center);
