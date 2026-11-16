@@ -93,19 +93,19 @@ void ShadeWater(VSOutput input, inout float3 albedo, inout float3 normal, inout 
 		Fbm(position * 0.12f + 31.0f - time * 0.04f, WATER_NOISE_PERIOD, 2)) * 2.0f;
 	const float2 cellsA = Voronoi((flowPosition + warp) * 0.45f - float2(time * 0.12f, 0.0f), WATER_NOISE_PERIOD);
 	const float2 cellsB = Voronoi((flowPosition - warp) * 0.70f - float2(time * 0.20f, 0.0f) + 13.0f, WATER_NOISE_PERIOD);
-	const float lineA = exp(-cellsA.y * cellsA.y / 0.006f);
-	const float lineB = exp(-cellsB.y * cellsB.y / 0.004f);
+	const float lineA = exp(-cellsA.y * cellsA.y / 0.020f);
+	const float lineB = exp(-cellsB.y * cellsB.y / 0.012f);
 	// 網目がどこまでも続くと「ひびの入った氷」に見えるので、大きなむらで、光る所と光らない所に分ける
-	const float streakMask = smoothstep(0.42f, 0.68f, Fbm(position * 0.07f - outward * time * 0.15f + 51.0f, WATER_NOISE_PERIOD, 3));
+	const float streakMask = smoothstep(0.36f, 0.66f, Fbm(position * 0.07f - outward * time * 0.15f + 51.0f, WATER_NOISE_PERIOD, 3));
 	const float streak = (lineA * 0.65f + lineB * 0.45f) * streakMask;
 
 	// 光は滝のまわりと崖の足元に集め、遠くへ行くほど消す（遊ぶときに、広場の外が明るくなりすぎないように）
 	const float fallDistance = NearestPlazaFallDistance(position);
 	const float nearFall = exp(-fallDistance * fallDistance / 90.0f);
 	const float nearCliff = 1.0f - depthAmount;
-	const float glowAmount = saturate(nearFall * 0.9f + nearCliff * 0.35f) * (0.6f + 0.8f * patch);
-	const float3 glowColor = float3(0.10f, 0.55f, 0.85f);
-	emissive = glowColor * (0.04f + streak * 0.55f) * glowAmount;
+	const float glowAmount = saturate(nearFall * 1.0f + nearCliff * 0.70f) * (0.6f + 0.8f * patch);
+	const float3 glowColor = float3(0.14f, 0.80f, 1.20f);
+	emissive = glowColor * (0.04f + streak * 0.95f) * glowAmount;
 
 	// 深い所にも、ほんのわずかに青く光るすじを残す（真っ黒な穴に見えないように）
 	emissive += float3(0.006f, 0.022f, 0.045f) * (0.4f + streak * 0.5f);
