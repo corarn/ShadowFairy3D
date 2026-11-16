@@ -230,8 +230,7 @@ bool ImpactEffects::AddPopup(const Vec2& position, float height, int value, cons
 	// ボスへの数字は、胸の高さに出して、上がる速さを半分にする（背が高いので、頭の上に出すと画面の上の HUD まで上がった）
 	const bool isOnBoss = m_hasBoss && ((position - m_bossPosition).Length() <= BOSS_MATCH_DISTANCE);
 	popup.position = XMFLOAT3(position.x, isOnBoss ? BOSS_POPUP_HEIGHT : height, position.y);
-	popup.lane = LANE_ORDER[m_nextLane];
-	m_nextLane = (m_nextLane + 1) % LANE_COUNT;
+	popup.lane = ChooseLane(position);
 	popup.value = value;
 	popup.tint = tint;
 	popup.sizeScale = sizeScale;
@@ -245,6 +244,29 @@ bool ImpactEffects::AddPopup(const Vec2& position, float height, int value, cons
 	popup.isTinted = (tint.x != 1.0f || tint.y != 1.0f || tint.z != 1.0f);
 	m_popups.push_back(popup);
 	return true;
+}
+
+int ImpactEffects::ChooseLane(const Vec2& position)
+{
+	// 同じ相手に今出ている数字が使っていない列を選ぶ。
+	// 前は、出た順に 3 列を回すだけだったので、ほかの相手の数字を間にはさむと、同じ相手のリングの数字と弾の数字が同じ列に重なって読めなかった
+	for (int i = 0; i < LANE_COUNT; ++i)
+	{
+		const int lane = LANE_ORDER[i];
+		const bool isUsed = std::any_of(m_popups.begin(), m_popups.end(), [&](const HitPopup& popup)
+		{
+			return (popup.lane == lane) && ((popup.source - position).Length() <= LANE_SHARE_DISTANCE);
+		});
+		if (!isUsed)
+		{
+			return lane;
+		}
+	}
+
+	// 3 列とも使われていたら、順番に回す
+	const int lane = LANE_ORDER[m_nextLane];
+	m_nextLane = (m_nextLane + 1) % LANE_COUNT;
+	return lane;
 }
 
 void ImpactEffects::AddScoreGain(const Vec2& position, float height, int value)

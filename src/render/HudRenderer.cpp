@@ -165,6 +165,12 @@ void HudRenderer::AddIcon(int icon, float centerX, float centerY, float size, co
 		outline, XMFLOAT4(static_cast<float>(icon), ICON_OUTLINE_WIDTH, glowStrength, 0.0f) });
 }
 
+void HudRenderer::AddEdgeGlow(float x, float y, float width, float height, const XMFLOAT4& color, float depthPx)
+{
+	m_quads.push_back({ XMFLOAT4(x, y, width, height), color, 0.0f, QuadKind::EdgeGlow, nullptr,
+		XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f), XMFLOAT4(depthPx, 0.0f, 0.0f, 0.0f) });
+}
+
 void HudRenderer::Render(ID3D11DeviceContext* context, ID3D11RenderTargetView* target, uint32_t screenWidth, uint32_t screenHeight)
 {
 	context->OMSetRenderTargets(1, &target, nullptr);

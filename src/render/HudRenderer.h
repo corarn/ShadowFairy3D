@@ -60,6 +60,9 @@ public:
 	// outline は縁取りの色、glowStrength は記号のまわりのやわらかい光の強さ（0 = 光らせない）
 	void AddIcon(int icon, float centerX, float centerY, float size, const DirectX::XMFLOAT4& color, const DirectX::XMFLOAT4& outline, float glowStrength);
 
+	// 四角形のふちから内側へ、なめらかに薄くなる色（食らったときの画面の赤いふち）。depthPx は色が届く深さ。真ん中は塗らない
+	void AddEdgeGlow(float x, float y, float width, float height, const DirectX::XMFLOAT4& color, float depthPx);
+
 	// 計測用：新しく作った文字の画像の合計と、1 フレームでいちばん多く作った数（--benchmark のログに出す）。ResetTextStats で 0 に戻す
 	uint32_t GetCreatedTextImageTotal() const;
 	uint32_t GetMaxCreatedTextImagesPerFrame() const;
@@ -89,6 +92,7 @@ private:
 		Bar = 4,			// つやのあるゲージの中身
 		Diamond = 5,		// ひし形
 		Icon = 6,			// 強化の記号
+		EdgeGlow = 7,		// ふちから内側へ薄くなる色
 	};
 
 	// 記号の縁取りの太さ（記号の半分の大きさを 1 とした長さ）

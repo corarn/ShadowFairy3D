@@ -144,8 +144,8 @@ private:
 	static constexpr float EMBER_STEP_SEC = 1.0f / 60.0f;
 	static constexpr int   MAX_EMBER_STEPS = 3;
 
-	// 判定の瞬間に、形の中から上げる火の粉の数
-	static constexpr int   STRIKE_SPARK_COUNT = 110;
+	// 判定の瞬間に、形の中から上げる火の粉の数（110 だと、範囲いっぱいの火の粉で、着弾の土煙と石のかけらが読めなかったので半分にした）
+	static constexpr int   STRIKE_SPARK_COUNT = 55;
 	static constexpr float ZONE_HEIGHT = 0.04f;
 	static constexpr float LARGE_ZONE_RADIUS = 10.0f;
 	static constexpr float LARGE_ZONE_BRIGHTNESS = 0.6f;

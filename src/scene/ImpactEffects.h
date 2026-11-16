@@ -138,6 +138,9 @@ private:
 	// 入った得点を、SCORE へ飛ばす一覧に足す（0 以下は足さない）
 	void AddScoreGain(const Vec2& position, float height, int value);
 
+	// 新しい数字を出す列を決める。同じ相手（近くの場所）に今出ている数字が使っていない列を、真ん中 → 右 → 左 の順に選ぶ
+	int ChooseLane(const Vec2& position);
+
 	// ボスへの数字を出す高さ（m。ボスの頭より上）と、上がる速さの倍率。出来事の場所がボスの位置からこの距離（m）以内なら、ボスへの数字とみなす。
 	// （前は胸の高さに出していて、マントや毛の上で読めなかった。頭の上に出し、HUD の帯に入る所は GameHud が帯の下へ押し戻す）
 	static constexpr float BOSS_POPUP_HEIGHT = 4.2f;
@@ -206,6 +209,9 @@ private:
 	// 続けて出た数字を振り分ける列の順番（真ん中 → 右 → 左）
 	static constexpr int LANE_COUNT = 3;
 	static constexpr int LANE_ORDER[LANE_COUNT] = { 0, 1, -1 };
+
+	// 出た場所がこの距離（m）以内の数字は「同じ相手の数字」とみなして、列が重ならないようにする
+	static constexpr float LANE_SHARE_DISTANCE = 1.5f;
 
 	// 数が多すぎると、画面が数字で埋まって読めない。これ以上は古いものから捨てる
 	// （弾の数字は 1 相手 1 つにまとめたので、ふつうは 10 も出ない。前は 48 個まで重なっていた）。

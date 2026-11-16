@@ -20,6 +20,7 @@ static const float KIND_PANEL = 3.0f;
 static const float KIND_BAR = 4.0f;
 static const float KIND_DIAMOND = 5.0f;
 static const float KIND_ICON = 6.0f;
+static const float KIND_EDGE_GLOW = 7.0f;
 
 // 強化の記号の番号。並び順は UpgradeKind と同じにすること
 static const int ICON_MAX_HP = 0;
@@ -297,6 +298,17 @@ float4 PSMain(HudOutput input) : SV_Target
 		color = lerp(color, g_color.rgb, fill / max(fill + alpha * (1.0f - fill), 1e-4f));
 		alpha = fill + alpha * (1.0f - fill);
 		return float4(color, alpha);
+	}
+
+	if (abs(kind - KIND_EDGE_GLOW) < 0.5f)
+	{
+		// 四角形のふちから内側へ、なめらかに薄くなる色（食らったときの赤いふち）。真ん中は塗らない
+		// params2：x = 色が届く深さ（ピクセル）
+		const float2 toEdge = halfSize - abs(fromCenter);
+		// 上下・左右のふちを、角で丸くつなぐ（近いほうのふちだけを使うと、角に斜めの線が出る）
+		const float2 nearEdge = saturate(1.0f - toEdge / max(g_params2.x, 1.0f));
+		const float amount = saturate(length(nearEdge));
+		return float4(g_color.rgb, g_color.a * amount * amount);
 	}
 
 	// 角の丸い、1 色の四角形。ふちの 1 ピクセルだけなめらかにぼかす
