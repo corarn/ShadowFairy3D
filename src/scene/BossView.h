@@ -48,6 +48,9 @@ private:
 		float shake = 0.0f;			// 体の細かいふるえ（m）
 		float eyeGlow = 1.0f;		// 目の光の強さ（倍率）
 		float aura = 0.0f;			// 体のまわりの光（ため咆哮）
+		float lunge = 0.0f;			// 体ごと前へ突き出す量（m。見た目だけ）
+		float flash = 0.0f;			// 体を白く光らせる強さ（0～1。ブレイクの瞬間）
+		float crownTilt = 0.0f;		// 冠の傾き（ラジアン。ブレイクで落ちかける）
 	};
 
 	// 判定が済んだ予告。少しの間だけ、形ぜんたいを強く光らせる
@@ -82,12 +85,18 @@ private:
 	bool m_isYawSnapped = false;
 	float m_timeSec = 0.0f;
 
+	// 今の状態（と攻撃の種類）と、それに入ってからの秒数。動きの段取りを秒で決めるのに使う
+	BossState m_poseState = BossState::Inactive;
+	BossAttack m_poseAttack = BossAttack::None;
+	float m_stateTimeSec = 0.0f;
+
 	// 予告の火の粉を出すための、たまった時間（フレームの速さで量が変わらないようにする）
 	float m_emberCarrySec = 0.0f;
 
 	Pose MakePose(const Boss& boss, const Enemy& body) const;
-	static void ApplyCastPose(Pose& pose, BossAttack attack, int phase, float progress, float timeSec);
-	static void ApplyStrikePose(Pose& pose, BossAttack attack, float progress);
+	static void ApplyCastPose(Pose& pose, BossAttack attack, int phase, float progress, float timeSec, float castSec);
+	static void ApplyStrikePose(Pose& pose, BossAttack attack, float elapsedSec, float durationSec);
+	static void ApplyBrokenPose(Pose& pose, float elapsedSec, float timeSec);
 
 	void AddRat(const Game& game, RenderWorld& world, const Camera& camera) const;
 	void AddTail(const Pose& pose, const DirectX::XMMATRIX& bodyMatrix, float bodyYawRad, const Material& material, RenderWorld& world) const;
@@ -103,7 +112,7 @@ private:
 	// --- 関節の位置（胴体のモデルの座標。tools/blender/make_rat.py と同じ値にすること） ---
 	static constexpr float NECK_Y = 2.35f;
 	static constexpr float NECK_Z = 0.75f;
-	static constexpr float SHOULDER_X = 0.95f;
+	static constexpr float SHOULDER_X = 1.20f;
 	static constexpr float SHOULDER_Y = 2.05f;
 	static constexpr float SHOULDER_Z = 0.55f;
 	static constexpr float TAIL_ROOT_Y = 0.55f;
@@ -112,11 +121,11 @@ private:
 	// --- 尻尾 ---
 	// 節のモデルは長さ 1・付け根の半径 0.5。これを TAIL_ROOT_SCALE 倍にしたものから始めて、先へ行くほど細くする
 	static constexpr int   TAIL_SEGMENT_COUNT = 13;
-	static constexpr float TAIL_ROOT_SCALE = 0.62f;
+	static constexpr float TAIL_ROOT_SCALE = 0.45f;
 
-	// 節1つごとに、太さをこの割合に細くする。節のモデルの「先の半径 ÷ 付け根の半径」（0.42 ÷ 0.5）と同じ値にすると、
+	// 節1つごとに、太さをこの割合に細くする。節のモデルの「先の半径 ÷ 付け根の半径」（0.40 ÷ 0.5）と同じ値にすると、
 	// 前の節の先と次の節の付け根がぴったり同じ太さになって、つなぎ目が段にならない
-	static constexpr float TAIL_TAPER_RATIO = 0.84f;
+	static constexpr float TAIL_TAPER_RATIO = 0.80f;
 
 	// 次の節を、前の節の長さの何倍進んだ所に置くか。節のモデルは、付け根と先に同じ中心の玉が付いているので、
 	// ちょうど 1 倍の所に置けば、前の節の先の玉と次の節の付け根の玉が重なって、曲げてもすき間ができない
@@ -124,8 +133,11 @@ private:
 
 	// --- 演出 ---
 	static constexpr float INTRO_FALL_HEIGHT = 24.0f;
-	static constexpr float SLAM_JUMP_HEIGHT = 7.0f;
+	// 跳ぶ高さ（m）。高すぎると、遊ぶときのカメラの外（上）へ出て、何が来るか見えなくなる
+	static constexpr float SLAM_JUMP_HEIGHT = 3.2f;
 	static constexpr float YAW_FOLLOW_SPEED = 9.0f;
+	// 予備動作の間の、向きを追いかける速さ（0.2 秒ほどで向き終える）
+	static constexpr float YAW_CAST_FOLLOW_SPEED = 18.0f;
 	static constexpr float ZONE_FLASH_SEC = 0.4f;
 
 	// 予告の火の粉：1/60 秒を1回ぶんとして出す。フレームが大きく飛んでも、まとめて出すのは 3 回ぶんまで

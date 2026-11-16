@@ -31,17 +31,88 @@ namespace
 	const XMFLOAT3 GEM_GLOW(0.9f, 0.9f, 0.9f);
 	const XMFLOAT3 NOSE_GLOW(0.10f, 0.10f, 0.10f);
 
-	// 腕を何もしていないときの角度。肩がおなかの丸みの内側にあるので、真下に下ろすと手がおなかに埋まる。
-	// 前へ約 35 度・外へ約 6 度出して、手をおなかの前に構えた形にする
-	constexpr float REST_ARM_PITCH = -0.61f;
+	// 腕を何もしていないときの角度。腕を大きくしたので、真下に下ろすと手が床にもぐる。
+	// 前へ約 50 度・外へ約 6 度出して、こぶしを体の前に構えた形にする
+	constexpr float REST_ARM_PITCH = -0.85f;
 	constexpr float REST_ARM_SPREAD = 0.10f;
 
-	// 攻撃を出した直後の動きの配分。最初のこの割合で一気に振り抜き、後半でゆっくり元の姿勢へ戻る
-	constexpr float STRIKE_RATIO = 0.22f;
+	// 腕（前足）を置くときの拡大率。遊ぶときの斜め上のカメラから、振りかぶり・振り抜きが読めるように大きくする。
+	// 腕のモデルの原点が肩の関節（回す中心）なので、大きくしても回す中心は動かない
+	constexpr float ARM_SCALE = 1.3f;
 
-	// なぐるときに、腕を外へ開く角度
-	constexpr float PUNCH_ARM_SPREAD = 0.45f;
-	constexpr float SETTLE_START_RATIO = 0.45f;
+	// 頭の、ふだんの上向きの角度（ラジアン。マイナスで上）。斜め上のカメラから、目・鼻・前歯が見えるようにする
+	constexpr float HEAD_REST_PITCH = -0.25f;
+
+	// ---- 構えの段取り（予備動作の進み具合の割合） ----
+	// ここまでゆっくり構える → ここまで構えの頂点で止まる → 残りで、さらに少し深く引く（「打つぞ」の合図）
+	constexpr float WINDUP_END_RATIO = 0.60f;
+	constexpr float HOLD_END_RATIO = 0.85f;
+	// 最後に深く引く量（構えの大きさに対する割合）
+	constexpr float WINDUP_EXTRA_PULL = 0.25f;
+	// 構えの頂点で止まっている間の合図：目の光の強さ・体のふくらみ・ふるえ（m）
+	constexpr float HOLD_EYE_GLOW = 1.6f;
+	constexpr float HOLD_INFLATE = 0.035f;
+	constexpr float HOLD_SHAKE = 0.018f;
+
+	// ---- 振り抜き ----
+	// 振り抜く秒数。行き過ぎる量（振りの大きさに対する割合）と、行き過ぎから戻る秒数。元の姿勢へ戻り始める秒
+	constexpr float STRIKE_SEC = 0.05f;
+	constexpr float OVERSHOOT_RATIO = 0.18f;
+	constexpr float OVERSHOOT_SETTLE_SEC = 0.18f;
+	constexpr float RECOVER_START_SEC = 0.32f;
+	// 攻撃の後のすきの秒数の見積もり（状態が始まった直後だけ使う）。Boss の RECOVER_SEC と同じ値
+	constexpr float RECOVER_SEC_GUESS = 0.9f;
+	// 進み具合がこれより小さいうちは、全体の秒数を「経った秒数 ÷ 進み具合」で見積もらない（0 に近い数で割ると当てにならない）
+	constexpr float DURATION_ESTIMATE_MIN_PROGRESS = 0.02f;
+
+	// ---- なぐる ----
+	// 構え：腕を体の横から後ろへ大きく引く（＋で後ろ）。振り抜き：前へまっすぐ突き出す。
+	// （頭の上へ振りかぶる形は、遊ぶときの斜め上のカメラからは、腕がカメラの方を向いて縮んで見え、大きな頭にも隠れて読めなかった）
+	constexpr float PUNCH_WINDUP_PITCH = 1.3f;
+	constexpr float PUNCH_STRIKE_PITCH = -1.45f;
+	constexpr float PUNCH_ARM_SPREAD = 0.55f;
+	constexpr float PUNCH_WINDUP_TWIST = -0.18f;
+	constexpr float PUNCH_WINDUP_LEAN = -0.15f;
+	// 振り抜いたときに、体ごと前へ出る量（m。見た目だけ）
+	constexpr float PUNCH_LUNGE = 0.5f;
+
+	// ---- かみつき ----
+	// のけぞり（頭・体の傾き）と、後ろへ引く量（m）
+	constexpr float BITE_WINDUP_HEAD = -1.10f;
+	constexpr float BITE_WINDUP_LEAN = -0.50f;
+	constexpr float BITE_WINDUP_LUNGE = -0.45f;
+	// かむ瞬間：扇形の先のほうへ、頭と体を一気に突き出す（m・ラジアン。見た目だけで、当たり判定は動かさない）
+	constexpr float BITE_LUNGE = 1.4f;
+	constexpr float BITE_STRIKE_HEAD = 0.55f;
+	constexpr float BITE_STRIKE_LEAN = 0.55f;
+	constexpr float BITE_LUNGE_SEC = 0.06f;
+	constexpr float BITE_HOLD_SEC = 0.08f;
+	constexpr float BITE_RETURN_SEC = 0.30f;
+
+	// ---- なぎ払い ----
+	constexpr float CLEAVE_WINDUP_SPREAD = 2.1f;
+	constexpr float CLEAVE_WINDUP_PITCH = -0.4f;
+	constexpr float CLEAVE_WINDUP_TWIST = 0.5f;
+
+	// ---- のしかかり ----
+	// 頂点で止まる秒数と、落ちる秒数。着地の時刻（予備動作の終わり）から逆算して決める
+	constexpr float SLAM_HANG_SEC = 0.20f;
+	constexpr float SLAM_FALL_SEC = 0.12f;
+	constexpr float SLAM_AIR_ARM_PITCH = -2.6f;
+	constexpr float SLAM_LAND_ARM_PITCH = -0.4f;
+
+	// ---- ブレイク（ため咆哮を止められた） ----
+	// 白く光る秒数・尻もちをつくまでの秒数・ふらふらへ移り始める秒と、移り終わるまでの秒数
+	constexpr float BREAK_FLASH_SEC = 0.12f;
+	constexpr float BREAK_SIT_SEC = 0.30f;
+	constexpr float BREAK_DIZZY_START_SEC = 0.45f;
+	constexpr float BREAK_DIZZY_BLEND_SEC = 0.70f;
+	// 冠を傾ける角度（約 30 度）と、白く光る強さ
+	constexpr float BREAK_CROWN_TILT = 0.52f;
+	constexpr float BREAK_FLASH_STRENGTH = 0.30f;
+	// 冠の回す中心（頭の座標。冠の底の中心。tools/blender/make_rat.py の CROWN_BASE をエンジンの座標に直したもの）と、傾いたときに横へずれる量
+	const XMFLOAT3 CROWN_PIVOT(0.02f, 1.08f, 0.42f);
+	constexpr float CROWN_SLIDE = 0.14f;
 
 	// 毛の材質の「模様の繰り返し」に入れる値。Mesh.hlsl の BOSS_FUR_STYLE_THRESHOLD（1.5）以上で、ボスだけの毛の描き方になる
 	constexpr float BOSS_FUR_STYLE = 2.0f;
@@ -62,11 +133,43 @@ namespace
 		return from + (to - from) * t;
 	}
 
-	// 攻撃を出した直後の値。構えの値（windup）から振り抜いた値（strike）へ一気に動き、その後ふだんの値（rest）へ戻る
-	float Swing(float windup, float strike, float rest, float progress)
+	// 0→1 へ、最初が速く、最後がゆるやかに止まるカーブ（振り抜き・跳び上がり）
+	float EaseOut(float t)
 	{
-		const float struck = Lerp(windup, strike, Ease(progress / STRIKE_RATIO));
-		return Lerp(struck, rest, Ease((progress - SETTLE_START_RATIO) / (1.0f - SETTLE_START_RATIO)));
+		const float clamped = std::clamp(t, 0.0f, 1.0f);
+		return 1.0f - (1.0f - clamped) * (1.0f - clamped);
+	}
+
+	// 構えの深さ。0 = ふだん、1 = 構えの頂点、1 + WINDUP_EXTRA_PULL = 打つ直前（最後に深く引いた所）
+	float WindupAmount(float progress)
+	{
+		const float build = Ease(progress / WINDUP_END_RATIO);
+		const float pull = Ease((progress - HOLD_END_RATIO) / (1.0f - HOLD_END_RATIO));
+		return build + WINDUP_EXTRA_PULL * pull;
+	}
+
+	// 構えの頂点に着いてからの合図の強さ（0～1）。頂点に着くころから強くなり、打つまで続く
+	float HoldAmount(float progress)
+	{
+		constexpr float FADE_IN = 0.08f;
+		return Ease((progress - (WINDUP_END_RATIO - FADE_IN)) / FADE_IN);
+	}
+
+	// 打つ直前（最後に深く引いた所）の値。rest から peak（構えの頂点）への動きを、WINDUP_EXTRA_PULL だけ先まで伸ばす
+	float Deep(float rest, float peak)
+	{
+		return Lerp(rest, peak, 1.0f + WINDUP_EXTRA_PULL);
+	}
+
+	// 攻撃を出した直後の値。構えの値（windup）から STRIKE_SEC で一気に振り抜いて、振り抜いた値（strike）を少し行き過ぎ、
+	// strike へ戻ってから、RECOVER_START_SEC の後にゆっくりふだんの値（rest）へ戻る。timeSec はすきに入ってからの秒数
+	float Swing(float windup, float strike, float rest, float timeSec, float durationSec)
+	{
+		const float overshoot = strike + (strike - windup) * OVERSHOOT_RATIO;
+		const float struck = (timeSec < STRIKE_SEC)
+			? Lerp(windup, overshoot, EaseOut(timeSec / STRIKE_SEC))
+			: Lerp(overshoot, strike, Ease((timeSec - STRIKE_SEC) / OVERSHOOT_SETTLE_SEC));
+		return Lerp(struck, rest, Ease((timeSec - RECOVER_START_SEC) / std::max(durationSec - RECOVER_START_SEC, 0.1f)));
 	}
 
 	// 向き（地面の上）から、Y 軸まわりの回転角を出す。0 のとき奥（+Z）を向く
@@ -108,6 +211,18 @@ void BossView::Update(const Game& game, float deltaSec, ParticleSystem& particle
 		return;
 	}
 
+	// 今の状態（と攻撃の種類）に入ってからの秒数。動きの段取りを、進み具合の割合ではなく秒で決めるのに使う
+	if (boss.GetState() != m_poseState || boss.GetAttack() != m_poseAttack)
+	{
+		m_poseState = boss.GetState();
+		m_poseAttack = boss.GetAttack();
+		m_stateTimeSec = 0.0f;
+	}
+	else
+	{
+		m_stateTimeSec += deltaSec;
+	}
+
 	// 体の向きを、Boss の向きへなめらかに近づける。角度は1周でつながっているので、近いほうの回り方を選ぶ
 	const float targetYaw = YawFromDirection(boss.GetFacing());
 	if (!m_isYawSnapped)
@@ -118,7 +233,11 @@ void BossView::Update(const Game& game, float deltaSec, ParticleSystem& particle
 	float difference = targetYaw - m_yawRad;
 	while (difference > XM_PI) { difference -= XM_2PI; }
 	while (difference < -XM_PI) { difference += XM_2PI; }
-	m_yawRad += difference * (1.0f - std::exp(-YAW_FOLLOW_SPEED * deltaSec));
+	// 予備動作の間は速く向き終え（最初の 0.2 秒ほど）、振り抜いた後のすきの間は向きを変えない（振り抜きが「振り向き」に見えないように）
+	float followSpeed = YAW_FOLLOW_SPEED;
+	if (boss.GetState() == BossState::Casting) { followSpeed = YAW_CAST_FOLLOW_SPEED; }
+	if (boss.GetState() == BossState::Recovering) { followSpeed = 0.0f; }
+	m_yawRad += difference * (1.0f - std::exp(-followSpeed * deltaSec));
 
 	for (ZoneFlash& flash : m_zoneFlashes)
 	{
@@ -181,6 +300,9 @@ BossView::Pose BossView::MakePose(const Boss& boss, const Enemy& body) const
 	pose.armSpread[0] = REST_ARM_SPREAD;
 	pose.armSpread[1] = -REST_ARM_SPREAD;
 
+	// 今の状態の、全体の秒数の見積もり（経った秒数 ÷ 進み具合）。始まった直後は進み具合が小さくて当てにならないので、決まった値を使う
+	const float estimatedDurationSec = (progress > DURATION_ESTIMATE_MIN_PROGRESS) ? m_stateTimeSec / progress : 0.0f;
+
 	switch (boss.GetState())
 	{
 	case BossState::Intro:
@@ -212,22 +334,16 @@ BossView::Pose BossView::MakePose(const Boss& boss, const Enemy& body) const
 		break;
 
 	case BossState::Casting:
-		ApplyCastPose(pose, boss.GetAttack(), boss.GetPhase(), progress, m_timeSec);
+		ApplyCastPose(pose, boss.GetAttack(), boss.GetPhase(), progress, m_timeSec,
+			(estimatedDurationSec > 0.0f) ? estimatedDurationSec : Boss::GetCastSec(boss.GetAttack()));
 		break;
 
 	case BossState::Recovering:
-		ApplyStrikePose(pose, boss.GetAttack(), progress);
+		ApplyStrikePose(pose, boss.GetAttack(), m_stateTimeSec, (estimatedDurationSec > 0.0f) ? estimatedDurationSec : RECOVER_SEC_GUESS);
 		break;
 
 	case BossState::Stunned:
-		// ぐったり前へ倒れかけて、ふらふらしている
-		pose.squash = 0.9f;
-		pose.lean = 0.45f;
-		pose.headPitch = 0.7f;
-		pose.roll = std::sin(m_timeSec * 3.0f) * 0.06f;
-		pose.armPitch[0] = 0.1f;
-		pose.armPitch[1] = 0.1f;
-		pose.eyeGlow = 0.2f;
+		ApplyBrokenPose(pose, m_stateTimeSec, m_timeSec);
 		break;
 
 	default:
@@ -249,32 +365,35 @@ BossView::Pose BossView::MakePose(const Boss& boss, const Enemy& body) const
 	return pose;
 }
 
-// 予備動作（構え）。progress が進むほど深く構える。どの攻撃も、構えの形だけで見分けられるようにしてある
-void BossView::ApplyCastPose(Pose& pose, BossAttack attack, int phase, float progress, float timeSec)
+// 予備動作（構え）。どの攻撃も「ゆっくり構える → 構えの頂点で止まる（体がふるえ、目が光る）→ 最後に一瞬さらに深く引く」の段取りにする。
+// 構えの形だけで、どの攻撃か見分けられるようにしてある。castSec は予備動作の全体の秒数（のしかかりの空中の段取りに使う）
+void BossView::ApplyCastPose(Pose& pose, BossAttack attack, int phase, float progress, float timeSec, float castSec)
 {
-	const float windup = Ease(progress);
+	const float windup = WindupAmount(progress);
+	const float hold = HoldAmount(progress);
 
 	switch (attack)
 	{
 	case BossAttack::Punch:
 		// 右うでを頭の後ろまで振りかぶる。段階 2 からは、少し遅れて左うでも
 		// （まっすぐ上げると手が顔にかぶるので、外へ開きながら上げる）
-		pose.armPitch[0] = Lerp(REST_ARM_PITCH, -3.3f, windup);
+		pose.armPitch[0] = Lerp(REST_ARM_PITCH, PUNCH_WINDUP_PITCH, windup);
 		pose.armSpread[0] = Lerp(REST_ARM_SPREAD, PUNCH_ARM_SPREAD, windup);
-		pose.twist = -0.35f * windup;
-		pose.lean = -0.12f * windup;
+		pose.twist = PUNCH_WINDUP_TWIST * windup;
+		pose.lean = PUNCH_WINDUP_LEAN * windup;
 		if (phase >= 1)
 		{
-			const float secondWindup = Ease(progress * 1.3f - 0.3f);
-			pose.armPitch[1] = Lerp(REST_ARM_PITCH, -3.3f, secondWindup);
+			const float secondWindup = WindupAmount(progress * 1.3f - 0.3f);
+			pose.armPitch[1] = Lerp(REST_ARM_PITCH, PUNCH_WINDUP_PITCH, secondWindup);
 			pose.armSpread[1] = -Lerp(REST_ARM_SPREAD, PUNCH_ARM_SPREAD, secondWindup);
 		}
 		break;
 
 	case BossAttack::Bite:
-		// 頭を後ろへ引いて、のけぞる
-		pose.headPitch = -0.75f * windup;
-		pose.lean = -0.28f * windup;
+		// 頭を体の後ろまで大きく引いて、のけぞる（上からでも、頭が背中側へ下がるのが見える量）
+		pose.headPitch = BITE_WINDUP_HEAD * windup;
+		pose.lean = BITE_WINDUP_LEAN * windup;
+		pose.lunge = BITE_WINDUP_LUNGE * windup;
 		pose.armPitch[0] = 0.3f * windup;
 		pose.armPitch[1] = 0.3f * windup;
 		break;
@@ -289,33 +408,58 @@ void BossView::ApplyCastPose(Pose& pose, BossAttack attack, int phase, float pro
 
 	case BossAttack::CleaveRight:
 		// 右うでを真横から上へ高く上げる
-		pose.armSpread[0] = Lerp(REST_ARM_SPREAD, 2.1f, windup);
-		pose.armPitch[0] = Lerp(REST_ARM_PITCH, -0.4f, windup);
-		pose.twist = 0.5f * windup;
+		pose.armSpread[0] = Lerp(REST_ARM_SPREAD, CLEAVE_WINDUP_SPREAD, windup);
+		pose.armPitch[0] = Lerp(REST_ARM_PITCH, CLEAVE_WINDUP_PITCH, windup);
+		pose.twist = CLEAVE_WINDUP_TWIST * windup;
 		break;
 
 	case BossAttack::CleaveLeft:
-		pose.armSpread[1] = -Lerp(REST_ARM_SPREAD, 2.1f, windup);
-		pose.armPitch[1] = Lerp(REST_ARM_PITCH, -0.4f, windup);
-		pose.twist = -0.5f * windup;
+		pose.armSpread[1] = -Lerp(REST_ARM_SPREAD, CLEAVE_WINDUP_SPREAD, windup);
+		pose.armPitch[1] = Lerp(REST_ARM_PITCH, CLEAVE_WINDUP_PITCH, windup);
+		pose.twist = -CLEAVE_WINDUP_TWIST * windup;
 		break;
 
 	case BossAttack::BodySlam:
 	{
-		// まず深くしゃがみ、それから高く跳ぶ
+		// まず深くしゃがみ、跳び上がって、頂点で止まり、最後に速く落ちる。着地は予備動作の終わり（予告が埋まりきった瞬間）
 		constexpr float CROUCH_RATIO = Boss::SLAM_CROUCH_RATIO;
 		if (progress < CROUCH_RATIO)
 		{
 			pose.squash = 1.0f - 0.3f * Ease(progress / CROUCH_RATIO);
+			pose.armPitch[0] = Lerp(REST_ARM_PITCH, -0.2f, Ease(progress / CROUCH_RATIO));
+			pose.armPitch[1] = pose.armPitch[0];
 		}
 		else
 		{
-			const float air = (progress - CROUCH_RATIO) / (1.0f - CROUCH_RATIO);
-			pose.height = std::sin(air * XM_PI) * SLAM_JUMP_HEIGHT;
-			pose.squash = 1.05f;
-			pose.lean = 0.3f * air;
-			pose.armPitch[0] = -2.6f;
-			pose.armPitch[1] = -2.6f;
+			const float airSec = (1.0f - CROUCH_RATIO) * castSec;
+			const float remainingSec = (1.0f - progress) * castSec;
+			const float riseSec = std::max(airSec - SLAM_HANG_SEC - SLAM_FALL_SEC, 0.1f);
+			pose.squash = 1.08f;
+			pose.armPitch[0] = SLAM_AIR_ARM_PITCH;
+			if (remainingSec < SLAM_FALL_SEC)
+			{
+				// 速く落ちる（落ちるほど速く）。腕は頭の上から、たたきつける向きへ
+				const float fall = remainingSec / SLAM_FALL_SEC;
+				pose.height = SLAM_JUMP_HEIGHT * fall * fall;
+				pose.armPitch[0] = Lerp(SLAM_LAND_ARM_PITCH, SLAM_AIR_ARM_PITCH, fall);
+				pose.lean = 0.35f;
+			}
+			else if (remainingSec < SLAM_FALL_SEC + SLAM_HANG_SEC)
+			{
+				// 頂点で止まる。腕をさらに振り上げて、体を丸める
+				pose.height = SLAM_JUMP_HEIGHT;
+				pose.armPitch[0] = SLAM_AIR_ARM_PITCH - 0.3f;
+				pose.squash = 0.95f;
+				pose.lean = 0.2f;
+			}
+			else
+			{
+				pose.height = SLAM_JUMP_HEIGHT * EaseOut((airSec - remainingSec) / riseSec);
+				pose.lean = 0.1f;
+			}
+			pose.armPitch[1] = pose.armPitch[0];
+			pose.armSpread[0] = 0.35f;
+			pose.armSpread[1] = -0.35f;
 		}
 		break;
 	}
@@ -344,7 +488,7 @@ void BossView::ApplyCastPose(Pose& pose, BossAttack attack, int phase, float pro
 		// 両うでを高く上げてから、最後に前へ投げる
 		constexpr float THROW_START_RATIO = 0.8f;
 		const float raised = Lerp(REST_ARM_PITCH, -3.0f, Ease(progress / THROW_START_RATIO));
-		const float thrown = Ease((progress - THROW_START_RATIO) / (1.0f - THROW_START_RATIO));
+		const float thrown = EaseOut((progress - THROW_START_RATIO) / (1.0f - THROW_START_RATIO));
 		pose.armPitch[0] = Lerp(raised, -1.2f, thrown);
 		pose.armPitch[1] = pose.armPitch[0];
 		pose.headPitch = -0.3f * windup;
@@ -380,91 +524,138 @@ void BossView::ApplyCastPose(Pose& pose, BossAttack attack, int phase, float pro
 		break;
 	}
 
+	// 構えの頂点で止まっている間の合図（上から見ても分かるように）：目が強く光り、体が少しふくらみ（毛が逆立つ）、小さくふるえる
+	if (attack != BossAttack::BodySlam)
+	{
+		pose.eyeGlow = std::max(pose.eyeGlow, 1.0f + HOLD_EYE_GLOW * hold);
+		pose.inflate *= 1.0f + HOLD_INFLATE * hold;
+		pose.shake = std::max(pose.shake, HOLD_SHAKE * hold);
+	}
+
 	// 足ぶみ・術のふるえは、時間で向きを変える（timeSec を使うのはここだけ）
 	pose.shake *= 0.7f + 0.3f * std::sin(timeSec * 9.0f);
 }
 
-// 攻撃を出した直後。構えた形から一気に振り抜いて、ゆっくり元へ戻る
-void BossView::ApplyStrikePose(Pose& pose, BossAttack attack, float progress)
+// 攻撃を出した直後。構えた形から STRIKE_SEC で一気に振り抜き、行き過ぎてから少し戻り、ゆっくり元の姿勢へ戻る。
+// elapsedSec はこの状態に入ってからの秒数、durationSec はこの状態の全体の秒数
+void BossView::ApplyStrikePose(Pose& pose, BossAttack attack, float elapsedSec, float durationSec)
 {
+	const float t = elapsedSec;
+	const float d = durationSec;
 	switch (attack)
 	{
 	case BossAttack::Punch:
-		pose.armPitch[0] = Swing(-3.3f, -0.95f, REST_ARM_PITCH, progress);
-		pose.armSpread[0] = Swing(PUNCH_ARM_SPREAD, 0.0f, REST_ARM_SPREAD, progress);
-		pose.twist = Swing(-0.35f, 0.3f, 0.0f, progress);
-		pose.lean = Swing(-0.12f, 0.35f, 0.0f, progress);
+		pose.armPitch[0] = Swing(Deep(REST_ARM_PITCH, PUNCH_WINDUP_PITCH), PUNCH_STRIKE_PITCH, REST_ARM_PITCH, t, d);
+		pose.armSpread[0] = Swing(Deep(REST_ARM_SPREAD, PUNCH_ARM_SPREAD), 0.05f, REST_ARM_SPREAD, t, d);
+		pose.twist = Swing(Deep(0.0f, PUNCH_WINDUP_TWIST), 0.06f, 0.0f, t, d);
+		pose.lean = Swing(Deep(0.0f, PUNCH_WINDUP_LEAN), 0.40f, 0.0f, t, d);
+		pose.lunge = Swing(0.0f, PUNCH_LUNGE, 0.0f, t, d);
 		break;
 
 	case BossAttack::Bite:
-		pose.headPitch = Swing(-0.75f, 0.45f, 0.0f, progress);
-		pose.lean = Swing(-0.28f, 0.5f, 0.0f, progress);
+	{
+		// 扇形の先のほうへ、頭と体を一気に突き出して（BITE_LUNGE_SEC）、ゆっくり戻る（BITE_RETURN_SEC）。見た目だけで、当たり判定は動かさない
+		const float out = EaseOut(t / BITE_LUNGE_SEC);
+		const float back = Ease((t - BITE_LUNGE_SEC - BITE_HOLD_SEC) / BITE_RETURN_SEC);
+		pose.lunge = Lerp(Lerp(Deep(0.0f, BITE_WINDUP_LUNGE), BITE_LUNGE, out), 0.0f, back);
+		pose.headPitch = Lerp(Lerp(Deep(0.0f, BITE_WINDUP_HEAD), BITE_STRIKE_HEAD, out), 0.0f, back);
+		pose.lean = Lerp(Lerp(Deep(0.0f, BITE_WINDUP_LEAN), BITE_STRIKE_LEAN, out), 0.0f, back);
 		break;
+	}
 
 	case BossAttack::TailSweep:
-		pose.tailSwing = Swing(1.7f, -1.7f, 0.0f, progress);
-		pose.tailCurl = Swing(0.9f, 0.2f, 0.0f, progress);
-		pose.twist = Swing(0.45f, -0.6f, 0.0f, progress);
+		pose.tailSwing = Swing(Deep(0.0f, 1.7f), -1.7f, 0.0f, t, d);
+		pose.tailCurl = Swing(Deep(0.0f, 0.9f), 0.2f, 0.0f, t, d);
+		pose.twist = Swing(Deep(0.0f, 0.45f), -0.6f, 0.0f, t, d);
 		break;
 
 	case BossAttack::CleaveRight:
-		pose.armSpread[0] = Swing(2.1f, 1.5f, REST_ARM_SPREAD, progress);
-		pose.armPitch[0] = Swing(-0.4f, -1.5f, REST_ARM_PITCH, progress);
-		pose.twist = Swing(0.5f, -0.9f, 0.0f, progress);
+		pose.armSpread[0] = Swing(Deep(REST_ARM_SPREAD, CLEAVE_WINDUP_SPREAD), 1.5f, REST_ARM_SPREAD, t, d);
+		pose.armPitch[0] = Swing(Deep(REST_ARM_PITCH, CLEAVE_WINDUP_PITCH), -1.5f, REST_ARM_PITCH, t, d);
+		pose.twist = Swing(Deep(0.0f, CLEAVE_WINDUP_TWIST), -0.9f, 0.0f, t, d);
 		break;
 
 	case BossAttack::CleaveLeft:
-		pose.armSpread[1] = Swing(-2.1f, -1.5f, -REST_ARM_SPREAD, progress);
-		pose.armPitch[1] = Swing(-0.4f, -1.5f, REST_ARM_PITCH, progress);
-		pose.twist = Swing(-0.5f, 0.9f, 0.0f, progress);
+		pose.armSpread[1] = Swing(-Deep(REST_ARM_SPREAD, CLEAVE_WINDUP_SPREAD), -1.5f, -REST_ARM_SPREAD, t, d);
+		pose.armPitch[1] = Swing(Deep(REST_ARM_PITCH, CLEAVE_WINDUP_PITCH), -1.5f, REST_ARM_PITCH, t, d);
+		pose.twist = Swing(-Deep(0.0f, CLEAVE_WINDUP_TWIST), 0.9f, 0.0f, t, d);
 		break;
 
 	case BossAttack::BodySlam:
-		pose.squash = Swing(1.05f, 0.6f, 1.0f, progress);
-		pose.armPitch[0] = Swing(-2.6f, 0.2f, REST_ARM_PITCH, progress);
+		// 着地でつぶれて、少しはね返ってから戻る
+		pose.squash = Swing(1.08f, 0.55f, 1.0f, t, d);
+		pose.armPitch[0] = Swing(SLAM_LAND_ARM_PITCH, 0.2f, REST_ARM_PITCH, t, d);
 		pose.armPitch[1] = pose.armPitch[0];
+		pose.lean = Swing(0.35f, 0.25f, 0.0f, t, d);
 		break;
 
 	case BossAttack::RoarRing:
-		pose.lean = Swing(-0.38f, 0.3f, 0.0f, progress);
-		pose.headPitch = Swing(-0.55f, 0.1f, 0.0f, progress);
-		pose.inflate = Swing(1.14f, 0.95f, 1.0f, progress);
-		pose.shake = 0.08f * (1.0f - progress);
+		pose.lean = Swing(Deep(0.0f, -0.38f), 0.3f, 0.0f, t, d);
+		pose.headPitch = Swing(Deep(0.0f, -0.55f), 0.1f, 0.0f, t, d);
+		pose.inflate = Swing(Deep(1.0f, 1.14f), 0.95f, 1.0f, t, d);
+		pose.shake = 0.08f * std::max(1.0f - t / d, 0.0f);
 		break;
 
 	case BossAttack::Charge:
 	{
 		// 走り抜ける間は前のめりのまま。止まってから体を起こす
-		const float settle = Ease((progress - SETTLE_START_RATIO) / (1.0f - SETTLE_START_RATIO));
+		const float settle = Ease((t - RECOVER_START_SEC) / std::max(d - RECOVER_START_SEC, 0.1f));
 		pose.lean = 0.5f * (1.0f - settle);
 		pose.headPitch = 0.25f * (1.0f - settle);
 		break;
 	}
 
 	case BossAttack::CheeseRain:
-		pose.armPitch[0] = Swing(-1.2f, -0.3f, REST_ARM_PITCH, progress);
+		pose.armPitch[0] = Swing(-1.2f, -0.3f, REST_ARM_PITCH, t, d);
 		pose.armPitch[1] = pose.armPitch[0];
 		break;
 
 	case BossAttack::Stack:
 	case BossAttack::Spread:
 	case BossAttack::Towers:
-		pose.armPitch[0] = Lerp(-1.5f, REST_ARM_PITCH, Ease(progress));
+		pose.armPitch[0] = Swing(Deep(REST_ARM_PITCH, -1.5f), -1.2f, REST_ARM_PITCH, t, d);
 		pose.armPitch[1] = pose.armPitch[0];
-		pose.eyeGlow = 1.0f + 2.5f * (1.0f - progress);
+		pose.eyeGlow = 1.0f + 2.5f * std::max(1.0f - t / d, 0.0f);
 		break;
 
 	case BossAttack::BigRoar:
 		// 止められなかったとき。ためた息を一気に吐き出す
-		pose.inflate = Swing(1.22f, 0.9f, 1.0f, progress);
-		pose.lean = Swing(-0.30f, 0.45f, 0.0f, progress);
-		pose.headPitch = Swing(-0.50f, 0.2f, 0.0f, progress);
-		pose.shake = 0.12f * (1.0f - progress);
+		pose.inflate = Swing(1.22f, 0.9f, 1.0f, t, d);
+		pose.lean = Swing(Deep(0.0f, -0.30f), 0.45f, 0.0f, t, d);
+		pose.headPitch = Swing(Deep(0.0f, -0.50f), 0.2f, 0.0f, t, d);
+		pose.shake = 0.12f * std::max(1.0f - t / d, 0.0f);
 		break;
 
 	default:
 		break;
 	}
+}
+
+// ため咆哮を止められた（ブレイク）。当たった瞬間に白く光り → のけぞって尻もちをつき → ふらふらの姿勢へなめらかに移る。
+// 冠を傾けて落ちかけさせ、ひと目で「崩れた」と分かるようにする。elapsedSec はブレイクしてからの秒数
+void BossView::ApplyBrokenPose(Pose& pose, float elapsedSec, float timeSec)
+{
+	const float sit = EaseOut(elapsedSec / BREAK_SIT_SEC);
+	const float dizzy = Ease((elapsedSec - BREAK_DIZZY_START_SEC) / BREAK_DIZZY_BLEND_SEC);
+
+	// 尻もち：つぶれて、後ろへ傾き、頭がのけぞり、腕が上へはね上がる
+	const float sitSquash = Lerp(1.0f, 0.78f, sit);
+	const float sitLean = -0.42f * sit;
+	const float sitHead = -0.45f * sit;
+	const float sitArm = Lerp(REST_ARM_PITCH, -1.6f, sit);
+
+	// ふらふら：ぐったり前へ倒れかけて、左右にゆれる
+	pose.squash = Lerp(sitSquash, 0.9f, dizzy);
+	pose.lean = Lerp(sitLean, 0.45f, dizzy);
+	pose.headPitch = Lerp(sitHead, 0.7f, dizzy);
+	pose.roll = std::sin(timeSec * 3.0f) * 0.06f * dizzy;
+	pose.armPitch[0] = Lerp(sitArm, 0.1f, dizzy);
+	pose.armPitch[1] = pose.armPitch[0];
+	pose.armSpread[0] = Lerp(0.8f * sit, REST_ARM_SPREAD, dizzy);
+	pose.armSpread[1] = -pose.armSpread[0];
+	pose.eyeGlow = Lerp(1.0f, 0.2f, sit);
+	pose.flash = std::max(1.0f - elapsedSec / BREAK_FLASH_SEC, 0.0f);
+	pose.crownTilt = BREAK_CROWN_TILT * sit + std::sin(timeSec * 3.0f) * 0.05f * dizzy;
 }
 
 void BossView::AddToWorld(const Game& game, RenderWorld& world, const Camera& camera) const
@@ -493,9 +684,11 @@ void BossView::AddRat(const Game& game, RenderWorld& world, const Camera& camera
 	const float shakeZ = std::sin(m_timeSec * 61.0f + 1.3f) * pose.shake;
 
 	// 胴体：ふくらみ・しゃがみ → 前のめり → 横倒し → 向き → 置く場所、の順に掛ける
+	// 突き出し（lunge）は、体の向きの前へ動かす。見た目だけで、当たり判定の位置は動かさない
 	const XMMATRIX bodyMatrix = XMMatrixScaling(pose.inflate, pose.inflate * pose.squash, pose.inflate)
 		* XMMatrixRotationX(pose.lean)
 		* XMMatrixRotationZ(pose.roll)
+		* XMMatrixTranslation(0.0f, 0.0f, pose.lunge)
 		* XMMatrixRotationY(m_yawRad + pose.twist)
 		* XMMatrixTranslation(position.x + shakeX, pose.height, position.y + shakeZ);
 
@@ -507,7 +700,7 @@ void BossView::AddRat(const Game& game, RenderWorld& world, const Camera& camera
 	// ボスだけの毛の描き方（Mesh.hlsl の ShadeBossFur）に切り替える。猫は 1 のままなので変わらない
 	fur.textureScale = BOSS_FUR_STYLE;
 	const float hurtRemaining = 1.0f - body->GetHurtProgress();
-	fur.effectParam = hurtRemaining * hurtRemaining * hurtRemaining * HURT_FLASH_STRENGTH;
+	fur.effectParam = std::max(hurtRemaining * hurtRemaining * hurtRemaining * HURT_FLASH_STRENGTH, pose.flash * BREAK_FLASH_STRENGTH);
 	world.AddMesh(&m_body, bodyMatrix, fur);
 	// マントも同じ毛の材質で描く（布の所は頂点色の a が 0 なので毛すじは付かず、ふちの白い毛皮にだけ付く）
 	world.AddMesh(&m_cape, bodyMatrix, fur);
@@ -515,7 +708,7 @@ void BossView::AddRat(const Game& game, RenderWorld& world, const Camera& camera
 	// 頭・目・王冠は、首の関節を中心に回す（3つとも同じ座標で作ってあるので、同じ行列で重なる）
 	// 頭は HEAD_SCALE 倍にしてから回す。頭のモデルの原点が首の関節（回す中心）なので、大きくしても回す中心は動かない
 	const XMMATRIX headMatrix = XMMatrixScaling(HEAD_SCALE, HEAD_SCALE, HEAD_SCALE)
-		* XMMatrixRotationX(pose.headPitch) * XMMatrixRotationY(pose.headYaw)
+		* XMMatrixRotationX(pose.headPitch + HEAD_REST_PITCH) * XMMatrixRotationY(pose.headYaw)
 		* XMMatrixTranslation(0.0f, NECK_Y, NECK_Z) * bodyMatrix;
 	world.AddMesh(&m_head, headMatrix, fur);
 
@@ -530,7 +723,12 @@ void BossView::AddRat(const Game& game, RenderWorld& world, const Camera& camera
 	gold.metallic = 1.0f;
 	gold.roughness = 0.30f;
 	gold.emissive = GOLD_GLOW;
-	world.AddMesh(&m_crown, headMatrix, gold);
+	// 冠は、ブレイクで傾いて落ちかける。冠の底の中心を回す中心にして、傾けた側へ少しずらす
+	const XMMATRIX crownMatrix = XMMatrixTranslation(-CROWN_PIVOT.x, -CROWN_PIVOT.y, -CROWN_PIVOT.z)
+		* XMMatrixRotationZ(pose.crownTilt)
+		* XMMatrixTranslation(CROWN_PIVOT.x - CROWN_SLIDE * pose.crownTilt / BREAK_CROWN_TILT, CROWN_PIVOT.y, CROWN_PIVOT.z)
+		* headMatrix;
+	world.AddMesh(&m_crown, crownMatrix, gold);
 	world.AddMesh(&m_regalia, bodyMatrix, gold);
 
 	// 宝石。色は頂点の色（王冠は赤と青、胸は赤）。つるつるにして、少し光らせる
@@ -538,7 +736,7 @@ void BossView::AddRat(const Game& game, RenderWorld& world, const Camera& camera
 	gem.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
 	gem.roughness = 0.06f;
 	gem.emissive = GEM_GLOW;
-	world.AddMesh(&m_crownGems, headMatrix, gem, false);
+	world.AddMesh(&m_crownGems, crownMatrix, gem, false);
 	world.AddMesh(&m_regaliaGems, bodyMatrix, gem, false);
 
 	// ぬれた鼻。つやつやにして、月の光をきらっと返す。色は頂点の色
@@ -552,7 +750,8 @@ void BossView::AddRat(const Game& game, RenderWorld& world, const Camera& camera
 	for (int side = 0; side < 2; side++)
 	{
 		const float sign = (side == 0) ? 1.0f : -1.0f;
-		const XMMATRIX armMatrix = XMMatrixRotationX(pose.armPitch[side]) * XMMatrixRotationZ(pose.armSpread[side])
+		const XMMATRIX armMatrix = XMMatrixScaling(ARM_SCALE, ARM_SCALE, ARM_SCALE)
+			* XMMatrixRotationX(pose.armPitch[side]) * XMMatrixRotationZ(pose.armSpread[side])
 			* XMMatrixTranslation(sign * SHOULDER_X, SHOULDER_Y, SHOULDER_Z) * bodyMatrix;
 		world.AddMesh(&m_arms[side], armMatrix, fur);
 	}
@@ -576,7 +775,8 @@ void BossView::AddRat(const Game& game, RenderWorld& world, const Camera& camera
 void BossView::AddTail(const Pose& pose, const XMMATRIX& bodyMatrix, float bodyYawRad, const Material& material, RenderWorld& world) const
 {
 	// 見た目の長さを、攻撃の届く範囲に近づけるため、長さの方向だけ引き伸ばす
-	constexpr float LENGTH_STRETCH = 2.0f;
+	// （付け根を細くしたぶん、伸ばし方を大きくして、長さを約 6m に保つ。なぎ払いの届く範囲は 8.5m）
+	constexpr float LENGTH_STRETCH = 2.8f;
 
 	// 床との間に空けるすき間。ぴったり付けると、床と重なってちらつく
 	constexpr float GROUND_CLEARANCE = 0.03f;
@@ -584,6 +784,11 @@ void BossView::AddTail(const Pose& pose, const XMMATRIX& bodyMatrix, float bodyY
 	// 尻尾の先を持ち上げる高さ（m）と、1節で上下できる高さ（節の長さに対する割合）
 	constexpr float TIP_LIFT = 0.45f;
 	constexpr float MAX_RISE_RATIO = 0.6f;
+
+	// ムチのように、付け根から先へ伝わる波（1 秒あたりの速さ・節ごとの遅れ・振れ幅）
+	constexpr float TAIL_WAVE_SPEED = 2.6f;
+	constexpr float TAIL_WAVE_LAG = 0.55f;
+	constexpr float TAIL_WAVE_AMPLITUDE = 0.22f;
 
 	XMVECTOR position = XMVector3TransformCoord(XMVectorSet(0.0f, TAIL_ROOT_Y, TAIL_ROOT_Z, 1.0f), bodyMatrix);
 	const XMVECTOR up = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
@@ -596,7 +801,7 @@ void BossView::AddTail(const Pose& pose, const XMMATRIX& bodyMatrix, float bodyY
 
 		// 横の向き：体の後ろ（体の向き＋180 度）を基準に、振りと巻きを足す。先へ行くほど大きく曲がり、波も伝わっていく
 		const float yaw = bodyYawRad + XM_PI + pose.tailSwing * (0.35f + 0.65f * along) + pose.tailCurl * along * along * 1.8f
-			+ std::sin(m_timeSec * 2.1f - static_cast<float>(i) * 0.45f) * 0.10f * along;
+			+ std::sin(m_timeSec * TAIL_WAVE_SPEED - static_cast<float>(i) * TAIL_WAVE_LAG) * TAIL_WAVE_AMPLITUDE * along;
 
 		// 縦の向き：「この節の先が、次の節の太さぶんだけ床から浮いた高さ」に来るように傾ける。
 		// こうすると、付け根から床へなめらかに下りて、その先は床に沿う。先のほうだけ、少し持ち上げる。
