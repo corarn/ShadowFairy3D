@@ -22,21 +22,21 @@ struct FilmSettings
 	// すじを作る元にするブルームの段（1 = 画面の 1/4 の大きさ。少しぼけているので、細い光でもちらつかない）
 	static constexpr uint32_t STREAK_SOURCE_MIP = 1;
 	// 露出をかけた明るさがこれを超えた所だけがすじになる（1 で画面の白。光る羽や弾の芯だけが超える）
-	static constexpr float STREAK_THRESHOLD = 2.0f;
+	static constexpr float STREAK_THRESHOLD = 2.5f;
 	// 1回目・2回目に読む間隔（すじの画像の1ピクセルが何個ぶんか）。2回目を広げて長く伸ばす
 	static constexpr float STREAK_FIRST_SPACING = 1.0f;
 	static constexpr float STREAK_SECOND_SPACING = 7.0f;
 	// すじを足す強さ（ごく控えめに）
-	static constexpr float STREAK_STRENGTH = 0.05f;
+	static constexpr float STREAK_STRENGTH = 0.5f;
 
 	// ---------- 色の調整（トーンマップの後、0～1 の色にかける） ----------
 	// コントラスト（1 で変えない。上げると明暗の差がつく）
-	static constexpr float GRADE_CONTRAST = 1.08f;
+	static constexpr float GRADE_CONTRAST = 1.12f;
 	// 彩度の上げ幅（色の薄い所ほど効く。0 で変えない）
 	static constexpr float GRADE_SATURATION = 0.14f;
 	// 暗い所を青緑へ、明るい所を暖色へ寄せる強さ（0 で寄せない、1 で FilmSettings の色そのもの）
-	static constexpr float GRADE_SHADOW_TINT = 0.35f;
-	static constexpr float GRADE_HIGHLIGHT_TINT = 0.3f;
+	static constexpr float GRADE_SHADOW_TINT = 0.5f;
+	static constexpr float GRADE_HIGHLIGHT_TINT = 0.4f;
 	// いちばん暗い所に足す明るさ（黒がつぶれて黒猫が見えなくならないように。0.002 で画面の値にして 7/255 くらい）
 	static constexpr float GRADE_BLACK_LIFT = 0.002f;
 
