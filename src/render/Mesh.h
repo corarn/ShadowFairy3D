@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <vector>
 #include <d3d11.h>
+#include <DirectXCollision.h>
 #include <DirectXMath.h>
 #include <wrl/client.h>
 
@@ -24,8 +25,12 @@ public:
 	void Draw(ID3D11DeviceContext* context) const;
 	bool IsValid() const;
 
+	// 全部の頂点を包む球（形の中の座標）。画面や影の範囲の外にある物を、描く前に見分けるのに使う
+	const DirectX::BoundingSphere& GetBounds() const;
+
 private:
 	Microsoft::WRL::ComPtr<ID3D11Buffer> m_vertexBuffer;
 	Microsoft::WRL::ComPtr<ID3D11Buffer> m_indexBuffer;
 	uint32_t m_indexCount = 0;
+	DirectX::BoundingSphere m_bounds;
 };

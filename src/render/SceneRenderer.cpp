@@ -12,6 +12,23 @@ namespace
 	const char* AMBIENT_OCCLUSION_SHADER_FILE = "AmbientOcclusion.hlsl";
 	const char* POST_SHADER_FILE = "Post.hlsl";
 	const char* SKY_BAKE_SHADER_FILE = "SkyBake.hlsl";
+
+	// スライムは頂点シェーダー（AnimatePosition）で縦に最大 7%・横に 0.03 揺れるので、包む球をそのぶん大きく見積もる
+	constexpr float SLIME_BOUNDS_SCALE = 1.15f;
+	constexpr float SLIME_BOUNDS_MARGIN = 0.05f;
+
+	// 物の包む球を、置いた場所（ワールド）の座標へ直す。拡大縮小があれば、いちばん大きい拡大率を半径に掛ける
+	BoundingSphere GetWorldBounds(const DrawItem& item)
+	{
+		BoundingSphere local = item.mesh->GetBounds();
+		if (item.material.kind == MaterialKind::Slime)
+		{
+			local.Radius = local.Radius * SLIME_BOUNDS_SCALE + SLIME_BOUNDS_MARGIN;
+		}
+		BoundingSphere result;
+		local.Transform(result, XMLoadFloat4x4(&item.world));
+		return result;
+	}
 }
 
 bool SceneRenderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, ShaderLibrary* shaders, uint32_t width, uint32_t height)
@@ -183,7 +200,7 @@ void SceneRenderer::Render(const RenderWorld& world, const Camera& camera)
 	m_profiler.Mark(m_context, "shadow");
 	RenderShadowMap(world);
 	m_profiler.Mark(m_context, "gbuffer");
-	RenderGBuffer(world);
+	RenderGBuffer(world, camera);
 	m_profiler.Mark(m_context, "ambient_occlusion");
 	RenderAmbientOcclusion();
 	m_profiler.Mark(m_context, "lighting");
@@ -338,9 +355,29 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 	m_context->VSSetShader(m_shaders->GetVertexShader(MESH_SHADER_FILE, "VSShadow"), nullptr, 0);
 	m_context->PSSetShader(nullptr, nullptr, 0);
 
+	// 月から見た範囲（正射影の箱）。UpdateFrameConstants の shadowView / shadowProj と同じ作り方にすること。
+	// カメラに写っていない物も、写っている所へ影を落とすので、カメラの視錐台では切らず、この箱だけで切る
+	const XMFLOAT3 sunDirectionValue = world.GetSunDirection();
+	const XMVECTOR shadowCenter = XMLoadFloat3(&m_shadowCenter);
+	const XMVECTOR shadowEye = shadowCenter + XMLoadFloat3(&sunDirectionValue) * (m_shadowRadius * 2.0f);
+	const XMMATRIX shadowView = XMMatrixLookAtLH(shadowEye, shadowCenter, XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f));
+	constexpr float SHADOW_NEAR_CLIP = 0.1f;
+	const float shadowFarClip = m_shadowRadius * 4.0f;
+
 	for (const DrawItem& item : world.GetDrawItems())
 	{
 		if (!item.castsShadow || item.isGlow)
+		{
+			continue;
+		}
+
+		// 球の中心を月から見た座標へ直し、箱（横と縦は ±半径、奥行きは近い面～遠い面）から球ごと外れていたら描かない
+		const BoundingSphere bounds = GetWorldBounds(item);
+		XMFLOAT3 lightSpace;
+		XMStoreFloat3(&lightSpace, XMVector3TransformCoord(XMLoadFloat3(&bounds.Center), shadowView));
+		const float reach = m_shadowRadius + bounds.Radius;
+		if (std::fabs(lightSpace.x) > reach || std::fabs(lightSpace.y) > reach
+			|| lightSpace.z < SHADOW_NEAR_CLIP - bounds.Radius || lightSpace.z > shadowFarClip + bounds.Radius)
 		{
 			continue;
 		}
@@ -350,7 +387,7 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 	m_context->OMSetRenderTargets(0, nullptr, nullptr);
 }
 
-void SceneRenderer::RenderGBuffer(const RenderWorld& world)
+void SceneRenderer::RenderGBuffer(const RenderWorld& world, const Camera& camera)
 {
 	ID3D11RenderTargetView* targets[] =
 	{
@@ -376,9 +413,13 @@ void SceneRenderer::RenderGBuffer(const RenderWorld& world)
 	m_context->PSSetShader(m_shaders->GetPixelShader(MESH_SHADER_FILE, "PSGBuffer"), nullptr, 0);
 	m_context->PSSetShaderResources(0, static_cast<UINT>(std::size(m_surfaceTextures)), m_surfaceTextures);
 
+	// カメラに写る範囲（視錐台）。写る範囲から球ごと外れている物（カメラの後ろ・画面の外）は描かない
+	BoundingFrustum frustum(camera.GetProjectionMatrix());
+	frustum.Transform(frustum, XMMatrixInverse(nullptr, camera.GetViewMatrix()));
+
 	for (const DrawItem& item : world.GetDrawItems())
 	{
-		if (item.isGlow)
+		if (item.isGlow || !frustum.Intersects(GetWorldBounds(item)))
 		{
 			continue;
 		}
