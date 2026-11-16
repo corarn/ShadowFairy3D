@@ -36,7 +36,8 @@ namespace
 	// 板の色は、夜空に合わせた青みのある黒。ふちの線は、ロゴと同じ くすんだ金色
 	// （HUD の色は「光の強さ」の値なので、画面ではかなり明るく見える。暗く見せたいときは小さめの値にする）
 	const XMFLOAT4 PANEL_FILL(0.016f, 0.013f, 0.032f, 0.82f);
-	const XMFLOAT4 PANEL_BORDER(0.86f, 0.70f, 0.40f, 0.55f);
+	// ふだんの板のふちは控えめにする（0.55 だと、どの板も同じ強さの金の枠で、強弱が無かった）。目立たせたい板は PANEL_BORDER_STRONG を使う
+	const XMFLOAT4 PANEL_BORDER(0.86f, 0.70f, 0.40f, 0.30f);
 	const XMFLOAT4 PANEL_BORDER_STRONG(1.0f, 0.80f, 0.38f, 1.0f);
 	const XMFLOAT4 PANEL_BORDER_DANGER(1.0f, 0.42f, 0.16f, 0.95f);
 	const XMFLOAT4 SLOT_COLOR(0.015f, 0.012f, 0.03f, 0.90f);
@@ -665,12 +666,25 @@ void GameHud::AddBossStatus(const Game& game, HudRenderer& hud, float width, flo
 	const float plateLeft = barLeft - 18.0f * scale;
 	const float plateTop = margin - 6.0f * scale;
 	const float plateWidth = barWidth + 36.0f * scale;
-	const float plateHeight = 56.0f * scale;
-	AddStyledPanel(hud, plateLeft, plateTop, plateWidth, plateHeight, scale, 1.0f, PANEL_BORDER_STRONG);
+
+	// 攻撃をためている間は、同じ札を下へのばして、攻撃の名前と進み具合を HP の棒のすぐ下に入れる。
+	// （前は別の板を下に出していて、ボスの頭にかぶっていた。札を 1 つにまとめて、上に寄せる）
+	const float progress = boss.GetStateProgress();
+	const bool isCasting = (boss.GetState() == BossState::Casting);
+	const float castAppear = isCasting ? EaseOut(progress / 0.08f) : 0.0f;
+	constexpr float CAST_WARNING_PROGRESS = 0.8f;
+	const bool isImminent = isCasting && (progress >= CAST_WARNING_PROGRESS);
+	const float imminentFlash = isImminent ? 0.5f + 0.5f * std::sin(game.GetElapsedSec() * 22.0f) : 0.0f;
+	const float plateHeight = (56.0f + BOSS_CAST_SECTION_HEIGHT * castAppear) * scale;
+	// 出る直前（残り 2 割）は、札のふちを明るく点滅させて「もう来る」と知らせる
+	const XMFLOAT4 plateBorder = isCasting ? LerpColor(PANEL_BORDER_STRONG, LerpColor(PANEL_BORDER_DANGER, XMFLOAT4(1.0f, 0.95f, 0.75f, 1.0f), imminentFlash), castAppear)
+		: PANEL_BORDER_STRONG;
+	AddStyledPanel(hud, plateLeft, plateTop, plateWidth, plateHeight, scale, 1.0f, plateBorder);
 	const XMFLOAT4 noBorder(0.0f, 0.0f, 0.0f, 0.0f);
 	const float cornerDiamond = 14.0f * scale;
-	hud.AddDiamond(plateLeft, plateTop + plateHeight / 2.0f, cornerDiamond, cornerDiamond * 1.6f, PANEL_BORDER_STRONG, noBorder, 0.0f);
-	hud.AddDiamond(plateLeft + plateWidth, plateTop + plateHeight / 2.0f, cornerDiamond, cornerDiamond * 1.6f, PANEL_BORDER_STRONG, noBorder, 0.0f);
+	const float diamondY = plateTop + 28.0f * scale;
+	hud.AddDiamond(plateLeft, diamondY, cornerDiamond, cornerDiamond * 1.6f, PANEL_BORDER_STRONG, noBorder, 0.0f);
+	hud.AddDiamond(plateLeft + plateWidth, diamondY, cornerDiamond, cornerDiamond * 1.6f, PANEL_BORDER_STRONG, noBorder, 0.0f);
 	AddHeadingOrnament(hud, centerX, margin + 9.0f * scale, 74.0f * scale, 40.0f * scale, scale, GOLD);
 	hud.AddText(BOSS_NAME_TEXT, centerX, margin - 4.0f * scale, ToPixels(BOSS_NAME_SIZE, scale), WHITE, TextAlign::Center);
 
@@ -694,7 +708,6 @@ void GameHud::AddBossStatus(const Game& game, HudRenderer& hud, float width, flo
 			isPassed ? XMFLOAT4(0.35f, 0.30f, 0.25f, 1.0f) : PANEL_BORDER_STRONG, XMFLOAT4(0.02f, 0.01f, 0.03f, 1.0f), 1.5f * scale);
 	}
 
-	const float progress = boss.GetStateProgress();
 	const float bannerY = height * 0.27f;
 	switch (boss.GetState())
 	{
@@ -709,23 +722,13 @@ void GameHud::AddBossStatus(const Game& game, HudRenderer& hud, float width, flo
 
 	case BossState::Casting:
 	{
-		// 詠唱バー：攻撃の名前と、出るまでの進み具合
+		// 詠唱：攻撃の名前と、出るまでの進み具合。ボスの札の中、HP の棒のすぐ下に入れる（札は上で、そのぶん下へのばしてある）
 		const BossAttackText& text = BOSS_ATTACK_TEXTS[static_cast<int>(boss.GetAttack())];
 		const float castWidth = BOSS_CAST_BAR_WIDTH * scale;
 		const float castLeft = centerX - castWidth / 2.0f;
-		// いちばん大事な情報なので、ほかの板より濃い地に、白い大きめの文字で出す。
-		// 出る直前（残り 2 割）は、ふちとゲージを明るく点滅させて「もう来る」と知らせる
-		const float castTop = barTop + 36.0f * scale;
-		const float castPlateHeight = 58.0f * scale;
-		constexpr float CAST_WARNING_PROGRESS = 0.8f;
-		const bool isImminent = (progress >= CAST_WARNING_PROGRESS);
-		const float imminentFlash = isImminent ? 0.5f + 0.5f * std::sin(game.GetElapsedSec() * 22.0f) : 0.0f;
-		const float castAppear = EaseOut(progress / 0.08f);
-		const float castRise = (1.0f - castAppear) * -8.0f * scale;
-		AddStyledPanel(hud, castLeft - 16.0f * scale, castTop + castRise, castWidth + 32.0f * scale, castPlateHeight, scale, castAppear,
-			LerpColor(PANEL_BORDER_DANGER, XMFLOAT4(1.0f, 0.95f, 0.75f, 1.0f), imminentFlash), XMFLOAT4(0.04f, 0.02f, 0.03f, 0.92f));
-		hud.AddText(text.name, centerX, castTop + castRise + 3.0f * scale, ToPixels(BOSS_CAST_SIZE, scale), WithAlpha(WHITE, castAppear), TextAlign::Center);
-		const float castBarTop = castTop + castRise + 38.0f * scale;
+		const float castTop = barTop + barHeight + 12.0f * scale;
+		hud.AddText(text.name, centerX, castTop, ToPixels(BOSS_CAST_SIZE, scale), WithAlpha(WHITE, castAppear), TextAlign::Center);
+		const float castBarTop = castTop + 34.0f * scale;
 		const float castBarHeight = 10.0f * scale;
 		hud.AddRect(castLeft, castBarTop, castWidth, castBarHeight, WithAlpha(SLOT_COLOR, castAppear), 5.0f * scale);
 		const XMFLOAT4 castColor = LerpColor(XMFLOAT4(1.0f, 0.55f, 0.12f, 1.0f), XMFLOAT4(1.0f, 0.92f, 0.70f, 1.0f), imminentFlash);
@@ -864,21 +867,27 @@ void GameHud::AddControlsHint(const Game& game, HudRenderer& hud, float width, f
 	}
 	const float alpha = std::min((CONTROLS_HINT_SEC - elapsedSec) / 2.0f, 1.0f);
 
-	const float panelWidth = 1010.0f * scale;
-	const float panelHeight = 76.0f * scale;
-	const float top = height - panelHeight - MARGIN * scale;
-	AddStyledPanel(hud, (width - panelWidth) / 2.0f, top, panelWidth, panelHeight, scale, alpha);
-	hud.AddText(L"1P（黒猫）：W A S D / 左スティック・弾は左 Shift / L1　　2P（白猫）：矢印 / 右スティック・弾は右 Shift / R1",
-		width / 2.0f, top + 10.0f * scale, ToPixels(18.0f, scale), WithAlpha(WHITE, alpha), TextAlign::Center);
-	hud.AddText(L"2体の間を往復するリングを、敵に当てて倒そう",
-		width / 2.0f, top + 40.0f * scale, ToPixels(18.0f, scale), WithAlpha(GOLD, alpha), TextAlign::Center);
+	// 大きな板（幅 1010px）は、遊ぶ場所の下の 1 割を隠していた。板をやめて、影を付けた 1 行の文字にする。
+	// 影は、少しずらした暗い文字を先に重ねて作る（明るい床の上でも読めるように、上下左右にも薄く敷く）
+	const wchar_t* const text = L"1P（黒猫）：W A S D・弾は左 Shift　　2P（白猫）：矢印・弾は右 Shift　　リングを敵に当てて倒そう";
+	const int fontPx = ToPixels(18.0f, scale);
+	const float top = height - 34.0f * scale - MARGIN * scale;
+	const float centerX = width / 2.0f;
+	const XMFLOAT4 shadow(0.0f, 0.0f, 0.02f, 0.85f * alpha);
+	const float offset = 1.5f * scale;
+	for (const XMFLOAT2 direction : { XMFLOAT2(-1.0f, 0.0f), XMFLOAT2(1.0f, 0.0f), XMFLOAT2(0.0f, -1.0f), XMFLOAT2(0.0f, 1.0f), XMFLOAT2(1.5f, 1.5f) })
+	{
+		hud.AddText(text, centerX + direction.x * offset, top + direction.y * offset, fontPx, shadow, TextAlign::Center);
+	}
+	hud.AddText(text, centerX, top, fontPx, WithAlpha(WHITE, alpha), TextAlign::Center);
 }
 
 void GameHud::AddUpgradeChoice(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale)
 {
 	// 幕がすっと下りるように、少しずつ暗くする
 	const float fade = std::min(game.GetStateElapsedSec() / 0.3f, 1.0f);
-	hud.AddRect(0.0f, 0.0f, width, height, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.55f * fade));
+	// （0.55 だと、後ろの床の紋章や予告の線が透けて、カードの文字とまざった。選ぶ間は遊びが止まっているので、しっかり暗くする）
+	hud.AddRect(0.0f, 0.0f, width, height, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.78f * fade));
 
 	images.AddWord(hud, images.GetStageClear(), width / 2.0f, height * 0.14f, 110.0f * scale, WithAlpha(WHITE, fade), TextAlign::Center);
 	AddHeadingOrnament(hud, width / 2.0f, height * 0.32f + 16.0f * scale, 130.0f * scale, 80.0f * scale, scale, WithAlpha(GOLD, fade));
