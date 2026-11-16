@@ -76,7 +76,8 @@ void ModelTestScene::Build(RenderWorld& world, Camera& camera, float aspectRatio
 	AddCat(world, XMFLOAT3(-2.7f, CAT_HOVER_HEIGHT, -1.6f), XMConvertToRadians(yaw1Deg), PALETTE_1P, timeSec);
 	AddCat(world, XMFLOAT3(-1.3f, CAT_HOVER_HEIGHT, -1.6f), XMConvertToRadians(yaw2Deg), PALETTE_2P, timeSec + 0.1f);
 	AddSlime(world, XMFLOAT3(0.5f, 0.0f, -1.4f), 0.6f, XMFLOAT3(0.10f, 0.70f, 0.14f), 0.0f);
-	AddSlime(world, XMFLOAT3(2.5f, 0.0f, -1.2f), 0.9f, XMFLOAT3(0.80f, 0.07f, 0.05f), 2.0f);
+	// 赤い敵（Tank）の体は焦げ茶（GameView の ENEMY_LOOKS と同じ色。赤は、攻撃の予告と、背中のトゲだけに使う）
+	AddSlime(world, XMFLOAT3(2.5f, 0.0f, -1.2f), 0.9f, XMFLOAT3(0.30f, 0.11f, 0.07f), 2.0f);
 
 	// 奥の列：柱とかがり火・笠石を載せた壁・瓦礫・倒れた柱
 	AddPillarWithBrazier(world, XMFLOAT3(-4.2f, 0.0f, 2.0f));
