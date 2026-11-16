@@ -445,8 +445,8 @@ void ShadeSlimeJelly(VSOutput input, inout float3 albedo, float3 normal, inout f
 	// 核：芯は白っぽく、まわりはその敵の色でぼんやり光る。ゆっくり脈打つ
 	const float pulse = 0.85f + 0.15f * sin(time * 2.6f + g_emissive.a);
 	const float coreDistance = RayDistanceToPoint(origin, ray, coreCenter) / coreRadius;
-	const float halo = saturate(1.0f - coreDistance);
-	const float heart = 1.0f - smoothstep(0.25f, 0.55f, coreDistance);
+	const float halo = saturate(1.0f - coreDistance * 0.5f);
+	const float heart = 1.0f - smoothstep(0.35f, 0.80f, coreDistance);
 	const float3 coreColor = lerp(g_baseColor.rgb, float3(1.0f, 1.0f, 0.9f), 0.45f);
 	emissive += (g_baseColor.rgb * halo * halo + coreColor * heart) * coreBrightness * pulse;
 	albedo *= 1.0f - heart * 0.5f;
@@ -460,9 +460,11 @@ void ShadeSlimeJelly(VSOutput input, inout float3 albedo, float3 normal, inout f
 		const float3 bubbleCenter = coreCenter + float3(cos(angle) * 1.3f, (rise - 0.4f) * 2.6f, sin(angle) * 1.3f) * coreRadius;
 		const float bubbleRadius = coreRadius * (0.16f + 0.06f * (i % 2));
 		const float distance = RayDistanceToPoint(origin, ray, bubbleCenter) / bubbleRadius;
-		const float ringShape = smoothstep(0.55f, 0.85f, distance) * (1.0f - smoothstep(0.9f, 1.05f, distance));
+		// 泡の中は少し明るく、ふちはもっと明るい
+		const float inside = 1.0f - smoothstep(0.85f, 1.0f, distance);
+		const float ringShape = smoothstep(0.45f, 0.90f, distance) * inside;
 		const float fade = sin(rise * 3.14159f);
-		emissive += lerp(g_baseColor.rgb, float3(1.0f, 1.0f, 1.0f), 0.5f) * ringShape * fade * 0.9f;
+		emissive += lerp(g_baseColor.rgb, float3(1.0f, 1.0f, 1.0f), 0.4f) * (ringShape * 0.45f + inside * 0.12f) * fade;
 	}
 }
 

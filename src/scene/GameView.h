@@ -344,10 +344,10 @@ private:
 	static constexpr float ENEMY_FACE_GLOW = 0.25f;
 
 	// 水晶が光る強さ（その敵の色に掛ける）
-	static constexpr float ENEMY_CRYSTAL_GLOW = 2.4f;
+	static constexpr float ENEMY_CRYSTAL_GLOW = 4.0f;
 
 	// 体の中の光る核の明るさ
-	static constexpr float ENEMY_CORE_BRIGHTNESS = 1.6f;
+	static constexpr float ENEMY_CORE_BRIGHTNESS = 2.2f;
 
 	// 敵がダメージを受けた瞬間に白く光る強さ
 	static constexpr float HURT_FLASH_STRENGTH = 0.4f;

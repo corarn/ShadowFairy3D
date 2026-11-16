@@ -83,8 +83,8 @@ COLOR_ARMOR = display_color(0.36, 0.33, 0.36)
 COLOR_ARMOR_EDGE = display_color(0.52, 0.48, 0.50)
 COLOR_HORN = display_color(0.86, 0.78, 0.62)
 COLOR_HORN_TIP = display_color(0.40, 0.32, 0.28)
-COLOR_POT = display_color(0.62, 0.52, 0.42)
-COLOR_POT_DARK = display_color(0.36, 0.29, 0.25)
+COLOR_POT = display_color(0.80, 0.68, 0.54)
+COLOR_POT_DARK = display_color(0.50, 0.41, 0.34)
 
 
 # ---------- 小さな道具 ----------
@@ -362,7 +362,7 @@ TANK_PLATES = [
     (150.0, 22.0, 0.9, 15.0), (210.0, 22.0, 0.9, -15.0), (60.0, 62.0, 0.8, -10.0), (300.0, 62.0, 0.8, 10.0),
 ]
 # 背中の水晶のトゲ（板の番号, 長さ）
-TANK_SPIKES = [(0, 0.50), (1, 0.38), (2, 0.38), (3, 0.30)]
+TANK_SPIKES = [(0, 0.62), (1, 0.46), (2, 0.46), (3, 0.36)]
 
 
 def spherical(azimuth_deg, elevation_deg):
@@ -429,7 +429,7 @@ def build_tank(seed):
     for plate_index, spike_length in TANK_SPIKES:
         center, frame, _ = plates[plate_index]
         axis = normalized(frame[:, 2] + np.array((0.0, -0.25, 0.6)))
-        spikes.append(crystal_geometry(center - axis * 0.06, axis, 0.10, spike_length * 0.55, spike_length * 0.45, 6, twist_deg=plate_index * 17.0))
+        spikes.append(crystal_geometry(center - axis * 0.06, axis, 0.13, spike_length * 0.55, spike_length * 0.45, 6, twist_deg=plate_index * 17.0))
     crystal_obj = build_crystals("enemy_tank_crystal", spikes)
 
     features = eye_pair(body, core, 0.30, 0.16, (0.11, 0.12, 0.06), angry=True, shine=0.28)
@@ -470,9 +470,9 @@ def build_ranged(seed):
                      "color": COLOR_MOUTH, "cut": None, "iris": False})
 
     crystal_center = np.array((0.0, -0.06, 1.98))
-    crystal = crystal_geometry(crystal_center - np.array((0.0, 0.0, 0.10)), (0.0, 0.0, 1.0), 0.15, 0.14, 0.22, 6, bottom_tip=0.20)
-    halo = torus_geometry(crystal_center, normalized((0.0, -0.25, 1.0)), 0.30, 0.025, 28, 6)
-    shards = [crystal_geometry(crystal_center + np.array((0.30 * math.cos(a), 0.30 * math.sin(a), -0.02)), (0.0, 0.0, 1.0),
+    crystal = crystal_geometry(crystal_center - np.array((0.0, 0.0, 0.10)), (0.0, 0.0, 1.0), 0.20, 0.16, 0.26, 6, bottom_tip=0.22)
+    halo = torus_geometry(crystal_center, normalized((0.0, -0.25, 1.0)), 0.36, 0.038, 28, 6)
+    shards = [crystal_geometry(crystal_center + np.array((0.36 * math.cos(a), 0.36 * math.sin(a), -0.02)), (0.0, 0.0, 1.0),
                                0.035, 0.03, 0.06, 4, bottom_tip=0.05) for a in (0.3, 2.4, 4.5)]
 
     parts = {"enemy_ranged_body": jelly_body("enemy_ranged_body", body),
