@@ -404,17 +404,29 @@ float SampleAmbientOcclusion(float2 uv, float distanceHere)
 	return occlusion / totalWeight;
 }
 
-float4 PSMain(FullscreenOutput input) : SV_Target
+// 光の計算の出力。SV_Target0 = 光の計算が済んだ色（HDR）、SV_Target1 = 映り込みのくぼみの暗さ（specularOcclusion。R32_FLOAT）。
+// 映り込み（Reflection.hlsl）は、空を引く量を、ここで空を足した量とそろえるために 2 枚目を読む。
+// 32bit の小数のまま渡すので、向こうで同じ式を計算し直したときと1ビットも変わらない（HDR の a に入れると 16bit に丸まって絵が変わった）
+struct LightingOutput
 {
+	float4 color : SV_Target0;
+	float specularOcclusion : SV_Target1;
+};
+
+LightingOutput PSMain(FullscreenOutput input)
+{
+	LightingOutput output;
 	const float depth = g_depth.SampleLevel(g_pointClamp, input.uv, 0).r;
 	const float3 worldPosition = ReconstructWorldPosition(input.uv, depth);
 	const float3 viewRay = normalize(worldPosition - g_cameraPos.xyz);
 	const float3 sunDirection = g_sunDirection.xyz;
 
-	// 何も描かれていない所は空
+	// 何も描かれていない所は空（映り込みは空のピクセルを計算しないので、2 枚目は使われない）
 	if (depth >= 1.0f)
 	{
-		return float4(SkyColor(viewRay, sunDirection, true), 1.0f);
+		output.color = float4(SkyColor(viewRay, sunDirection, true), 1.0f);
+		output.specularOcclusion = 1.0f;
+		return output;
 	}
 
 	const float4 albedoMetallic = g_albedoMetallic.SampleLevel(g_pointClamp, input.uv, 0);
@@ -509,5 +521,7 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	if (debugView == 5) { color = shadow; }
 	if (debugView == 6) { color = metallic; }
 
-	return float4(color, 1.0f);
+	output.color = float4(color, 1.0f);
+	output.specularOcclusion = specularOcclusion;
+	return output;
 }

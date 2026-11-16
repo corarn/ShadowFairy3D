@@ -51,6 +51,8 @@ bool SceneRenderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* contex
 	isCreated &= m_depth.Create(device, width, height);
 	isCreated &= m_shadowMap.Create(device, LightingSettings::SHADOW_MAP_SIZE, LightingSettings::SHADOW_MAP_SIZE);
 	isCreated &= m_staticShadowMap.Create(device, LightingSettings::SHADOW_MAP_SIZE, LightingSettings::SHADOW_MAP_SIZE);
+	// 光の計算の 2 枚目の描き込み先（映り込みのくぼみの暗さ）。32bit の小数のまま渡して、映り込みが同じ値を使えるようにする
+	isCreated &= m_specularOcclusion.Create(device, width, height, DXGI_FORMAT_R32_FLOAT);
 	// 影の地図の奥行きの最小・最大を、8 × 8 ずつ 2 段でまとめる（4096 → 512 → 64）
 	isCreated &= m_staticShadowMinMaxHalf.Create(device, LightingSettings::SHADOW_MAP_SIZE / SHADOW_MINMAX_REDUCTION,
 		LightingSettings::SHADOW_MAP_SIZE / SHADOW_MINMAX_REDUCTION, DXGI_FORMAT_R32G32_FLOAT);
@@ -932,8 +934,27 @@ void SceneRenderer::RenderLighting()
 		m_ambientOcclusion.GetShaderResourceView(),
 		m_shadowMinMax.GetShaderResourceView(),	// t7 = 影の地図の 64 ピクセル四方ごとの奥行きの最小・最大（PCSS を飛ばせる所を見分ける）
 	};
-	DrawFullscreen(LIGHTING_SHADER_FILE, "PSMain", m_hdr.GetRenderTargetView(), m_width, m_height,
-		sources, static_cast<uint32_t>(std::size(sources)));
+
+	// 描き込み先は 2 枚：光の計算が済んだ色（HDR）と、映り込みのくぼみの暗さ（映り込みのパスが読む）。
+	// 画面全体を描く道具（FullscreenDrawer）は 1 枚にしか描けないので、ここでは同じ手順を直接書く
+	ID3D11RenderTargetView* targets[] = { m_hdr.GetRenderTargetView(), m_specularOcclusion.GetRenderTargetView() };
+	m_context->OMSetRenderTargets(static_cast<UINT>(std::size(targets)), targets, nullptr);
+	SetViewport(m_width, m_height);
+	m_context->RSSetState(m_rasterizerState.Get());
+	m_context->OMSetDepthStencilState(m_depthDisabledState.Get(), 0);
+	m_context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+	m_context->IASetInputLayout(nullptr);
+	m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	m_context->VSSetShader(m_shaders->GetVertexShader(FULLSCREEN_SHADER_FILE, "VSMain"), nullptr, 0);
+	m_context->PSSetShader(m_shaders->GetPixelShader(LIGHTING_SHADER_FILE, "PSMain"), nullptr, 0);
+	m_context->PSSetShaderResources(0, static_cast<UINT>(std::size(sources)), sources);
+	constexpr UINT FULLSCREEN_TRIANGLE_VERTEX_COUNT = 3;
+	m_context->Draw(FULLSCREEN_TRIANGLE_VERTEX_COUNT, 0);
+
+	// 描いた画像を、次のパスが読めるように外す
+	m_context->OMSetRenderTargets(0, nullptr, nullptr);
+	ID3D11ShaderResourceView* empty[std::size(sources)] = {};
+	m_context->PSSetShaderResources(0, static_cast<UINT>(std::size(empty)), empty);
 }
 
 void SceneRenderer::RenderZoneShade(const RenderWorld& world)
@@ -1143,8 +1164,7 @@ void SceneRenderer::RenderPostPasses(const RenderWorld& world)
 	inputs.albedoMetallic = m_albedoMetallic.GetShaderResourceView();
 	inputs.shadowMap = m_shadowMap.GetShaderResourceView();
 	inputs.skyCube = m_skyCube.GetShaderResourceView();
-	inputs.emissiveOcclusion = m_emissiveOcclusion.GetShaderResourceView();
-	inputs.ambientOcclusion = m_ambientOcclusion.GetShaderResourceView();
+	inputs.specularOcclusion = m_specularOcclusion.GetShaderResourceView();
 	inputs.width = m_width;
 	inputs.height = m_height;
 	RenderTexture* next = &m_hdrScratch;

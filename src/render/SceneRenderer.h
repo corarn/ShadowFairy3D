@@ -124,6 +124,9 @@ private:
 	RenderTexture m_ambientOcclusionBlur;
 	// （光・影のための画像を足すときは、この行のすぐ下に足す）
 
+	// 光の計算が出す「映り込みのくぼみの暗さ」（R32_FLOAT）。映り込みのパスが、空を引く量をそろえるのに読む
+	RenderTexture m_specularOcclusion;
+
 	// 動かない物（舞台の置物）だけを描いた影の地図。月から見た範囲か、動かない物の形・置き場所が変わったときだけ描き直し、
 	// 毎フレームはこれを m_shadowMap へ写してから、動く物を描き足す。描き直すかどうかは、前に描いたときの一覧と比べて決める
 	struct StaticShadowCaster

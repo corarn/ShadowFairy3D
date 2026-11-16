@@ -25,11 +25,9 @@ struct PostPassInputs
 	// 空の画像（立方体。縮小版はぼけた空）
 	ID3D11ShaderResourceView* skyCube = nullptr;
 
-	// rgb = 自分で光る色、a = 模型に焼き込んだくぼみの暗さ（G バッファ。光の計算の occlusion の片方）
-	ID3D11ShaderResourceView* emissiveOcclusion = nullptr;
-
-	// 画面から求めたくぼみの暗さ（SSAO。画面の半分の大きさ・R8。光の計算の occlusion のもう片方）
-	ID3D11ShaderResourceView* ambientOcclusion = nullptr;
+	// 映り込みのくぼみの暗さ（specularOcclusion。R32_FLOAT・画面と同じ大きさ）。光の計算が、空の映り込みに掛けたのと同じ値。
+	// 映り込みのパスが、空を引く量をそろえるのに使う
+	ID3D11ShaderResourceView* specularOcclusion = nullptr;
 
 	// 動くキャラクター（猫・敵・ボス・リング）が写っているピクセルが 1、それ以外が 0（R8。時間方向のアンチエイリアスだけが使う）
 	ID3D11ShaderResourceView* dynamicMask = nullptr;
