@@ -166,6 +166,8 @@ private:
 	Microsoft::WRL::ComPtr<ID3D11RasterizerState> m_noCullRasterizerState;
 	Microsoft::WRL::ComPtr<ID3D11DepthStencilState> m_depthReadState;
 	Microsoft::WRL::ComPtr<ID3D11BlendState> m_additiveBlendState;
+	// すでにある色に、描いた色を掛ける設定（1 より小さい色を描くと、そこだけ暗くなる）
+	Microsoft::WRL::ComPtr<ID3D11BlendState> m_multiplyBlendState;
 
 	// 光の粒をまとめて描くための入れ物。頂点は毎フレーム書き換える（粒1つにつき、四角の角 4 つ）。
 	// 頂点をつなぐ順番は、どの粒でも同じ形なので、最初に1回だけ作っておく
@@ -213,6 +215,9 @@ private:
 
 	// 光るもの（羽・炎・光の粒）を、光の計算が済んだ絵の上に足す
 	void RenderGlow(const RenderWorld& world);
+
+	// 敵の予告（円・扇・輪・直線）の範囲の中だけ、床を少し暗くする。光るものを足す前に呼ぶ
+	void RenderZoneShade(const RenderWorld& world);
 
 	// 映り込み → 霧と光のすじ → ピントのぼけ、の順でかける
 	void RenderPostPasses(const RenderWorld& world);

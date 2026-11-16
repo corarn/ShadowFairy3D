@@ -734,6 +734,22 @@ bool UsesSoftFade(int kind, out float fadeDistance)
 // 光るものでは使っていない「金属っぽさ」の枠（g_materialParams.y）で受け取る（RenderWorld::AddGlow / 粒は 1）
 static const float GLOW_MASK_GAIN = 4.0f;
 
+// 敵の予告の範囲の中だけ、後ろの絵（床）を少し暗くする描画（掛け算で混ぜる。SceneRenderer::RenderZoneShade）。
+// 形は、光るものと同じ ComputeGlow で決める（光の強さが少しでもある所 = 範囲の中）。予告が消えていくときは、暗さも一緒に消える
+static const float ZONE_SHADE = 0.70f;					// 範囲の中の床に掛ける明るさ（1 = 変えない）
+static const float ZONE_SHADE_COVERAGE_GAIN = 25.0f;	// 範囲の中（光の強さが少しでもある所）を 1 にするための倍率
+static const float ZONE_SHADE_COLOR_GAIN = 0.5f;		// 予告の色の明るさが、この逆数（2）以上なら、いっぱいまで暗くする
+
+float4 PSGlowShade(VSOutput input) : SV_Target
+{
+	const int kind = (int)g_materialParams.z;
+	const float3 glow = ComputeGlow(input, kind, g_cameraPos.w, g_emissive.a, g_baseColor.a);
+	const float coverage = saturate(max(glow.r, max(glow.g, glow.b)) * ZONE_SHADE_COVERAGE_GAIN);
+	const float strength = saturate(max(g_emissive.r, max(g_emissive.g, g_emissive.b)) * ZONE_SHADE_COLOR_GAIN);
+	const float shade = lerp(1.0f, ZONE_SHADE, coverage * strength);
+	return float4(shade, shade, shade, 1.0f);
+}
+
 struct GlowOutput
 {
 	float4 color : SV_Target0;

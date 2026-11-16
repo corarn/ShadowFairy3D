@@ -134,6 +134,21 @@ bool SceneRenderer::CreateStates()
 	{
 		return false;
 	}
+
+	// すでにある色に、描いた色を掛ける（1 より小さい色を描くと、そこだけ暗くなる）。透明度の枠（a）は変えない
+	D3D11_BLEND_DESC multiply{};
+	multiply.RenderTarget[0].BlendEnable = TRUE;
+	multiply.RenderTarget[0].SrcBlend = D3D11_BLEND_ZERO;
+	multiply.RenderTarget[0].DestBlend = D3D11_BLEND_SRC_COLOR;
+	multiply.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+	multiply.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
+	multiply.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
+	multiply.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+	multiply.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+	if (FAILED(m_device->CreateBlendState(&multiply, &m_multiplyBlendState)))
+	{
+		return false;
+	}
 	if (!CreateParticleBuffers())
 	{
 		return false;
@@ -634,8 +649,43 @@ void SceneRenderer::RenderLighting()
 		sources, static_cast<uint32_t>(std::size(sources)));
 }
 
+void SceneRenderer::RenderZoneShade(const RenderWorld& world)
+{
+	// 敵の予告は、光を足して描く。明るい床の上では、範囲ぜんたいが「色かぶり」に見えて、危ない範囲として読みにくい。
+	// 先に、範囲の中の床だけを少し暗くしておくと、後から足すふちの線と面の色が浮いて見える。
+	// 奥行きは「読むだけ」で比べるので、範囲の中に立っている猫や敵（床より手前）は暗くならない
+	ID3D11RenderTargetView* target = m_hdr.GetRenderTargetView();
+	m_context->OMSetRenderTargets(1, &target, m_depth.GetReadOnlyDepthStencilView());
+	SetViewport(m_width, m_height);
+	m_context->RSSetState(m_noCullRasterizerState.Get());
+	m_context->OMSetDepthStencilState(m_depthReadState.Get(), 0);
+	m_context->OMSetBlendState(m_multiplyBlendState.Get(), nullptr, 0xFFFFFFFF);
+
+	m_context->IASetInputLayout(m_shaders->GetMeshInputLayout());
+	m_context->VSSetShader(m_shaders->GetVertexShader(MESH_SHADER_FILE, "VSMain"), nullptr, 0);
+	m_context->PSSetShader(m_shaders->GetPixelShader(MESH_SHADER_FILE, "PSGlowShade"), nullptr, 0);
+
+	for (const DrawItem& item : world.GetDrawItems())
+	{
+		const MaterialKind kind = item.material.kind;
+		const bool isZone = (kind == MaterialKind::GlowAoe || kind == MaterialKind::GlowSector
+			|| kind == MaterialKind::GlowDonut || kind == MaterialKind::GlowRect);
+		if (!item.isGlow || !isZone)
+		{
+			continue;
+		}
+		UpdateObjectConstants(item);
+		item.mesh->Draw(m_context);
+	}
+
+	m_context->OMSetRenderTargets(0, nullptr, nullptr);
+	m_context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+}
+
 void SceneRenderer::RenderGlow(const RenderWorld& world)
 {
+	RenderZoneShade(world);
+
 	// 奥行きは「読むだけ」で付けるので、壁や体の後ろにある光はちゃんと隠れる
 	// TAA が入のときは、2 枚目の描き込み先に「動く光るものの印」を付けて、色と一緒に描く（印は大きいほうを残す）
 	const bool isTemporalActive = m_isTemporalEnabled && m_debugView == 0;
