@@ -16,6 +16,9 @@ public:
 	ID3D11DepthStencilView* GetReadOnlyDepthStencilView() const;
 
 	ID3D11ShaderResourceView* GetShaderResourceView() const;
+
+	// テクスチャ本体（同じ大きさの DepthTexture どうしで、中身を丸ごと写す CopyResource に使う）
+	ID3D11Texture2D* GetTexture() const;
 	uint32_t GetWidth() const;
 	uint32_t GetHeight() const;
 

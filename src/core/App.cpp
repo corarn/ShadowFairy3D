@@ -1220,6 +1220,9 @@ int App::RunBenchmark(const CommandLine& commandLine)
 	std::cout << "[benchmark] worst frame #" << worstFrame << ": game rules " << worstStepUs << " us, draw calls (CPU) " << worstSubmitUs
 		<< " us, waiting for GPU " << worstGpuWaitUs << " us, game events " << worstEventCount << std::endl;
 	std::cout << "[benchmark] frames over budget: " << overBudgetCount << " / " << frameCount << std::endl;
+	// 動かない物だけの影の地図を、計測の間（準備運動を含む全フレーム）に何回描き直したか。1 回なら、ずっと使い回せている
+	std::cout << "[benchmark] static shadow map rebuilds: " << m_renderer.GetStaticShadowRebuildCount() << " in " << frameCount + WARM_UP_FRAME_COUNT
+		<< " frames" << std::endl;
 	for (const SlowFrame& slow : slowFrames)
 	{
 		// 待った先のフレーム番号（測り始める前のフレームなら、番号の代わりに warm-up と出す）

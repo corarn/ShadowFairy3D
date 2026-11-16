@@ -202,6 +202,13 @@ float SampleSunShadow(float3 worldPosition, float3 normal, float2 pixel)
 	return lerp(1.0f, lit, edgeFade);
 }
 
+// 影の地図の一部を、取っておいた「動かない物だけの影の地図」（t4 に付けて渡す）の値に戻す（SceneRenderer::RestoreShadowRects）。
+// 読んだ 32bit の小数を、そのまま 32bit の奥行きとして書くので、値は1ビットも変わらない
+float PSRestoreShadowDepth(FullscreenOutput input) : SV_Depth
+{
+	return g_shadowMap.Load(int3(input.svPosition.xy, 0)).r;
+}
+
 // 物が地面に接している所の、細い影（コンタクトシャドウ）。
 // 影の画像は 1ピクセル 1cm ほどで、面から浮かせて調べるので、足元のすき間の影が消えてしまう。
 // 画面の奥行きを、月の方向へ少しだけたどって、何かにぶつかれば影にする
