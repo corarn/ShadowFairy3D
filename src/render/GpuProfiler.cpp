@@ -46,6 +46,9 @@ void GpuProfiler::BeginFrame(ID3D11DeviceContext* context)
 		slot.isPending = false;
 	}
 	slot.markCount = 0;
+	m_frameSerial++;
+	slot.serial = m_frameSerial;
+	slot.hasResult = false;
 	context->Begin(slot.disjointQuery.Get());
 	m_isFrameOpen = true;
 }
@@ -125,6 +128,36 @@ uint64_t GpuProfiler::GetAverageUs(uint32_t index) const
 	return (m_frameCount > 0) ? m_totalUs[index] / m_frameCount : 0;
 }
 
+uint64_t GpuProfiler::GetCurrentFrameSerial() const
+{
+	return m_isEnabled ? m_frameSerial : 0;
+}
+
+bool GpuProfiler::ReadFrameResult(ID3D11DeviceContext* context, uint64_t serial, uint64_t& gpuUs, bool& isDisjoint)
+{
+	if (serial == 0)
+	{
+		return false;
+	}
+	for (FrameSlot& slot : m_slots)
+	{
+		if (slot.serial != serial)
+		{
+			continue;
+		}
+		// まだ読んでいなければ、ここで読む（GPU はこのフレームを終えているので、すぐ読める）
+		if (slot.isPending)
+		{
+			ResolveSlot(context, slot, true);
+			slot.isPending = false;
+		}
+		gpuUs = slot.resultUs;
+		isDisjoint = slot.isResultDisjoint;
+		return slot.hasResult;
+	}
+	return false;
+}
+
 bool GpuProfiler::ResolveSlot(ID3D11DeviceContext* context, FrameSlot& slot, bool isWaiting)
 {
 	// 待たないときは、GPU に「早く進めて」と急がせもしない（DONOTFLUSH）。描く指示の流れを乱さないため
@@ -153,8 +186,11 @@ bool GpuProfiler::ResolveSlot(ID3D11DeviceContext* context, FrameSlot& slot, boo
 		}
 	}
 
-	// 途中で時計が狂ったフレーム（省電力の切り替えなど）は、数字が当てにならないので捨てる
-	if (disjoint.Disjoint || disjoint.Frequency == 0)
+	// 途中で時計が狂ったフレーム（省電力の切り替えなど）は、数字が当てにならないので捨てる（狂ったことだけは覚えておく）
+	slot.hasResult = true;
+	slot.resultUs = 0;
+	slot.isResultDisjoint = disjoint.Disjoint || disjoint.Frequency == 0;
+	if (slot.isResultDisjoint)
 	{
 		return true;
 	}
@@ -163,8 +199,10 @@ bool GpuProfiler::ResolveSlot(ID3D11DeviceContext* context, FrameSlot& slot, boo
 	for (uint32_t i = 0; i < slot.markCount; i++)
 	{
 		// 時計の進んだ数 ÷ 1秒に進む数 = 秒。マイクロ秒にするため、先に 100 万を掛ける
-		m_totalUs[i] += (ticks[i + 1] - ticks[i]) * US_PER_SEC / disjoint.Frequency;
+		const uint64_t sectionUs = (ticks[i + 1] - ticks[i]) * US_PER_SEC / disjoint.Frequency;
+		m_totalUs[i] += sectionUs;
 		m_names[i] = slot.names[i];
+		slot.resultUs += sectionUs;
 	}
 	m_sectionCount = slot.markCount;
 	m_frameCount++;

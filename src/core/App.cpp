@@ -1106,14 +1106,30 @@ int App::RunBenchmark(const CommandLine& commandLine)
 
 	// 予算を超えたフレームの番号と内訳（最初の何回かだけ覚える）。毎回同じ番号で超えるなら、その場面の何かが重い。
 	// 毎回ちがう番号なら、ほかのアプリなど、このゲームの外の原因
+	//
+	// 1フレームの時間は「フレーム N の CPU の時間 + N−2 の目印の待ち時間」なので、待ちが長いときに GPU が遅かったのは N−2 の中身。
+	// そこで、描いたフレームの中身（描くもの・粒・出来事の数と、GPU の計測の通し番号）を FRAMES_IN_FLIGHT 個の入れ物に順に入れておき、
+	// 目印が済んだフレーム（N−2）の中身と、そのフレームの GPU の時間（区切りの合計）・時計が狂ったかを出す。
+	// 「GPU の時間はふつうなのに待ちだけ長い」ならゲームの外（ほかのアプリとの取り合いなど）、「GPU の時間そのものが長い」ならフレームの中が原因
+	struct FrameContents
+	{
+		uint32_t frame = 0;
+		uint64_t gpuSerial = 0;
+		size_t drawItemCount = 0;
+		size_t particleCount = 0;
+		size_t eventCount = 0;
+	};
+	FrameContents inFlightFrames[FRAMES_IN_FLIGHT];
+
 	struct SlowFrame
 	{
 		uint32_t frame;
 		uint64_t submitUs;
 		uint64_t gpuWaitUs;
-		size_t drawItemCount;
-		size_t particleCount;
-		size_t eventCount;
+		FrameContents finished;		// 目印が済んだ（GPU が終えた）フレームの中身
+		bool hasGpuTime;
+		uint64_t gpuUs;
+		bool isDisjoint;
 	};
 	constexpr size_t MAX_SLOW_FRAME_LOG_COUNT = 16;
 	std::vector<SlowFrame> slowFrames;
@@ -1143,9 +1159,14 @@ int App::RunBenchmark(const CommandLine& commandLine)
 		RenderGameFrame();
 		const uint64_t submittedUs = FrameTimer::GetNowUs();
 
+		// 今のフレームの中身を、入れ物に覚えておく（GPU がこのフレームを終えるのは、2 フレーム後に分かる）
+		inFlightFrames[frame % FRAMES_IN_FLIGHT] = FrameContents{ frame, m_renderer.GetProfiler().GetCurrentFrameSerial(),
+			m_world.GetDrawItems().size(), m_world.GetParticles().size(), m_game.GetEvents().size() };
+
 		// 今のフレームの目印を置き、いちばん古い目印（FRAMES_IN_FLIGHT - 1 フレーム前）が済むまで待つ
 		context->End(finishedQueries[frame % FRAMES_IN_FLIGHT].Get());
-		if (frame + 1 >= FRAMES_IN_FLIGHT)
+		const bool hasFinishedFrame = (frame + 1 >= FRAMES_IN_FLIGHT);
+		if (hasFinishedFrame)
 		{
 			ID3D11Query* oldestQuery = finishedQueries[(frame + 1) % FRAMES_IN_FLIGHT].Get();
 			BOOL isFinished = FALSE;
@@ -1159,10 +1180,13 @@ int App::RunBenchmark(const CommandLine& commandLine)
 		if (frame >= WARM_UP_FRAME_COUNT && finishedUs - frameStartUs > TARGET_FRAME_US)
 		{
 			overBudgetCount++;
-			if (slowFrames.size() < MAX_SLOW_FRAME_LOG_COUNT)
+			if (slowFrames.size() < MAX_SLOW_FRAME_LOG_COUNT && hasFinishedFrame)
 			{
-				slowFrames.push_back(SlowFrame{ frame - WARM_UP_FRAME_COUNT, submittedUs - steppedUs, finishedUs - submittedUs,
-					m_world.GetDrawItems().size(), m_world.GetParticles().size(), m_game.GetEvents().size() });
+				// 待っていたのは、目印が済んだフレーム（N−2）。その中身と GPU の時間を出す
+				const FrameContents& finished = inFlightFrames[(frame + 1) % FRAMES_IN_FLIGHT];
+				SlowFrame slow{ frame - WARM_UP_FRAME_COUNT, submittedUs - steppedUs, finishedUs - submittedUs, finished, false, 0, false };
+				slow.hasGpuTime = m_renderer.GetProfiler().ReadFrameResult(context, finished.gpuSerial, slow.gpuUs, slow.isDisjoint);
+				slowFrames.push_back(slow);
 			}
 		}
 		if (frame >= WARM_UP_FRAME_COUNT)
@@ -1198,8 +1222,29 @@ int App::RunBenchmark(const CommandLine& commandLine)
 	std::cout << "[benchmark] frames over budget: " << overBudgetCount << " / " << frameCount << std::endl;
 	for (const SlowFrame& slow : slowFrames)
 	{
+		// 待った先のフレーム番号（測り始める前のフレームなら、番号の代わりに warm-up と出す）
+		const bool isFinishedMeasured = slow.finished.frame >= WARM_UP_FRAME_COUNT;
 		std::cout << "[benchmark] over budget at frame #" << slow.frame << ": draw calls (CPU) " << slow.submitUs << " us, waiting for GPU " << slow.gpuWaitUs
-			<< " us, draw items " << slow.drawItemCount << ", particles " << slow.particleCount << ", game events " << slow.eventCount << std::endl;
+			<< " us | waited frame #";
+		if (isFinishedMeasured)
+		{
+			std::cout << slow.finished.frame - WARM_UP_FRAME_COUNT;
+		}
+		else
+		{
+			std::cout << "warm-up";
+		}
+		std::cout << ": gpu time ";
+		if (slow.hasGpuTime && !slow.isDisjoint)
+		{
+			std::cout << slow.gpuUs << " us";
+		}
+		else
+		{
+			std::cout << "n/a";
+		}
+		std::cout << ", disjoint " << (slow.isDisjoint ? "yes" : "no") << ", draw items " << slow.finished.drawItemCount
+			<< ", particles " << slow.finished.particleCount << ", game events " << slow.finished.eventCount << std::endl;
 	}
 	if (frameCount > 0)
 	{
