@@ -12,15 +12,16 @@ namespace
 	// （月の光・床の色・仕上げの「影を青緑へ」が 3 重に青を足して、床が青紫一色になっていた。月の青みを少し抜く）
 	const XMFLOAT3 MOON_COLOR(3.4f, 3.4f, 4.3f);
 
-	// 石畳に掛ける色（月明かりの下の、少し青い灰色。前の 0.62, 0.67, 0.86 は青すぎた）
-	const XMFLOAT3 FLOOR_TINT(0.70f, 0.70f, 0.80f);
+	// 石畳に掛ける色（月明かりの下の、少し青い灰色。0.62, 0.67, 0.86 は青すぎ、0.70, 0.70, 0.80 は灰色すぎて夜の広場らしさが消えた）
+	const XMFLOAT3 FLOOR_TINT(0.66f, 0.68f, 0.84f);
 
 	// 光の色（明るさ込み）
 	const XMFLOAT3 LANTERN_COLOR(10.0f, 5.2f, 1.8f);
 	const XMFLOAT3 CRYSTAL_COLOR(2.6f, 1.4f, 5.4f);
 	// 床の紋章は、月明かりの銀青。金色は「リングと、遊びの大事な知らせ」だけの色にする
 	// （前の金色 0.95, 0.80, 0.46 は、画面でいちばん面積の大きい線が、リングや集合の予告と同じ色・明るさで競っていた）
-	const XMFLOAT3 EMBLEM_COLOR(0.30f, 0.34f, 0.52f);
+	// （0.30, 0.34, 0.52 では薄すぎて、真ん中の見せ場として読めなかった。金にはせず、銀青のまま少し明るく戻す）
+	const XMFLOAT3 EMBLEM_COLOR(0.40f, 0.46f, 0.70f);
 	const XMFLOAT3 WATERFALL_COLOR(0.45f, 0.95f, 1.70f);
 	const XMFLOAT3 MIST_COLOR(0.20f, 0.50f, 1.00f);
 	const XMFLOAT3 VEIL_COLOR(1.5f, 1.1f, 3.4f);

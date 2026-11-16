@@ -129,7 +129,9 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 	albedo = a.rgb * g_baseColor.rgb;
 	roughness = b.b;
 	occlusion = b.a;
-	normal = ApplyPlanarNormal(normal, b.rg * 2.0f - 1.0f, float3(1, 0, 0), float3(0, 0, 1), 1.0f);
+	// 凹凸の強さ。円い広場では 0.6 に弱める（1.0 だと、黒い目地の細かい格子が、猫や敵と同じ強さで目に入った。目地は「模様」ではなく「質感」にする）
+	const float bumpStrength = (plazaRadius > 0.5f) ? 0.6f : 1.0f;
+	normal = ApplyPlanarNormal(normal, b.rg * 2.0f - 1.0f, float3(1, 0, 0), float3(0, 0, 1), bumpStrength);
 
 	// 雨上がり。地面のゆるやかなくぼみに水が残っている。
 	// まず石がぬれて暗く・なめらかになり（damp）、いちばん低い所は水たまりになって鏡のように映り込む（puddle）
@@ -155,7 +157,8 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 	if (plazaRadius > 0.5f)
 	{
 		// 遊ぶ場所の真ん中を明るく、手すりへ向かって少し落とす（真ん中も端も同じ明るさで、目の集まる所が無かった）
-		albedo *= lerp(1.0f, 0.70f, smoothstep(ARENA_RADIUS * 0.45f, ARENA_RADIUS, fromCenter));
+		// （0.70 倍・半径の 0.45 からでは、撮った絵で分からなかったので、0.55 倍・0.30 からにした）
+		albedo *= lerp(1.0f, 0.55f, smoothstep(ARENA_RADIUS * 0.30f, ARENA_RADIUS, fromCenter));
 
 		// 真ん中の、月の紋章の下に、少し青い丸い石の盤。そのふちに、明るい石の輪。
 		// （前は 0.46, 0.52, 0.84 倍の濃い紺で、広場の真ん中に大きな暗い円ができ、そこに入った黒猫が見えにくかった）
