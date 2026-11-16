@@ -81,9 +81,10 @@ COLOR_MOUTH = display_color(0.16, 0.04, 0.06)
 COLOR_FANG = display_color(0.95, 0.92, 0.84)
 COLOR_IRIS = display_color(0.35, 0.75, 1.0)
 # （(0.30, 0.16, 0.12) から始めたが、夜の舞台では黒い髪のようにつぶれたので、撮って明るさを決めた）
-# （(0.70, 0.30, 0.22) は、甲羅が大きくなった今の形では上から見て茶色い箱に見え、赤い敵だと分かりにくかった）
-COLOR_ARMOR = display_color(0.64, 0.17, 0.13)
-COLOR_ARMOR_EDGE = display_color(0.98, 0.52, 0.38)
+# （赤みの強い (0.64, 0.17, 0.13) にしていたが、5 回目の講評で「敵の体の赤が、攻撃の予告の赤とぶつかる」と指摘された。
+#   赤は敵の攻撃だけの色なので、甲羅は焦げ茶の体に合う、なめし革のような茶色にし、赤は背中の水晶のトゲだけに残す）
+COLOR_ARMOR = display_color(0.46, 0.28, 0.18)
+COLOR_ARMOR_EDGE = display_color(0.80, 0.60, 0.42)
 COLOR_HORN = display_color(0.86, 0.78, 0.62)
 COLOR_HORN_TIP = display_color(0.40, 0.32, 0.28)
 COLOR_ALTAR = display_color(0.62, 0.60, 0.66)

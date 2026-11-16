@@ -70,23 +70,35 @@ namespace
 		{ XMFLOAT3(0.050f, 0.125f, -0.045f), 0.85f, 0.10f, 1.4f },
 	};
 
-	// 敵の種類ごとのモデルのファイル（tools/blender/make_enemies.py で作る）と、体の中の光る核の場所。並び順は EnemyKind と同じ。
+	// 敵の種類ごとのモデルのファイル（tools/blender/make_enemies.py で作る）・体の中の光る核の場所・色。並び順は EnemyKind と同じ。
 	// ファイル名が nullptr の部品は、その種類にはない
 	struct EnemyLook
 	{
 		const wchar_t* bodyFile;
 		const wchar_t* faceFile;
-		const wchar_t* stoneFile;		// 石の部品（よろい・角・つぼ）
+		const wchar_t* stoneFile;		// 石の部品（よろい・角・台座）
 		const wchar_t* crystalFile;		// 光る水晶
 		float coreHeight;				// 核の高さ（モデルの座標。足元の半径を 1 とした長さ）
 		float coreRadius;
+		XMFLOAT3 bodyColor;				// ゼリーの体の色（倒したときのしぶき・出てくるときの輪もこの色）
+		XMFLOAT3 crystalColor;			// 水晶の光の色（水晶のない種類は使わない）
+		float coreGlowScale;			// 体の中の核の明るさの倍率。焦げ茶の体の核は、強く光ると顔の真ん中が橙（攻撃の色）に見えるので弱める
 	};
+	// 色の役割：赤・橙は敵の攻撃（予告と弾）だけ、金はリング・得点・強化だけ。だから体には使わない。
+	// 体は中間の明るさのくすんだ色にして、明るく彩度の高い予告の色と分ける。
+	// 赤い敵（Tank）は焦げ茶の体にし、赤は「攻撃の部品」の背中の水晶のトゲだけに残す。
+	// 黄色い敵（Turret）は金に見えないよう、明るさと彩度を落とした、くすんだ琥珀（土の色）にする。
+	// （生成り (0.70, 0.67, 0.56) は、夜の舞台では白く光って見え、白猫や「当たった瞬間の白」とまぎれた）
 	const EnemyLook ENEMY_LOOKS[] =
 	{
-		{ L"/slime.sfm", L"/enemy_basic_face.sfm", nullptr, nullptr, 0.55f, 0.30f },
-		{ L"/enemy_tank_body.sfm", L"/enemy_tank_face.sfm", L"/enemy_tank_stone.sfm", L"/enemy_tank_crystal.sfm", 0.42f, 0.32f },
-		{ L"/enemy_ranged_body.sfm", L"/enemy_ranged_face.sfm", nullptr, L"/enemy_ranged_crystal.sfm", 0.80f, 0.26f },
-		{ L"/enemy_turret_body.sfm", L"/enemy_turret_face.sfm", L"/enemy_turret_stone.sfm", nullptr, 1.00f, 0.28f },
+		{ L"/slime.sfm", L"/enemy_basic_face.sfm", nullptr, nullptr, 0.55f, 0.30f,
+			XMFLOAT3(0.10f, 0.70f, 0.14f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
+		{ L"/enemy_tank_body.sfm", L"/enemy_tank_face.sfm", L"/enemy_tank_stone.sfm", L"/enemy_tank_crystal.sfm", 0.42f, 0.32f,
+			XMFLOAT3(0.30f, 0.11f, 0.07f), XMFLOAT3(0.95f, 0.12f, 0.05f), 0.35f },
+		{ L"/enemy_ranged_body.sfm", L"/enemy_ranged_face.sfm", nullptr, L"/enemy_ranged_crystal.sfm", 0.80f, 0.26f,
+			XMFLOAT3(0.08f, 0.28f, 0.90f), XMFLOAT3(0.08f, 0.28f, 0.90f), 1.0f },
+		{ L"/enemy_turret_body.sfm", L"/enemy_turret_face.sfm", L"/enemy_turret_stone.sfm", nullptr, 1.00f, 0.28f,
+			XMFLOAT3(0.48f, 0.42f, 0.30f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
 	};
 
 	XMFLOAT3 ToWorld(const Vec2& position, float height)
@@ -1897,7 +1909,7 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		jelly.baseColor = bodyColor;
 		jelly.roughness = 0.12f;
 		jelly.textureScale = SLIME_PART_JELLY;
-		jelly.emissive = XMFLOAT3(ENEMY_LOOKS[look].coreHeight, ENEMY_LOOKS[look].coreRadius, ENEMY_CORE_BRIGHTNESS);
+		jelly.emissive = XMFLOAT3(ENEMY_LOOKS[look].coreHeight, ENEMY_LOOKS[look].coreRadius, ENEMY_CORE_BRIGHTNESS * ENEMY_LOOKS[look].coreGlowScale);
 		world.AddMesh(&m_enemyBody[look], placement, jelly);
 
 		// 目・口。色は頂点の色に入っているので、材質は白
@@ -1918,14 +1930,15 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 			world.AddMesh(&m_enemyStone[look], placement, stone);
 		}
 
-		// 光る水晶。その敵の色で光らせる（色で種類を覚えている人にも、同じ色で見える）
+		// 光る水晶。色は見た目の表で種類ごとに決める（赤い敵のトゲは、攻撃の部品なので赤く光らせる）
 		if (m_enemyCrystal[look].IsValid())
 		{
+			const XMFLOAT3& crystalColor = ENEMY_LOOKS[look].crystalColor;
 			Material crystal = part;
-			crystal.baseColor = bodyColor;
+			crystal.baseColor = crystalColor;
 			crystal.roughness = 0.06f;
 			crystal.textureScale = SLIME_PART_CRYSTAL;
-			crystal.emissive = Scale(bodyColor, ENEMY_CRYSTAL_GLOW);
+			crystal.emissive = Scale(crystalColor, ENEMY_CRYSTAL_GLOW);
 			world.AddMesh(&m_enemyCrystal[look], placement, crystal, false);
 		}
 	}
@@ -1997,17 +2010,9 @@ XMMATRIX GameView::MakeBillboard(const XMFLOAT3& position, float width, float he
 
 XMFLOAT3 GameView::EnemyColor(EnemyKind kind)
 {
-	switch (kind)
-	{
-	case EnemyKind::Tank:
-		return XMFLOAT3(0.80f, 0.07f, 0.05f);
-	case EnemyKind::Ranged:
-		return XMFLOAT3(0.08f, 0.28f, 0.90f);
-	case EnemyKind::Turret:
-		return XMFLOAT3(0.90f, 0.62f, 0.05f);
-	default:
-		return XMFLOAT3(0.10f, 0.70f, 0.14f);
-	}
+	// 見た目の表にない種類（ボス）は、ふつうのスライムの色にする
+	const int look = static_cast<int>(kind);
+	return (look < ENEMY_LOOK_COUNT) ? ENEMY_LOOKS[look].bodyColor : ENEMY_LOOKS[0].bodyColor;
 }
 
 XMFLOAT3 GameView::Scale(const XMFLOAT3& color, float scale)
