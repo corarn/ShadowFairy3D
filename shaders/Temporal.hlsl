@@ -17,6 +17,10 @@ Texture2D<float> g_depth : register(t1);	// 今のフレームの奥行き
 Texture2D g_history : register(t2);			// 前のフレームまでにためた絵（HDR）
 Texture2D<float> g_dynamicMask : register(t3);	// 動くキャラクター（猫・敵・ボス・リング）が写っている所が 1
 
+// 明るさを戻すときの上限（押さえた空間での、明るさ × 露出）。1 に近いほど明るい点を戻せるが、1 で割る数が 0 になる。
+// 0.98 なら、戻した明るさは押さえる前の最大 50 倍（≒ 画面でいちばん明るい光より十分明るい）
+static const float MAX_COMPRESSED_LUMINANCE = 0.98f;
+
 // 明るい点（HDR）が、混ぜたときにちらつきの元にならないよう、明るさを押さえた空間で混ぜる（混ぜ終わったら戻す）。
 // 露出を掛けた明るさで割るので、画面での見え方に近い重みになる
 float3 CompressBrightness(float3 color)
@@ -26,8 +30,16 @@ float3 CompressBrightness(float3 color)
 
 float3 ExpandBrightness(float3 color)
 {
-	// 押さえた後の明るさは 1 ÷ 露出 を超えないので、割る数が 0 にならないよう少し手前で止める
-	return color / max(1.0f - Luminance(color) * g_misc.y, 0.001f);
+	// 履歴を押し込む箱は YCoCg の軸にそった箱なので、その角は「サンプルを混ぜた色」ではなく、
+	// 負の色や、戻せる上限（明るさ 1 ÷ 露出）をこえる明るさになりうる。こえたまま戻すと、割る数が 0 に近づいて
+	// 何百倍もの明るい点になり、ブルームで大きくにじむ。戻す前に、負を 0 に切り、明るさを上限の手前に収める
+	color = max(color, 0.0f);
+	const float compressedLuminance = Luminance(color) * g_misc.y;
+	if (compressedLuminance > MAX_COMPRESSED_LUMINANCE)
+	{
+		color *= MAX_COMPRESSED_LUMINANCE / compressedLuminance;
+	}
+	return color / (1.0f - Luminance(color) * g_misc.y);
 }
 
 // 色を「明るさ・オレンジ～青・緑～赤紫」に分ける（YCoCg）。明るさと色合いを別々に範囲へ押し込めるので、色ずれが出にくい
