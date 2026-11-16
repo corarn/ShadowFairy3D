@@ -45,7 +45,8 @@ struct FilmSettings
 	// 色収差：画面の四すみで赤と青がずれる量（画面の幅に対する割合）
 	static constexpr float CHROMATIC_ABERRATION = 0.0025f;
 	// 画面の四すみを暗くする強さ（四すみで 1 - 0.5 × これ だけ暗くなる）
-	static constexpr float VIGNETTE_STRENGTH = 0.3f;
+	// （0.3 では、画面の端も真ん中と同じ明るさで、目線が遊ぶ範囲へ集まらなかった）
+	static constexpr float VIGNETTE_STRENGTH = 0.45f;
 	// フィルムの粒の強さ（人の目の感じ方に近い明るさで、どれだけ揺らすか）
 	static constexpr float GRAIN_STRENGTH = 0.018f;
 	// FXAA でぼやけたぶんを戻すシャープの強さ（0 でかけない）

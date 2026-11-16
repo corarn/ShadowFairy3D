@@ -8,9 +8,11 @@ using namespace DirectX;
 namespace
 {
 	// 月は高い所から、広場ぜんたいを青白く照らす。影が短いので、敵や予告の形が影に埋もれない
-	const XMFLOAT3 MOON_DIRECTION(-0.38f, 0.66f, 0.64f);
+	// （高さ 0.66 では影が短く、月がどちらから差しているかが絵から読めなかった。少し低くして、手すり・柱の影を長くする）
+	const XMFLOAT3 MOON_DIRECTION(-0.42f, 0.55f, 0.72f);
 	// （月の光・床の色・仕上げの「影を青緑へ」が 3 重に青を足して、床が青紫一色になっていた。月の青みを少し抜く）
-	const XMFLOAT3 MOON_COLOR(3.4f, 3.4f, 4.3f);
+	// （床を 0.8 倍に暗くしたぶん、月の光を少し強くして、光の当たる面と影の差を広げた。3.4, 3.4, 4.3 から）
+	const XMFLOAT3 MOON_COLOR(3.9f, 3.85f, 4.6f);
 
 	// 石畳に掛ける色（月明かりの下の、少し青い灰色。0.62, 0.67, 0.86 は青すぎ、0.70, 0.70, 0.80 は灰色すぎて夜の広場らしさが消えた）
 	// （0.66, 0.68, 0.84 では、床が猫・敵と同じくらい明るく、画面の 6 割が同じ明るさで埋まっていた。0.8 倍にして、主役との明暗の差を広げた）
@@ -23,6 +25,10 @@ namespace
 	const XMFLOAT3 MIST_COLOR(0.20f, 0.50f, 1.00f);
 	const XMFLOAT3 VEIL_COLOR(1.5f, 1.1f, 3.4f);
 	const XMFLOAT3 SKY_MOON_COLOR(1.9f, 1.8f, 1.5f);
+
+	// 手すりの外の物（花・水晶・ランタン・光の幕）が、自分で光る強さに掛ける数。
+	// （1.0 では、背景の桃色・紫の光が、遊ぶ範囲と同じくらい目を引いていた。色は変えず、強さだけ落として、目線を真ん中へ集める）
+	constexpr float OUTSIDE_GLOW_SCALE = 0.6f;
 
 	// 地面に落ちる明かりの色。ランタンは暖かい色、水晶は紫
 	const XMFLOAT3 WARM_POOL_COLOR(0.50f, 0.27f, 0.09f);
@@ -541,7 +547,8 @@ void ArenaScene::AddToWorld(RenderWorld& world, const Camera& camera, float time
 		{
 			// 光る部分は、頂点の色がそのまま光の色になる（材質には白い光を入れる）。影は落とさない
 			Material glowing = plain;
-			glowing.emissive = XMFLOAT3(prop.glow, prop.glow, prop.glow);
+			const float glow = prop.glow * OUTSIDE_GLOW_SCALE;
+			glowing.emissive = XMFLOAT3(glow, glow, glow);
 			world.AddMesh(prop.mesh, matrix, glowing, false);
 		}
 		else
@@ -608,7 +615,7 @@ void ArenaScene::AddLights(RenderWorld& world, const Camera& camera, float timeS
 	// 光る部分は、頂点の色がそのまま光の色になる（材質には白い光を入れる）
 	Material lanternGlow;
 	lanternGlow.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
-	lanternGlow.emissive = XMFLOAT3(5.0f, 5.0f, 5.0f);
+	lanternGlow.emissive = Scale(XMFLOAT3(5.0f, 5.0f, 5.0f), OUTSIDE_GLOW_SCALE);
 
 	for (size_t i = 0; i < m_lanterns.size(); i++)
 	{
@@ -622,7 +629,7 @@ void ArenaScene::AddLights(RenderWorld& world, const Camera& camera, float timeS
 		const float flicker = 0.92f + 0.08f * std::sin(timeSec * 9.0f + static_cast<float>(i) * 2.3f);
 		const XMFLOAT3 lightPosition(lantern.position.x, lantern.position.y + LANTERN_LIGHT_HEIGHT * lantern.scale, lantern.position.z);
 		const float haloSize = 1.8f * lantern.scale;
-		world.AddGlow(&m_quad, camera.MakeBillboard(lightPosition, haloSize, haloSize), Scale(LANTERN_COLOR, 0.08f * flicker), MaterialKind::GlowSoft);
+		world.AddGlow(&m_quad, camera.MakeBillboard(lightPosition, haloSize, haloSize), Scale(LANTERN_COLOR, 0.08f * flicker * OUTSIDE_GLOW_SCALE), MaterialKind::GlowSoft);
 		if (lantern.hasLight)
 		{
 			world.AddPointLight(lightPosition, LANTERN_LIGHT_RADIUS, Scale(LANTERN_COLOR, flicker));
@@ -640,13 +647,13 @@ void ArenaScene::AddLights(RenderWorld& world, const Camera& camera, float timeS
 		const float pulse = 0.85f + 0.15f * std::sin(timeSec * 1.8f + phase);
 		const float bob = crystal.isFloating ? std::sin(timeSec * 1.1f + phase) * 0.10f : 0.0f;
 		const float yawRad = crystal.isFloating ? timeSec * 0.3f + phase : phase;
-		crystalMaterial.emissive = XMFLOAT3(2.8f * pulse, 2.8f * pulse, 2.8f * pulse);
+		crystalMaterial.emissive = Scale(XMFLOAT3(2.8f, 2.8f, 2.8f), pulse * OUTSIDE_GLOW_SCALE);
 		world.AddMesh(&m_crystal, XMMatrixScaling(crystal.scale, crystal.scale, crystal.scale) * XMMatrixRotationY(yawRad)
 			* XMMatrixTranslation(crystal.position.x, crystal.position.y + bob, crystal.position.z), crystalMaterial);
 
 		const XMFLOAT3 center(crystal.position.x, crystal.position.y + crystal.scale * 0.9f, crystal.position.z);
 		const float glowSize = 4.5f * crystal.scale;
-		world.AddGlow(&m_quad, camera.MakeBillboard(center, glowSize, glowSize), Scale(CRYSTAL_COLOR, 0.10f * pulse), MaterialKind::GlowSoft);
+		world.AddGlow(&m_quad, camera.MakeBillboard(center, glowSize, glowSize), Scale(CRYSTAL_COLOR, 0.10f * pulse * OUTSIDE_GLOW_SCALE), MaterialKind::GlowSoft);
 		if (crystal.hasLight)
 		{
 			world.AddPointLight(center, CRYSTAL_LIGHT_RADIUS, Scale(CRYSTAL_COLOR, 1.5f * pulse));
@@ -658,7 +665,7 @@ void ArenaScene::AddLights(RenderWorld& world, const Camera& camera, float timeS
 	{
 		const BigCrystal& crystal = m_bigCrystals[i];
 		const float pulse = 0.85f + 0.15f * std::sin(timeSec * 1.4f + static_cast<float>(i) * 2.7f);
-		crystalMaterial.emissive = XMFLOAT3(BIG_CRYSTAL_GLOW * pulse, BIG_CRYSTAL_GLOW * pulse, BIG_CRYSTAL_GLOW * pulse);
+		crystalMaterial.emissive = Scale(XMFLOAT3(BIG_CRYSTAL_GLOW, BIG_CRYSTAL_GLOW, BIG_CRYSTAL_GLOW), pulse * OUTSIDE_GLOW_SCALE);
 		world.AddMesh(&m_crystalBig, XMMatrixScaling(crystal.scale, crystal.scale, crystal.scale) * XMMatrixRotationY(crystal.yawRad)
 			* XMMatrixTranslation(crystal.position.x, crystal.position.y, crystal.position.z), crystalMaterial);
 	}
@@ -666,7 +673,7 @@ void ArenaScene::AddLights(RenderWorld& world, const Camera& camera, float timeS
 	// 灯りのまわりの、ぼんやりした光
 	for (const Halo& halo : m_halos)
 	{
-		world.AddGlow(&m_quad, camera.MakeBillboard(halo.position, halo.size, halo.size), halo.color, MaterialKind::GlowSoft);
+		world.AddGlow(&m_quad, camera.MakeBillboard(halo.position, halo.size, halo.size), Scale(halo.color, OUTSIDE_GLOW_SCALE), MaterialKind::GlowSoft);
 	}
 
 	// 地面に落ちる明かり（丸い光を、地面に寝かせる）
@@ -687,7 +694,7 @@ void ArenaScene::AddLights(RenderWorld& world, const Camera& camera, float timeS
 	{
 		const Veil& veil = m_veils[i];
 		world.AddGlow(&m_quad, stand * XMMatrixRotationY(veil.yawRad) * XMMatrixTranslation(veil.position.x, veil.position.y, veil.position.z),
-			Scale(VEIL_COLOR, 0.55f), MaterialKind::GlowVeil, 0.0f, static_cast<float>(i) * 2.1f);
+			Scale(VEIL_COLOR, 0.55f * OUTSIDE_GLOW_SCALE), MaterialKind::GlowVeil, 0.0f, static_cast<float>(i) * 2.1f);
 	}
 }
 
