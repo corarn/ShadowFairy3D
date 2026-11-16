@@ -55,6 +55,7 @@ bool SceneRenderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* contex
 	isCreated &= m_ambientOcclusionBlur.Create(device, width / LightingSettings::AMBIENT_OCCLUSION_DOWNSCALE, height / LightingSettings::AMBIENT_OCCLUSION_DOWNSCALE, DXGI_FORMAT_R8_UNORM);
 	isCreated &= m_hdr.Create(device, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT);
 	isCreated &= m_hdrScratch.Create(device, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT);
+	isCreated &= m_zoneShade.Create(device, width, height, DXGI_FORMAT_R8_UNORM);
 	isCreated &= m_bloomDown.Create(device, width / 2, height / 2, DXGI_FORMAT_R16G16B16A16_FLOAT, FilmSettings::BLOOM_MIP_COUNT);
 	isCreated &= m_bloomUp.Create(device, width / 2, height / 2, DXGI_FORMAT_R16G16B16A16_FLOAT, FilmSettings::BLOOM_MIP_COUNT);
 	isCreated &= m_streak.Create(device, width / FilmSettings::STREAK_WIDTH_DIVISOR, height / FilmSettings::STREAK_HEIGHT_DIVISOR, DXGI_FORMAT_R16G16B16A16_FLOAT);
@@ -146,6 +147,21 @@ bool SceneRenderer::CreateStates()
 	multiply.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
 	multiply.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
 	if (FAILED(m_device->CreateBlendState(&multiply, &m_multiplyBlendState)))
+	{
+		return false;
+	}
+
+	// 描いた値と、すでにある値の、大きいほうを残す（予告が重なった所でも、暗さは 1 枚ぶんのまま）
+	D3D11_BLEND_DESC maximum{};
+	maximum.RenderTarget[0].BlendEnable = TRUE;
+	maximum.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+	maximum.RenderTarget[0].DestBlend = D3D11_BLEND_ONE;
+	maximum.RenderTarget[0].BlendOp = D3D11_BLEND_OP_MAX;
+	maximum.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+	maximum.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
+	maximum.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_MAX;
+	maximum.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+	if (FAILED(m_device->CreateBlendState(&maximum, &m_maxBlendState)))
 	{
 		return false;
 	}
@@ -665,13 +681,33 @@ void SceneRenderer::RenderZoneShade(const RenderWorld& world)
 {
 	// 敵の予告は、光を足して描く。明るい床の上では、範囲ぜんたいが「色かぶり」に見えて、危ない範囲として読みにくい。
 	// 先に、範囲の中の床だけを少し暗くしておくと、後から足すふちの線と面の色が浮いて見える。
+	// 2 段で描く：1. 予告の板を、暗くする量（0～1）として m_zoneShade に描く（重なった所は大きいほうを残す）。
+	//             2. 全画面で 1 回だけ、HDR の絵に「暗くする量に応じた明るさ」を掛ける。
+	// 予告ごとに直接掛け算すると、2 枚重なった所は 0.58 × 0.58 で、二重に暗くなっていた。
 	// 奥行きは「読むだけ」で比べるので、範囲の中に立っている猫や敵（床より手前）は暗くならない
-	ID3D11RenderTargetView* target = m_hdr.GetRenderTargetView();
-	m_context->OMSetRenderTargets(1, &target, m_depth.GetReadOnlyDepthStencilView());
+	bool hasZone = false;
+	for (const DrawItem& item : world.GetDrawItems())
+	{
+		if (item.isGlow && IsZoneShadeKind(item.material.kind))
+		{
+			hasZone = true;
+			break;
+		}
+	}
+	if (!hasZone)
+	{
+		return;
+	}
+
+	// 1. 暗くする量を描く
+	const float clearAmount[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	m_context->ClearRenderTargetView(m_zoneShade.GetRenderTargetView(), clearAmount);
+	ID3D11RenderTargetView* shadeTarget = m_zoneShade.GetRenderTargetView();
+	m_context->OMSetRenderTargets(1, &shadeTarget, m_depth.GetReadOnlyDepthStencilView());
 	SetViewport(m_width, m_height);
 	m_context->RSSetState(m_noCullRasterizerState.Get());
 	m_context->OMSetDepthStencilState(m_depthReadState.Get(), 0);
-	m_context->OMSetBlendState(m_multiplyBlendState.Get(), nullptr, 0xFFFFFFFF);
+	m_context->OMSetBlendState(m_maxBlendState.Get(), nullptr, 0xFFFFFFFF);
 
 	m_context->IASetInputLayout(m_shaders->GetMeshInputLayout());
 	m_context->VSSetShader(m_shaders->GetVertexShader(MESH_SHADER_FILE, "VSMain"), nullptr, 0);
@@ -679,10 +715,7 @@ void SceneRenderer::RenderZoneShade(const RenderWorld& world)
 
 	for (const DrawItem& item : world.GetDrawItems())
 	{
-		const MaterialKind kind = item.material.kind;
-		const bool isZone = (kind == MaterialKind::GlowAoe || kind == MaterialKind::GlowSector
-			|| kind == MaterialKind::GlowDonut || kind == MaterialKind::GlowRect);
-		if (!item.isGlow || !isZone)
+		if (!item.isGlow || !IsZoneShadeKind(item.material.kind))
 		{
 			continue;
 		}
@@ -690,8 +723,32 @@ void SceneRenderer::RenderZoneShade(const RenderWorld& world)
 		item.mesh->Draw(m_context);
 	}
 
+	// 2. 全画面で 1 回、HDR の絵に掛ける（掛け算で混ぜる。t5 = 暗くする量。Mesh.hlsl の t0～t4 は模様と奥行きが使う番号なので、空いている t5 にする）
+	ID3D11RenderTargetView* hdrTarget = m_hdr.GetRenderTargetView();
+	m_context->OMSetRenderTargets(1, &hdrTarget, nullptr);
+	m_context->OMSetDepthStencilState(m_depthDisabledState.Get(), 0);
+	m_context->OMSetBlendState(m_multiplyBlendState.Get(), nullptr, 0xFFFFFFFF);
+	m_context->IASetInputLayout(nullptr);
+	m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	m_context->VSSetShader(m_shaders->GetVertexShader(FULLSCREEN_SHADER_FILE, "VSMain"), nullptr, 0);
+	m_context->PSSetShader(m_shaders->GetPixelShader(MESH_SHADER_FILE, "PSZoneShadeApply"), nullptr, 0);
+	ID3D11ShaderResourceView* shadeSource = m_zoneShade.GetShaderResourceView();
+	constexpr UINT ZONE_SHADE_SLOT = 5;
+	m_context->PSSetShaderResources(ZONE_SHADE_SLOT, 1, &shadeSource);
+	constexpr UINT FULLSCREEN_TRIANGLE_VERTEX_COUNT = 3;
+	m_context->Draw(FULLSCREEN_TRIANGLE_VERTEX_COUNT, 0);
+
+	ID3D11ShaderResourceView* emptySource = nullptr;
+	m_context->PSSetShaderResources(ZONE_SHADE_SLOT, 1, &emptySource);
 	m_context->OMSetRenderTargets(0, nullptr, nullptr);
 	m_context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+}
+
+bool SceneRenderer::IsZoneShadeKind(MaterialKind kind)
+{
+	// 敵の予告の形の板だけ（床に貼る、危ない範囲）
+	return kind == MaterialKind::GlowAoe || kind == MaterialKind::GlowSector
+		|| kind == MaterialKind::GlowDonut || kind == MaterialKind::GlowRect;
 }
 
 void SceneRenderer::RenderGlow(const RenderWorld& world)
