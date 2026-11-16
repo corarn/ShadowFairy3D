@@ -679,11 +679,12 @@ CROWN_PEAK_HEIGHT = 0.46
 CROWN_VALLEY_HEIGHT = 0.22
 CROWN_WALL_THICKNESS = 0.030
 # 上へ行くほど外へ開く割合
-CROWN_FLARE = 0.22
+# 上から見ても、5つのとがりが外へ張り出した星の形に見えるよう、大きく開く（0.22 では、上から見て金の輪に見えた）
+CROWN_FLARE = 0.42
 # 下のふちの帯（出っぱり, 高さ）
 CROWN_BAND_DEPTH = 0.028
 CROWN_BAND_HEIGHT = 0.065
-CROWN_BALL_RADIUS = 0.062
+CROWN_BALL_RADIUS = 0.075
 # 冠の中の帽子（冠の座標。底からの中心の高さと、半径）。とがりの谷より上まで盛り上げる
 CROWN_CAP_CENTER_HEIGHT = 0.06
 CROWN_CAP_RADII = (0.30, 0.30, 0.36)
