@@ -434,7 +434,8 @@ void GameView::HandleEvents(const Game& game)
 			m_particles.EmitBurst(ToWorld(event.position, 0.5f), XMFLOAT3(6.0f, 6.0f, 5.0f), 50, 7.0f, 0.6f, 0.15f, m_random);
 			EmitGroundRing(event.position, event.radius, 9.0f, Scale(bodyColor, 8.0f), 44, 0.6f, 0.16f);
 			EmitFountain(event.position, 0.4f, Scale(bodyColor, 9.0f), 36, 9.0f);
-			m_blasts.push_back({ event.position, event.radius * 4.0f, Scale(bodyColor, KILL_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC * 0.7f });
+			// 輪の広がる範囲は、敵の体の 2.6 倍まで（4 倍だと、となりにいる猫や別の敵まで光の中に入って、見えなくなっていた）
+			m_blasts.push_back({ event.position, event.radius * 2.6f, Scale(bodyColor, KILL_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC * 0.7f });
 			// 床を照らす光は控えめにする（強いと、床に白い円盤ができて、近くの猫と予告の輪が見えなくなる）。派手さは、広がる輪と火花で出す
 			AddFlash(event.position, 0.9f, XMFLOAT3(6.0f, 5.2f, 4.0f), 4.5f, 0.3f);
 			break;
@@ -454,7 +455,7 @@ void GameView::HandleEvents(const Game& game)
 			m_blasts.push_back({ event.position, event.radius * 3.2f, Scale(bodyColor, SPAWN_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC });
 			EmitRisingSparks(event.position, event.radius * 1.6f, Scale(bodyColor, 7.0f), 40);
 			EmitGroundRing(event.position, event.radius * 0.5f, 5.0f, Scale(bodyColor, 6.0f), 28, 0.5f, 0.14f);
-			AddFlash(event.position, 0.6f, Scale(bodyColor, 12.0f), 4.5f, 0.35f);
+			AddFlash(event.position, 0.6f, Scale(bodyColor, 5.0f), 3.0f, 0.35f);
 
 			// 初めて出てくる種類なら、カメラを寄せて紹介する（練習中は、説明の邪魔になるのでやらない）
 			if (!game.IsTutorial())
@@ -516,9 +517,10 @@ void GameView::HandleEvents(const Game& game)
 			break;
 		case GameEventKind::BossBroken:
 			// ため咆哮を止めた。金色の粒を大きく散らす
-			m_particles.EmitBurst(ToWorld(event.position, 2.2f), Scale(RING_COLOR, 1.2f), 220, 14.0f, 1.0f, 0.22f, m_random);
+			// 粒が多すぎると、よろめくボスと、足元の金の円（次にすることの目印）が見えなくなるので、数は控えめにする
+			m_particles.EmitBurst(ToWorld(event.position, 2.2f), Scale(RING_COLOR, 1.2f), 100, 14.0f, 1.0f, 0.22f, m_random);
 			EmitGroundRing(event.position, 1.5f, 13.0f, Scale(RING_COLOR, 1.0f), 80, 0.8f, 0.18f);
-			EmitFountain(event.position, 2.0f, Scale(RING_COLOR, 1.1f), 80, 12.0f);
+			EmitFountain(event.position, 2.0f, Scale(RING_COLOR, 1.1f), 36, 12.0f);
 			AddFlash(event.position, 2.5f, Scale(RING_COLOR, 2.0f), 16.0f, 0.5f);
 			m_impact.Shake(SHAKE_AMPLITUDE);
 			break;
@@ -584,8 +586,9 @@ void GameView::HandleEvents(const Game& game)
 			m_particles.EmitBurst(ToWorld(event.position, 0.9f), DODGE_COLOR, 46, 7.5f, 0.55f, 0.15f, m_random);
 			EmitGroundRing(event.position, 0.5f, 8.0f, DODGE_COLOR, 40, 0.5f, 0.14f);
 			EmitFountain(event.position, 0.3f, Scale(DODGE_COLOR, 0.8f), 24, 6.5f);
-			m_blasts.push_back({ event.position, 2.4f, Scale(DODGE_COLOR, DODGE_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC * 0.7f });
-			AddFlash(event.position, 1.0f, Scale(DODGE_COLOR, 1.6f), 6.0f, 0.3f);
+			// よけた猫そのものが光の中に沈まないよう、足元の円盤は小さく、床を照らす光は弱く・狭くする（輪と粒が主役）
+			m_blasts.push_back({ event.position, 1.6f, Scale(DODGE_COLOR, DODGE_BLAST_BRIGHTNESS), 0.0f, BLAST_LIFE_SEC * 0.7f });
+			AddFlash(event.position, 1.0f, Scale(DODGE_COLOR, 0.8f), 3.5f, 0.3f);
 			break;
 		default:
 			break;

@@ -489,7 +489,7 @@ void ShadeSlimeJelly(VSOutput input, inout float3 albedo, float3 normal, inout f
 	const float inner = Fbm3(input.localPosition * 3.0f + time * 0.3f, 3);
 	albedo *= lerp(0.50f, 1.0f, inner) * lerp(1.15f, 0.80f, facing);
 	roughness = 0.10f;
-	emissive = g_baseColor.rgb * (rim * 1.1f + 0.08f);
+	emissive = g_baseColor.rgb * (rim * 0.6f + 0.08f);
 
 	const float coreHeight = g_emissive.r;
 	const float coreRadius = g_emissive.g;
@@ -509,8 +509,9 @@ void ShadeSlimeJelly(VSOutput input, inout float3 albedo, float3 normal, inout f
 	const float coreDistance = RayDistanceToPoint(origin, ray, coreCenter) / coreRadius;
 	const float halo = saturate(1.0f - coreDistance * 0.5f);
 	const float heart = 1.0f - smoothstep(0.35f, 0.80f, coreDistance);
-	const float3 coreColor = lerp(g_baseColor.rgb, float3(1.0f, 1.0f, 0.9f), 0.45f);
-	emissive += (g_baseColor.rgb * halo * halo + coreColor * heart) * coreBrightness * pulse;
+	// 芯は、白ではなく、体の色を明るくした色にする（白いと、顔の真ん中に光が反射しているように見えて、表情が読めない）
+	const float3 coreColor = lerp(g_baseColor.rgb, float3(1.0f, 1.0f, 0.9f), 0.18f);
+	emissive += (g_baseColor.rgb * halo * halo + coreColor * heart * 0.55f) * coreBrightness * pulse;
 	albedo *= 1.0f - heart * 0.5f;
 
 	// 泡：核のまわりを、下から上へゆっくり昇る。輪のふちだけ光らせると、中の泡に見える
@@ -632,8 +633,11 @@ GBufferOutput PSGBuffer(VSOutput input)
 		}
 	}
 
-	// ダメージを受けた瞬間などに、体全体を白く光らせる
-	emissive += g_baseColor.a * float3(3.0f, 3.0f, 3.0f);
+	// ダメージを受けた瞬間などに、体全体を光らせる。真っ白に光らせると、どの種類の敵か（体の色）が分からなくなるので、
+	// 体の色みを残した明るい色で光らせる（HURT_FLASH_TINT が 0 なら白、1 なら体の色そのもの）。黒い体でも暗くならないよう、色の明るさはそろえる
+	static const float HURT_FLASH_TINT = 0.6f;
+	const float3 bodyHue = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.05f);
+	emissive += g_baseColor.a * lerp(float3(1.0f, 1.0f, 1.0f), bodyHue, HURT_FLASH_TINT) * 3.0f;
 
 	// 幾何スペキュラ AA：面の向きがピクセルごとに大きく変わる所（細かい凹凸・遠くの面）では、つるつるの面の光の点が
 	// ピクセル単位でちらつく。向きの変わり方の大きさだけ、ざらつきを少し上げて、光の点をならす（上げすぎないよう 0.18 で止める）
