@@ -396,6 +396,115 @@ void ShadeFoliage(VSOutput input, inout float3 albedo, inout float3 normal, inou
 	occlusion = (0.62f + tuft * 0.38f) * (1.0f - underside * 0.25f);
 }
 
+// ---------- 敵（スライムの一族） ----------
+// 敵は、ゼリーの体・顔・石の部品・水晶を、同じ行列で重ねて描く（ぷるぷる揺れる動きは、どれも AnimatePosition で同じにかかる）。
+// どの部品かは g_materialParams.w（材質の textureScale）で見分ける。GameView.h の SLIME_PART_～ と同じ値にすること
+#define SLIME_PART_FACE 0
+#define SLIME_PART_JELLY 1
+#define SLIME_PART_STONE 2
+#define SLIME_PART_CRYSTAL 3
+
+// 体の中に浮かぶ泡の数
+#define SLIME_BUBBLE_COUNT 4
+
+// 視線（モデルの座標）が、点 center にいちばん近づくときの距離。視線より後ろの点なら、大きな値を返す
+float RayDistanceToPoint(float3 origin, float3 direction, float3 center)
+{
+	const float along = dot(center - origin, direction);
+	return (along > 0.0f) ? length(origin + direction * along - center) : 1000.0f;
+}
+
+// ゼリー：中が透けて見えるように、奥にある光る核と泡を、視線との距離から描く（本当の半透明は使わない）。
+// g_emissive.rgb に、x = 核の高さ, y = 核の半径（どちらもモデルの座標）, z = 核の明るさ が入っている（0 なら核なし）
+void ShadeSlimeJelly(VSOutput input, inout float3 albedo, float3 normal, inout float roughness, inout float3 emissive)
+{
+	const float time = g_cameraPos.w;
+	const float3 viewDirection = normalize(g_cameraPos.xyz - input.worldPosition);
+	const float facing = saturate(dot(normal, viewDirection));
+	const float rim = pow(1.0f - facing, 2.5f);
+
+	// 中のにごり。厚く見える真ん中ほど暗く、薄いふちほど明るい（光が抜けてくる）
+	const float inner = Fbm3(input.localPosition * 3.0f + time * 0.3f, 3);
+	albedo *= lerp(0.50f, 1.0f, inner) * lerp(1.15f, 0.80f, facing);
+	roughness = 0.10f;
+	emissive = g_baseColor.rgb * (rim * 1.1f + 0.08f);
+
+	const float coreHeight = g_emissive.r;
+	const float coreRadius = g_emissive.g;
+	const float coreBrightness = g_emissive.b;
+	if (coreRadius <= 0.0f)
+	{
+		return;
+	}
+
+	// 視線の向きを、モデルの座標に直す（世界の逆行列 = 逆転置行列の転置。行ベクトルなので左から掛ける）
+	const float3 ray = normalize(mul(g_worldInverseTranspose, float4(-viewDirection, 0.0f)).xyz);
+	const float3 origin = input.localPosition;
+	const float3 coreCenter = float3(0.0f, coreHeight, 0.0f);
+
+	// 核：芯は白っぽく、まわりはその敵の色でぼんやり光る。ゆっくり脈打つ
+	const float pulse = 0.85f + 0.15f * sin(time * 2.6f + g_emissive.a);
+	const float coreDistance = RayDistanceToPoint(origin, ray, coreCenter) / coreRadius;
+	const float halo = saturate(1.0f - coreDistance);
+	const float heart = 1.0f - smoothstep(0.25f, 0.55f, coreDistance);
+	const float3 coreColor = lerp(g_baseColor.rgb, float3(1.0f, 1.0f, 0.9f), 0.45f);
+	emissive += (g_baseColor.rgb * halo * halo + coreColor * heart) * coreBrightness * pulse;
+	albedo *= 1.0f - heart * 0.5f;
+
+	// 泡：核のまわりを、下から上へゆっくり昇る。輪のふちだけ光らせると、中の泡に見える
+	[unroll]
+	for (int i = 0; i < SLIME_BUBBLE_COUNT; i++)
+	{
+		const float rise = frac(time * 0.18f + i * 0.27f + g_emissive.a * 0.1f);
+		const float angle = i * 2.4f + g_emissive.a;
+		const float3 bubbleCenter = coreCenter + float3(cos(angle) * 1.3f, (rise - 0.4f) * 2.6f, sin(angle) * 1.3f) * coreRadius;
+		const float bubbleRadius = coreRadius * (0.16f + 0.06f * (i % 2));
+		const float distance = RayDistanceToPoint(origin, ray, bubbleCenter) / bubbleRadius;
+		const float ringShape = smoothstep(0.55f, 0.85f, distance) * (1.0f - smoothstep(0.9f, 1.05f, distance));
+		const float fade = sin(rise * 3.14159f);
+		emissive += lerp(g_baseColor.rgb, float3(1.0f, 1.0f, 1.0f), 0.5f) * ringShape * fade * 0.9f;
+	}
+}
+
+// 石の部品（よろい・角・つぼ）。色は頂点の色。細かいざらつきと凹凸を足す
+void ShadeSlimeStone(VSOutput input, inout float3 albedo, inout float3 normal, inout float roughness)
+{
+	const float grain = Fbm3(input.localPosition * 9.0f, 3);
+	albedo *= lerp(0.72f, 1.18f, grain);
+	normal = PerturbNormalByHeight(input, normal, grain * 0.012f);
+	roughness = 0.82f;
+}
+
+// 光る水晶。平らな面ごとに明るさが変わり、ふちと先が強く光る。光の色は g_emissive.rgb（その敵の色）
+void ShadeSlimeCrystal(VSOutput input, inout float3 albedo, float3 normal, inout float roughness, inout float3 emissive)
+{
+	const float3 viewDirection = normalize(g_cameraPos.xyz - input.worldPosition);
+	const float rim = pow(1.0f - saturate(dot(normal, viewDirection)), 3.0f);
+	const float facet = Hash21(floor(normal.xz * 4.0f + normal.y * 7.0f));
+	const float shimmer = 0.85f + 0.15f * sin(g_cameraPos.w * 4.0f + facet * 6.28f);
+	albedo *= 0.35f;
+	roughness = 0.06f;
+	emissive = g_emissive.rgb * input.color.rgb * (0.55f + facet * 0.5f + rim * 1.6f) * shimmer;
+}
+
+void ShadeSlime(VSOutput input, inout float3 albedo, inout float3 normal, inout float roughness, inout float3 emissive)
+{
+	const int part = (int)(g_materialParams.w + 0.5f);
+	if (part == SLIME_PART_JELLY)
+	{
+		ShadeSlimeJelly(input, albedo, normal, roughness, emissive);
+	}
+	else if (part == SLIME_PART_STONE)
+	{
+		ShadeSlimeStone(input, albedo, normal, roughness);
+	}
+	else if (part == SLIME_PART_CRYSTAL)
+	{
+		ShadeSlimeCrystal(input, albedo, normal, roughness, emissive);
+	}
+	// 顔（SLIME_PART_FACE）は、頂点の色をそのまま使う（黒目・白目・光の点）
+}
+
 // 谷底の水面は、Water.hlsli が決める
 #include "Water.hlsli"
 
@@ -440,12 +549,7 @@ GBufferOutput PSGBuffer(VSOutput input)
 	}
 	else if (kind == MATERIAL_SLIME)
 	{
-		// 体の中から光が透けて見えるように、縁（視線と面が浅い角度の所）を自分で光らせる
-		const float3 viewDirection = normalize(g_cameraPos.xyz - input.worldPosition);
-		const float rim = pow(1.0f - saturate(dot(normal, viewDirection)), 2.5f);
-		const float inner = Fbm3(input.localPosition * 3.0f + g_cameraPos.w * 0.3f, 3);
-		albedo *= lerp(0.55f, 1.0f, inner);
-		emissive += g_baseColor.rgb * (rim * 0.9f + 0.08f);
+		ShadeSlime(input, albedo, normal, roughness, emissive);
 	}
 	else if (kind == MATERIAL_FUR)
 	{

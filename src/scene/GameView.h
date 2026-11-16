@@ -66,6 +66,9 @@ private:
 	// カメラを寄せて紹介する敵の種類の数（Basic・Tank・Ranged・Turret。ボスは別の見せ方をする）
 	static constexpr int INTRODUCED_KIND_COUNT = 4;
 
+	// 見た目のモデルを持っている敵の種類の数（ボスは BossView が描く）
+	static constexpr int ENEMY_LOOK_COUNT = 4;
+
 	// 爆発や命中の瞬間に、まわりを一瞬照らす光
 	struct Flash
 	{
@@ -125,7 +128,13 @@ private:
 	// Blender で作ったモデル。目は体と同じ座標で作ってあるので、同じ行列で置けば顔に重なる
 	Mesh m_catBody;
 	Mesh m_catEyes;
-	Mesh m_slime;
+
+	// 敵（スライムの一族）の部品。並び順は EnemyKind と同じ（Basic・Tank・Ranged・Turret）。
+	// どの部品も同じ座標で作ってあるので、同じ行列で重ねて置く。その種類にない部品（Basic の石など）は読み込まない
+	Mesh m_enemyBody[ENEMY_LOOK_COUNT];
+	Mesh m_enemyFace[ENEMY_LOOK_COUNT];
+	Mesh m_enemyStone[ENEMY_LOOK_COUNT];
+	Mesh m_enemyCrystal[ENEMY_LOOK_COUNT];
 
 	// 猫の部品。色を変える所（毛・羽・宝石）と変えない所（金・ピンク）でモデルを分けてあるので、
 	// 1P と 2P は同じモデルを、材質の色だけ変えて使い回せる
@@ -324,6 +333,21 @@ private:
 
 	// スライムの体の横幅（半径）を、当たり判定の半径の何倍で見せるか。少し大きめにすると、触れたときに納得しやすい
 	static constexpr float SLIME_WIDTH_RATIO = 1.18f;
+
+	// 敵の部品の見分け。材質の textureScale に入れてシェーダーへ渡す（Mesh.hlsl の SLIME_PART_～ と同じ値にすること）
+	static constexpr float SLIME_PART_FACE = 0.0f;
+	static constexpr float SLIME_PART_JELLY = 1.0f;
+	static constexpr float SLIME_PART_STONE = 2.0f;
+	static constexpr float SLIME_PART_CRYSTAL = 3.0f;
+
+	// 顔の光の点・虹彩を、少しだけ自分で光らせる強さ（夜の暗さでも目が見えるように）
+	static constexpr float ENEMY_FACE_GLOW = 0.25f;
+
+	// 水晶が光る強さ（その敵の色に掛ける）
+	static constexpr float ENEMY_CRYSTAL_GLOW = 2.4f;
+
+	// 体の中の光る核の明るさ
+	static constexpr float ENEMY_CORE_BRIGHTNESS = 1.6f;
 
 	// 敵がダメージを受けた瞬間に白く光る強さ
 	static constexpr float HURT_FLASH_STRENGTH = 0.4f;
