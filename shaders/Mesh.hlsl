@@ -350,9 +350,10 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 		const float dryMottle = saturate(1.0f - wetMottle - dirtMottle) * smoothstep(0.35f, 0.60f, mottleNoise.g);
 		// 真ん中（遊ぶ場所）では、湿りの暗さを弱める（前に、真ん中の暗いかたまりの上で黒猫が沈んだため）
 		const float wetDarken = lerp(0.88f, 0.76f, smoothstep(PLAZA_INLAY_RADIUS * 0.6f, ARENA_RADIUS * 0.8f, fromCenter));
-		// 湿った所：暗く、少し青く、つやがある（月の映り込みが出る）
+		// 湿った所：暗く、少し青く、つやがある（月の映り込みが出る）。
+		// つやは、ふちの近く（水たまりの出る所）だけ。遊ぶ場所の真ん中までつやを出すと、映り込みのちらつき（--flicker）が増えた
 		albedo *= lerp(float3(1.0f, 1.0f, 1.0f), float3(0.97f, 0.99f, 1.06f) * wetDarken, wetMottle);
-		roughness = lerp(roughness, roughness * 0.55f, wetMottle);
+		roughness = lerp(roughness, roughness * 0.72f, wetMottle * smoothstep(ARENA_RADIUS * 0.6f, ARENA_RADIUS * 0.8f, fromCenter));
 		// 汚れ：雨水が運んだ土。少し暖かく暗く、ざらつく
 		albedo *= lerp(float3(1.0f, 1.0f, 1.0f), float3(0.88f, 0.80f, 0.68f), dirtMottle);
 		roughness = lerp(roughness, saturate(roughness + 0.10f), dirtMottle);
