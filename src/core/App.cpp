@@ -440,6 +440,9 @@ void App::BuildGameFrame()
 	}
 	m_world.SetFocus(focusPoint, (m_screen == AppScreen::Title) ? 1.0f : cutsceneAmount);
 
+	// 舞台ぜんたいを遠くから見るカメラでは、まわりの浮き島や滝そのものが主役なので、背景のぼけを切る
+	m_world.SetBackgroundBlurAmount(m_usesOverviewCamera ? 0.0f : 1.0f);
+
 	// 控室は夜の庭、それ以外は夜の「月の広場」
 	if (m_screen == AppScreen::Lobby)
 	{

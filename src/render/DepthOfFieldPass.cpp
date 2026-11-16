@@ -44,7 +44,9 @@ void DepthOfFieldPass::Render(FullscreenDrawer& drawer, const PostPassInputs& in
 	const XMFLOAT3 focusPoint = world.GetFocusPoint();
 	const float cinematicAmount = std::min(std::max(world.GetCinematicAmount(), 0.0f), 1.0f);
 	const XMFLOAT4 params0(focusPoint.x, focusPoint.y, focusPoint.z, cinematicAmount);
-	const XMFLOAT4 params1(CINEMATIC_MAX_FAR_COC, CINEMATIC_MAX_NEAR_COC, GAMEPLAY_MAX_FAR_COC, GAMEPLAY_SHARP_RADIUS);
+	// 遊んでいる最中の背景のぼけは、場面が「ぼかさない」と言っていれば 0 にする（舞台ぜんたいを遠くから見るカメラ）
+	const float backgroundBlurAmount = std::min(std::max(world.GetBackgroundBlurAmount(), 0.0f), 1.0f);
+	const XMFLOAT4 params1(CINEMATIC_MAX_FAR_COC, CINEMATIC_MAX_NEAR_COC, GAMEPLAY_MAX_FAR_COC * backgroundBlurAmount, GAMEPLAY_SHARP_RADIUS);
 	drawer.SetPassConstants(params0, params1);
 
 	const uint32_t halfWidth = m_halfColorCoc.GetWidth();

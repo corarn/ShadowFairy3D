@@ -139,6 +139,11 @@ public:
 	DirectX::XMFLOAT3 GetFocusPoint() const;
 	float GetCinematicAmount() const;
 
+	// 遊んでいる最中の「広場の外の背景を少しぼかす」処理の強さ（1 = ふつう、0 = ぼかさない）。
+	// 舞台ぜんたいを遠くから見るカメラでは、背景そのものが主役なので 0 にする。Clear では消えないので、毎フレーム入れ直すこと
+	void SetBackgroundBlurAmount(float amount);
+	float GetBackgroundBlurAmount() const;
+
 	const std::vector<DrawItem>& GetDrawItems() const;
 	const std::vector<PointLight>& GetPointLights() const;
 	const std::vector<ParticleSprite>& GetParticles() const;
@@ -157,4 +162,5 @@ private:
 	bool m_isNight = false;
 	DirectX::XMFLOAT3 m_focusPoint = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
 	float m_cinematicAmount = 0.0f;
+	float m_backgroundBlurAmount = 1.0f;
 };

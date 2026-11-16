@@ -112,6 +112,16 @@ float RenderWorld::GetCinematicAmount() const
 	return m_cinematicAmount;
 }
 
+void RenderWorld::SetBackgroundBlurAmount(float amount)
+{
+	m_backgroundBlurAmount = amount;
+}
+
+float RenderWorld::GetBackgroundBlurAmount() const
+{
+	return m_backgroundBlurAmount;
+}
+
 void RenderWorld::SetTimeSec(float timeSec)
 {
 	m_timeSec = timeSec;
