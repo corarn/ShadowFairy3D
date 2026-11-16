@@ -7,7 +7,14 @@ void CommandLine::Parse(int argc, char** argv)
 	{
 		const std::string option = argv[i];
 
-		// どの引数も「名前 値」の2つ1組なので、値が無ければ読み飛ばす
+		// 値を持たない切り替え
+		if (option == "--no-taa")
+		{
+			m_isTemporalEnabled = false;
+			continue;
+		}
+
+		// ほかの引数は「名前 値」の2つ1組なので、値が無ければ読み飛ばす
 		if (i + 1 >= argc)
 		{
 			break;
@@ -29,6 +36,7 @@ void CommandLine::Parse(int argc, char** argv)
 		else if (option == "--start") { m_startScene = value; }
 		else if (option == "--difficulty") { m_difficultyName = value; }
 		else if (option == "--bot-test") { m_botTestGames = static_cast<uint32_t>(std::atoi(value.c_str())); }
+		else if (option == "--flicker") { m_flickerFrames = static_cast<uint32_t>(std::atoi(value.c_str())); }
 	}
 }
 
@@ -105,6 +113,16 @@ uint32_t CommandLine::GetBotTestGames() const
 bool CommandLine::StartsAtBoss() const
 {
 	return m_startScene == "boss";
+}
+
+bool CommandLine::IsTemporalEnabled() const
+{
+	return m_isTemporalEnabled;
+}
+
+uint32_t CommandLine::GetFlickerFrames() const
+{
+	return m_flickerFrames;
 }
 
 const std::string& CommandLine::GetAudioDumpFolder() const
