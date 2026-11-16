@@ -468,10 +468,6 @@ private:
 	// 食らった後、次を食らわない間は点滅させる。その1回ぶんの長さ
 	static constexpr float HURT_BLINK_SEC = 0.12f;
 
-	// 敵が出てきたとき・倒されたときに地面を走る輪の明るさ（その敵の色に掛ける）。
-	// 強すぎると輪の中が真っ白になって、火花や数字が見えなくなる
-	static constexpr float SPAWN_BLAST_BRIGHTNESS = 0.7f;
-	static constexpr float KILL_BLAST_BRIGHTNESS = 1.4f;
 
 	// 猫の輪郭の光の強さ（猫の色に掛ける）。強すぎると体ぜんたいが光って見え、弱いと黒猫が暗い床に溶ける
 	static constexpr float CAT_RIM_STRENGTH = 1.6f;
@@ -519,16 +515,11 @@ private:
 	static constexpr float MARKER_BRIGHTNESS = 0.55f;
 
 	// --- 爆発・雷 ---
-	static constexpr float BLAST_LIFE_SEC = 0.55f;
-	// この距離（m）より近くに、自分より新しい爆発が MAX_CROWDED_BLAST_COUNT 個あれば、古い爆発は描かない
+	// この距離（m）より近くに、自分より新しい同じ部品が MAX_CROWDED_BLAST_COUNT 個あれば、古いほうは描かない
 	static constexpr float BLAST_CROWD_DISTANCE = 3.0f;
 	static constexpr int MAX_CROWDED_BLAST_COUNT = 2;
 	static constexpr float BLAST_HEIGHT = 0.07f;
 
-	// 爆発の明るさ（元の色に掛ける）。強すぎると範囲の中が真っ白になって、猫や敵が見えなくなる。
-	// 敵の攻撃は「危ない」と伝えたいので強め、自分の衝撃波は邪魔にならないよう弱めにする
-	static constexpr float AOE_BLAST_BRIGHTNESS = 0.6f;
-	static constexpr float SHOCKWAVE_BLAST_BRIGHTNESS = 0.06f;
 	static constexpr float BOLT_LIFE_SEC = 0.28f;
 	static constexpr float BOLT_HEIGHT = 11.0f;
 	static constexpr float BOLT_WIDTH = 2.6f;
@@ -603,9 +594,6 @@ private:
 
 	// 弾の尾：弾1つが、1回に粒を出す確率
 	static constexpr float BULLET_TRAIL_CHANCE = 0.6f;
-
-	// よけたときに地面を走る輪の明るさ（よけた色に掛ける）
-	static constexpr float DODGE_BLAST_BRIGHTNESS = 0.16f;
 
 	// 点光源は全部で 16 個までなので、弾に使う数を絞る
 	static constexpr size_t MAX_BULLET_LIGHT_COUNT = 4;
