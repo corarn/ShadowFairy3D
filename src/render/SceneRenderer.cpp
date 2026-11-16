@@ -290,6 +290,8 @@ void SceneRenderer::PrepareTemporalFrame(const Camera& camera)
 
 void SceneRenderer::RenderTemporal(const RenderWorld& world)
 {
+	// ブルームとトーンマップが読む絵。TAA をかけないときは、後処理のパスが済んだ絵そのもの
+	m_finishedHdr = m_currentHdr->GetShaderResourceView();
 	if (!m_isTemporalEnabled || m_debugView != 0)
 	{
 		return;
@@ -307,10 +309,8 @@ void SceneRenderer::RenderTemporal(const RenderWorld& world)
 	inputs.width = m_width;
 	inputs.height = m_height;
 
-	// 今の絵ではないほうの HDR の画像へ描き、役目を入れ替える
-	RenderTexture* next = (m_currentHdr == &m_hdr) ? &m_hdrScratch : &m_hdr;
-	m_temporalPass.Render(m_drawer, inputs, world, next->GetRenderTargetView());
-	m_currentHdr = next;
+	// TAA の結果は TemporalPass の履歴の画像に描かれる。写さずに、その画像をブルームとトーンマップが直接読む
+	m_finishedHdr = m_temporalPass.Render(m_drawer, inputs, world);
 }
 
 GpuProfiler& SceneRenderer::GetProfiler()
@@ -321,6 +321,11 @@ GpuProfiler& SceneRenderer::GetProfiler()
 const RenderTexture& SceneRenderer::GetOutput() const
 {
 	return m_output;
+}
+
+const RenderTexture& SceneRenderer::GetDynamicMask() const
+{
+	return m_dynamicMask;
 }
 
 void SceneRenderer::UpdateFrameConstants(const RenderWorld& world, const Camera& camera)
@@ -617,12 +622,20 @@ void SceneRenderer::RenderLighting()
 void SceneRenderer::RenderGlow(const RenderWorld& world)
 {
 	// 奥行きは「読むだけ」で付けるので、壁や体の後ろにある光はちゃんと隠れる
-	ID3D11RenderTargetView* target = m_hdr.GetRenderTargetView();
-	m_context->OMSetRenderTargets(1, &target, m_depth.GetReadOnlyDepthStencilView());
+	// TAA が入のときは、2 枚目の描き込み先に「動く光るものの印」を付けて、色と一緒に描く（印は大きいほうを残す）
+	const bool isTemporalActive = m_isTemporalEnabled && m_debugView == 0;
+	ID3D11RenderTargetView* targets[] = { m_hdr.GetRenderTargetView(), m_temporalPass.GetGlowMaskTarget() };
+	if (isTemporalActive)
+	{
+		const float clearMask[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+		m_context->ClearRenderTargetView(targets[1], clearMask);
+	}
+	const UINT targetCount = isTemporalActive ? 2 : 1;
+	m_context->OMSetRenderTargets(targetCount, targets, m_depth.GetReadOnlyDepthStencilView());
 	SetViewport(m_width, m_height);
 	m_context->RSSetState(m_noCullRasterizerState.Get());
 	m_context->OMSetDepthStencilState(m_depthReadState.Get(), 0);
-	m_context->OMSetBlendState(m_additiveBlendState.Get(), nullptr, 0xFFFFFFFF);
+	m_context->OMSetBlendState(isTemporalActive ? m_temporalPass.GetGlowBlendState() : m_additiveBlendState.Get(), nullptr, 0xFFFFFFFF);
 
 	m_context->IASetInputLayout(m_shaders->GetMeshInputLayout());
 	m_context->VSSetShader(m_shaders->GetVertexShader(MESH_SHADER_FILE, "VSMain"), nullptr, 0);
@@ -745,6 +758,9 @@ void SceneRenderer::RenderParticles(const RenderWorld& world)
 	XMStoreFloat4x4(&item.world, XMMatrixIdentity());
 	item.material.kind = MaterialKind::GlowSoft;
 	item.material.emissive = XMFLOAT3(1.0f, 1.0f, 1.0f);
+
+	// 粒はどれも動くので、全部に「動く光るもの」の印を付ける（光るものでは使わない「金属っぽさ」の枠で渡す。Mesh.hlsl の PSGlow）
+	item.material.metallic = 1.0f;
 	UpdateObjectConstants(item);
 
 	const UINT stride = sizeof(MeshVertex);
@@ -801,7 +817,7 @@ void SceneRenderer::RenderBloom()
 	for (uint32_t mip = 0; mip < FilmSettings::BLOOM_MIP_COUNT; mip++)
 	{
 		const bool isFirst = (mip == 0);
-		ID3D11ShaderResourceView* source = isFirst ? m_currentHdr->GetShaderResourceView() : m_bloomDown.GetMipShaderResourceView(mip - 1);
+		ID3D11ShaderResourceView* source = isFirst ? m_finishedHdr : m_bloomDown.GetMipShaderResourceView(mip - 1);
 		const float sourceWidth = static_cast<float>(isFirst ? m_width : m_bloomDown.GetWidth(mip - 1));
 		const float sourceHeight = static_cast<float>(isFirst ? m_height : m_bloomDown.GetHeight(mip - 1));
 		SetPassConstants(1.0f / sourceWidth, 1.0f / sourceHeight, isFirst ? 1.0f : 0.0f, 0.0f);
@@ -854,7 +870,7 @@ void SceneRenderer::RenderTonemapAndAntialias()
 	// トーンマップと色の調整。t0 = 絵、t1 = ブルーム、t2 = 光のすじ
 	ID3D11ShaderResourceView* tonemapSources[] =
 	{
-		m_currentHdr->GetShaderResourceView(),
+		m_finishedHdr,
 		m_bloomUp.GetMipShaderResourceView(0),
 		m_streakWide.GetShaderResourceView(),
 	};
@@ -866,8 +882,10 @@ void SceneRenderer::RenderTonemapAndAntialias()
 
 	// ギザギザ消し → ぼやけを戻すシャープ → 四すみの暗さ → フィルムの粒。
 	// 粒は FXAA にぼかされないよう、いちばん最後にかける
-	// FXAA は、時間方向のアンチエイリアス（TAA）が入でもかける。動くキャラクターには前のフレームの絵をほとんど混ぜないので、
-	// そのふちのギザギザは FXAA が消す。TAA でなめらかになった所は、FXAA が輪郭と見なさないので、二重にぼけることはほぼ無い。
+	// FXAA は、時間方向のアンチエイリアス（TAA）が入でもかける。動くキャラクターと動く光るものには前のフレームの絵を少ししか混ぜないので、
+	// そのふちのギザギザとちらつきは FXAA が消す（--flicker で、外すとキャラクターの上のちらつきが 2.8 → 4.1 / 255、
+	// arena_low を 1 ピクセルずつ振ったときが 1.41 → 1.49 / 255 に増えた）。TAA でなめらかになった所は、FXAA が輪郭と見なさないので、
+	// 二重にぼけることはほぼ無い。
 	// TAA は絵が少し甘くなるので、入のときはシャープを強める。4 つめの値は、FXAA をかけるか（1 = かける、0 = かけない）
 	const bool isTemporalActive = m_isTemporalEnabled && m_debugView == 0;
 	SetPassConstants(isTemporalActive ? FilmSettings::SHARPEN_STRENGTH_WITH_TEMPORAL : FilmSettings::SHARPEN_STRENGTH,

@@ -57,6 +57,9 @@ public:
 
 	const RenderTexture& GetOutput() const;
 
+	// 動くキャラクターが写っている所の印（R8）。ちらつきの計測（--flicker）で、キャラクターの上とそれ以外を分けるのに使う
+	const RenderTexture& GetDynamicMask() const;
+
 	// 手順の区切りごとに GPU の時間を測る道具（計測モードが、有効にして結果を読む）
 	GpuProfiler& GetProfiler();
 
@@ -121,6 +124,10 @@ private:
 	RenderTexture m_hdr;
 	RenderTexture m_hdrScratch;
 	RenderTexture* m_currentHdr = nullptr;
+
+	// ブルームとトーンマップが読む、仕上げ前の絵（HDR）。TAA が入なら TemporalPass の履歴の画像、切なら m_currentHdr。
+	// RenderTemporal が毎フレーム決める（TAA の結果を別の画像へ写さずに、そのまま読ませるため）
+	ID3D11ShaderResourceView* m_finishedHdr = nullptr;
 
 	RenderTexture m_bloomDown;
 	RenderTexture m_bloomUp;

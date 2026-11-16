@@ -9,13 +9,18 @@
 cbuffer PassConstants : register(b2)
 {
 	float4 g_passParams0;	// x = 止まっているときに新しい絵を混ぜる割合, y = 動いているときの割合, z = 1 なら履歴あり, w = 色の範囲の広さ（標準偏差の何倍か）
-	float4 g_passParams1;	// x = 割合を y へ近づけきる動きの大きさ（ピクセル）, y = 履歴を押し込んだ量が、この差を超えたら新しい絵を強める, z = 動くキャラクターの所で新しい絵を混ぜる割合
+	float4 g_passParams1;	// x = 割合を y へ近づけきる動きの大きさ（ピクセル）, y = 履歴を押し込んだ量が、この差を超えたら新しい絵を強める, z = 動くキャラクターの所で新しい絵を混ぜる割合, w = 動くキャラクターの所の色の範囲の広さ
 };
 
 Texture2D g_current : register(t0);			// 今のフレームの絵（HDR。ずらして描いたもの）
 Texture2D<float> g_depth : register(t1);	// 今のフレームの奥行き
 Texture2D g_history : register(t2);			// 前のフレームまでにためた絵（HDR）
 Texture2D<float> g_dynamicMask : register(t3);	// 動くキャラクター（猫・敵・ボス・リング）が写っている所が 1
+Texture2D<float> g_glowMask : register(t4);		// 動く光るもの（予告・弾・線・目印・リングの光・粒）の印。光の明るさに応じて 0～1
+
+// 明るさを戻すときの上限（押さえた空間での、明るさ × 露出）。1 に近いほど明るい点を戻せるが、1 で割る数が 0 になる。
+// 0.98 なら、戻した明るさは押さえる前の最大 50 倍（≒ 画面でいちばん明るい光より十分明るい）
+static const float MAX_COMPRESSED_LUMINANCE = 0.98f;
 
 // 明るい点（HDR）が、混ぜたときにちらつきの元にならないよう、明るさを押さえた空間で混ぜる（混ぜ終わったら戻す）。
 // 露出を掛けた明るさで割るので、画面での見え方に近い重みになる
@@ -26,8 +31,16 @@ float3 CompressBrightness(float3 color)
 
 float3 ExpandBrightness(float3 color)
 {
-	// 押さえた後の明るさは 1 ÷ 露出 を超えないので、割る数が 0 にならないよう少し手前で止める
-	return color / max(1.0f - Luminance(color) * g_misc.y, 0.001f);
+	// 履歴を押し込む箱は YCoCg の軸にそった箱なので、その角は「サンプルを混ぜた色」ではなく、
+	// 負の色や、戻せる上限（明るさ 1 ÷ 露出）をこえる明るさになりうる。こえたまま戻すと、割る数が 0 に近づいて
+	// 何百倍もの明るい点になり、ブルームで大きくにじむ。戻す前に、負を 0 に切り、明るさを上限の手前に収める
+	color = max(color, 0.0f);
+	const float compressedLuminance = Luminance(color) * g_misc.y;
+	if (compressedLuminance > MAX_COMPRESSED_LUMINANCE)
+	{
+		color *= MAX_COMPRESSED_LUMINANCE / compressedLuminance;
+	}
+	return color / (1.0f - Luminance(color) * g_misc.y);
 }
 
 // 色を「明るさ・オレンジ～青・緑～赤紫」に分ける（YCoCg）。明るさと色合いを別々に範囲へ押し込めるので、色ずれが出にくい
@@ -56,9 +69,9 @@ float3 ClipToBox(float3 history, float3 boxMin, float3 boxMax)
 	return (largest > 1.0f) ? center + offset / largest : history;
 }
 
-// 履歴を、4×4 ピクセルの重み（Catmull-Rom）で読む。ふつうの線形補間で読むと、毎フレーム少しずつぼやけていくため。
+// 画像を、4×4 ピクセルの重み（Catmull-Rom）で読む。ふつうの線形補間で読むと、ぼやけるため（履歴は毎フレーム少しずつぼやけていく）。
 // 本来 16 回読むところを、線形補間を利用して 5 回で済ませる（四すみは重みが小さいので省く）
-float3 SampleHistoryCatmullRom(float2 uv)
+float3 SampleCatmullRom(Texture2D source, float2 uv)
 {
 	const float2 size = g_screenSize.xy;
 	const float2 samplePosition = uv * size;
@@ -77,11 +90,11 @@ float3 SampleHistoryCatmullRom(float2 uv)
 	const float2 uv12 = (center + offset12) * g_screenSize.zw;
 
 	float3 color = 0.0f;
-	color += g_history.SampleLevel(g_linearClamp, float2(uv12.x, uv0.y), 0).rgb * (w12.x * w0.y);
-	color += g_history.SampleLevel(g_linearClamp, float2(uv0.x, uv12.y), 0).rgb * (w0.x * w12.y);
-	color += g_history.SampleLevel(g_linearClamp, float2(uv12.x, uv12.y), 0).rgb * (w12.x * w12.y);
-	color += g_history.SampleLevel(g_linearClamp, float2(uv3.x, uv12.y), 0).rgb * (w3.x * w12.y);
-	color += g_history.SampleLevel(g_linearClamp, float2(uv12.x, uv3.y), 0).rgb * (w12.x * w3.y);
+	color += source.SampleLevel(g_linearClamp, float2(uv12.x, uv0.y), 0).rgb * (w12.x * w0.y);
+	color += source.SampleLevel(g_linearClamp, float2(uv0.x, uv12.y), 0).rgb * (w0.x * w12.y);
+	color += source.SampleLevel(g_linearClamp, float2(uv12.x, uv12.y), 0).rgb * (w12.x * w12.y);
+	color += source.SampleLevel(g_linearClamp, float2(uv3.x, uv12.y), 0).rgb * (w3.x * w12.y);
+	color += source.SampleLevel(g_linearClamp, float2(uv12.x, uv3.y), 0).rgb * (w12.x * w3.y);
 	const float weightSum = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
 
 	// 重みに負の値があるので、暗い所の横で少し負になることがある。0 未満は 0 にする
@@ -104,6 +117,8 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	int2 closestOffset = int2(0, 0);
 	// まわり 3×3 に、動くキャラクターが 1 ピクセルでも写っていれば 1（ふちの外側 1 ピクセルまで含めて、輪郭がぼやけないようにする）
 	float dynamicAmount = 0.0f;
+	// まわり 3×3 の、動く光るものの印の最大（光の外側 1 ピクセルまで含める。動いた後ろに、前の光が残らないように）
+	float glowAmount = 0.0f;
 	[unroll]
 	for (int y = -1; y <= 1; y++)
 	{
@@ -121,6 +136,7 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 				current = color;
 			}
 			dynamicAmount = max(dynamicAmount, g_dynamicMask.Load(int3(samplePixel, 0)));
+			glowAmount = max(glowAmount, g_glowMask.Load(int3(samplePixel, 0)));
 			const float depth = g_depth.Load(int3(samplePixel, 0));
 			if (depth < closestDepth)
 			{
@@ -128,6 +144,16 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 				closestOffset = int2(x, y);
 			}
 		}
+	}
+
+	// 動くキャラクターと動く光るものの所では、今の絵を「射影のずらしを打ち消した位置」で読む。
+	// ずらしたまま使うと、新しい絵を多く混ぜる所なので、輪郭や細い線が 8 フレーム周期で ±0.5 ピクセル揺れて見えるため。
+	// ずらした絵では、ずらす前の位置 uv の物が uv + ずらし に写っている。ぼやけないよう 4×4 の重み（Catmull-Rom）で読む
+	const float movingAmount = max(dynamicAmount, glowAmount);
+	if (movingAmount > 0.0f)
+	{
+		const float3 unjittered = RgbToYCoCg(CompressBrightness(SampleCatmullRom(g_current, input.uv + g_temporalParams.xy)));
+		current = lerp(current, unjittered, movingAmount);
 	}
 
 	// 履歴が無い（最初のフレーム・リセットの直後）ときは、今の絵をそのまま使う
@@ -151,14 +177,16 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 		return float4(ExpandBrightness(YCoCgToRgb(current)), 1.0f);
 	}
 
-	// 色の範囲：平均 ± 標準偏差の何倍か。ただし、実際の最小・最大より外へは広げない
+	// 色の範囲：平均 ± 標準偏差の何倍か。ただし、実際の最小・最大より外へは広げない。
+	// 動くキャラクターの所は、範囲を狭めて、前の位置の色（残像）を強く押し込む
 	const float SAMPLE_COUNT = 9.0f;
 	const float3 mean = sum / SAMPLE_COUNT;
 	const float3 deviation = sqrt(abs(sumSquared / SAMPLE_COUNT - mean * mean));
-	const float3 clipMin = max(mean - deviation * g_passParams0.w, boxMin);
-	const float3 clipMax = min(mean + deviation * g_passParams0.w, boxMax);
+	const float boxScale = lerp(g_passParams0.w, g_passParams1.w, dynamicAmount);
+	const float3 clipMin = max(mean - deviation * boxScale, boxMin);
+	const float3 clipMax = min(mean + deviation * boxScale, boxMax);
 
-	const float3 rawHistory = RgbToYCoCg(CompressBrightness(SampleHistoryCatmullRom(historyUv)));
+	const float3 rawHistory = RgbToYCoCg(CompressBrightness(SampleCatmullRom(g_history, historyUv)));
 	const float3 history = ClipToBox(rawHistory, clipMin, clipMax);
 
 	// 新しい絵を混ぜる割合。止まっているときは小さく（よく平均してざらつきを消す）、動いているほど大きく（ぼやけと尾引きを防ぐ）。
@@ -169,8 +197,13 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	blend = lerp(blend, g_passParams0.y, saturate(clippedAmount / g_passParams1.y));
 
 	// 動くキャラクターは、カメラの動きだけでは「前のフレームの位置」が分からない（物そのものが動いているため）。
-	// 履歴を混ぜると模様や輪郭がぼやけるので、ほぼ今の絵だけにする
+	// 履歴を混ぜすぎると模様や輪郭がぼやけ、混ぜなさすぎると毎フレーム変わるノイズ（影のふち・SSAO）がちらつく。
+	// 新しい絵を多めに混ぜ、残像は狭い色の範囲で押し込んで抑える
 	blend = max(blend, dynamicAmount * g_passParams1.z);
+
+	// 動く光るものは、奥行きを書かないので、位置合わせが後ろの床の動きになり、前の絵の床の色が混ざって暗くなり、尾を引く。
+	// 細い線・小さい弾は、まわりの色の範囲が床まで広がるので、押し込みも効かない。光の所は、今の絵をそのまま使う
+	blend = max(blend, glowAmount);
 
 	const float3 result = lerp(history, current, blend);
 	return float4(ExpandBrightness(YCoCgToRgb(result)), 1.0f);
