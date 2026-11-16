@@ -703,9 +703,10 @@ int App::RunCapture(const CommandLine& commandLine)
 	const std::string& scene = commandLine.GetCaptureScene();
 	constexpr uint64_t HOLD_STEP_COUNT = 150;
 
-	// 時間方向のアンチエイリアス（TAA）が入のときは、最後の 8 フレームぶんを、ゲームを進めながら毎フレーム描いて、履歴をためる
-	// （1枚だけ描くと履歴が無く、実際に遊んでいるときと違う絵になるため）。撮る時刻は TAA の入・切で同じ
-	constexpr uint64_t CAPTURE_HISTORY_FRAME_COUNT = 8;
+	// 時間方向のアンチエイリアス（TAA）が入のときは、最後の 32 フレームぶんを、ゲームを進めながら毎フレーム描いて、履歴をためる
+	// （1枚だけ描くと履歴が無く、実際に遊んでいるときと違う絵になるため）。撮る時刻は TAA の入・切で同じ。
+	// 8 フレームでは、履歴の無い 1 枚目が最後の絵に 0.9^7 ≒ 48% 残り、遊んでいるときよりざらついて写った（32 フレームなら 4% 未満）
+	constexpr uint64_t CAPTURE_HISTORY_FRAME_COUNT = 32;
 	const uint64_t historyFrameCount = commandLine.IsTemporalEnabled() ? CAPTURE_HISTORY_FRAME_COUNT : 1;
 
 	// stepOnce を stepCount 回呼ぶ。最後の1回の手前の (historyFrameCount - 1) 回は、進めるたびに描く（最後の1枚は呼び出し側が描く）
