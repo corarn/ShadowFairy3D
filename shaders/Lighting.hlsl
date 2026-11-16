@@ -271,6 +271,44 @@ float RimMask(float2 uv, float3 normal, float3 worldPosition, float nDotV)
 	return silhouette * fresnel * distanceFade;
 }
 
+// 半分の大きさの SSAO を拡大するときに、奥行きの差をどれだけ厳しく見るか（Volumetric.hlsl の霧の拡大と同じ値）
+static const float AMBIENT_OCCLUSION_DEPTH_SHARPNESS = 6.0f;
+
+// 半分の大きさの SSAO を、奥行きを見ながら拡大して読む。
+// ふつうの拡大（となり 4 点をそのまま混ぜる）だと、輪郭をまたいで床の暗さが体の端へしみ出し、体の端は明るく抜ける。
+// 近い 4 点を「位置の近さ × 奥行きの近さ」で混ぜて、このピクセルと同じ物の上にある点だけを使う
+float SampleAmbientOcclusion(float2 uv, float distanceHere)
+{
+	float occlusionWidth;
+	float occlusionHeight;
+	g_ambientOcclusion.GetDimensions(occlusionWidth, occlusionHeight);
+	const float2 occlusionTexel = 1.0f / float2(occlusionWidth, occlusionHeight);
+	const float2 occlusionPixel = uv / occlusionTexel - 0.5f;
+	const float2 basePixel = floor(occlusionPixel);
+	const float2 fraction = occlusionPixel - basePixel;
+
+	float occlusion = 0.0f;
+	float totalWeight = 0.0f;
+	[unroll]
+	for (int y = 0; y <= 1; y++)
+	{
+		[unroll]
+		for (int x = 0; x <= 1; x++)
+		{
+			const float2 sampleUv = (basePixel + float2(x, y) + 0.5f) * occlusionTexel;
+			// SSAO を計算したときに、その半分の大きさのピクセルで読んだのと同じ奥行き
+			const float sampleDepth = g_depth.SampleLevel(g_pointClamp, sampleUv, 0).r;
+			const float sampleDistance = length(ReconstructWorldPosition(sampleUv, sampleDepth) - g_cameraPos.xyz);
+			const float bilinear = (x == 0 ? 1.0f - fraction.x : fraction.x) * (y == 0 ? 1.0f - fraction.y : fraction.y);
+			const float depthDifference = abs(sampleDistance - distanceHere) / max(distanceHere, 1.0f);
+			const float weight = bilinear * exp(-depthDifference * AMBIENT_OCCLUSION_DEPTH_SHARPNESS * AMBIENT_OCCLUSION_DEPTH_SHARPNESS) + 1.0e-4f;
+			occlusion += g_ambientOcclusion.SampleLevel(g_pointClamp, sampleUv, 0).r * weight;
+			totalWeight += weight;
+		}
+	}
+	return occlusion / totalWeight;
+}
+
 float4 PSMain(FullscreenOutput input) : SV_Target
 {
 	const float depth = g_depth.SampleLevel(g_pointClamp, input.uv, 0).r;
@@ -287,7 +325,7 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	const float4 albedoMetallic = g_albedoMetallic.SampleLevel(g_pointClamp, input.uv, 0);
 	const float4 normalRoughness = g_normalRoughness.SampleLevel(g_pointClamp, input.uv, 0);
 	const float4 emissiveOcclusion = g_emissiveOcclusion.SampleLevel(g_pointClamp, input.uv, 0);
-	const float screenOcclusion = g_ambientOcclusion.SampleLevel(g_linearClamp, input.uv, 0).r;
+	const float screenOcclusion = SampleAmbientOcclusion(input.uv, length(worldPosition - g_cameraPos.xyz));
 
 	const float3 albedo = albedoMetallic.rgb;
 	const float metallic = albedoMetallic.a;
