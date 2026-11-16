@@ -221,19 +221,179 @@ void ShadeStoneWall(VSOutput input, inout float3 albedo, inout float3 normal, in
 	roughness = lerp(roughness, 0.95f, saturate(damp));
 }
 
-// 崖・浮き島の岩（舞台のまわり）。頂点の色に、岩の色・草の色が入っている。今はまだ、何も足していない
+// 高さ（m）の模様から、面の向きを傾ける。となりのピクセルとの差（ddx・ddy：GPU がただで出してくれる）を使うので、
+// 「少しずらした場所でもう一度計算」がいらない。height が急に変わる所ほど、面が大きく傾く
+float3 PerturbNormalByHeight(VSOutput input, float3 surfaceNormal, float height)
+{
+	const float3 positionDx = ddx(input.worldPosition);
+	const float3 positionDy = ddy(input.worldPosition);
+	const float3 tangentX = cross(positionDy, surfaceNormal);
+	const float3 tangentY = cross(surfaceNormal, positionDx);
+	const float area = dot(positionDx, tangentX);
+	const float3 slope = sign(area) * (ddx(height) * tangentX + ddy(height) * tangentY);
+	return normalize(abs(area) * surfaceNormal - slope);
+}
+
+// 頂点の色が「草の緑」かどうか（0～1）。緑が赤・青より目立って強い所を草とみなす
+float GrassAmount(float3 vertexColor)
+{
+	static const float GRASS_SHARPNESS = 9.0f;
+	return saturate((vertexColor.g - max(vertexColor.r, vertexColor.b)) * GRASS_SHARPNESS);
+}
+
+// 崖・浮き島の岩（舞台のまわり）。頂点の色に、岩の色・草の色が入っている。
+// 頂点の色を土台に、地層のすじ・割れ目・細かい凹凸を足し、上を向いた面には、こけと草を生やす
 void ShadeRock(VSOutput input, inout float3 albedo, inout float3 normal, inout float roughness, inout float occlusion)
 {
+	// 地層の厚さ（m）。すじは水平に走るが、ゆるく波打たせて、定規で引いた線に見えないようにする
+	static const float STRATA_THICKNESS = 0.45f;
+	static const float STRATA_WARP = 0.55f;
+	// 1枚の層の中で、上のふちが張り出す高さ（m）。これで、層の段差に影ができる
+	static const float STRATA_STEP_HEIGHT = 0.045f;
+	static const float CRACK_DEPTH = 0.05f;
+	static const float GRAIN_HEIGHT = 0.018f;
+
+	const float3 p = input.worldPosition;
+	const float3 surfaceNormal = normalize(input.normal);
+
+	// 地層：高さ方向にくり返す「のこぎりの歯」の形。歯の付け根が、層と層のすき間（暗いすじ）になる
+	const float warp = Fbm3(p * 0.30f, 3);
+	const float layerCoord = (p.y + (warp - 0.5f) * STRATA_WARP * 2.0f) / STRATA_THICKNESS;
+	const float layer = frac(layerCoord);
+	const float layerId = floor(layerCoord);
+	const float seam = 1.0f - smoothstep(0.0f, 0.10f, layer);
+
+	// 割れ目：縦に長いひび。ノイズの値がちょうど真ん中（0.5）になる細い線を使う
+	const float crackNoise = Fbm3(p * float3(0.75f, 0.28f, 0.75f) + 17.0f, 3);
+	const float crack = 1.0f - smoothstep(0.0f, 0.030f, abs(crackNoise - 0.5f));
+
+	// 細かいざらざら（近くで見たときの岩肌）
+	const float grain = Fbm3(p * 5.0f, 3);
+
+	const float height = layer * STRATA_STEP_HEIGHT - seam * 0.02f - crack * CRACK_DEPTH + grain * GRAIN_HEIGHT;
+	const float3 rockNormal = PerturbNormalByHeight(input, surfaceNormal, height);
+
+	// 色：層ごとに少しずつ明るさ・色味が違う。すき間と割れ目は暗い
+	const float layerTone = Hash21(float2(layerId, 5.3f));
+	float3 rockColor = albedo * lerp(0.78f, 1.14f, layerTone) * lerp(float3(1.0f, 1.0f, 1.0f), float3(1.06f, 1.0f, 0.92f), layerTone);
+	rockColor *= 0.82f + grain * 0.36f;
+	rockColor *= 1.0f - seam * 0.35f - crack * 0.55f;
+	float rockRoughness = 0.86f + grain * 0.10f;
+	const float rockOcclusion = 1.0f - seam * 0.30f - crack * 0.45f;
+
+	// こけ：上を向いた岩の面と、割れ目のまわりに、まだらに生える
+	const float upFacing = smoothstep(0.45f, 0.85f, rockNormal.y);
+	const float mossNoise = Fbm3(p * 0.9f + 40.0f, 3);
+	const float moss = saturate(smoothstep(0.42f, 0.62f, mossNoise) * upFacing + crack * smoothstep(0.5f, 0.7f, mossNoise) * 0.6f);
+	const float3 mossColor = float3(0.050f, 0.095f, 0.045f) * (0.75f + grain * 0.5f);
+	rockColor = lerp(rockColor, mossColor, moss * 0.85f);
+	rockRoughness = lerp(rockRoughness, 0.95f, moss);
+
+	// 草（頂点の色が緑の所）：細かい草の葉の明暗。ところどころ土がのぞく
+	const float grass = GrassAmount(input.color.rgb);
+	const float blades = Fbm3(p * float3(14.0f, 3.0f, 14.0f), 3);
+	const float dirt = smoothstep(0.62f, 0.74f, Fbm3(p * 0.6f + 9.0f, 3));
+	float3 grassColor = albedo * lerp(0.62f, 1.22f, blades);
+	grassColor = lerp(grassColor, float3(0.10f, 0.075f, 0.055f) * (0.8f + blades * 0.4f), dirt * 0.55f);
+	const float3 grassNormal = PerturbNormalByHeight(input, surfaceNormal, blades * 0.012f);
+
+	albedo = lerp(rockColor, grassColor, grass);
+	normal = normalize(lerp(rockNormal, grassNormal, grass));
+	roughness = lerp(rockRoughness, 0.94f, grass);
+	occlusion = lerp(rockOcclusion, 0.75f + blades * 0.25f, grass);
 }
 
-// 積んだ石の建物（塔・アーチ・橋・石段・手すり・城）。頂点の色に、石の色が入っている。今はまだ、何も足していない
+// 積んだ石の建物（塔・アーチ・橋・石段・手すり・城）。頂点の色に、石の色が入っている。
+// 焼き込んだ壁の模様（石の継ぎ目・欠け）を3方向から貼り、色は頂点の色を土台にする。雨だれの風化と、下のほうのこけを足す
 void ShadeMasonry(VSOutput input, inout float3 albedo, inout float3 normal, inout float roughness, inout float occlusion)
 {
+	// 壁の模様1枚が何 m ぶんか（1枚に石が 4段 × 2個）。1 m だと石が小さすぎて、塔が細かいタイル張りに見えた
+	static const float BLOCK_TILE_SIZE = 1.35f;
+	// 焼き込んだ壁の模様の、平均の明るさ。これで割って、頂点の色の明るさを保つ
+	static const float WALL_TEXTURE_AVERAGE = 0.36f;
+
+	const float3 surfaceNormal = normalize(input.normal);
+	float3 weight = pow(abs(surfaceNormal), 6.0f);
+	weight /= (weight.x + weight.y + weight.z);
+
+	const float3 p = input.worldPosition * (g_materialParams.w / BLOCK_TILE_SIZE);
+	const float2 uvX = p.zy * float2(1.0f, -1.0f);
+	const float2 uvY = p.xz;
+	const float2 uvZ = p.xy * float2(1.0f, -1.0f);
+
+	const float4 aX = g_wallTextureA.Sample(g_linearWrap, uvX);
+	const float4 aY = g_wallTextureA.Sample(g_linearWrap, uvY);
+	const float4 aZ = g_wallTextureA.Sample(g_linearWrap, uvZ);
+	const float4 bX = g_wallTextureB.Sample(g_linearWrap, uvX);
+	const float4 bY = g_wallTextureB.Sample(g_linearWrap, uvY);
+	const float4 bZ = g_wallTextureB.Sample(g_linearWrap, uvZ);
+	const float4 a = aX * weight.x + aY * weight.y + aZ * weight.z;
+	const float4 b = bX * weight.x + bY * weight.y + bZ * weight.z;
+
+	// 模様の色は「明るさの変化」としてだけ使い、色味は頂点の色（建物ごとに決めた石の色）を残す
+	const float textureLuminance = dot(a.rgb, float3(0.30f, 0.55f, 0.15f));
+	const float3 textureTint = lerp(float3(1.0f, 1.0f, 1.0f), a.rgb / max(textureLuminance, 0.01f), 0.35f);
+	float3 stoneColor = albedo * (textureLuminance / WALL_TEXTURE_AVERAGE) * textureTint;
+
+	const float3 bumpX = ApplyPlanarNormal(surfaceNormal, bX.rg * 2.0f - 1.0f, float3(0, 0, 1), float3(0, -1, 0), 1.0f);
+	const float3 bumpY = ApplyPlanarNormal(surfaceNormal, bY.rg * 2.0f - 1.0f, float3(1, 0, 0), float3(0, 0, 1), 1.0f);
+	const float3 bumpZ = ApplyPlanarNormal(surfaceNormal, bZ.rg * 2.0f - 1.0f, float3(1, 0, 0), float3(0, -1, 0), 1.0f);
+	normal = normalize(bumpX * weight.x + bumpY * weight.y + bumpZ * weight.z);
+
+	// 風化：縦に流れた雨だれの黒ずみと、石の表面の細かいざらざら
+	const float3 w = input.worldPosition;
+	const float streak = smoothstep(0.50f, 0.85f, Fbm3(w * float3(3.5f, 0.35f, 3.5f) + 3.0f, 3));
+	const float grime = Fbm3(w * 1.3f + 21.0f, 3);
+	stoneColor *= 1.0f - streak * 0.30f;
+	stoneColor *= lerp(0.80f, 1.10f, grime);
+
+	// こけ：建物の下のほう（モデルの足元）と、上を向いた出っぱりに。継ぎ目（高さの低い所）から先に生える
+	const float lowness = saturate(1.0f - input.localPosition.y * 0.55f);
+	const float upFacing = smoothstep(0.55f, 0.90f, surfaceNormal.y);
+	const float mossNoise = Fbm3(w * 1.1f + 60.0f, 3);
+	const float mossGrowth = saturate(lowness * 0.85f + upFacing * 0.55f) + (0.5f - a.a) * 0.6f;
+	const float moss = smoothstep(0.62f, 0.86f, mossNoise * 0.6f + mossGrowth * 0.55f);
+	stoneColor = lerp(stoneColor, float3(0.045f, 0.090f, 0.045f) * (0.7f + grime * 0.6f), moss * 0.8f);
+
+	albedo = stoneColor;
+	roughness = lerp(b.b, 0.96f, moss);
+	occlusion = b.a * (1.0f - streak * 0.10f);
 }
 
-// 松・草・花の葉。頂点の色に、葉の色が入っている。今はまだ、何も足していない
+// 松・草・花の葉。頂点の色に、葉の色が入っている。
+// のっぺりした円すいに見えないよう、針葉の房の細かい明暗と凹凸、枝の段ごとの陰を足す
 void ShadeFoliage(VSOutput input, inout float3 albedo, inout float3 normal, inout float roughness, inout float occlusion)
 {
+	// 枝の段の間隔（モデルの中の長さ）。段の下側ほど、上の枝の陰で暗い
+	static const float BRANCH_LAYER_SPACING = 0.22f;
+	// 針葉の房の大きさ。数字が大きいほど細かい
+	static const float3 TUFT_FREQUENCY = float3(16.0f, 9.0f, 16.0f);
+	static const float3 NEEDLE_FREQUENCY = float3(70.0f, 22.0f, 70.0f);
+
+	const float3 q = input.localPosition;
+	const float3 surfaceNormal = normalize(input.normal);
+
+	// 房：枝の先にかたまった葉。房の中ほどが盛り上がり、すき間は暗い
+	const float tuft = Fbm3(q * TUFT_FREQUENCY, 3);
+	// 針葉：さらに細かい、すじ状の明暗
+	const float needle = ValueNoise3(q * NEEDLE_FREQUENCY);
+
+	// 枝の段：段ごとに、上が明るく（月に照らされる枝先）、下が暗い（上の枝の陰）。段の位置は少し波打たせる
+	const float layer = frac(q.y / BRANCH_LAYER_SPACING + tuft * 0.6f);
+	const float underside = 1.0f - smoothstep(0.0f, 0.55f, layer);
+
+	const float height = (tuft * 0.05f + needle * 0.012f) - underside * 0.03f;
+	normal = PerturbNormalByHeight(input, surfaceNormal, height);
+
+	// 色：房の明暗・針葉の明暗・段の陰。房の先（明るい所）は、少し黄みのある若葉の色にする
+	float3 leafColor = albedo * lerp(0.55f, 1.25f, tuft) * lerp(0.80f, 1.12f, needle);
+	leafColor *= 1.0f - underside * 0.40f;
+	const float tip = smoothstep(0.62f, 0.80f, tuft);
+	leafColor = lerp(leafColor, leafColor * float3(1.20f, 1.25f, 0.90f), tip * 0.5f);
+
+	albedo = leafColor;
+	roughness = 0.82f + needle * 0.12f;
+	occlusion = (0.62f + tuft * 0.38f) * (1.0f - underside * 0.25f);
 }
 
 // 谷底の水面は、Water.hlsli が決める
