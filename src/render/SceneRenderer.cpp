@@ -1051,11 +1051,18 @@ bool SceneRenderer::IsZoneShadeKind(MaterialKind kind)
 
 void SceneRenderer::RenderGlow(const RenderWorld& world)
 {
+	// 確認用の表示（色だけ・面の向きだけ、など）では、G バッファの中身をそのまま見せたいので、光るもの・予告の暗さ・光の粒を描かない
+	if (m_debugView != 0)
+	{
+		m_hasZoneShade = false;
+		return;
+	}
+
 	RenderZoneShade(world);
 
 	// 奥行きは「読むだけ」で付けるので、壁や体の後ろにある光はちゃんと隠れる
 	// 2 枚目の描き込み先に「動く光るものの印」を付けて、色と一緒に描く（印は大きいほうを残す）。印は、TAA が使う。
-	// TAA が切のとき・確認用の表示のときは、印は使わないが、2 枚目は付けたままにする。光るもののシェーダー（PSGlow）は
+	// TAA が切のときは、印は使わないが、2 枚目は付けたままにする。光るもののシェーダー（PSGlow）は
 	// いつも 2 枚目にも書くので、付けていないと、D3D11 が「描き込み先が付いていない」という警告を出すため
 	ID3D11RenderTargetView* targets[] = { m_hdr.GetRenderTargetView(), m_temporalPass.GetGlowMaskTarget() };
 	const float clearMask[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
