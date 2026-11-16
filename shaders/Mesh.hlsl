@@ -110,6 +110,15 @@ float3 ApplyPlanarNormal(float3 normal, float2 bump, float3 axisU, float3 axisV,
 
 void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, inout float roughness, inout float occlusion)
 {
+	// 戦いの舞台（円い広場）では、床は四角い板で描いているので、円の外を切り落とす。
+	// 重い模様の計算（Fbm）より前に捨てて、捨てるピクセルまで模様を計算しないようにする。g_emissive.a に床の円の半径が入っている（0 なら四角い床）
+	const float plazaRadius = g_emissive.a;
+	const float fromCenter = length(input.worldPosition.xz);
+	if (plazaRadius > 0.5f)
+	{
+		clip(plazaRadius - fromCenter);
+	}
+
 	const float2 uv = input.worldPosition.xz * g_materialParams.w;
 	const float4 a = g_floorTextureA.Sample(g_linearWrap, uv);
 	const float4 b = g_floorTextureB.Sample(g_linearWrap, uv);
@@ -135,14 +144,9 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 	normal = normalize(lerp(normal, normalize(input.normal), puddle));
 	occlusion = lerp(occlusion, 1.0f, puddle);
 
-	// ---- ここから下は、戦いの舞台（円い広場）のときだけ。g_emissive.a に、床の円の半径が入っている（0 なら、ふつうの四角い床） ----
-	const float plazaRadius = g_emissive.a;
+	// ---- ここから下は、戦いの舞台（円い広場）のときだけ（円の外は、関数の始めで切り落としてある） ----
 	if (plazaRadius > 0.5f)
 	{
-		// 床は四角い板で描いているので、円の外を切り落とす
-		const float fromCenter = length(input.worldPosition.xz);
-		clip(plazaRadius - fromCenter);
-
 		// 遊ぶ場所の真ん中を明るく、手すりへ向かって少し落とす（真ん中も端も同じ明るさで、目の集まる所が無かった）
 		albedo *= lerp(1.0f, 0.70f, smoothstep(ARENA_RADIUS * 0.45f, ARENA_RADIUS, fromCenter));
 
@@ -466,6 +470,15 @@ GBufferOutput PSGBuffer(VSOutput input)
 
 	// ダメージを受けた瞬間などに、体全体を白く光らせる
 	emissive += g_baseColor.a * float3(3.0f, 3.0f, 3.0f);
+
+	// 幾何スペキュラ AA：面の向きがピクセルごとに大きく変わる所（細かい凹凸・遠くの面）では、つるつるの面の光の点が
+	// ピクセル単位でちらつく。向きの変わり方の大きさだけ、ざらつきを少し上げて、光の点をならす（上げすぎないよう 0.18 で止める）
+	const float3 dndx = ddx(normal);
+	const float3 dndy = ddy(normal);
+	const float variance = 0.25f * (dot(dndx, dndx) + dot(dndy, dndy));
+	const float kernel = min(2.0f * variance, 0.18f);
+	const float alpha = roughness * roughness;
+	roughness = sqrt(sqrt(saturate(alpha * alpha + kernel)));
 
 	GBufferOutput output;
 	output.albedoMetallic = float4(albedo, metallic);
