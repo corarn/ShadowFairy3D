@@ -273,6 +273,17 @@ int GameView::FindNearestPlayer(const Game& game, const Vec2& position) const
 	return (distanceSq0 <= distanceSq1) ? 0 : 1;
 }
 
+XMFLOAT3 GameView::KillGlowColor(const XMFLOAT3& bodyColor, float brightness)
+{
+	// 色相は保ったまま、鮮やかさを少し落とし（灰色へ寄せる）、いちばん強い成分を brightness にそろえる。
+	// 暗い体の色を何倍にもすると、色相が強い成分へ寄って、焦げ茶 → 橙、石色 → 白 に見えるため
+	const float gray = (bodyColor.x + bodyColor.y + bodyColor.z) / 3.0f;
+	const XMFLOAT3 muted(gray + (bodyColor.x - gray) * KILL_GLOW_SATURATION, gray + (bodyColor.y - gray) * KILL_GLOW_SATURATION,
+		gray + (bodyColor.z - gray) * KILL_GLOW_SATURATION);
+	const float peak = std::max(std::max(muted.x, muted.y), std::max(muted.z, KILL_GLOW_MIN_PEAK));
+	return Scale(muted, brightness / peak);
+}
+
 XMFLOAT3 GameView::CatEffectColor(const Game& game, const Vec2& position) const
 {
 	// 合体中は 2P の位置が合体した時のまま残っているので、近さで選ばず、合体の色にする
@@ -436,21 +447,23 @@ void GameView::PlayDelayedEffect(const DelayedEffect& effect)
 	case DelayedEffectKind::EnemyBurst:
 	{
 		// つぶれきった敵が、はじける。① 白い芯（一瞬）→ ④ 敵の色のゼリーのかたまりと、しぶき（放物線で落ちる）→ ② 細い輪 → ③ すじ → ⑤ しみ
-		// 数字は「明るさ（体の色に掛ける）・数・速さ m/秒・寿命 秒・大きさ m」。敵の体の色は暗い（最大 0.9）ので、光として見せるには 5～9 倍が要る
+		// 数字は「明るさ・数・速さ m/秒・寿命 秒・大きさ m」。
+		// 光の色は、体の色を何倍にもせず、鮮やかさを少し落としてから「いちばん強い成分 = 決めた明るさ」にそろえる（KillGlowColor）。
+		// 何倍にもすると、焦げ茶の体は橙（= 敵の攻撃の色）に、石色の体は白い輪に見えた
 		const float radius = effect.radius;
 		// 芯：体の中ほどの高さ（0.5 m）に、直径 2.2 m の十字の光を一瞬
 		AddCore(effect.position, 0.5f, CORE_COLOR, 2.2f, CORE_LIFE_SEC);
-		// ゼリーのかたまり：体の半径の半分の所から、5.5 m/秒で放物線に飛ばす
+		// ゼリーのかたまり（光らない「物」。体の色そのまま）：体の半径の半分の所から、5.5 m/秒で放物線に飛ばす
 		EmitDebris(effect.position, radius * 0.5f, effect.color, KILL_DEBRIS_COUNT, 5.5f, true);
 		// 落ちるしぶき 36 粒（かたまりより速く遠くへ）と、まっすぐ飛ぶ速い火花 24 粒（はじけた勢い）
-		EmitArcBurst(effect.position, 0.5f, Scale(effect.color, 9.0f), 36, 8.5f, 0.6f, 0.16f);
-		m_particles.EmitBurst(ToWorld(effect.position, 0.5f), Scale(effect.color, 7.0f), 24, 12.0f, 0.3f, 0.12f, m_random);
+		EmitArcBurst(effect.position, 0.5f, KillGlowColor(effect.color, KILL_SPLASH_BRIGHTNESS), 36, 8.5f, 0.6f, 0.16f);
+		m_particles.EmitBurst(ToWorld(effect.position, 0.5f), KillGlowColor(effect.color, KILL_SPARK_BRIGHTNESS), 24, 12.0f, 0.3f, 0.12f, m_random);
 		// 輪（0.38 秒）とすじ（輪の 9 割の大きさ、0.24 秒で先に消える）と、しみ
-		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO, Scale(effect.color, 5.0f), 0.38f, BlastStyle::Ring);
-		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO * 0.9f, Scale(effect.color, 4.0f), 0.24f, BlastStyle::Streaks);
-		AddBlast(effect.position, radius * KILL_STAIN_RADIUS_RATIO, Scale(effect.color, 1.6f), KILL_STAIN_LIFE_SEC, BlastStyle::Stain);
+		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO, KillGlowColor(effect.color, KILL_RING_BRIGHTNESS), 0.38f, BlastStyle::Ring);
+		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO * 0.9f, KillGlowColor(effect.color, KILL_STREAK_BRIGHTNESS), 0.24f, BlastStyle::Streaks);
+		AddBlast(effect.position, radius * KILL_STAIN_RADIUS_RATIO, KillGlowColor(effect.color, KILL_STAIN_BRIGHTNESS), KILL_STAIN_LIFE_SEC, BlastStyle::Stain);
 		// 床を照らす光は、短く控えめに（強いと床に白い円盤ができる）
-		AddFlash(effect.position, 0.9f, Scale(effect.color, 8.0f), 4.0f, 0.18f);
+		AddFlash(effect.position, 0.9f, KillGlowColor(effect.color, KILL_FLASH_BRIGHTNESS), 4.0f, 0.18f);
 		break;
 	}
 	case DelayedEffectKind::EchoRing:
@@ -2030,8 +2043,10 @@ void GameView::AddAoeWarnings(const Game& game, RenderWorld& world) const
 		// 地面のすぐ上に、円を寝かせて置く。進み具合（0～1）は、内側の埋まり方としてシェーダーへ渡す
 		const float progress = std::min(warning.elapsedSec / game.GetAoeWarningSec(), 1.0f);
 		const float diameter = warning.radius * 2.0f;
+		// 明るさは控えめに（0.6～1.2 倍だと、小さな円では太い外枠の光が中までにじんで、桃色に塗った円盤に見えた）。
+		// 外枠が時間とともに太く・明るくなるのは、シェーダー（ZoneGlow）がやる
 		world.AddGlow(&m_quad, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(warning.center.x, GROUND_DECAL_HEIGHT, warning.center.y),
-			Scale(AOE_COLOR, 0.6f + progress * 0.6f), MaterialKind::GlowAoe, progress);
+			Scale(AOE_COLOR, AOE_WARNING_BRIGHTNESS + progress * AOE_WARNING_BRIGHTNESS_GAIN), MaterialKind::GlowAoe, progress);
 	}
 }
 

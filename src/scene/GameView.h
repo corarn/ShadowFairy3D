@@ -390,6 +390,8 @@ private:
 	DirectX::XMFLOAT3 OwnerColor(int owner, float scale) const;
 	// 自分の攻撃の演出（衝撃波・よけた）の色。position にいちばん近い猫の色（合体中は合体の色）
 	DirectX::XMFLOAT3 CatEffectColor(const Game& game, const Vec2& position) const;
+	// 倒したときの光の色：体の色の色相を保ち、鮮やかさを少し落として、いちばん強い成分を brightness にそろえた色
+	static DirectX::XMFLOAT3 KillGlowColor(const DirectX::XMFLOAT3& bodyColor, float brightness);
 	void AddCores(RenderWorld& world, const Camera& camera) const;
 	void AddDebris(RenderWorld& world) const;
 
@@ -585,6 +587,10 @@ private:
 
 	// 弾の撃ち手の印。0・1 は猫の番号、FUSED_OWNER は合体した猫
 	static constexpr int FUSED_OWNER = 2;
+
+	// 敵の範囲攻撃の予告の明るさ（AOE_COLOR に掛ける。出た瞬間 → 攻撃の瞬間で、この値 → この値 + GAIN）
+	static constexpr float AOE_WARNING_BRIGHTNESS = 0.35f;
+	static constexpr float AOE_WARNING_BRIGHTNESS_GAIN = 0.3f;
 	// 合体の色（明るさ約 9）を、猫の光の色（明るさ約 5）とそろえる割合
 	static constexpr float FUSION_LIGHT_RATIO = 0.5f;
 	// 自分の弾の光（猫の光の色に掛ける）と、弾が当たった火花の明るさ
@@ -697,6 +703,16 @@ private:
 	static constexpr float KILL_RING_RADIUS_RATIO = 2.4f;
 	static constexpr float KILL_STAIN_RADIUS_RATIO = 1.7f;
 	static constexpr float KILL_STAIN_LIFE_SEC = 1.3f;
+	// 倒したときの光の色の鮮やかさ（1 = 体の色のまま、0 = 灰色）と、部品ごとの明るさ（いちばん強い成分の値）。
+	// 白（芯）・橙（敵の攻撃）・金（得点）に見えないよう、明るさは芯より十分下にする
+	static constexpr float KILL_GLOW_SATURATION = 0.7f;
+	static constexpr float KILL_GLOW_MIN_PEAK = 0.05f;
+	static constexpr float KILL_SPLASH_BRIGHTNESS = 3.5f;
+	static constexpr float KILL_SPARK_BRIGHTNESS = 3.0f;
+	static constexpr float KILL_RING_BRIGHTNESS = 2.4f;
+	static constexpr float KILL_STREAK_BRIGHTNESS = 2.0f;
+	static constexpr float KILL_STAIN_BRIGHTNESS = 0.8f;
+	static constexpr float KILL_FLASH_BRIGHTNESS = 4.0f;
 
 	// 衝撃波の輪：半径いっぱいまで広がる秒数（輪の進み方は 3 乗で止まるので、寿命はその約 1.3 倍）と、2 本めが遅れる秒数
 	static constexpr float SHOCKWAVE_RING_LIFE_SEC = 0.32f;
