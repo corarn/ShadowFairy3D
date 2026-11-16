@@ -379,13 +379,13 @@ void SceneRenderer::RenderAmbientOcclusion()
 	DrawFullscreen(AMBIENT_OCCLUSION_SHADER_FILE, "PSAmbientOcclusion", m_ambientOcclusion.GetRenderTargetView(), occlusionWidth, occlusionHeight,
 		occlusionSources, static_cast<uint32_t>(std::size(occlusionSources)));
 
-	// 横にぼかしてから、縦にぼかす
-	ID3D11ShaderResourceView* horizontalSources[] = { m_ambientOcclusion.GetShaderResourceView(), nullptr, nullptr, m_depth.GetShaderResourceView() };
+	// 横にぼかしてから、縦にぼかす。面の向き（t2）も渡して、角をまたいでにじませないようにする
+	ID3D11ShaderResourceView* horizontalSources[] = { m_ambientOcclusion.GetShaderResourceView(), nullptr, m_normalRoughness.GetShaderResourceView(), m_depth.GetShaderResourceView() };
 	SetPassConstants(1.0f / static_cast<float>(occlusionWidth), 0.0f, 0.0f, 0.0f);
 	DrawFullscreen(AMBIENT_OCCLUSION_SHADER_FILE, "PSAmbientOcclusionBlur", m_ambientOcclusionBlur.GetRenderTargetView(), occlusionWidth, occlusionHeight,
 		horizontalSources, static_cast<uint32_t>(std::size(horizontalSources)));
 
-	ID3D11ShaderResourceView* verticalSources[] = { m_ambientOcclusionBlur.GetShaderResourceView(), nullptr, nullptr, m_depth.GetShaderResourceView() };
+	ID3D11ShaderResourceView* verticalSources[] = { m_ambientOcclusionBlur.GetShaderResourceView(), nullptr, m_normalRoughness.GetShaderResourceView(), m_depth.GetShaderResourceView() };
 	SetPassConstants(0.0f, 1.0f / static_cast<float>(occlusionHeight), 0.0f, 0.0f);
 	DrawFullscreen(AMBIENT_OCCLUSION_SHADER_FILE, "PSAmbientOcclusionBlur", m_ambientOcclusion.GetRenderTargetView(), occlusionWidth, occlusionHeight,
 		verticalSources, static_cast<uint32_t>(std::size(verticalSources)));

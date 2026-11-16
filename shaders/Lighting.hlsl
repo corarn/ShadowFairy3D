@@ -80,7 +80,52 @@ static const float2 POISSON_DISK[16] =
 	float2(-0.24188840f, 0.99706507f), float2(-0.81409955f, 0.91437590f), float2(0.19984126f, 0.78641367f), float2(0.14383161f, -0.14100790f)
 };
 
-// 太陽から見てこの点が隠れていなければ 1、隠れていれば 0。まわりを16か所調べて平均し、影のふちをやわらかくする
+// 影の比べ方の、奥行きのずらし（0～1 の奥行きで）。面そのものが自分の影に入る縞を防ぐ
+static const float SHADOW_DEPTH_BIAS = 0.0006f;
+// 光をさえぎる物を探す数と、探す広さ（影の画像のピクセル数）
+static const int SHADOW_BLOCKER_SAMPLE_COUNT = 8;
+static const float SHADOW_BLOCKER_SEARCH_TEXELS = 12.0f;
+// 月の見かけの大きさ（落とす物から 1m 離れるごとに、影のふちが何 m ぼけるか）。
+// 本物の月は 0.009 ほどだが、雲や霧で光が散っている夜らしさを出すため、少し大きめにする
+static const float SHADOW_LIGHT_SIZE = 0.035f;
+// ふちのぼかしの、いちばん細いときと太いとき（影の画像のピクセル数）
+static const float SHADOW_MIN_FILTER_TEXELS = 1.5f;
+static const float SHADOW_MAX_FILTER_TEXELS = 12.0f;
+// 影の画像のふちから、この割合の幅で「影なし」へ戻していく
+static const float SHADOW_EDGE_FADE_UV = 0.05f;
+
+// コンタクトシャドウ：たどる長さ（m）・回数・面から浮かせる量（m）・数える厚み（m）・濃さ
+static const float CONTACT_SHADOW_LENGTH = 0.35f;
+static const int CONTACT_SHADOW_STEP_COUNT = 12;
+static const float CONTACT_SHADOW_START_OFFSET = 0.02f;
+static const float CONTACT_SHADOW_MIN_GAP = 0.015f;
+static const float CONTACT_SHADOW_THICKNESS = 0.25f;
+static const float CONTACT_SHADOW_STRENGTH = 0.85f;
+// カメラからこの距離（m）の間で、コンタクトシャドウを弱めて消す
+static const float CONTACT_SHADOW_FADE_START = 18.0f;
+static const float CONTACT_SHADOW_FADE_END = 35.0f;
+
+// リムライト：輪郭を探すずらし幅（画面のピクセル）・後ろとの段差がどれだけあれば輪郭か（m）・ふちの細さ
+static const float RIM_SCREEN_OFFSET_PX = 5.0f;
+static const float RIM_MIN_DEPTH_STEP = 0.15f;
+static const float RIM_MAX_DEPTH_STEP = 0.8f;
+static const float RIM_FRESNEL_POWER = 1.5f;
+// リムライトの色と明るさ（月の青白い光）。黒猫が暗い床に埋もれないための光なので、表面の色にはあまりよらない
+static const float3 RIM_COLOR = float3(0.30f, 0.36f, 0.70f);
+// 月の影に入っている所でも、この割合はふちの光を残す（まわりの空からの光のふちとして）
+static const float RIM_SHADOWED_AMOUNT = 0.45f;
+
+// 夜の環境光：上（空）は青紫、下（石畳からの照り返し）は暖かい灰色。空の画像の明るさに掛ける色の傾き
+static const float3 AMBIENT_SKY_TINT = float3(0.85f, 0.90f, 1.25f);
+static const float3 AMBIENT_GROUND_TINT = float3(1.15f, 1.0f, 0.85f);
+// 下向きの面の暗さ（照り返しは、空からの光より弱い）
+static const float AMBIENT_GROUND_LEVEL = 0.55f;
+
+// 点光源の光る玉の大きさ（m）。0 の点だと、すぐ近くの面だけが白く飛ぶので、大きさのある玉として計算する
+static const float POINT_LIGHT_SOURCE_RADIUS = 0.2f;
+
+// 太陽から見てこの点が隠れていなければ 1、隠れていれば 0。
+// 影を落とす物までの距離を先に調べ、近ければくっきり・遠ければぼかす（PCSS：ふちのやわらかさが変わる影）
 float SampleSunShadow(float3 worldPosition, float3 normal, float2 pixel)
 {
 	// 面から少し浮かせた点で調べる。面そのものが自分の影に入ってしまう縞模様を防ぐため
@@ -97,19 +142,109 @@ float SampleSunShadow(float3 worldPosition, float3 normal, float2 pixel)
 	float height;
 	g_shadowMap.GetDimensions(width, height);
 	const float2 texelSize = 1.0f / float2(width, height);
+	const float receiverDepth = shadowClip.z - SHADOW_DEPTH_BIAS;
 
-	// 調べる位置をピクセルごとに違う角度で回して、縞の代わりに細かいざらつきにする
+	// 影の画像の奥行き 0～1 が、何 m ぶんに当たるか（影のカメラは遠近なしなので、まっすぐ比例する）。
+	// 影の画像の範囲は「1ピクセルの大きさ × ピクセル数 ÷ 2」が半径で、奥行きはその 4 倍まで取ってある（SceneRenderer の UpdateFrameConstants）
+	const float shadowDepthRange = texelWorldSize * width * 2.0f;
+
+	// 調べる位置をピクセルごとに違う角度で回して、縞の代わりに細かいざらつきにする（後のぼけで見えなくなる細かさ）
 	const float angle = InterleavedGradientNoise(pixel) * 2.0f * PI;
 	const float2x2 rotation = float2x2(cos(angle), -sin(angle), sin(angle), cos(angle));
 
-	const float filterRadiusTexels = 2.2f;
+	// 1. まわりで「光をさえぎっている物」を探し、その平均の高さ（影を落とす物までの距離）を出す
+	float blockerDepthSum = 0.0f;
+	float blockerCount = 0.0f;
+	for (int s = 0; s < SHADOW_BLOCKER_SAMPLE_COUNT; s++)
+	{
+		const float2 offset = mul(POISSON_DISK[s * 2], rotation) * texelSize * SHADOW_BLOCKER_SEARCH_TEXELS;
+		const float blockerDepth = g_shadowMap.SampleLevel(g_pointClamp, shadowUv + offset, 0).r;
+		if (blockerDepth < receiverDepth)
+		{
+			blockerDepthSum += blockerDepth;
+			blockerCount += 1.0f;
+		}
+	}
+	if (blockerCount <= 0.0f)
+	{
+		return 1.0f;
+	}
+
+	// 2. 落とす物から遠いほど、影のふちを広くぼかす（月にも大きさがあるので、離れるほど半影が広がる）
+	const float blockerDistance = (receiverDepth - blockerDepthSum / blockerCount) * shadowDepthRange;
+	const float penumbraTexels = clamp(blockerDistance * SHADOW_LIGHT_SIZE / texelWorldSize, SHADOW_MIN_FILTER_TEXELS, SHADOW_MAX_FILTER_TEXELS);
+
+	// 3. その広さで、まわりを16か所調べて平均する
 	float lit = 0.0f;
 	for (int i = 0; i < 16; i++)
 	{
-		const float2 offset = mul(POISSON_DISK[i], rotation) * texelSize * filterRadiusTexels;
-		lit += g_shadowMap.SampleCmpLevelZero(g_shadowSampler, shadowUv + offset, shadowClip.z - 0.0006f);
+		const float2 offset = mul(POISSON_DISK[i], rotation) * texelSize * penumbraTexels;
+		lit += g_shadowMap.SampleCmpLevelZero(g_shadowSampler, shadowUv + offset, receiverDepth);
 	}
-	return lit / 16.0f;
+	lit /= 16.0f;
+
+	// 影の画像のふち近くでは、少しずつ「影なし」へ戻す（範囲の外で、影がぷつんと切れる線を見せない）
+	const float2 edgeDistance = min(shadowUv, 1.0f - shadowUv);
+	const float edgeFade = saturate(min(edgeDistance.x, edgeDistance.y) / SHADOW_EDGE_FADE_UV);
+	return lerp(1.0f, lit, edgeFade);
+}
+
+// 物が地面に接している所の、細い影（コンタクトシャドウ）。
+// 影の画像は 1ピクセル 1cm ほどで、面から浮かせて調べるので、足元のすき間の影が消えてしまう。
+// 画面の奥行きを、月の方向へ少しだけたどって、何かにぶつかれば影にする
+float ContactShadow(float3 worldPosition, float3 normal, float3 sunDirection, float2 pixel)
+{
+	const float jitter = InterleavedGradientNoise(pixel + float2(31.0f, 7.0f));
+	const float3 start = worldPosition + normal * CONTACT_SHADOW_START_OFFSET;
+	const float stepLength = CONTACT_SHADOW_LENGTH / CONTACT_SHADOW_STEP_COUNT;
+
+	float occluded = 0.0f;
+	for (int i = 0; i < CONTACT_SHADOW_STEP_COUNT; i++)
+	{
+		const float3 samplePosition = start + sunDirection * stepLength * (i + jitter);
+		const float4 clip = mul(float4(samplePosition, 1.0f), g_viewProj);
+		const float2 sampleUv = float2(clip.x / clip.w * 0.5f + 0.5f, 0.5f - clip.y / clip.w * 0.5f);
+		if (any(sampleUv < 0.0f) || any(sampleUv > 1.0f))
+		{
+			break;
+		}
+		const float sceneDepth = g_depth.SampleLevel(g_pointClamp, sampleUv, 0).r;
+		const float sceneDistance = length(ReconstructWorldPosition(sampleUv, sceneDepth) - g_cameraPos.xyz);
+		const float sampleDistance = length(samplePosition - g_cameraPos.xyz);
+
+		// 実際の面が、たどっている点より手前にあり、しかも厚みの範囲内なら「さえぎられた」。
+		// 厚みを超える差は、ずっと手前にある別の物なので数えない（物の後ろに偽の影ができるのを防ぐ）
+		const float gap = sampleDistance - sceneDistance;
+		if (gap > CONTACT_SHADOW_MIN_GAP && gap < CONTACT_SHADOW_THICKNESS)
+		{
+			// 出発点に近い所でぶつかったほど、濃い影にする
+			occluded = 1.0f - (float)i / CONTACT_SHADOW_STEP_COUNT;
+			break;
+		}
+	}
+
+	// カメラから遠い所では、画面の1ピクセルが大きく、誤差で縞が出るので弱める
+	const float cameraDistance = length(worldPosition - g_cameraPos.xyz);
+	const float distanceFade = 1.0f - smoothstep(CONTACT_SHADOW_FADE_START, CONTACT_SHADOW_FADE_END, cameraDistance);
+	return 1.0f - occluded * distanceFade * CONTACT_SHADOW_STRENGTH;
+}
+
+// 輪郭の光（リムライト）の強さ 0～1。
+// 画面の上で、面の向きの方へ少しずれた所の奥行きを見て、ずっと奥（後ろが床や遠くの景色）なら、そこは物の輪郭。
+// 面の向きだけで決めると、斜めに見る壁や床まで光ってしまうので、本当の輪郭（後ろとの段差）だけに付ける
+float RimMask(float2 uv, float3 normal, float3 worldPosition, float nDotV)
+{
+	const float3 viewNormal = mul(normal, (float3x3)g_view);
+	const float2 screenDirection = normalize(float2(viewNormal.x, -viewNormal.y) + 0.0001f);
+	const float2 sampleUv = uv + screenDirection * RIM_SCREEN_OFFSET_PX * g_screenSize.zw;
+	const float sampleDepth = g_depth.SampleLevel(g_pointClamp, sampleUv, 0).r;
+	const float centerDistance = length(worldPosition - g_cameraPos.xyz);
+	const float sampleDistance = (sampleDepth >= 1.0f) ? centerDistance + RIM_MAX_DEPTH_STEP : length(ReconstructWorldPosition(sampleUv, sampleDepth) - g_cameraPos.xyz);
+	const float silhouette = smoothstep(RIM_MIN_DEPTH_STEP, RIM_MAX_DEPTH_STEP, sampleDistance - centerDistance);
+
+	// 輪郭の中でも、カメラに対して横を向いている所ほど強く（ふちに沿った細い線にする）
+	const float fresnel = pow(1.0f - nDotV, RIM_FRESNEL_POWER);
+	return silhouette * fresnel;
 }
 
 float4 PSMain(FullscreenOutput input) : SV_Target
@@ -143,12 +278,20 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	const float3 diffuseColor = albedo * (1.0f - metallic);
 
 	// 太陽
-	const float shadow = SampleSunShadow(worldPosition, normal, input.svPosition.xy);
+	float shadow = SampleSunShadow(worldPosition, normal, input.svPosition.xy);
+	// 月の方を向いていて、まだ光が当たっている所だけ、足元の細い影を調べる（裏側や影の中では調べても変わらないので省く）
+	if (dot(normal, sunDirection) > 0.0f && shadow > 0.0f)
+	{
+		shadow *= ContactShadow(worldPosition, normal, sunDirection, input.svPosition.xy);
+	}
 	float3 color = EvaluateLight(normal, viewDirection, sunDirection, diffuseColor, f0, roughness, MAX_SUN_SPECULAR) * g_sunColor.rgb * shadow;
 
 	// 空からの光。ぼかした空の画像を、面の向きで読むと「まわりからの明るさ」、反射の向きで読むと「映り込み」になる
 	const float mipCount = g_misc.w;
-	const float3 irradiance = g_skyCube.SampleLevel(g_linearClamp, normal, mipCount - 2.0f).rgb;
+	const float3 skyIrradiance = g_skyCube.SampleLevel(g_linearClamp, normal, mipCount - 2.0f).rgb;
+	// 上を向く面は空の青紫、下を向く面は石畳の照り返しの暖かい灰色に寄せる（環境光がどの向きでも同じ色の、のっぺりした絵を防ぐ）
+	const float3 hemisphereTint = lerp(AMBIENT_GROUND_TINT * AMBIENT_GROUND_LEVEL, AMBIENT_SKY_TINT, saturate(normal.y * 0.5f + 0.5f));
+	const float3 irradiance = skyIrradiance * hemisphereTint;
 	const float3 reflection = reflect(viewRay, normal);
 	const float3 prefiltered = g_skyCube.SampleLevel(g_linearClamp, reflection, roughness * (mipCount - 2.0f)).rgb;
 
@@ -169,12 +312,19 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 			continue;
 		}
 
-		// 距離の2乗で弱まり、届く距離のところでなめらかに 0 になる
+		// 距離の2乗で弱まり（現実の光と同じ）、届く距離のところでなめらかに 0 になる。
+		// 光る玉の大きさのぶんを足して割るので、玉のすぐそばでも明るさが無限に大きくならない
 		const float falloff = saturate(1.0f - pow(distanceToLight / radius, 4.0f));
-		const float attenuation = falloff * falloff / (distanceToLight * distanceToLight + 0.05f);
+		const float attenuation = falloff * falloff / (distanceToLight * distanceToLight + POINT_LIGHT_SOURCE_RADIUS * POINT_LIGHT_SOURCE_RADIUS);
 		color += EvaluateLight(normal, viewDirection, toLight / distanceToLight, diffuseColor, f0, roughness, MAX_POINT_SPECULAR)
 			* g_lightColor[i].rgb * attenuation * lerp(1.0f, occlusion, 0.5f);
 	}
+
+	// 月の逆光の、輪郭の光（リムライト）。猫・敵が暗い床に埋もれず、形が読めるようにする。
+	// 月が物の向こう側（カメラから見て奥）にあるほど強い。表面の色にはあまりよらない（黒猫でも光る）
+	const float backLight = lerp(0.5f, 1.0f, saturate(dot(viewRay, sunDirection) * 0.5f + 0.5f));
+	const float rim = RimMask(input.uv, normal, worldPosition, nDotV) * backLight * lerp(RIM_SHADOWED_AMOUNT, 1.0f, shadow);
+	color += RIM_COLOR * lerp(float3(1.0f, 1.0f, 1.0f), albedo, 0.3f) * rim * g_sunColor.a;
 
 	color += emissiveOcclusion.rgb;
 
