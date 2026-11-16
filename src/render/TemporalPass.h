@@ -32,14 +32,20 @@ public:
 	// 光るものは奥行きを書かないので、カメラの動きでは位置合わせができない。印の所では、前のフレームの絵を混ぜない
 	ID3D11RenderTargetView* GetGlowMaskTarget() const;
 
+	// 「舞台の光るもの（ランタンの光・水晶・滝・光の幕・床の魔法陣）」の印を描く画像（R16F。光の明るさそのもの。重なりは大きいほう）。
+	// 動かないのでずらしは打ち消さないが、奥行きを書かないので、TAA は後ろの景色の動きで位置を合わせてしまい、
+	// 流れる滝が溶けたようにぼやけたり、カメラの動きに光の玉が遅れて付いてきたりする。光が明るさの多くを占める所では、前の絵を混ぜる割合を下げる
+	ID3D11RenderTargetView* GetStaticGlowMaskTarget() const;
+
 	// 印の画像そのもの（ちらつきの計測 --flicker で、光の下を分けるのに使う）
 	const RenderTexture& GetGlowMask() const;
 
-	// 光るものを描くときのブレンド：1 枚目（色）は足し算、2 枚目（印）は大きいほうを残す
+	// 光るものを描くときのブレンド：1 枚目（色）は足し算、2・3 枚目（印）は大きいほうを残す
 	ID3D11BlendState* GetGlowBlendState() const;
 
 private:
 	RenderTexture m_glowMask;
+	RenderTexture m_staticGlowMask;
 	Microsoft::WRL::ComPtr<ID3D11BlendState> m_glowBlendState;
 
 	// 2 枚を毎フレーム入れ替える。片方を読んで（前のフレームの結果）、もう片方へ描く

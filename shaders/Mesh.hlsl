@@ -34,6 +34,7 @@ cbuffer ObjectConstants : register(b1)
 	float4 g_materialParams;	// x = ざらつき, y = 金属っぽさ, z = 見た目の種類, w = 模様の繰り返し
 	float4 g_emissive;			// rgb = 自分で光る色, a = 動きのずらし
 	float4 g_objectFlags;		// x = 1 なら、動くキャラクター・動く光（TAA 用の射影のずらしを打ち消して描く）。yzw = 輪郭の光の色
+	float4 g_glowFlags;			// 光るものだけ：x = 1 なら動く光るもの、y = 1 なら舞台の光るもの（TAA の印をどちらに書くか。PSGlow）。zw は使わない
 };
 
 // 起動時に焼き込んだ模様。A は rgb = 色 / a = 高さ、B は rg = 凹凸の向き / b = ざらつき / a = くぼみの暗さ
@@ -1004,12 +1005,6 @@ static const float SOFT_PARTICLE_MIN_SIZE = 3.0f;	// これより小さいカメ
 static const float WATERFALL_FADE_DISTANCE = 0.15f;	// 滝の板の、弱める距離（m）
 static const float BILLBOARD_FACING = 0.999f;		// 板の表の向きが、カメラの向きとここまでそろっていれば「カメラ向きの板」
 
-// 奥行きの画像の値（0～1）を、カメラからの前向きの距離（m）に直す。透視の行列の逆算
-float LinearizeSceneDepth(float depth)
-{
-	return g_proj._43 / (depth - g_proj._33);
-}
-
 // この光の板に、ソフトパーティクルを掛けるか。
 // 掛けるのは、ぼんやりした大きな板だけ：大きなカメラ向きの GLOW_SOFT（水晶・ポータル・ボスの気配など）、光の幕、滝。
 // 床に寝かせた板（床の光だまり・予告の輪・足元の目印）は床に接しているので、掛けると消える。リング・弾の光は小さいので外れる
@@ -1042,14 +1037,20 @@ bool UsesSoftFade(int kind, out float fadeDistance)
 // 光るものは奥行きを書かないので、TAA が後ろの床の動きで位置を合わせてしまい、動く線・弾・予告のふちが暗くなって尾を引く。
 // 印は、光の明るさそのもの（0～1 に収めない。R16F の画像に、重なった所は大きいほうを残す）。
 // TAA（Temporal.hlsl）は、まわり 3×3 の印の差が大きい所（細い線・弾・面のふち。広い面の上に乗った線も）だけ、今の絵をそのまま使う。
-// 動く光るものかどうかは、光るものでは使っていない「金属っぽさ」の枠（g_materialParams.y）で受け取る（RenderWorld::AddGlow / 粒は 1）
+// 動く光るものかどうかは、物ごとの定数の g_glowFlags.x で受け取る（SceneRenderer::UpdateObjectConstants。粒は 1）。
+// 舞台の光るもの（ランタンの光・水晶・滝・光の幕・床の魔法陣。g_glowFlags.y = 1）は、ずらしは打ち消さないが、3 枚目（SV_Target2）に印を書く。
+// TAA は、光がそのピクセルの明るさを占める割合に応じて、前の絵を混ぜる割合を下げる（流れる滝が溶けず、光の玉がカメラに遅れて付いてこない）
 
 // 敵の予告の範囲の中だけ、後ろの絵（床）を少し暗くする描画（SceneRenderer::RenderZoneShade）。2 段で描く：
 //   PSGlowShade      … 予告の板を「暗くする量」（0～1）として、別の画像に描く（重なった所は大きいほうが残る）
 //   PSZoneShadeApply … 全画面で 1 回、その量に応じた明るさを、今の絵に掛ける（掛け算で混ぜる）
-// 形は、光るものと同じ ComputeGlow で決める（光の強さが少しでもある所 = 範囲の中）
-static const float ZONE_SHADE = 0.58f;					// 範囲の中の床に掛ける明るさ（1 = 変えない）
-static const float ZONE_SHADE_COVERAGE_GAIN = 25.0f;	// 範囲の中（光の強さが少しでもある所）を 1 にするための倍率
+// 形は、光るものと同じ ComputeGlow で決める（光の強さが少しでもある所 = 範囲の中）。
+// 予告の光（GlowShapes.hlsli の ZoneGlow）は、形の外ではちょうど 0、中ではいちばん弱い所（まだ埋まっていない所 × 脈打ちの谷）でも 0 より大きい。
+// 前は「光の強さ × 25」を 0～1 に収めていたが、埋まっていない所は 0.018～0.03 しかなく 1 に届かず、24 回/秒の脈打ち・ふちの内側のにじみ・
+// 目盛りの輪が、そのまま床の暗さの模様に出ていた。光の強さそのものは使わず、「少しでも光っている所」を 1 にする
+// （ZoneGlow の明るさの配分を変えても、形の外が 0 である限り、暗さは変わらない）
+// 範囲の中の床に掛ける明るさは、Common.hlsli の ZONE_SHADE_BRIGHTNESS（映り込みも同じ値を使う）
+static const float ZONE_SHADE_MIN_GLOW = 1.0e-4f;		// 光の強さがこれより大きい所を「範囲の中」とみなす（0 との比べ。計算の誤差だけを除く）
 static const float ZONE_SHADE_COLOR_GAIN = 0.5f;		// 予告の色の明るさが、この逆数（2）以上なら、いっぱいまで暗くする
 // 予告の進み具合（g_baseColor.a。0 = 出た瞬間、1 = 攻撃が出る瞬間）で、暗さを出し入れする。
 // 出てからこの割合までで、なめらかに暗くなりきる（出た瞬間に床が急に暗くならない）
@@ -1064,7 +1065,7 @@ float4 PSGlowShade(VSOutput input) : SV_Target
 	const int kind = (int)g_materialParams.z;
 	const float progress = g_baseColor.a;
 	const float3 glow = ComputeGlow(input, kind, g_cameraPos.w, g_emissive.a, progress);
-	const float coverage = saturate(max(glow.r, max(glow.g, glow.b)) * ZONE_SHADE_COVERAGE_GAIN);
+	const float coverage = (max(glow.r, max(glow.g, glow.b)) > ZONE_SHADE_MIN_GLOW) ? 1.0f : 0.0f;
 	const float strength = saturate(max(g_emissive.r, max(g_emissive.g, g_emissive.b)) * ZONE_SHADE_COLOR_GAIN);
 	const float fadeIn = smoothstep(0.0f, ZONE_SHADE_FADE_IN_END, progress);
 	const float fadeOut = (progress < 1.0f) ? 1.0f - smoothstep(ZONE_SHADE_FADE_OUT_START, 1.0f, progress) : 1.0f;
@@ -1079,7 +1080,7 @@ Texture2D g_zoneShadeAmount : register(t5);
 float4 PSZoneShadeApply(FullscreenOutput input) : SV_Target
 {
 	const float amount = g_zoneShadeAmount.Load(int3(input.svPosition.xy, 0)).r;
-	const float shade = lerp(1.0f, ZONE_SHADE, amount);
+	const float shade = ZoneShadeFactor(amount);
 	return float4(shade, shade, shade, 1.0f);
 }
 
@@ -1087,6 +1088,7 @@ struct GlowOutput
 {
 	float4 color : SV_Target0;
 	float4 dynamicMask : SV_Target1;
+	float4 stageGlowMask : SV_Target2;
 };
 
 GlowOutput PSGlow(VSOutput input)
@@ -1099,12 +1101,15 @@ GlowOutput PSGlow(VSOutput input)
 	if (UsesSoftFade(kind, fadeDistance))
 	{
 		// 画面の奥行きと、自分の奥行き（ピクセルシェーダーの SV_Position.w は、カメラからの前向きの距離）の差
-		const float sceneDistance = LinearizeSceneDepth(g_sceneDepth.Load(int3(input.svPosition.xy, 0)).r);
+		const float sceneDistance = LinearizeDepth(g_sceneDepth.Load(int3(input.svPosition.xy, 0)).r);
 		softFade = saturate((sceneDistance - input.svPosition.w) / fadeDistance);
 	}
 	GlowOutput output;
 	output.color = float4(g_emissive.rgb * glow * input.color.rgb * softFade, 1.0f);
-	const float mask = Luminance(output.color.rgb) * g_materialParams.y;
-	output.dynamicMask = float4(mask, mask, mask, mask);
+	const float glowLuminance = Luminance(output.color.rgb);
+	const float movingMask = glowLuminance * g_glowFlags.x;
+	const float stageMask = glowLuminance * g_glowFlags.y;
+	output.dynamicMask = float4(movingMask, movingMask, movingMask, movingMask);
+	output.stageGlowMask = float4(stageMask, stageMask, stageMask, stageMask);
 	return output;
 }

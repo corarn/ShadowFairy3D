@@ -61,7 +61,7 @@ public:
 	// 動くキャラクターが写っている所の印（R8）。ちらつきの計測（--flicker）で、キャラクターの上とそれ以外を分けるのに使う
 	const RenderTexture& GetDynamicMask() const;
 
-	// 動く光るものの印（R8。TemporalPass が持つ）。--flicker で、光の下を分けるのに使う
+	// 動く光るものの印（R16_FLOAT。光の明るさそのもの。TemporalPass が持つ）。--flicker で、光の下を分けるのに使う
 	const RenderTexture& GetGlowMask() const;
 
 	// 手順の区切りごとに GPU の時間を測る道具（計測モードが、有効にして結果を読む）
@@ -69,6 +69,10 @@ public:
 
 	// 動かない物だけの影の地図を描き直した回数（計測モードが、取っておいた地図が使い回せているかを見るのに使う）
 	uint32_t GetStaticShadowRebuildCount() const;
+
+	// 点光源が 16 個（シェーダーで使える数）を超えたフレームの数と、1 フレームの点光源のいちばん多い数（計測モードのログ用）
+	uint32_t GetPointLightOverflowFrameCount() const;
+	uint32_t GetMaxPointLightCount() const;
 
 private:
 	// Common.hlsli の FrameConstants と同じ並びにすること
@@ -100,6 +104,7 @@ private:
 		DirectX::XMFLOAT4 materialParams;
 		DirectX::XMFLOAT4 emissive;
 		DirectX::XMFLOAT4 objectFlags;	// x = 1 なら、動くキャラクター・動く光（TAA 用の射影のずらしを打ち消して描く）。yzw = 輪郭の光の色
+		DirectX::XMFLOAT4 glowFlags;	// 光るものだけ：x = 1 なら動く光るもの、y = 1 なら舞台の光るもの（TAA の印をどちらに書くか）。zw は使わない
 	};
 
 	// Post.hlsl の PassConstants と同じ並びにすること
@@ -144,6 +149,7 @@ private:
 	std::vector<StaticShadowCaster> m_previousShadowCandidates;	// 前のフレームの、置物の候補（置き場所が変わったかを比べる）
 	std::vector<uint32_t> m_frameShadowCandidateIndices;		// 候補が、描くものの一覧の何番目か
 	std::vector<uint8_t> m_isShadowCandidateMoving;				// 候補ごとに、前のフレームから置き場所が変わったことがあれば 1
+	std::vector<uint8_t> m_inheritedShadowMoving;				// 並びが変わったフレームに、前の覚えを引き継いで作り直す入れ物（使い回す）
 	DirectX::XMFLOAT3 m_staticShadowSunDirection = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
 	DirectX::XMFLOAT3 m_staticShadowCenter = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
 	float m_staticShadowRadius = 0.0f;
@@ -207,6 +213,8 @@ private:
 	Microsoft::WRL::ComPtr<ID3D11BlendState> m_maxBlendState;
 	// 予告の下の床を、どれだけ暗くするか（0～1）。予告の板をここへ描いてから、全画面で 1 回だけ HDR に掛ける（重なっても二重に暗くならない）
 	RenderTexture m_zoneShade;
+	// このフレームで m_zoneShade を描いたか（予告が無いフレームは描かないので、中身は前のフレームのまま。読ませない）
+	bool m_hasZoneShade = false;
 
 	// 光の粒をまとめて描くための入れ物。頂点は毎フレーム書き換える（粒1つにつき、四角の角 4 つ）。
 	// 頂点をつなぐ順番は、どの粒でも同じ形なので、最初に1回だけ作っておく
@@ -242,11 +250,33 @@ private:
 	int m_debugView = 0;
 	float m_exposure = FilmSettings::DEFAULT_EXPOSURE;
 
+	// --- 点光源の選び方（16 個を超えたとき） ---
+	struct LightScore
+	{
+		float score;
+		uint32_t index;
+	};
+	std::vector<uint32_t> m_selectedLightIndices;			// このフレームで使う光の、一覧での番号（足した順）
+	std::vector<LightScore> m_lightScores;					// 選ぶときの入れ物（使い回す）
+	std::vector<DirectX::XMFLOAT3> m_previousSelectedLights;	// 前のフレームで選んだ光の位置（入れ替わりのちらつきを防ぐ）
+	uint32_t m_pointLightOverflowFrameCount = 0;
+	uint32_t m_maxPointLightCount = 0;
+
 	bool CreateStates();
 	void UpdateFrameConstants(const RenderWorld& world, const Camera& camera);
+
+	// 点光源を、多くても 16 個まで選んで m_selectedLightIndices に入れる。超えたときは、画面への効き目が大きい順に選ぶ
+	void SelectPointLights(const std::vector<PointLight>& lights, const DirectX::XMFLOAT3& cameraPosition);
 	void UpdateObjectConstants(const DrawItem& item);
 	void BakeSkyIfNeeded(const RenderWorld& world);
 	void RenderShadowMap(const RenderWorld& world);
+
+	// 月から見た影の地図の、ビュー行列と射影行列（正射影の箱）。UpdateFrameConstants と RenderShadowMap が同じ物を使う
+	DirectX::XMMATRIX GetShadowViewMatrix(const DirectX::XMFLOAT3& sunDirection) const;
+	DirectX::XMMATRIX GetShadowProjectionMatrix() const;
+
+	// TAA（射影のずらし・ノイズのフレームごとの変化・前の絵との混ぜ合わせ）をかけるか。切にしたときと、確認用の表示のときはかけない
+	bool IsTemporalActive() const;
 
 	// 影の地図を取っておける物か（影を落とし、光るものでも動く物でもなく、頂点シェーダーで形が揺れない）
 	static bool IsStaticShadowCaster(const DrawItem& item);
@@ -294,12 +324,24 @@ private:
 	static constexpr uint32_t SKY_CUBE_SIZE = 256;
 	static constexpr uint32_t MAX_POINT_LIGHTS = 16;
 
+	// 点光源の効き目を出すときの、カメラからの距離の下限（m）。カメラのすぐそばの光の点数が、無限に大きくならないように
+	static constexpr float MIN_LIGHT_SCORE_DISTANCE = 1.0f;
+	// 前のフレームで選んだ光と「同じ光」とみなす距離（m）。弾は 1 フレームに数十 cm しか動かないので、これで追える
+	static constexpr float LIGHT_TRACKING_DISTANCE = 0.75f;
+	// 前のフレームで選んだ光の点数に掛ける数。2 割以上の差がつかないと入れ替わらない
+	static constexpr float SELECTED_LIGHT_SCORE_BONUS = 1.2f;
+
 	// 1フレームに描ける光の粒の数。これを超えたぶんは描かない
 	static constexpr uint32_t MAX_PARTICLE_COUNT = 8000;
 	static constexpr uint32_t VERTICES_PER_PARTICLE = 4;
 	static constexpr uint32_t INDICES_PER_PARTICLE = 6;
 	static constexpr uint32_t SHADER_RESOURCE_SLOT_COUNT = 8;
 	static constexpr float DEFAULT_SHADOW_RADIUS = 24.0f;
+
+	// 影のカメラ：範囲の中心から、月の向きへ「半径 × これ」だけ離れた所に置く。奥行きは近い面～「半径 × SHADOW_FAR_CLIP_SCALE」
+	static constexpr float SHADOW_EYE_DISTANCE_SCALE = 2.0f;
+	static constexpr float SHADOW_NEAR_CLIP = 0.1f;
+	static constexpr float SHADOW_FAR_CLIP_SCALE = 4.0f;
 
 	// 影の地図の四角を元に戻すとき、包む球の四角のまわりに足す余白（ピクセル）。三角形の端の丸めのぶん
 	static constexpr LONG SHADOW_RESTORE_MARGIN_TEXELS = 2;

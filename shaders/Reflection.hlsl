@@ -1,71 +1,65 @@
-// 譏繧願ｾｼ縺ｿ・医せ繧ｯ繝ｪ繝ｼ繝ｳ繧ｹ繝壹・繧ｹ繝ｻ繝ｪ繝輔Ξ繧ｯ繧ｷ繝ｧ繝ｳ・峨ゅ〓繧後◆遏ｳ逡ｳ繝ｻ豌ｴ縺溘∪繧翫・豌ｴ髱｢縺ｫ縲√∪繧上ｊ縺ｮ譎ｯ濶ｲ・域ｰｴ譎ｶ繝ｻ繝ｩ繝ｳ繧ｿ繝ｳ繝ｻ蜈峨ｋ繧ゅ・・峨ｒ譏縺吶・
-// 蜈峨・險育ｮ暦ｼ・ighting.hlsl・峨・縲∫ｩｺ縺ｮ逕ｻ蜒上＠縺区丐縺励※縺・↑縺・ゅ％縺薙〒縲∫判髱｢縺ｫ譏縺｣縺ｦ縺・ｋ迚ｩ縺昴・繧ゅ・繧偵√▽繧九▽繧九・髱｢縺ｫ譏縺苓ｾｼ繧縲・
+// 映り込み（スクリーンスペース・リフレクション）。ぬれた石畳・水たまり・水面に、まわりの景色（水晶・ランタン・光るもの）を映す。
+// 光の計算（Lighting.hlsl）は、空の画像しか映していない。ここで、画面に映っている物そのものを、つるつるの面に映し込む。
 //
-// 繧・ｊ譁ｹ縺ｯ2縺､繧堤ｵ・∩蜷医ｏ縺帙ｋ縲・
-//  1. 繝ｬ繧､繝槭・繝・ｼ亥・邱壹ｒ蟆代＠縺壹▽騾ｲ繧√※縲∝･･陦後″縺ｮ逕ｻ蜒上→縺ｶ縺､縺九ｋ謇繧呈爾縺呻ｼ峨ゅ・縺､縺九▲縺滓園縺ｮ濶ｲ繧偵∽ｻ翫・邨ｵ縺九ｉ隱ｭ繧縲・
-//     豌ｴ譎ｶ繝ｻ繝ｩ繝ｳ繧ｿ繝ｳ繝ｻ謇九☆繧翫・迪ｫ縺ｪ縺ｩ縲悟･･陦後″繧呈嶌縺冗黄縲阪′譏繧九・
-//  2. 轤ｹ蜈画ｺ舌・譏繧願ｾｼ縺ｿ縲ゅΜ繝ｳ繧ｰ繝ｻ蠑ｾ繝ｻ繝ｩ繝ｳ繧ｿ繝ｳ縺ｮ轣ｫ縺ｪ縺ｩ縺ｮ縲悟・繧九ｂ縺ｮ縲阪・螂･陦後″繧呈嶌縺九↑縺・・縺ｧ縲・ 縺ｧ縺ｯ縺ｶ縺､縺九ｉ縺ｪ縺・・
-//     縺昴％縺ｧ縲∝渚蟆・・蜷代″縺檎せ蜈画ｺ舌・縺吶＄霑代￥繧帝壹ｋ縺ｻ縺ｩ縲√◎縺ｮ蜈峨・濶ｲ繧定ｶｳ縺呻ｼ医〓繧後◆驕薙↓陦礼・縺檎ｸｦ髟ｷ縺ｫ譏繧九√≠縺ｮ隕九∴譁ｹ縺ｫ縺ｪ繧具ｼ峨・
+// やり方は 2 つを組み合わせる。
+//  1. レイマーチ（光線を少しずつ進めて、奥行きの画像とぶつかる所を探す）。ぶつかった所の色を、今の絵から読む。
+//     水晶・ランタン・手すり・猫など「奥行きを書く物」が映る。
+//  2. 点光源の映り込み。リング・弾・ランタンの火などの「光るもの」は奥行きを書かないので、1 ではぶつからない。
+//     そこで、反射の向きが点光源のすぐ近くを通るほど、その光の色を足す（ぬれた道に街灯が縦長に映る、あの見え方になる）。
 #include "Common.hlsli"
 
-// FullscreenDrawer::SetPassConstants 縺ｧ貂｡縺呎焚蛟､
-//   g_passParams0.x = 譏繧願ｾｼ縺ｿ縺ｮ蠑ｷ縺包ｼ・ = 迚ｩ逅・噪縺ｫ豁｣縺励＞蠑ｷ縺包ｼ・
-//   g_passParams0.y = 轤ｹ蜈画ｺ舌・譏繧願ｾｼ縺ｿ縺ｮ蠑ｷ縺・
-//   g_passParams0.z = 譏逕ｻ繧峨＠縺包ｼ・ = 驕翫ｓ縺ｧ縺・ｋ譛荳ｭ縲・ = 繧ｿ繧､繝医Ν繧・き繝・ヨ繧ｷ繝ｼ繝ｳ・・
+// FullscreenDrawer::SetPassConstants で渡す数値
+//   g_passParams0.x = 映り込みの強さ（1 = 物理的に正しい強さ）
+//   g_passParams0.y = 点光源の映り込みの強さ
+//   g_passParams0.z = 映画らしさ（0 = 遊んでいる最中、1 = タイトルやカットシーン）
 cbuffer PassConstants : register(b2)
 {
 	float4 g_passParams0;
 	float4 g_passParams1;
 };
 
-// 莉翫・邨ｵ・・DR・・
+// 今の絵（HDR）
 Texture2D g_color : register(t0);
-// 螂･陦後″・・ = 謇句燕縲・ = 縺・■縺ｰ繧灘･･・・
+// 奥行き（0 = 手前、1 = いちばん奥）
 Texture2D g_depth : register(t1);
-// rgb = 髱｢縺ｮ蜷代″縲∥ = 縺悶ｉ縺､縺・
+// rgb = 面の向き、a = ざらつき
 Texture2D g_normalRoughness : register(t2);
-// rgb = 陦ｨ髱｢縺ｮ濶ｲ縲∥ = 驥大ｱ槭▲縺ｽ縺・
+// rgb = 表面の色、a = 金属っぽさ
 Texture2D g_albedoMetallic : register(t3);
-// 遨ｺ縺ｮ逕ｻ蜒擾ｼ亥・縺ｮ險育ｮ励′雜ｳ縺励◆遨ｺ縺ｮ譏繧願ｾｼ縺ｿ繧偵√・縺､縺九▲縺滓園縺縺大ｷｮ縺玲崛縺医ｋ縺溘ａ縺ｫ隱ｭ繧・・
+// 空の画像（光の計算が足した空の映り込みを、ぶつかった所だけ差し替えるために読む）
 TextureCube g_skyCube : register(t4);
 // 映り込みのくぼみの暗さ（specularOcclusion）。光の計算（Lighting.hlsl の PSMain）が 2 枚目の描き込み先に出した値（R32_FLOAT）。
 // 光の計算は、空の映り込みにこれを掛けて足しているので、引くときも同じ値を掛ける。同じ式をここで計算し直さない
 Texture2D g_specularOcclusion : register(t5);
+// 敵の予告で床を暗くする量（0～1。SceneRenderer の m_zoneShade）。予告が無いフレームは付いていない（読むと 0 = 暗くしない）。
+// 光の計算が足した空の映り込みは、この後で予告の暗さを掛けられているので、引く量にも同じ明るさを掛ける
+Texture2D<float> g_zoneShade : register(t6);
 
-// 光の計算（Lighting.hlsl）と同じ、ざらつきの下限。ここで切らないと、つるつるの面で引く空の量が光の計算と合わない
-static const float MIN_ROUGHNESS = 0.045f;
-
-// --- 繝ｬ繧､繝槭・繝√・險ｭ螳・---
+// --- レイマーチの設定 ---
 // （歩数は 28 → 16 に減らし、届く距離（約 13m）が変わらないよう、1 歩ごとの伸びを 1.13 → 1.31 倍にした。1080p で約 0.2 ms 軽くなる）
-static const int MARCH_STEP_COUNT = 16;			// 蜈臥ｷ壹ｒ騾ｲ繧√ｋ蝗樊焚
-static const int REFINE_STEP_COUNT = 6;			// 縺ｶ縺､縺九▲縺溷ｾ後∽ｺ悟・謗｢邏｢縺ｧ蝣ｴ謇繧堤ｵ槭ｋ蝗樊焚
-static const float FIRST_STEP_LENGTH = 0.06f;	// 譛蛻昴・1豁ｩ・・・峨りｿ代￥縺ｮ迚ｩ・育賢縺ｮ雜ｳ蜈・ｼ峨ｒ蜿悶ｊ縺薙⊂縺輔↑縺・ｈ縺・洒縺上☆繧・
-static const float STEP_GROWTH = 1.31f;			// 1豁ｩ縺斐→縺ｫ豁ｩ蟷・ｒ菴募阪↓縺吶ｋ縺九る□縺上・螟ｧ縺ｾ縺九〒繧医＞縺ｮ縺ｧ縲∵ｭｩ謨ｰ繧堤ｯ邏・〒縺阪ｋ
-static const float MAX_RAY_DISTANCE = 16.0f;	// 縺薙ｌ繧医ｊ驕縺上・謗｢縺輔↑縺・ｼ・・・
-static const float START_OFFSET = 0.03f;		// 蜃ｺ逋ｺ轤ｹ繧帝擇縺九ｉ豬ｮ縺九○繧矩㍼・・・峨り・蛻・・霄ｫ縺ｫ縺ｶ縺､縺九ｋ縺ｮ繧帝亟縺・
-static const float BASE_THICKNESS = 0.35f;		// 縲後・縺､縺九▲縺溘阪→縺ｿ縺ｪ縺吶∝･･陦後″縺ｮ蟾ｮ縺ｮ譛蟆擾ｼ・・峨ゅ％繧後ｈ繧雁字縺・ｷｮ縺ｯ縲檎黄縺ｮ蠕後ｍ繧帝壹▲縺溘阪→縺ｿ縺ｪ縺・
+static const int MARCH_STEP_COUNT = 16;			// 光線を進める回数
+static const int REFINE_STEP_COUNT = 6;			// ぶつかった後、二分探索で場所を絞る回数
+static const float FIRST_STEP_LENGTH = 0.06f;	// 最初の 1 歩（m）。近くの物（猫の足元）を取りこぼさないよう短くする
+static const float STEP_GROWTH = 1.31f;			// 1 歩ごとに歩幅を何倍にするか。遠くは大まかでよいので、歩数を節約できる
+static const float MAX_RAY_DISTANCE = 16.0f;	// これより遠くは探さない（m）
+static const float START_OFFSET = 0.03f;		// 出発点を面から浮かせる量（m）。自分自身にぶつかるのを防ぐ
+static const float BASE_THICKNESS = 0.35f;		// 「ぶつかった」とみなす、奥行きの差の最大（m）。これより厚い差は「物の後ろを通った」とみなす
 
-// --- 譏縺吶°縺ｩ縺・°繝ｻ縺ｩ繧後□縺第丐縺吶° ---
-static const float ROUGHNESS_FULL = 0.2f;		// 縺薙ｌ繧医ｊ縺､繧九▽繧九↑繧峨∵丐繧願ｾｼ縺ｿ繧偵◎縺ｮ縺ｾ縺ｾ菴ｿ縺・
-static const float ROUGHNESS_CUTOFF = 0.75f;	// 縺薙ｌ繧医ｊ縺悶ｉ縺悶ｉ縺ｪ繧峨∵丐縺輔↑縺・ｼ医＊繧峨＊繧峨・髱｢縺ｯ遨ｺ縺ｮ譏繧願ｾｼ縺ｿ縺縺代〒雜ｳ繧翫ｋ・・
-static const float EDGE_FADE_WIDTH = 0.12f;		// 逕ｻ髱｢縺ｮ縺ｵ縺｡縺ｧ縲∵丐繧願ｾｼ縺ｿ繧呈ｶ医＠縺ｦ縺・￥蟷・ｼ育判髱｢縺ｮ蜑ｲ蜷茨ｼ・
-static const float MAX_HIT_LUMINANCE = 6.0f;	// 譏縺呵牡縺ｮ譏弱ｋ縺輔・荳企剞縲ゅ→縺ｦ繧よ・繧九＞1轤ｹ縺後√■繧峨▽縺冗區縺・せ縺ｫ縺ｪ繧峨↑縺・ｈ縺・↓
-static const float BLUR_SPREAD = 0.35f;			// 縺悶ｉ縺､縺・1 縺ｮ縺ｨ縺阪∵丐繧願ｾｼ縺ｿ縺悟ｺ・′繧玖ｧ貞ｺｦ・医Λ繧ｸ繧｢繝ｳ・・
-static const float MAX_BLUR_UV = 0.025f;		// 縺ｼ縺九＠縺ｮ蜊雁ｾ・・荳企剞・育判髱｢縺ｮ蜑ｲ蜷茨ｼ・
+// --- 映すかどうか・どれだけ映すか ---
+static const float ROUGHNESS_FULL = 0.2f;		// これよりつるつるなら、映り込みをそのまま使う
+static const float ROUGHNESS_CUTOFF = 0.75f;	// これよりざらざらなら、映さない（ざらざらの面は空の映り込みだけで足りる）
+static const float EDGE_FADE_WIDTH = 0.12f;		// 画面のふちで、映り込みを消していく幅（画面の割合）
+static const float MAX_HIT_LUMINANCE = 6.0f;	// 映す色の明るさの上限。とても明るい 1 点が、ちらつく白い点にならないように
+static const float BLUR_SPREAD = 0.35f;			// ざらつき 1 のとき、映り込みが広がる角度（ラジアン）
+static const float MAX_BLUR_UV = 0.025f;		// ぼかしの半径の上限（画面の割合）
 
-// --- 轤ｹ蜈画ｺ舌・譏繧願ｾｼ縺ｿ ---
-static const float LIGHT_EMITTER_RADIUS = 0.12f;	// 蜈峨ｋ迚ｩ縺ｮ螟ｧ縺阪＆・・・峨ゅΜ繝ｳ繧ｰ繧・ｼｾ縺ｮ縲∝・縺｣縺ｦ縺・ｋ闃ｯ縺ｮ螟ｪ縺輔￥繧峨＞
-static const float LIGHT_SPREAD_BASE = 0.015f;		// 髀｡縺ｧ繧よｮ九ｋ縲∵丐繧願ｾｼ縺ｿ縺ｮ蠎・′繧奇ｼ医Λ繧ｸ繧｢繝ｳ・峨よｰｴ髱｢縺ｮ縺輔＊豕｢縺ｮ縺ｶ繧・
-static const float LIGHT_SPREAD_ROUGH = 0.3f;		// 縺悶ｉ縺､縺阪↓豈比ｾ九＠縺ｦ蠅励∴繧句ｺ・′繧奇ｼ医Λ繧ｸ繧｢繝ｳ・・
-static const float LIGHT_MAX_LUMINANCE = 4.0f;		// 1縺､縺ｮ蜈峨・譏繧願ｾｼ縺ｿ縺ｮ譏弱ｋ縺輔・荳企剞縲ょｺ翫′逋ｽ縺上↑繧峨↑縺・ｈ縺・↓
+// --- 点光源の映り込み ---
+static const float LIGHT_EMITTER_RADIUS = 0.12f;	// 光る物の大きさ（m）。リングや弾の、光っている芯の太さくらい
+static const float LIGHT_SPREAD_BASE = 0.015f;		// 鏡でも残る、映り込みの広がり（ラジアン）。水面のさざ波のぶん
+static const float LIGHT_SPREAD_ROUGH = 0.3f;		// ざらつきに比例して増える広がり（ラジアン）
+static const float LIGHT_MAX_LUMINANCE = 4.0f;		// 1 つの光の映り込みの明るさの上限。床が白くならないように
 
-// 螂･陦後″縺ｮ逕ｻ蜒上・蛟､・・・・・峨ｒ縲√き繝｡繝ｩ縺九ｉ縺ｮ蜑榊髄縺阪・霍晞屬・・・峨↓逶ｴ縺吶る剰ｦ悶・陦悟・縺ｮ騾・ｮ・
-float LinearizeDepth(float depth)
-{
-	return g_proj._43 / (depth - g_proj._33);
-}
-
-// 3D 縺ｮ菴咲ｽｮ繧偵∫判髱｢縺ｮ菴咲ｽｮ・・・・・峨→繧ｫ繝｡繝ｩ縺九ｉ縺ｮ蜑榊髄縺阪・霍晞屬縺ｫ逶ｴ縺・
+// 3D の位置を、画面の位置（0～1）とカメラからの前向きの距離に直す
 float3 ProjectToScreen(float3 worldPosition)
 {
 	const float4 clip = mul(float4(worldPosition, 1.0f), g_viewProj);
@@ -73,7 +67,7 @@ float3 ProjectToScreen(float3 worldPosition)
 	return float3(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f, clip.w);
 }
 
-// 逕ｻ髱｢縺ｮ縺ｵ縺｡縺ｫ霑代＞縺ｻ縺ｩ 0 縺ｫ霑代▼縺上よ･縺ｫ蛻・ｌ縺ｪ縺・ｈ縺・↓縲√↑繧√ｉ縺九↓豸医☆
+// 画面のふちに近いほど 0 に近づく。急に切れないよう、なめらかに消す
 float ScreenEdgeFade(float2 uv)
 {
 	const float2 distanceToEdge = min(uv, 1.0f - uv);
@@ -81,38 +75,27 @@ float ScreenEdgeFade(float2 uv)
 	return smoothstep(0.0f, 1.0f, fade.x * fade.y);
 }
 
-// 縺ｾ繧上ｊ縺ｮ遨ｺ縺九ｉ縺ｮ譏繧願ｾｼ縺ｿ縺ｮ蠑ｷ縺包ｼ・ighting.hlsl 縺ｨ蜷後§蠑上ょ・縺ｮ險育ｮ励→蜷後§蠑ｷ縺輔〒譏縺吶◆繧・ｼ・
-float3 EnvironmentBrdf(float3 f0, float roughness, float nDotV)
-{
-	const float4 c0 = float4(-1.0f, -0.0275f, -0.572f, 0.022f);
-	const float4 c1 = float4(1.0f, 0.0425f, 1.04f, -0.04f);
-	const float4 r = roughness * c0 + c1;
-	const float a004 = min(r.x * r.x, exp2(-9.28f * nDotV)) * r.x + r.y;
-	const float2 scaleBias = float2(-1.04f, 1.04f) * a004 + r.zw;
-	return f0 * scaleBias.x + scaleBias.y;
-}
-
-// 譏弱ｋ縺吶℃繧玖牡繧偵∬牡蜷医＞繧剃ｿ昴▲縺溘∪縺ｾ荳企剞縺ｾ縺ｧ荳九￡繧・
+// 明るすぎる色を、色合いを保ったまま上限まで下げる
 float3 ClampLuminance(float3 color, float maxLuminance)
 {
 	const float luminance = Luminance(color);
 	return color * (maxLuminance / max(luminance, maxLuminance));
 }
 
-// 蜈臥ｷ壹ｒ騾ｲ繧√※縲∝･･陦後″縺ｮ逕ｻ蜒上→縺ｶ縺､縺九ｋ謇繧呈爾縺吶・
-// 謌ｻ繧雁､・噎y = 縺ｶ縺､縺九▲縺溽判髱｢縺ｮ菴咲ｽｮ縲】 = 蜈臥ｷ壹′騾ｲ繧薙□霍晞屬・・・峨『 = 縺ｶ縺､縺九▲縺溘ｉ 1縲∝､悶ｌ縺溘ｉ 0
+// 光線を進めて、奥行きの画像とぶつかる所を探す。
+// 戻り値：xy = ぶつかった画面の位置、z = 光線が進んだ距離（m）、w = ぶつかったら 1、外れたら 0
 float4 MarchRay(float3 origin, float3 direction, float jitter)
 {
 	float previousDistance = 0.0f;
 	float stepLength = FIRST_STEP_LENGTH;
-	// 豁ｩ縺丈ｽ咲ｽｮ繧偵ヴ繧ｯ繧ｻ繝ｫ縺斐→縺ｫ蟆代＠縺壹ｉ縺吶よｭｩ蟷・・邵樊ｨ｡讒倥ｒ縲∫岼遶九◆縺ｪ縺・ｴｰ縺九＞縺悶ｉ縺､縺阪↓螟峨∴繧・
+	// 歩く位置をピクセルごとに少しずらす。歩幅の縞模様を、目立たない細かいざらつきに変える
 	float rayDistance = stepLength * (0.5f + jitter);
 
 	[loop]
 	for (int i = 0; i < MARCH_STEP_COUNT; i++)
 	{
 		const float3 screen = ProjectToScreen(origin + direction * rayDistance);
-		// 逕ｻ髱｢縺ｮ螟悶・繧ｫ繝｡繝ｩ縺ｮ蠕後ｍ縺ｸ蜃ｺ縺溘ｉ縲√ｂ縺・爾縺帙↑縺・
+		// 画面の外・カメラの後ろへ出たら、もう探せない
 		if (screen.z <= 0.0f || any(screen.xy < 0.0f) || any(screen.xy > 1.0f))
 		{
 			break;
@@ -120,10 +103,10 @@ float4 MarchRay(float3 origin, float3 direction, float jitter)
 
 		const float sceneDistance = LinearizeDepth(g_depth.SampleLevel(g_pointClamp, screen.xy, 0).r);
 		const float behind = screen.z - sceneDistance;
-		// 蜈臥ｷ壹′迚ｩ縺ｮ蠕後ｍ縺ｸ蜈･縺｣縺溘ゅ◆縺縺怜ｷｮ縺悟字縺吶℃繧九↑繧峨∫黄縺ｮ謇句燕繧帝壹ｊ謚懊￠縺ｦ縲√◎縺ｮ螂･縺ｸ蝗槭▲縺溘□縺・
+		// 光線が物の後ろへ入った。ただし差が厚すぎるなら、物の手前を通り抜けて、その奥へ回っただけ
 		if (behind > 0.0f && behind < BASE_THICKNESS + stepLength * 1.5f)
 		{
-			// 莠悟・謗｢邏｢・・縺､蜑阪・豁ｩ・育黄縺ｮ謇句燕・峨→莉翫・豁ｩ・育黄縺ｮ蠕後ｍ・峨・髢薙ｒ縲∝濠蛻・★縺､邨槭ｋ
+			// 二分探索：1 つ前の歩（物の手前）と今の歩（物の後ろ）の間を、半分ずつ絞る
 			float nearDistance = previousDistance;
 			float farDistance = rayDistance;
 			float2 hitUv = screen.xy;
@@ -157,7 +140,7 @@ float4 MarchRay(float3 origin, float3 direction, float jitter)
 	return float4(0.0f, 0.0f, 0.0f, 0.0f);
 }
 
-// 縺ｶ縺､縺九▲縺滓園縺ｮ濶ｲ繧偵√＊繧峨▽縺阪↓蠢懊§縺ｦ縺ｼ縺九＠縺ｦ隱ｭ繧縲ゆｸｭ蠢・→縲√∪繧上ｊ4縺区園縺ｮ蟷ｳ蝮・
+// ぶつかった所の色を、ざらつきに応じてぼかして読む。中心と、まわり 4 か所の平均
 float3 SampleHitColor(float2 hitUv, float blurUv, float angle)
 {
 	float3 sum = ClampLuminance(g_color.SampleLevel(g_linearClamp, hitUv, 0).rgb, MAX_HIT_LUMINANCE) * 2.0f;
@@ -171,7 +154,7 @@ float3 SampleHitColor(float2 hitUv, float blurUv, float angle)
 	return sum / 6.0f;
 }
 
-// 蜿榊ｰ・・蜷代″縺檎せ蜈画ｺ舌・霑代￥繧帝壹ｋ縺ｻ縺ｩ縲√◎縺ｮ蜈峨・濶ｲ繧定ｿ斐☆・亥・繧狗黄縺ｮ縲√⊂繧・￠縺滓丐繧願ｾｼ縺ｿ・・
+// 反射の向きが点光源の近くを通るほど、その光の色を返す（光る物の、ぼやけた映り込み）
 float3 ReflectPointLights(float3 origin, float3 normal, float3 direction, float roughness)
 {
 	float3 sum = 0.0f;
@@ -181,18 +164,18 @@ float3 ReflectPointLights(float3 origin, float3 normal, float3 direction, float 
 	{
 		const float3 toLight = g_lightPosRadius[i].xyz - origin;
 		const float alongRay = dot(toLight, direction);
-		// 蜿榊ｰ・・蜷代″縺ｮ蠕後ｍ縺ｫ縺ゅｋ蜈峨→縲・擇縺ｮ陬丞・縺ｫ縺ゅｋ蜈峨・譏繧峨↑縺・
+		// 反射の向きの後ろにある光と、面の裏側にある光は映らない
 		if (alongRay <= 0.0f || dot(toLight, normal) <= 0.0f)
 		{
 			continue;
 		}
 
-		// 蜿榊ｰ・・蜷代″縺九ｉ縲∝・縺ｾ縺ｧ縺ｩ繧後□縺大､悶ｌ縺ｦ縺・ｋ縺具ｼ郁ｧ貞ｺｦ・・
+		// 反射の向きから、光までどれだけ外れているか（角度）
 		const float missAngle = length(toLight - direction * alongRay) / alongRay;
-		// 蜈峨ｋ迚ｩ縺ｮ隕九°縺代・螟ｧ縺阪＆縲る□縺・⊇縺ｩ蟆上＆縺乗丐繧・
+		// 光る物の見かけの大きさ。遠いほど小さく映る
 		const float emitterAngle = LIGHT_EMITTER_RADIUS / alongRay;
 		const float width2 = spread * spread + emitterAngle * emitterAngle;
-		// 蠎・′繧九⊇縺ｩ縲∝酔縺伜・縺悟ｺ・＞謇縺ｫ謨｣繧峨・繧九・縺ｧ縲・轤ｹ縺ゅ◆繧翫・證励￥縺ｪ繧・
+		// 広がるほど、同じ光が広い所に散らばるので、1 点あたりは暗くなる
 		const float peak = emitterAngle * emitterAngle / width2;
 		const float shape = exp(-missAngle * missAngle / width2);
 		sum += ClampLuminance(g_lightColor[i].rgb * peak, LIGHT_MAX_LUMINANCE) * shape;
@@ -200,6 +183,120 @@ float3 ReflectPointLights(float3 origin, float3 normal, float3 direction, float 
 	return sum;
 }
 
+// ---------- 2 段に分けて描く ----------
+// 1. PSTrace  : 画面の縦横半分の大きさで、光線をたどった色と点光源の映り込み（足す色）と「信じる度合い」を求める（重いのはここ）
+// 2. PSMain   : 画面の大きさで、半分の大きさの結果を奥行きを見ながら拡大し、空の映り込みを差し替えて足す
+// 映り込みは、ざらつきに応じてもともとぼかしてあり、TAA でもならされるので、半分の大きさでも形は保たれる（少しやわらかくなる）。
+// 強さ（フレネル）・引く空の量は、画面の大きさのピクセルごとに計算するので、光の計算が足した空とずれない
+
+// 半分の大きさの結果（PSTrace が描き、PSMain が読む）。
+//   rgb = ぶつかった物の色 × 信じる度合い × 強さ ＋ 点光源の映り込み ×（1 − 信じる度合い）× 強さ（空を引く前の、足す色）
+//   a   = 信じる度合い（映さないピクセルは -1）
+Texture2D g_traced : register(t7);
+
+// PSTrace で、映さないピクセル（空・ざらざらの面）に入れる印。拡大するときに、まわりの映すピクセルだけを使う
+static const float TRACE_INVALID = -1.0f;
+
+// 半分の大きさの結果を拡大するときに、奥行きの差をどれだけ厳しく見るか（大きいほど、物の輪郭で映り込みがにじまない）
+static const float TRACE_DEPTH_SHARPNESS = 6.0f;
+
+// 映り込みを計算するピクセルか（空と、ざらざらの面は計算しない）
+bool IsReflectiveSurface(float depth, float roughness)
+{
+	return depth < 1.0f && roughness < ROUGHNESS_CUTOFF;
+}
+
+// 面の上の、光線の出発点と反射の向き（PSTrace と PSMain で同じ式にする）。
+// ここは、ずらし込みのまま逆算する（ReconstructSceneWorldPosition にしない）。光線をたどる MarchRay は、ずらし込みの g_viewProj で
+// 画面へ戻して奥行きと比べるので、出発点も同じずらし込みの空間で求めないと、動く物の上で、出発点の自分の面に毎フレーム違う量でぶつかり、
+// かえってちらつく（ロビーの猫の上で、ちらつくピクセルが 0.04% → 0.14% に増えた）
+void GetReflectionRay(float2 uv, float depth, float3 normal, out float3 worldPosition, out float3 viewRay, out float3 direction)
+{
+	worldPosition = ReconstructWorldPosition(uv, depth);
+	viewRay = normalize(worldPosition - g_cameraPos.xyz);
+	direction = reflect(viewRay, normal);
+}
+
+// 1. 半分の大きさで、光線をたどる。uv は半分の大きさのピクセルの中心で、画面の大きさの画像を点で読む（PSMain の拡大でも同じ uv で奥行きを読む）
+float4 PSTrace(FullscreenOutput input) : SV_Target
+{
+	const float depth = g_depth.SampleLevel(g_pointClamp, input.uv, 0).r;
+	const float4 normalRoughness = g_normalRoughness.SampleLevel(g_pointClamp, input.uv, 0);
+	const float roughness = normalRoughness.a;
+	if (!IsReflectiveSurface(depth, roughness))
+	{
+		return float4(0.0f, 0.0f, 0.0f, TRACE_INVALID);
+	}
+
+	const float3 normal = SafeNormalize(normalRoughness.xyz);
+	float3 worldPosition;
+	float3 viewRay;
+	float3 direction;
+	GetReflectionRay(input.uv, depth, normal, worldPosition, viewRay, direction);
+	const float3 viewDirection = -viewRay;
+
+	const float jitter = InterleavedGradientNoiseForScene(input.svPosition.xy, input.uv);
+	const float3 origin = worldPosition + normal * START_OFFSET;
+	const float4 hit = MarchRay(origin, direction, jitter);
+
+	// 点光源の映り込み（光るものは奥行きを書かないので、レイマーチではぶつからない。ReflectPointLights）。
+	// 光の数だけ繰り返す重い計算なので、光線たどりと一緒に半分の大きさで計算する
+	const float3 pointLights = ReflectPointLights(origin, normal, direction, roughness) * g_passParams0.y;
+	if (hit.w <= 0.0f)
+	{
+		return float4(pointLights, 0.0f);
+	}
+
+	// ぶつかった面が、光線と同じ向きを向いている（物の裏側に当たった）なら信じない
+	const float3 hitNormal = SafeNormalize(g_normalRoughness.SampleLevel(g_pointClamp, hit.xy, 0).xyz);
+	const float backFace = smoothstep(0.35f, 0.0f, dot(hitNormal, direction));
+	// カメラのほうへ戻ってくる光線は、物の裏側（画面に映っていない所）に当たりやすいので弱める
+	const float towardCamera = smoothstep(0.75f, 0.25f, dot(direction, viewDirection));
+	// 遠くまで進んだ当たりほど、あやしいので弱める
+	const float distanceFade = 1.0f - smoothstep(MAX_RAY_DISTANCE * 0.6f, MAX_RAY_DISTANCE, hit.z);
+	const float confidence = ScreenEdgeFade(hit.xy) * backFace * towardCamera * distanceFade;
+
+	// ざらつくほど、進んだ距離が長いほど、映り込みはぼける
+	const float hitViewDistance = max(ProjectToScreen(origin + direction * hit.z).z, 0.1f);
+	const float blurWorld = hit.z * roughness * BLUR_SPREAD;
+	const float blurUv = min(blurWorld * g_proj._22 * 0.5f / hitViewDistance, MAX_BLUR_UV);
+	const float3 traced = SampleHitColor(hit.xy, blurUv, jitter * PI);
+	// レイマーチで物に当たった所は、その物が光を隠しているので、点光源の映り込みを弱める
+	return float4(traced * confidence * g_passParams0.x + pointLights * (1.0f - confidence), confidence);
+}
+
+// 半分の大きさの結果を、近い 4 ピクセルから「位置の近さ × 奥行きの近さ」で混ぜて読む（映さないピクセルは混ぜない）。
+// rgb = 足す色（g_traced と同じ）、a = 信じる度合い。halfTexel は、半分の大きさの画像の 1 ピクセルの大きさ（uv）
+float4 SampleTracedUpsampled(float2 uv, float2 halfTexel, float viewDepthHere)
+{
+	const float2 halfPixel = uv / halfTexel - 0.5f;
+	const float2 basePixel = floor(halfPixel);
+	const float2 fraction = halfPixel - basePixel;
+
+	float4 sum = 0.0f;
+	float totalWeight = 0.0f;
+	[unroll]
+	for (int y = 0; y <= 1; y++)
+	{
+		[unroll]
+		for (int x = 0; x <= 1; x++)
+		{
+			const float2 sampleUv = (basePixel + float2(x, y) + 0.5f) * halfTexel;
+			const float4 traced = g_traced.SampleLevel(g_pointClamp, sampleUv, 0);
+			// PSTrace が、その半分の大きさのピクセルで読んだのと同じ奥行き
+			const float sampleViewDepth = LinearizeDepth(g_depth.SampleLevel(g_pointClamp, sampleUv, 0).r);
+			const float bilinear = (x == 0 ? 1.0f - fraction.x : fraction.x) * (y == 0 ? 1.0f - fraction.y : fraction.y);
+			const float depthDifference = abs(sampleViewDepth - viewDepthHere) / max(viewDepthHere, 1.0f);
+			const float isValid = (traced.a >= 0.0f) ? 1.0f : 0.0f;
+			const float weight = bilinear * exp(-depthDifference * TRACE_DEPTH_SHARPNESS * TRACE_DEPTH_SHARPNESS) * isValid;
+			sum += traced * weight;
+			totalWeight += weight;
+		}
+	}
+	return (totalWeight > 1.0e-4f) ? sum / totalWeight : float4(0.0f, 0.0f, 0.0f, 0.0f);
+}
+
+// 2. 画面の大きさで、映り込みを今の絵に足す（g_passParams1.xy = 半分の大きさの画像の 1 ピクセルの大きさ）
 float4 PSMain(FullscreenOutput input) : SV_Target
 {
 	// a は後のパスが使う値なので、そのまま渡す
@@ -209,73 +306,50 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	const float4 normalRoughness = g_normalRoughness.SampleLevel(g_pointClamp, input.uv, 0);
 	const float roughness = normalRoughness.a;
 
-	// 遨ｺ縺ｨ縲√＊繧峨＊繧峨・髱｢縺ｯ縲∽ｽ輔ｂ縺励↑縺・ｼ医⊇縺ｨ繧薙←縺ｮ繝斐け繧ｻ繝ｫ縺ｯ縺薙％縺ｧ邨ゅｏ繧九・縺ｧ縲・溘＆縺ｫ繧ょ柑縺擾ｼ・
-	if (depth >= 1.0f || roughness >= ROUGHNESS_CUTOFF)
+	// 空と、ざらざらの面は、何もしない（ほとんどのピクセルはここで終わるので、速さにも効く）
+	if (!IsReflectiveSurface(depth, roughness))
 	{
 		return sceneSample;
 	}
 
-	const float3 worldPosition = ReconstructWorldPosition(input.uv, depth);
-	const float3 normal = normalize(normalRoughness.xyz);
-	const float3 viewRay = normalize(worldPosition - g_cameraPos.xyz);
+	const float3 normal = SafeNormalize(normalRoughness.xyz);
+	float3 worldPosition;
+	float3 viewRay;
+	float3 direction;
+	GetReflectionRay(input.uv, depth, normal, worldPosition, viewRay, direction);
 	const float3 viewDirection = -viewRay;
-	const float nDotV = saturate(dot(normal, viewDirection));
-	const float3 direction = reflect(viewRay, normal);
 
-	// 譏繧願ｾｼ縺ｿ縺ｮ蠑ｷ縺輔よｵ・＞隗貞ｺｦ縺ｻ縺ｩ蠑ｷ縺・ｼ医ヵ繝ｬ繝阪Ν・峨・縺悶ｉ縺､縺上⊇縺ｩ蠑ｱ縺・
+	// 映り込みの強さ。浅い角度ほど強い（フレネル）。ざらつくほど弱い
 	const float4 albedoMetallic = g_albedoMetallic.SampleLevel(g_pointClamp, input.uv, 0);
 	const float3 f0 = lerp(float3(0.04f, 0.04f, 0.04f), albedoMetallic.rgb, albedoMetallic.a);
 	const float roughnessFade = smoothstep(ROUGHNESS_CUTOFF, ROUGHNESS_FULL, roughness);
-	// 空の映り込みの強さ・空の画像のぼけ具合は、光の計算と同じ下限で切ったざらつきで出す（引く量を、足した量とそろえるため）
-	const float brdfRoughness = clamp(roughness, MIN_ROUGHNESS, 1.0f);
+	// 空の映り込みの強さ・空の画像のぼけ具合は、光の計算と同じ下限（MIN_SPECULAR_ROUGHNESS）で切ったざらつきで出す（引く量を、足した量とそろえるため）
+	const float brdfRoughness = clamp(roughness, MIN_SPECULAR_ROUGHNESS, 1.0f);
 	const float brdfNDotV = max(dot(normal, viewDirection), 0.0001f);
 	const float3 specularWeight = EnvironmentBrdf(f0, brdfRoughness, brdfNDotV) * roughnessFade;
 
-	// 映り込みのくぼみの暗さ。光の計算（Lighting.hlsl の PSMain）とまったく同じ式で出す。
+	// 映り込みのくぼみの暗さ。光の計算（Lighting.hlsl の PSMain）とまったく同じ値を使う。
 	// 光の計算は、空の映り込みにこれを掛けて足しているので、引くときも同じだけ掛けないと、くぼみ（継ぎ目・壁ぎわ・足元）で引きすぎて黒く沈む
 	const float specularOcclusion = g_specularOcclusion.Load(int3(input.svPosition.xy, 0)).r;
 
-	// 髴ｧ縲ょ・縺ｮ險育ｮ励→蜷後§蠑上〒縲・□縺上・蠎翫・譏繧願ｾｼ縺ｿ縺ｯ髴ｧ縺ｫ豐医ａ繧・
+	// 霧。光の計算と同じ式で、遠くの床の映り込みは霧に沈める
 	const float distanceToCamera = length(worldPosition - g_cameraPos.xyz);
-	const float fogAmount = (1.0f - exp(-max(distanceToCamera - g_fogParams.z, 0.0f) * g_fogParams.x))
-		* exp(-max(worldPosition.y, 0.0f) * g_fogParams.y);
+	const float fogAmount = DistanceFogAmount(worldPosition, distanceToCamera);
 	const float fogKeep = 1.0f - saturate(fogAmount);
 
-	// --- 1. 繝ｬ繧､繝槭・繝・---
-	const float jitter = InterleavedGradientNoiseForScene(input.svPosition.xy, input.uv);
-	const float3 origin = worldPosition + normal * START_OFFSET;
-	const float4 hit = MarchRay(origin, direction, jitter);
+	// --- 1. レイマーチの結果（半分の大きさ）を拡大して読む ---
+	const float4 traced = SampleTracedUpsampled(input.uv, g_passParams1.xy, LinearizeDepth(depth));
+	const float confidence = traced.a;
 
-	float3 traced = 0.0f;
-	float confidence = 0.0f;
-	if (hit.w > 0.0f)
-	{
-		// 縺ｶ縺､縺九▲縺滄擇縺後∝・邱壹→蜷後§蜷代″繧貞髄縺・※縺・ｋ・育黄縺ｮ陬丞・縺ｫ蠖薙◆縺｣縺滂ｼ峨↑繧我ｿ｡縺倥↑縺・
-		const float3 hitNormal = normalize(g_normalRoughness.SampleLevel(g_pointClamp, hit.xy, 0).xyz);
-		const float backFace = smoothstep(0.35f, 0.0f, dot(hitNormal, direction));
-		// 繧ｫ繝｡繝ｩ縺ｮ縺ｻ縺・∈謌ｻ縺｣縺ｦ縺上ｋ蜈臥ｷ壹・縲∫黄縺ｮ陬丞・・育判髱｢縺ｫ譏縺｣縺ｦ縺・↑縺・園・峨↓蠖薙◆繧翫ｄ縺吶＞縺ｮ縺ｧ蠑ｱ繧√ｋ
-		const float towardCamera = smoothstep(0.75f, 0.25f, dot(direction, viewDirection));
-		// 驕縺上∪縺ｧ騾ｲ繧薙□蠖薙◆繧翫⊇縺ｩ縲√≠繧・＠縺・・縺ｧ蠑ｱ繧√ｋ
-		const float distanceFade = 1.0f - smoothstep(MAX_RAY_DISTANCE * 0.6f, MAX_RAY_DISTANCE, hit.z);
-		confidence = ScreenEdgeFade(hit.xy) * backFace * towardCamera * distanceFade;
-
-		// 縺悶ｉ縺､縺上⊇縺ｩ縲・ｲ繧薙□霍晞屬縺碁聞縺・⊇縺ｩ縲∵丐繧願ｾｼ縺ｿ縺ｯ縺ｼ縺代ｋ
-		const float hitViewDistance = max(ProjectToScreen(origin + direction * hit.z).z, 0.1f);
-		const float blurWorld = hit.z * roughness * BLUR_SPREAD;
-		const float blurUv = min(blurWorld * g_proj._22 * 0.5f / hitViewDistance, MAX_BLUR_UV);
-		traced = SampleHitColor(hit.xy, blurUv, jitter * PI);
-	}
-
-	// 蜈峨・險育ｮ励・縲∫ｩｺ縺ｮ譏繧願ｾｼ縺ｿ繧偵ｂ縺・ｶｳ縺励※縺・ｋ縲ゅ・縺､縺九▲縺滓園縺ｯ縲√◎縺ｮ遨ｺ繧偵√・縺､縺九▲縺溽黄縺ｮ濶ｲ縺ｫ蟾ｮ縺玲崛縺医ｋ
+	// 光の計算は、空の映り込みをもう足している。ぶつかった所は、その空を、ぶつかった物の色に差し替える
 	const float mipCount = g_misc.w;
-	// 光の計算が足したのは「空 × 強さ × 映り込みのくぼみの暗さ」なので、引く量にも、くぼみの暗さを掛ける
-	const float3 skyReflection = g_skyCube.SampleLevel(g_linearClamp, direction, brdfRoughness * (mipCount - 2.0f)).rgb * specularOcclusion;
-	// 蠑ｷ縺輔ｒ謗帙￠繧九・縺ｯ縲√・縺､縺九▲縺溽黄縺ｮ濶ｲ縺縺代らｩｺ縺ｯ蜈峨・險育ｮ励′1蝗槭・繧楢ｶｳ縺励※縺・ｋ縺ｮ縺ｧ縲√■繧・≧縺ｩ1蝗槭・繧薙□縺大ｼ輔￥
-	// ・亥ｼｷ縺輔ｒ遨ｺ縺ｫ繧よ寺縺代ｋ縺ｨ縲∝ｼ輔″縺吶℃縺ｦ蠎翫′鮟偵￥縺ｪ繧翫∝・縺ｮ險育ｮ励′雜ｳ縺励◆轤ｹ蜈画ｺ舌・縺､繧・∪縺ｧ豸医∴縺ｦ縺励∪縺・ｼ・
-	float3 added = (traced * g_passParams0.x - skyReflection) * confidence;
-
-	// --- 2. 轤ｹ蜈画ｺ舌・譏繧願ｾｼ縺ｿ縲ゅΞ繧､繝槭・繝√〒迚ｩ縺ｫ蠖薙◆縺｣縺滓園縺ｯ縲√◎縺ｮ迚ｩ縺悟・繧帝國縺励※縺・ｋ縺ｮ縺ｧ蠑ｱ繧√ｋ ---
-	added += ReflectPointLights(origin, normal, direction, roughness) * (1.0f - confidence) * g_passParams0.y;
+	// 光の計算が足したのは「空 × 強さ × 映り込みのくぼみの暗さ」（その後で予告の暗さも掛かっている）なので、引く量にも同じものを掛ける
+	const float3 skyReflection = g_skyCube.SampleLevel(g_linearClamp, direction, brdfRoughness * (mipCount - 2.0f)).rgb * specularOcclusion
+		* ZoneShadeFactor(g_zoneShade.Load(int3(input.svPosition.xy, 0)));
+	// 強さを掛けるのは、ぶつかった物の色だけ。空は光の計算が 1 回ぶん足しているので、ちょうど 1 回ぶんだけ引く
+	// （強さを空にも掛けると、引きすぎて床が黒くなり、光の計算が足した点光源のつやまで消えてしまう）
+	// （点光源の映り込みは、PSTrace が足す色に入れてある）
+	const float3 added = traced.rgb - skyReflection * confidence;
 
 	const float3 result = sceneColor + added * specularWeight * fogKeep;
 	return float4(max(result, 0.0f), sceneSample.a);

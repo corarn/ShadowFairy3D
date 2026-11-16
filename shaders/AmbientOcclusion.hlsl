@@ -30,8 +30,8 @@ float PSAmbientOcclusion(FullscreenOutput input) : SV_Target
 		return 1.0f;
 	}
 
-	const float3 position = ReconstructWorldPosition(input.uv, depth);
-	const float3 normal = normalize(g_normalTexture.SampleLevel(g_pointClamp, input.uv, 0).xyz);
+	const float3 position = ReconstructSceneWorldPosition(input.uv, depth);
+	const float3 normal = SafeNormalize(g_normalTexture.SampleLevel(g_pointClamp, input.uv, 0).xyz);
 
 	// 面に沿った2本の軸を作る（面の上の半球にサンプルを置くため）
 	const float3 helper = (abs(normal.y) < 0.99f) ? float3(0, 1, 0) : float3(1, 0, 0);
@@ -61,6 +61,7 @@ float PSAmbientOcclusion(FullscreenOutput input) : SV_Target
 		const float4 clip = mul(float4(samplePosition, 1.0f), g_viewProj);
 		const float2 sampleUv = float2(clip.x / clip.w * 0.5f + 0.5f, 0.5f - clip.y / clip.w * 0.5f);
 		const float sceneDepth = g_depthTexture.SampleLevel(g_pointClamp, sampleUv, 0).r;
+		// sampleUv は、ずらし込みの g_viewProj で画面へ戻した位置なので、逆算も同じずらし込みのまま行う（同じ視線の上で比べる）
 		const float3 scenePosition = ReconstructWorldPosition(sampleUv, sceneDepth);
 
 		// サンプルの点より手前に実際の面があれば、そこは物に埋まっている＝まわりがふさがれている
@@ -93,8 +94,8 @@ float PSAmbientOcclusionBlur(FullscreenOutput input) : SV_Target
 {
 	const float2 stepUv = g_passParams0.xy;
 	const float centerDepth = g_depthTexture.SampleLevel(g_pointClamp, input.uv, 0).r;
-	const float centerDistance = length(ReconstructWorldPosition(input.uv, centerDepth) - g_cameraPos.xyz);
-	const float3 centerNormal = normalize(g_normalTexture.SampleLevel(g_pointClamp, input.uv, 0).xyz);
+	const float centerDistance = length(ReconstructSceneWorldPosition(input.uv, centerDepth) - g_cameraPos.xyz);
+	const float3 centerNormal = SafeNormalize(g_normalTexture.SampleLevel(g_pointClamp, input.uv, 0).xyz);
 	const float depthTolerance = max(centerDistance * SSAO_BLUR_DEPTH_TOLERANCE, 0.02f);
 
 	float sum = 0.0f;
@@ -103,8 +104,8 @@ float PSAmbientOcclusionBlur(FullscreenOutput input) : SV_Target
 	{
 		const float2 uv = input.uv + stepUv * i;
 		const float sampleDepth = g_depthTexture.SampleLevel(g_pointClamp, uv, 0).r;
-		const float sampleDistance = length(ReconstructWorldPosition(uv, sampleDepth) - g_cameraPos.xyz);
-		const float3 sampleNormal = normalize(g_normalTexture.SampleLevel(g_pointClamp, uv, 0).xyz);
+		const float sampleDistance = length(ReconstructSceneWorldPosition(uv, sampleDepth) - g_cameraPos.xyz);
+		const float3 sampleNormal = SafeNormalize(g_normalTexture.SampleLevel(g_pointClamp, uv, 0).xyz);
 
 		// 釣り鐘形の重み（真ん中ほど強い）× 奥行きが近いほど強い × 面の向きがそろっているほど強い
 		const float gaussian = exp(-(i * i) / (2.0f * 2.5f * 2.5f));

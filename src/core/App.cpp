@@ -494,7 +494,11 @@ void App::RenderGameFrame()
 		m_hud.AddRect(0.0f, 0.0f, static_cast<float>(m_width), static_cast<float>(m_height),
 			DirectX::XMFLOAT4(0.0f, 0.0f, 0.0f, m_fadeRemainingSec / FADE_SEC));
 	}
+	// 計測モードの区切り：HUD も GPU の時間に入れ、HUD を描き終えた所でフレームを閉じる（ふだんは何もしない）
+	GpuProfiler& profiler = m_renderer.GetProfiler();
+	profiler.Mark(m_graphics.GetContext(), "hud");
 	m_hud.Render(m_graphics.GetContext(), m_renderer.GetOutput().GetRenderTargetView(), m_width, m_height);
+	profiler.EndFrame(m_graphics.GetContext());
 }
 
 void App::SimulateUntil(GameState state, bool usesPilot, uint64_t holdStepCount)
@@ -1166,6 +1170,8 @@ int App::RunBenchmark(const CommandLine& commandLine)
 		bool hasGpuTime;
 		uint64_t gpuUs;
 		bool isDisjoint;
+		uint64_t gapUs;		// その 1 つ前のフレームの終わりから、GPU が止まっていた時間
+		bool hasGap;
 	};
 	constexpr size_t MAX_SLOW_FRAME_LOG_COUNT = 16;
 	std::vector<SlowFrame> slowFrames;
@@ -1220,8 +1226,8 @@ int App::RunBenchmark(const CommandLine& commandLine)
 			{
 				// 待っていたのは、目印が済んだフレーム（N−2）。その中身と GPU の時間を出す
 				const FrameContents& finished = inFlightFrames[(frame + 1) % FRAMES_IN_FLIGHT];
-				SlowFrame slow{ frame - WARM_UP_FRAME_COUNT, submittedUs - steppedUs, finishedUs - submittedUs, finished, false, 0, false };
-				slow.hasGpuTime = m_renderer.GetProfiler().ReadFrameResult(context, finished.gpuSerial, slow.gpuUs, slow.isDisjoint);
+				SlowFrame slow{ frame - WARM_UP_FRAME_COUNT, submittedUs - steppedUs, finishedUs - submittedUs, finished, false, 0, false, 0, false };
+				slow.hasGpuTime = m_renderer.GetProfiler().ReadFrameResult(context, finished.gpuSerial, slow.gpuUs, slow.isDisjoint, slow.gapUs, slow.hasGap);
 				slowFrames.push_back(slow);
 			}
 		}
@@ -1259,6 +1265,9 @@ int App::RunBenchmark(const CommandLine& commandLine)
 	// 動かない物だけの影の地図を、計測の間（準備運動を含む全フレーム）に何回描き直したか。1 回なら、ずっと使い回せている
 	std::cout << "[benchmark] static shadow map rebuilds: " << m_renderer.GetStaticShadowRebuildCount() << " in " << frameCount + WARM_UP_FRAME_COUNT
 		<< " frames" << std::endl;
+	// 点光源が、シェーダーで使える数（16）を超えたフレームの数。超えたときは、画面への効き目が大きい順に選んでいる
+	std::cout << "[benchmark] point lights over 16: " << m_renderer.GetPointLightOverflowFrameCount() << " frames (most in one frame: "
+		<< m_renderer.GetMaxPointLightCount() << ")" << std::endl;
 	for (const SlowFrame& slow : slowFrames)
 	{
 		// 待った先のフレーム番号（測り始める前のフレームなら、番号の代わりに warm-up と出す）
@@ -1282,6 +1291,15 @@ int App::RunBenchmark(const CommandLine& commandLine)
 		{
 			std::cout << "n/a";
 		}
+		std::cout << ", gpu idle before it ";
+		if (slow.hasGap)
+		{
+			std::cout << slow.gapUs << " us";
+		}
+		else
+		{
+			std::cout << "n/a";
+		}
 		std::cout << ", disjoint " << (slow.isDisjoint ? "yes" : "no") << ", draw items " << slow.finished.drawItemCount
 			<< ", particles " << slow.finished.particleCount << ", game events " << slow.finished.eventCount << std::endl;
 	}
@@ -1300,7 +1318,8 @@ int App::RunBenchmark(const CommandLine& commandLine)
 		std::cout << " " << profiler.GetSectionName(i) << " " << profiler.GetAverageUs(i);
 		gpuTotalUs += profiler.GetAverageUs(i);
 	}
-	std::cout << " | total " << gpuTotalUs << std::endl;
+	// 区切りの合計（HUD まで含む）と、前のフレームの終わりから次のフレームの始まりまで GPU が止まっていた時間（平均）
+	std::cout << " | total " << gpuTotalUs << " | gpu idle between frames " << profiler.GetAverageGapUs() << std::endl;
 	m_renderer.GetProfiler().SetEnabled(false);
 	std::cout << "[benchmark] d3d11 warnings/errors: " << messageCount << std::endl;
 	return (messageCount > 0) ? EXIT_GRAPHICS_ERRORS : EXIT_OK;

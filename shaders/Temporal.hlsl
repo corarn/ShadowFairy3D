@@ -17,6 +17,7 @@ Texture2D<float> g_depth : register(t1);	// 今のフレームの奥行き
 Texture2D g_history : register(t2);			// 前のフレームまでにためた絵（HDR）
 Texture2D<float> g_dynamicMask : register(t3);	// 動くキャラクター（猫・敵・ボス・リング）が写っている所が 1
 Texture2D<float> g_glowMask : register(t4);		// 動く光るもの（予告・弾・線・目印・リングの光・粒）の印。光の明るさそのもの（重なりは大きいほう）
+Texture2D<float> g_stageGlowMask : register(t5);	// 舞台の光るもの（ランタンの光・水晶・滝・光の幕・床の魔法陣）の印。光の明るさそのもの
 
 // 明るさを戻すときの上限（押さえた空間での、明るさ × 露出）。1 に近いほど明るい点を戻せるが、1 で割る数が 0 になる。
 // 0.98 なら、戻した明るさは押さえる前の最大 50 倍（≒ 画面でいちばん明るい光より十分明るい）
@@ -27,6 +28,11 @@ static const float GLOW_EDGE_GAIN = 2.0f;
 
 // 動くキャラクターの輪郭の外側 1 ピクセル（背景の床）で、新しい絵を混ぜる割合。キャラクターの上（BLEND_DYNAMIC = 0.9）より控えめ
 static const float OUTLINE_BLEND = 0.4f;
+
+// 舞台の光るもの（滝・光の幕・ランタンの光など）が、そのピクセルの明るさをすべて占めるときに、新しい絵を混ぜる割合。
+// 奥行きを書かない光なので、位置合わせが後ろの景色の動きになり、流れる滝が溶けたようにぼやけ、光の玉がカメラの動きに遅れて付いてくる。
+// 大きくすると、光の下の床の、フレームごとに変わるノイズ（影・SSAO）が平均されずに出る（0.5 で game 9 の光の外のちらつくピクセルが 0.07% → 0.11%）。0.25 にとどめる
+static const float STAGE_GLOW_BLEND = 0.25f;
 
 // 明るい点（HDR）が、混ぜたときにちらつきの元にならないよう、明るさを押さえた空間で混ぜる（混ぜ終わったら戻す）。
 // 露出を掛けた明るさで割るので、画面での見え方に近い重みになる
@@ -103,8 +109,10 @@ float3 SampleCatmullRom(Texture2D source, float2 uv)
 	color += source.SampleLevel(g_linearClamp, float2(uv12.x, uv3.y), 0).rgb * (w12.x * w3.y);
 	const float weightSum = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
 
-	// 重みに負の値があるので、暗い所の横で少し負になることがある。0 未満は 0 にする
-	return max(color / weightSum, 0.0f);
+	// 重みに負の値があるので、暗い所の横で少し負になることがある。0 未満は 0 にする。
+	// ただし NaN・無限大はそのまま返す（max は NaN を黙って 0 にすることがあり、呼ぶ側で見分けられなくなるため）
+	const float3 result = color / weightSum;
+	return IsNotFinite(result) ? result : max(result, 0.0f);
 }
 
 float4 PSMain(FullscreenOutput input) : SV_Target
@@ -125,9 +133,17 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	float dynamicAmount = 0.0f;
 	// そのピクセル自身に、動くキャラクターが写っているか（0 なら、輪郭の外側 = 背景の床）
 	float dynamicCenter = 0.0f;
+	// そのピクセルの明るさ（HDR のまま）。舞台の光るものが、そのうちどれだけを占めるかを出すのに使う
+	float currentLuminance = 0.0f;
 	// まわり 3×3 の、動く光るものの印の最大と最小。差が大きい所が、細い線・小さい弾・面のふち（光の外側 1 ピクセルまで含む）
 	float glowMax = 0.0f;
 	float glowMin = 1.0e9f;
+	// 動くキャラクターの印が無いサンプルだけの、色の平均と散らばり・最小と最大（輪郭の外側 1 ピクセルで、色の範囲を作り直すのに使う）
+	float3 backgroundSum = 0.0f;
+	float3 backgroundSumSquared = 0.0f;
+	float3 backgroundMin = 1.0e9f;
+	float3 backgroundMax = -1.0e9f;
+	float backgroundCount = 0.0f;
 	[unroll]
 	for (int y = -1; y <= 1; y++)
 	{
@@ -135,7 +151,10 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 		for (int x = -1; x <= 1; x++)
 		{
 			const int2 samplePixel = clamp(pixel + int2(x, y), int2(0, 0), maxPixel);
-			const float3 color = RgbToYCoCg(CompressBrightness(g_current.Load(int3(samplePixel, 0)).rgb));
+			// 今の絵に NaN・無限大が入っていたら 0（黒）として扱う。そのまま混ぜると、色の範囲も履歴も NaN になり、消えずに残って広がる
+			const float3 rawColor = g_current.Load(int3(samplePixel, 0)).rgb;
+			const float3 safeColor = IsNotFinite(rawColor) ? float3(0.0f, 0.0f, 0.0f) : rawColor;
+			const float3 color = RgbToYCoCg(CompressBrightness(safeColor));
 			sum += color;
 			sumSquared += color * color;
 			boxMin = min(boxMin, color);
@@ -143,9 +162,19 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 			if (x == 0 && y == 0)
 			{
 				current = color;
+				currentLuminance = Luminance(safeColor);
 				dynamicCenter = g_dynamicMask.Load(int3(samplePixel, 0));
 			}
-			dynamicAmount = max(dynamicAmount, g_dynamicMask.Load(int3(samplePixel, 0)));
+			const float sampleDynamic = g_dynamicMask.Load(int3(samplePixel, 0));
+			dynamicAmount = max(dynamicAmount, sampleDynamic);
+			if (sampleDynamic < 0.5f)
+			{
+				backgroundSum += color;
+				backgroundSumSquared += color * color;
+				backgroundMin = min(backgroundMin, color);
+				backgroundMax = max(backgroundMax, color);
+				backgroundCount += 1.0f;
+			}
 			const float glowMark = g_glowMask.Load(int3(samplePixel, 0));
 			glowMax = max(glowMax, glowMark);
 			glowMin = min(glowMin, glowMark);
@@ -158,11 +187,8 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 		}
 	}
 
-	// 動くキャラクターと動く光るものの所では、今の絵を「射影のずらしを打ち消した位置」で読む。
-	// ずらしたまま使うと、新しい絵を多く混ぜる所なので、輪郭や細い線が 8 フレーム周期で ±0.5 ピクセル揺れて見えるため。
-	// ずらした絵では、ずらす前の位置 uv の物が uv + ずらし に写っている。ぼやけないよう 4×4 の重み（Catmull-Rom）で読む
-	// （動くキャラクターと動く光るものは、頂点シェーダーで射影のずらしを打ち消して描いてある（Mesh.hlsl の VSMain）ので、
-	//   ここでは今の絵をそのまま使う。前は、ずらした絵を読み直して打ち消していたが、読み直しのぶん少しぼやけ、ちらつきも残った）
+	// 動くキャラクターと動く光るものは、頂点シェーダーで射影のずらしを打ち消して描いてある（Mesh.hlsl の VSMain）ので、
+	// 新しい絵を多く混ぜても、輪郭や細い線が 8 フレーム周期で揺れない。今の絵は、どこもそのまま使う
 
 	// 履歴が無い（最初のフレーム・リセットの直後）ときは、今の絵をそのまま使う
 	if (g_passParams0.z < 0.5f)
@@ -187,14 +213,27 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 
 	// 色の範囲：平均 ± 標準偏差の何倍か。ただし、実際の最小・最大より外へは広げない。
 	// 動くキャラクターの所は、範囲を狭めて、前の位置の色（残像）を強く押し込む
+	// 輪郭の外側 1 ピクセル（自分には印が無く、まわりにだけある所）は背景なので、印の無いサンプルだけで範囲を作る。
+	// キャラクターの色まで範囲に入れると、前のフレームにそこにいたキャラクターの色（残像）が押し込まれずに、後ろ側のふちに 1 ピクセル残るため
+	const bool isOutline = (dynamicCenter < 0.5f) && (dynamicAmount > 0.5f);
 	const float SAMPLE_COUNT = 9.0f;
-	const float3 mean = sum / SAMPLE_COUNT;
-	const float3 deviation = sqrt(abs(sumSquared / SAMPLE_COUNT - mean * mean));
-	const float boxScale = lerp(g_passParams0.w, g_passParams1.w, dynamicAmount);
-	const float3 clipMin = max(mean - deviation * boxScale, boxMin);
-	const float3 clipMax = min(mean + deviation * boxScale, boxMax);
+	const float boxCount = isOutline ? backgroundCount : SAMPLE_COUNT;
+	const float3 boxSum = isOutline ? backgroundSum : sum;
+	const float3 boxSumSquared = isOutline ? backgroundSumSquared : sumSquared;
+	const float3 mean = boxSum / boxCount;
+	const float3 deviation = sqrt(abs(boxSumSquared / boxCount - mean * mean));
+	const float boxScale = isOutline ? g_passParams0.w : lerp(g_passParams0.w, g_passParams1.w, dynamicAmount);
+	const float3 clipMin = max(mean - deviation * boxScale, isOutline ? backgroundMin : boxMin);
+	const float3 clipMax = min(mean + deviation * boxScale, isOutline ? backgroundMax : boxMax);
 
-	const float3 rawHistory = RgbToYCoCg(CompressBrightness(SampleCatmullRom(g_history, historyUv)));
+	// 履歴に NaN・無限大が入っていたら（前のフレームまでに、どこかで入ってしまった）、このピクセルは履歴を使わず今の絵にする。
+	// NaN は大小の比べをすり抜けるので、箱への押し込みでは消えない。ここで弾けば、次のフレームの履歴は有限の値に戻る
+	const float3 historySample = SampleCatmullRom(g_history, historyUv);
+	if (IsNotFinite(historySample))
+	{
+		return float4(ExpandBrightness(YCoCgToRgb(current)), 1.0f);
+	}
+	const float3 rawHistory = RgbToYCoCg(CompressBrightness(historySample));
 	const float3 history = ClipToBox(rawHistory, clipMin, clipMax);
 
 	// 新しい絵を混ぜる割合。止まっているときは小さく（よく平均してざらつきを消す）、動いているほど大きく（ぼやけと尾引きを防ぐ）。
@@ -221,6 +260,11 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	// 下の床だけ TAA 切のざらつきに戻り、毎フレーム変わるノイズがそのまま出る）
 	const float glowEdge = saturate((glowMax - glowMin) * GLOW_EDGE_GAIN);
 	blend = max(blend, glowEdge);
+
+	// 舞台の光るもの（奥行きを書かない、動かない光）：そのピクセルの明るさのうち、光が占める割合に応じて、新しい絵を強める。
+	// 光が薄くかかっただけの床や壁は、ほとんど今までどおり平均する
+	const float stageGlowShare = saturate(g_stageGlowMask.Load(int3(pixel, 0)) / max(currentLuminance, 1.0e-4f));
+	blend = max(blend, stageGlowShare * STAGE_GLOW_BLEND);
 
 	const float3 result = lerp(history, current, blend);
 	return float4(ExpandBrightness(YCoCgToRgb(result)), 1.0f);

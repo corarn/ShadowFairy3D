@@ -274,7 +274,8 @@ void SceneRenderer::Render(const RenderWorld& world, const Camera& camera)
 	RenderBloom();
 	m_profiler.Mark(m_context, "tonemap_fxaa");
 	RenderTonemapAndAntialias();
-	m_profiler.EndFrame(m_context);
+	// 区切りの最後（HUD）と、フレームの終わり（EndFrame）は、HUD を描く App::RenderGameFrame が置く。
+	// GPU の時間の合計に HUD も入れて、「GPU の時間はふつうで、待ちだけ長い」を言い切れるようにするため
 }
 
 void SceneRenderer::SetSurfaceTextures(ID3D11ShaderResourceView* floorA, ID3D11ShaderResourceView* floorB,
@@ -335,16 +336,15 @@ void SceneRenderer::PrepareTemporalFrame(const Camera& camera)
 	m_previousCameraPosition = position;
 
 	// 確認用の表示（色だけ・面の向きだけ）では、後処理をかけないので、ずらさない
-	const bool isTemporalActive = m_isTemporalEnabled && m_debugView == 0;
 	m_frameIndex++;
-	m_jitterPixels = isTemporalActive ? Camera::GetHaltonJitter(m_frameIndex) : XMFLOAT2(0.0f, 0.0f);
+	m_jitterPixels = IsTemporalActive() ? Camera::GetHaltonJitter(m_frameIndex) : XMFLOAT2(0.0f, 0.0f);
 }
 
 void SceneRenderer::RenderTemporal(const RenderWorld& world)
 {
 	// ブルームとトーンマップが読む絵。TAA をかけないときは、後処理のパスが済んだ絵そのもの
 	m_finishedHdr = m_currentHdr->GetShaderResourceView();
-	if (!m_isTemporalEnabled || m_debugView != 0)
+	if (!IsTemporalActive())
 	{
 		return;
 	}
@@ -396,11 +396,8 @@ void SceneRenderer::UpdateFrameConstants(const RenderWorld& world, const Camera&
 
 	// 影用のカメラ：太陽の向きから、ステージ全体が入る箱をまっすぐ（遠近なしで）見下ろす
 	const XMFLOAT3 sunDirectionValue = world.GetSunDirection();
-	const XMVECTOR sunDirection = XMLoadFloat3(&sunDirectionValue);
-	const XMVECTOR shadowCenter = XMLoadFloat3(&m_shadowCenter);
-	const XMVECTOR shadowEye = shadowCenter + sunDirection * (m_shadowRadius * 2.0f);
-	const XMMATRIX shadowView = XMMatrixLookAtLH(shadowEye, shadowCenter, XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f));
-	const XMMATRIX shadowProj = XMMatrixOrthographicLH(m_shadowRadius * 2.0f, m_shadowRadius * 2.0f, 0.1f, m_shadowRadius * 4.0f);
+	const XMMATRIX shadowView = GetShadowViewMatrix(sunDirectionValue);
+	const XMMATRIX shadowProj = GetShadowProjectionMatrix();
 
 	FrameConstants constants{};
 	XMStoreFloat4x4(&constants.view, view);
@@ -419,11 +416,13 @@ void SceneRenderer::UpdateFrameConstants(const RenderWorld& world, const Camera&
 	constants.fogParams = XMFLOAT4(LightingSettings::FOG_DENSITY, LightingSettings::FOG_HEIGHT_FALLOFF, LightingSettings::FOG_START_DISTANCE, 0.0f);
 
 	const std::vector<PointLight>& lights = world.GetPointLights();
-	const uint32_t lightCount = std::min(static_cast<uint32_t>(lights.size()), MAX_POINT_LIGHTS);
+	SelectPointLights(lights, cameraPosition);
+	const uint32_t lightCount = static_cast<uint32_t>(m_selectedLightIndices.size());
 	for (uint32_t i = 0; i < lightCount; i++)
 	{
-		constants.lightPosRadius[i] = XMFLOAT4(lights[i].position.x, lights[i].position.y, lights[i].position.z, lights[i].radius);
-		constants.lightColor[i] = XMFLOAT4(lights[i].color.x, lights[i].color.y, lights[i].color.z, 0.0f);
+		const PointLight& light = lights[m_selectedLightIndices[i]];
+		constants.lightPosRadius[i] = XMFLOAT4(light.position.x, light.position.y, light.position.z, light.radius);
+		constants.lightColor[i] = XMFLOAT4(light.color.x, light.color.y, light.color.z, 0.0f);
 	}
 	constants.misc = XMFLOAT4(static_cast<float>(m_debugView), m_exposure, static_cast<float>(lightCount), static_cast<float>(m_skyCube.GetMipCount()));
 
@@ -434,7 +433,7 @@ void SceneRenderer::UpdateFrameConstants(const RenderWorld& world, const Camera&
 		XMStoreFloat4x4(&m_previousViewProj, unjitteredViewProj);
 	}
 	constants.previousViewProj = m_previousViewProj;
-	const bool isTemporalActive = m_isTemporalEnabled && m_debugView == 0;
+	const bool isTemporalActive = IsTemporalActive();
 	const float noiseFrame = isTemporalActive ? static_cast<float>(m_frameIndex % NOISE_FRAME_PERIOD) : 0.0f;
 	constants.temporalParams = XMFLOAT4(m_jitterPixels.x / static_cast<float>(m_width), m_jitterPixels.y / static_cast<float>(m_height),
 		noiseFrame, isTemporalActive ? 1.0f : 0.0f);
@@ -442,6 +441,75 @@ void SceneRenderer::UpdateFrameConstants(const RenderWorld& world, const Camera&
 	m_hasPreviousFrame = true;
 
 	m_frameBuffer.Update(m_context, &constants, sizeof(constants));
+}
+
+void SceneRenderer::SelectPointLights(const std::vector<PointLight>& lights, const XMFLOAT3& cameraPosition)
+{
+	const uint32_t totalCount = static_cast<uint32_t>(lights.size());
+	m_selectedLightIndices.clear();
+	m_maxPointLightCount = std::max(m_maxPointLightCount, totalCount);
+
+	// 16 個以内なら、全部をそのままの順で使う（いつもの場面の絵は変わらない）
+	if (totalCount <= MAX_POINT_LIGHTS)
+	{
+		for (uint32_t i = 0; i < totalCount; i++)
+		{
+			m_selectedLightIndices.push_back(i);
+		}
+		m_previousSelectedLights.clear();
+		return;
+	}
+
+	// 超えたときは、画面への効き目が大きい順に 16 個を選ぶ。効き目は「明るさ × 届く距離 ÷ カメラからの距離」。
+	// 後から足した光（命中の閃光）を黙って捨てず、遠くの弱い光から外す
+	m_pointLightOverflowFrameCount++;
+	const XMVECTOR camera = XMLoadFloat3(&cameraPosition);
+	m_lightScores.clear();
+	for (uint32_t i = 0; i < totalCount; i++)
+	{
+		const PointLight& light = lights[i];
+		const XMVECTOR position = XMLoadFloat3(&light.position);
+		const float distance = std::max(XMVectorGetX(XMVector3Length(position - camera)), MIN_LIGHT_SCORE_DISTANCE);
+		const float brightness = std::max(light.color.x, std::max(light.color.y, light.color.z));
+		float score = brightness * light.radius / distance;
+
+		// 前のフレームで選んだ光（同じ所の近くにある光）は、効き目を少し高く見る。
+		// 点数がほとんど同じ 2 つの光が、フレームごとに入れ替わって、点いたり消えたりするのを防ぐ（ヒステリシス）
+		for (const XMFLOAT3& previous : m_previousSelectedLights)
+		{
+			if (XMVectorGetX(XMVector3LengthSq(position - XMLoadFloat3(&previous))) < LIGHT_TRACKING_DISTANCE * LIGHT_TRACKING_DISTANCE)
+			{
+				score *= SELECTED_LIGHT_SCORE_BONUS;
+				break;
+			}
+		}
+		m_lightScores.push_back(LightScore{ score, i });
+	}
+
+	// 点数の大きい順（同じ点数なら足した順）に並べて上から 16 個を取り、絵の計算の順は足した順に戻す
+	std::sort(m_lightScores.begin(), m_lightScores.end(),
+		[](const LightScore& a, const LightScore& b) { return (a.score != b.score) ? a.score > b.score : a.index < b.index; });
+	for (uint32_t i = 0; i < MAX_POINT_LIGHTS; i++)
+	{
+		m_selectedLightIndices.push_back(m_lightScores[i].index);
+	}
+	std::sort(m_selectedLightIndices.begin(), m_selectedLightIndices.end());
+
+	m_previousSelectedLights.clear();
+	for (const uint32_t index : m_selectedLightIndices)
+	{
+		m_previousSelectedLights.push_back(lights[index].position);
+	}
+}
+
+uint32_t SceneRenderer::GetPointLightOverflowFrameCount() const
+{
+	return m_pointLightOverflowFrameCount;
+}
+
+uint32_t SceneRenderer::GetMaxPointLightCount() const
+{
+	return m_maxPointLightCount;
 }
 
 void SceneRenderer::UpdateObjectConstants(const DrawItem& item)
@@ -459,6 +527,10 @@ void SceneRenderer::UpdateObjectConstants(const DrawItem& item)
 	constants.materialParams = XMFLOAT4(material.roughness, material.metallic, static_cast<float>(material.kind), material.textureScale);
 	constants.emissive = XMFLOAT4(material.emissive.x, material.emissive.y, material.emissive.z, material.animationPhase);
 	constants.objectFlags = XMFLOAT4(item.isDynamic ? 1.0f : 0.0f, material.rimColor.x, material.rimColor.y, material.rimColor.z);
+	// 光るものの TAA の印：x = 動く光るもの、y = 舞台の光るもの（動かないが、奥行きを書かない光）
+	const bool isMovingGlow = item.isGlow && item.isDynamic;
+	const bool isStageGlow = item.isGlow && !item.isDynamic;
+	constants.glowFlags = XMFLOAT4(isMovingGlow ? 1.0f : 0.0f, isStageGlow ? 1.0f : 0.0f, 0.0f, 0.0f);
 	m_objectBuffer.Update(m_context, &constants, sizeof(constants));
 }
 
@@ -486,6 +558,26 @@ void SceneRenderer::BakeSkyIfNeeded(const RenderWorld& world)
 	m_skyCube.GenerateMips(m_context);
 }
 
+XMMATRIX SceneRenderer::GetShadowViewMatrix(const XMFLOAT3& sunDirection) const
+{
+	// 影の範囲の中心から、月の向きへ半径の 2 倍だけ離れた所から、中心を見る
+	const XMVECTOR shadowCenter = XMLoadFloat3(&m_shadowCenter);
+	const XMVECTOR shadowEye = shadowCenter + XMLoadFloat3(&sunDirection) * (m_shadowRadius * SHADOW_EYE_DISTANCE_SCALE);
+	return XMMatrixLookAtLH(shadowEye, shadowCenter, XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f));
+}
+
+XMMATRIX SceneRenderer::GetShadowProjectionMatrix() const
+{
+	// 横と縦は ±半径、奥行きは近い面～半径の 4 倍（月の側から、範囲の向こう端まで入る）
+	return XMMatrixOrthographicLH(m_shadowRadius * 2.0f, m_shadowRadius * 2.0f, SHADOW_NEAR_CLIP, m_shadowRadius * SHADOW_FAR_CLIP_SCALE);
+}
+
+bool SceneRenderer::IsTemporalActive() const
+{
+	// 確認用の表示（色だけ・面の向きだけ）では、後処理をかけないので、TAA もかけない
+	return m_isTemporalEnabled && m_debugView == 0;
+}
+
 bool SceneRenderer::IsStaticShadowCaster(const DrawItem& item)
 {
 	// スライムは、頂点シェーダーが時間で形を揺らすので、置物の扱いにしない（毎フレーム描く）
@@ -504,14 +596,11 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 	m_context->VSSetShader(m_shaders->GetVertexShader(MESH_SHADER_FILE, "VSShadow"), nullptr, 0);
 	m_context->PSSetShader(nullptr, nullptr, 0);
 
-	// 月から見た範囲（正射影の箱）。UpdateFrameConstants の shadowView / shadowProj と同じ作り方にすること。
+	// 月から見た範囲（正射影の箱）。UpdateFrameConstants と同じ行列（GetShadowViewMatrix / GetShadowProjectionMatrix）。
 	// カメラに写っていない物も、写っている所へ影を落とすので、カメラの視錐台では切らず、この箱だけで切る
 	const XMFLOAT3 sunDirectionValue = world.GetSunDirection();
-	const XMVECTOR shadowCenter = XMLoadFloat3(&m_shadowCenter);
-	const XMVECTOR shadowEye = shadowCenter + XMLoadFloat3(&sunDirectionValue) * (m_shadowRadius * 2.0f);
-	const XMMATRIX shadowView = XMMatrixLookAtLH(shadowEye, shadowCenter, XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f));
-	constexpr float SHADOW_NEAR_CLIP = 0.1f;
-	const float shadowFarClip = m_shadowRadius * 4.0f;
+	const XMMATRIX shadowView = GetShadowViewMatrix(sunDirectionValue);
+	const float shadowFarClip = m_shadowRadius * SHADOW_FAR_CLIP_SCALE;
 
 	// 球の中心を月から見た座標へ直し、箱（横と縦は ±半径、奥行きは近い面～遠い面）から球ごと外れていたら描かない。
 	// isRecordingRect なら、描いた物が影の地図のどの四角に収まるか（ピクセル）を覚える（次のフレームで、そこだけ元に戻すため）
@@ -550,7 +639,7 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 
 	// 1. 舞台の置物（動く物の印が無い物）の候補を集め、前のフレームと比べる。
 	// 一覧の並び（形の並び）が前と同じなら、置き場所（行列）が前と違った候補は「動く置物」（浮いて揺れる水晶など）として覚え、
-	// その舞台の間は毎フレーム描く側に回す。並びが変わったら（舞台の切り替え・物が増えた／減った）、覚えたことを捨てて数え直す
+	// その舞台の間は毎フレーム描く側に回す。並びが変わったら（舞台の切り替え・物が増えた／減った）、覚えを「形と行列の組」で引き継ぐ
 	const std::vector<DrawItem>& items = world.GetDrawItems();
 	m_frameShadowCandidates.clear();
 	m_frameShadowCandidateIndices.clear();
@@ -567,9 +656,39 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 	{
 		isSameLayout = (m_frameShadowCandidates[i].mesh == m_previousShadowCandidates[i].mesh);
 	}
+	bool hasUnknownCandidate = false;
 	if (!isSameLayout)
 	{
-		m_isShadowCandidateMoving.assign(m_frameShadowCandidates.size(), 0);
+		// 前は、並びが変わると覚えを全部捨てていたので、そのフレームで動く置物ごと地図を描き、次のフレームで動いたと分かってもう一度描き直していた。
+		// 前のフレームに、同じ形・同じ行列の候補があれば、その覚えを引き継ぐ。無ければ、同じ形の動く置物が前にあったときだけ「動く」とみなす
+		// （行列が毎フレーム変わる動く置物は、行列では見つからないため）
+		m_inheritedShadowMoving.assign(m_frameShadowCandidates.size(), 0);
+		for (size_t i = 0; i < m_frameShadowCandidates.size(); i++)
+		{
+			bool hasExactMatch = false;
+			bool hasMovingSameMesh = false;
+			for (size_t j = 0; j < m_previousShadowCandidates.size(); j++)
+			{
+				if (m_previousShadowCandidates[j].mesh != m_frameShadowCandidates[i].mesh)
+				{
+					continue;
+				}
+				hasMovingSameMesh = hasMovingSameMesh || (m_isShadowCandidateMoving[j] != 0);
+				if (std::memcmp(&m_previousShadowCandidates[j].world, &m_frameShadowCandidates[i].world, sizeof(XMFLOAT4X4)) == 0)
+				{
+					m_inheritedShadowMoving[i] = m_isShadowCandidateMoving[j];
+					hasExactMatch = true;
+					break;
+				}
+			}
+			if (!hasExactMatch && hasMovingSameMesh)
+			{
+				m_inheritedShadowMoving[i] = 1;
+			}
+			// 前のフレームに同じ形・同じ行列の物が無かった候補は、動くかどうかがまだ分からない
+			hasUnknownCandidate = hasUnknownCandidate || !hasExactMatch;
+		}
+		m_isShadowCandidateMoving.swap(m_inheritedShadowMoving);
 	}
 	else
 	{
@@ -582,6 +701,25 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 		}
 	}
 	m_previousShadowCandidates.swap(m_frameShadowCandidates);
+
+	// 動くかどうか分からない候補があるフレームは、取っておく地図を作らず、影を落とす物を全部この 1 枚に直接描く。
+	// 次のフレームで、動いた物（浮いて揺れる水晶など）が分かってから 1 回だけ作る（作ってすぐ、動く置物のせいで作り直すのを防ぐ）
+	if (hasUnknownCandidate)
+	{
+		m_hasStaticShadowMap = false;
+		m_shadowDirtyRects.clear();
+		m_context->OMSetRenderTargets(0, nullptr, m_shadowMap.GetDepthStencilView());
+		m_context->ClearDepthStencilView(m_shadowMap.GetDepthStencilView(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+		for (const DrawItem& item : items)
+		{
+			if (item.castsShadow && !item.isGlow)
+			{
+				drawCaster(item, false);
+			}
+		}
+		m_context->OMSetRenderTargets(0, nullptr, nullptr);
+		return;
+	}
 
 	// 2. 動かない物だけの影の地図は、取っておいたものを使い回す。
 	// 影の地図の中身を決めるのは「月から見た範囲（月の向き・影の範囲の中心と半径）」と「動かない物の形と置き場所」だけ
@@ -910,6 +1048,7 @@ void SceneRenderer::RenderZoneShade(const RenderWorld& world)
 	//             2. 全画面で 1 回だけ、HDR の絵に「暗くする量に応じた明るさ」を掛ける。
 	// 予告ごとに直接掛け算すると、2 枚重なった所は 0.58 × 0.58 で、二重に暗くなっていた。
 	// 奥行きは「読むだけ」で比べるので、範囲の中に立っている猫や敵（床より手前）は暗くならない
+	m_hasZoneShade = false;
 	bool hasZone = false;
 	for (const DrawItem& item : world.GetDrawItems())
 	{
@@ -925,6 +1064,7 @@ void SceneRenderer::RenderZoneShade(const RenderWorld& world)
 	}
 
 	// 1. 暗くする量を描く
+	m_hasZoneShade = true;
 	const float clearAmount[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	m_context->ClearRenderTargetView(m_zoneShade.GetRenderTargetView(), clearAmount);
 	ID3D11RenderTargetView* shadeTarget = m_zoneShade.GetRenderTargetView();
@@ -978,15 +1118,24 @@ bool SceneRenderer::IsZoneShadeKind(MaterialKind kind)
 
 void SceneRenderer::RenderGlow(const RenderWorld& world)
 {
+	// 確認用の表示（色だけ・面の向きだけ、など）では、G バッファの中身をそのまま見せたいので、光るもの・予告の暗さ・光の粒を描かない
+	if (m_debugView != 0)
+	{
+		m_hasZoneShade = false;
+		return;
+	}
+
 	RenderZoneShade(world);
 
 	// 奥行きは「読むだけ」で付けるので、壁や体の後ろにある光はちゃんと隠れる
 	// 2 枚目の描き込み先に「動く光るものの印」を付けて、色と一緒に描く（印は大きいほうを残す）。印は、TAA が使う。
-	// TAA が切のとき・確認用の表示のときは、印は使わないが、2 枚目は付けたままにする。光るもののシェーダー（PSGlow）は
+	// TAA が切のときは、印は使わないが、2 枚目は付けたままにする。光るもののシェーダー（PSGlow）は
 	// いつも 2 枚目にも書くので、付けていないと、D3D11 が「描き込み先が付いていない」という警告を出すため
-	ID3D11RenderTargetView* targets[] = { m_hdr.GetRenderTargetView(), m_temporalPass.GetGlowMaskTarget() };
+	// 3 枚目には「舞台の光るもの（動かないが、奥行きを書かない光）の印」を描く（TAA が、前の絵を混ぜすぎないように使う）
+	ID3D11RenderTargetView* targets[] = { m_hdr.GetRenderTargetView(), m_temporalPass.GetGlowMaskTarget(), m_temporalPass.GetStaticGlowMaskTarget() };
 	const float clearMask[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	m_context->ClearRenderTargetView(targets[1], clearMask);
+	m_context->ClearRenderTargetView(targets[2], clearMask);
 	m_context->OMSetRenderTargets(static_cast<UINT>(std::size(targets)), targets, m_depth.GetReadOnlyDepthStencilView());
 	SetViewport(m_width, m_height);
 	m_context->RSSetState(m_noCullRasterizerState.Get());
@@ -1115,9 +1264,8 @@ void SceneRenderer::RenderParticles(const RenderWorld& world)
 	item.material.kind = MaterialKind::GlowSoft;
 	item.material.emissive = XMFLOAT3(1.0f, 1.0f, 1.0f);
 
-	// 粒はどれも動くので、全部に「動く光るもの」の印を付ける（光るものでは使わない「金属っぽさ」の枠で渡す。Mesh.hlsl の PSGlow）
-	item.material.metallic = 1.0f;
-	// 粒も、ずらさずに描く（動くキャラクターと同じ理由）
+	// 粒はどれも動くので、「動く光るもの」として、ずらさずに描き、印を付ける（動くキャラクターと同じ理由。Mesh.hlsl の PSGlow）
+	item.isGlow = true;
 	item.isDynamic = true;
 	UpdateObjectConstants(item);
 
@@ -1148,6 +1296,7 @@ void SceneRenderer::RenderPostPasses(const RenderWorld& world)
 	inputs.shadowMap = m_shadowMap.GetShaderResourceView();
 	inputs.skyCube = m_skyCube.GetShaderResourceView();
 	inputs.specularOcclusion = m_specularOcclusion.GetShaderResourceView();
+	inputs.zoneShade = m_hasZoneShade ? m_zoneShade.GetShaderResourceView() : nullptr;
 	inputs.width = m_width;
 	inputs.height = m_height;
 	RenderTexture* next = &m_hdrScratch;
@@ -1244,7 +1393,7 @@ void SceneRenderer::RenderTonemapAndAntialias()
 	// arena_low を 1 ピクセルずつ振ったときが 1.41 → 1.49 / 255 に増えた）。TAA でなめらかになった所は、FXAA が輪郭と見なさないので、
 	// 二重にぼけることはほぼ無い。
 	// TAA は絵が少し甘くなるので、入のときはシャープを強める。4 つめの値は、FXAA をかけるか（1 = かける、0 = かけない）
-	const bool isTemporalActive = m_isTemporalEnabled && m_debugView == 0;
+	const bool isTemporalActive = IsTemporalActive();
 	SetPassConstants(isTemporalActive ? FilmSettings::SHARPEN_STRENGTH_WITH_TEMPORAL : FilmSettings::SHARPEN_STRENGTH,
 		FilmSettings::VIGNETTE_STRENGTH, FilmSettings::GRAIN_STRENGTH, 1.0f);
 	ID3D11ShaderResourceView* antialiasSource = m_tonemapped.GetShaderResourceView();

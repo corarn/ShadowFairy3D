@@ -22,7 +22,8 @@ static const float AMBIENT_DENSITY = 0.006f;		// どこにでもある薄い霧�
 static const float VALLEY_DENSITY = 0.07f;			// 谷の底の霧の濃さ（1m あたり）
 static const float VALLEY_TOP_HEIGHT = 0.0f;		// これより低いと谷の霧が出はじめる
 static const float VALLEY_FULL_DEPTH = 9.0f;		// VALLEY_TOP_HEIGHT からこれだけ下で、谷の霧がいちばん濃くなる
-static const float ARENA_RADIUS = 12.0f;			// 広場の半径。遊ぶ場所なので霧を薄くする
+// 霧を薄くする範囲の半径（m）。遊ぶ場所なので霧を薄くする。舞台の半径（Mesh.hlsl の ARENA_RADIUS = 11m）より 1m 広く取り、手すりの上まで薄くする
+static const float ARENA_THIN_FOG_RADIUS = 12.0f;
 static const float ARENA_FADE_WIDTH = 4.0f;			// 広場の端から、霧がふつうの濃さに戻るまでの幅
 static const float ARENA_DENSITY_SCALE = 0.12f;		// 広場の上の霧の濃さの倍率
 static const float NOISE_SCALE = 0.11f;				// 霧のむらの細かさ（1m あたりの模様の数）
@@ -43,18 +44,15 @@ static const float CINEMATIC_DENSITY_SCALE = 1.6f;	// タイトルなど遊ん�
 static const float SHADOW_BIAS = 0.0008f;			// 影の画像と比べるときのずれ（自分の影に入る縞を防ぐ）
 static const float MIN_TRANSMITTANCE = 0.3f;		// 霧の向こうが、少なくともこれだけは透けて見えるようにする
 
-// ---- 拡大のしかた ----
-static const float DEPTH_WEIGHT_SHARPNESS = 6.0f;	// 奥行きの差をどれだけ厳しく見るか（大きいほど輪郭でにじまない）
-
 Texture2D g_color : register(t0);		// 今の絵（HDR）。PSComposite で使う
 Texture2D g_depth : register(t1);		// 奥行き
 Texture2D g_shadowMap : register(t2);	// 月から見た奥行き。PSScatter で使う
-Texture2D g_fogHalf : register(t3);		// 1/4 の大きさの霧（rgb = 霧が受けた光, a = 透けて見える割合）。PSBlur と PSComposite で使う
+Texture2D g_fogQuarter : register(t3);		// 1/4 の大きさの霧（rgb = 霧が受けた光, a = 透けて見える割合）。PSBlur と PSComposite で使う
 
 // 広場の上かどうか（1 = 広場の真上, 0 = 広場の外）
 float ArenaMask(float3 position)
 {
-	const float inside = 1.0f - saturate((length(position.xz) - ARENA_RADIUS) / ARENA_FADE_WIDTH);
+	const float inside = 1.0f - saturate((length(position.xz) - ARENA_THIN_FOG_RADIUS) / ARENA_FADE_WIDTH);
 	const float above = saturate(position.y + 1.0f);
 	return inside * above;
 }
@@ -134,14 +132,15 @@ float4 PSScatter(FullscreenOutput input) : SV_Target
 	const float cinematic = g_passParams0.z;
 
 	// 空（何も描かれていない所）は、決まった距離まで進む。崖の下の空間にたまった霧が見えるように
-	const float3 farPosition = ReconstructWorldPosition(input.uv, depth);
+	const float3 farPosition = ReconstructSceneWorldPosition(input.uv, depth);
 	const float3 toFar = farPosition - cameraPosition;
 	const float surfaceDistance = (depth >= 1.0f) ? MAX_MARCH_DISTANCE : length(toFar);
 	const float3 rayDirection = toFar / max(length(toFar), 1.0e-4f);
 	const float rayLength = min(surfaceDistance, MAX_MARCH_DISTANCE);
 
 	const float stepLength = rayLength / MARCH_STEP_COUNT;
-	const float jitter = InterleavedGradientNoise(input.svPosition.xy);
+	// 動く物の上では、ずらしをフレームごとに変えない（前の絵をあまり混ぜないので、変えると霧のざらつきがそのままちらつきに見える）
+	const float jitter = InterleavedGradientNoiseForScene(input.svPosition.xy, input.uv);
 	const float densityScale = lerp(1.0f, CINEMATIC_DENSITY_SCALE, cinematic);
 
 	const float3 moonDirection = normalize(g_sunDirection.xyz);
@@ -182,10 +181,10 @@ static const float BLUR_SIGMA = 1.5f;				// 釣り鐘形の重みの広がり（
 
 // 1/4 の大きさの画像の上で、その uv の点が表す面までの、カメラからの距離（m）。
 // PSScatter が読んだのと同じ奥行き（同じ uv を点で読む）を使う
-float HalfResDistance(float2 uv)
+float QuarterResDistance(float2 uv)
 {
 	const float depth = g_depth.SampleLevel(g_pointClamp, uv, 0).r;
-	return length(ReconstructWorldPosition(uv, depth) - g_cameraPos.xyz);
+	return length(ReconstructSceneWorldPosition(uv, depth) - g_cameraPos.xyz);
 }
 
 // 2. 1/4 の大きさのまま、横か縦の一方向にぼかす（2 回呼んで、横 → 縦）。
@@ -193,7 +192,7 @@ float HalfResDistance(float2 uv)
 float4 PSBlur(FullscreenOutput input) : SV_Target
 {
 	const float2 stepUv = g_passParams1.xy;
-	const float distanceHere = HalfResDistance(input.uv);
+	const float distanceHere = QuarterResDistance(input.uv);
 
 	float4 sum = 0.0f;
 	float totalWeight = 0.0f;
@@ -202,43 +201,29 @@ float4 PSBlur(FullscreenOutput input) : SV_Target
 	{
 		const float2 sampleUv = input.uv + stepUv * i;
 		const float gaussian = exp(-(i * i) / (2.0f * BLUR_SIGMA * BLUR_SIGMA));
-		const float depthDifference = abs(HalfResDistance(sampleUv) - distanceHere) / max(distanceHere, 1.0f);
-		const float weight = gaussian * exp(-depthDifference * DEPTH_WEIGHT_SHARPNESS * DEPTH_WEIGHT_SHARPNESS) + ((i == 0) ? 1.0e-4f : 0.0f);
-		sum += g_fogHalf.SampleLevel(g_pointClamp, sampleUv, 0) * weight;
+		const float depthDifference = abs(QuarterResDistance(sampleUv) - distanceHere) / max(distanceHere, 1.0f);
+		const float weight = gaussian * exp(-depthDifference * DEPTH_AWARE_UPSAMPLE_SHARPNESS * DEPTH_AWARE_UPSAMPLE_SHARPNESS) + ((i == 0) ? 1.0e-4f : 0.0f);
+		sum += g_fogQuarter.SampleLevel(g_pointClamp, sampleUv, 0) * weight;
 		totalWeight += weight;
 	}
 	return sum / totalWeight;
 }
 
-// 3. 1/4 の大きさの結果を、奥行きの近いものだけを使って拡大し、今の絵に重ねる
+// 3. 1/4 の大きさの結果を、奥行きの近いものだけを使って拡大し、今の絵に重ねる（Common.hlsli の GetDepthAwareUpsampleTaps）
 float4 PSComposite(FullscreenOutput input) : SV_Target
 {
 	const float3 sceneColor = g_color.SampleLevel(g_pointClamp, input.uv, 0).rgb;
 	const float depth = g_depth.SampleLevel(g_pointClamp, input.uv, 0).r;
-	const float distanceHere = length(ReconstructWorldPosition(input.uv, depth) - g_cameraPos.xyz);
-
-	// 近くにある 1/4 の大きさの 4 ピクセルを、位置の近さ × 奥行きの近さで混ぜる
-	const float2 halfTexel = g_passParams0.xy;
-	const float2 halfPixel = input.uv / halfTexel - 0.5f;
-	const float2 basePixel = floor(halfPixel);
-	const float2 fraction = halfPixel - basePixel;
+	const float distanceHere = length(ReconstructViewPosition(input.uv, depth));
+	const DepthAwareTaps taps = GetDepthAwareUpsampleTaps(g_depth, input.uv, g_passParams0.xy, distanceHere);
 
 	float4 fog = 0.0f;
 	float totalWeight = 0.0f;
-	for (int y = 0; y <= 1; y++)
+	[unroll]
+	for (int i = 0; i < 4; i++)
 	{
-		for (int x = 0; x <= 1; x++)
-		{
-			const float2 sampleUv = (basePixel + float2(x, y) + 0.5f) * halfTexel;
-			// PSScatter が、その 1/4 の大きさのピクセルで読んだのと同じ奥行き
-			const float sampleDepth = g_depth.SampleLevel(g_pointClamp, sampleUv, 0).r;
-			const float sampleDistance = length(ReconstructWorldPosition(sampleUv, sampleDepth) - g_cameraPos.xyz);
-			const float bilinear = (x == 0 ? 1.0f - fraction.x : fraction.x) * (y == 0 ? 1.0f - fraction.y : fraction.y);
-			const float depthDifference = abs(sampleDistance - distanceHere) / max(distanceHere, 1.0f);
-			const float weight = bilinear * exp(-depthDifference * DEPTH_WEIGHT_SHARPNESS * DEPTH_WEIGHT_SHARPNESS) + 1.0e-4f;
-			fog += g_fogHalf.SampleLevel(g_pointClamp, sampleUv, 0) * weight;
-			totalWeight += weight;
-		}
+		fog += g_fogQuarter.SampleLevel(g_pointClamp, taps.uv[i], 0) * taps.weight[i];
+		totalWeight += taps.weight[i];
 	}
 	fog /= totalWeight;
 

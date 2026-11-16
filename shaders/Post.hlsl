@@ -200,7 +200,9 @@ float4 PSTonemap(FullscreenOutput input) : SV_Target
 
 	const float3 bloom = g_secondary.SampleLevel(g_linearClamp, input.uv, 0).rgb;
 	const float3 streak = g_streak.SampleLevel(g_linearClamp, input.uv, 0).rgb;
-	color += bloom * g_passParams0.x + streak * g_passParams0.y;	color *= g_misc.y;
+	color += bloom * g_passParams0.x + streak * g_passParams0.y;
+	// 露出を掛ける（光のにじみ・すじも含めた明るさを、画面に出す明るさにそろえる。この後でトーンマップする）
+	color *= g_misc.y;
 
 	color = TonemapAces(color);
 	color = GradeColor(color, g_passParams1.x, g_passParams1.y, g_passParams1.z, g_passParams1.w, g_passParams0.w);
