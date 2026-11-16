@@ -882,8 +882,10 @@ void SceneRenderer::RenderTonemapAndAntialias()
 
 	// ギザギザ消し → ぼやけを戻すシャープ → 四すみの暗さ → フィルムの粒。
 	// 粒は FXAA にぼかされないよう、いちばん最後にかける
-	// FXAA は、時間方向のアンチエイリアス（TAA）が入でもかける。動くキャラクターには前のフレームの絵をほとんど混ぜないので、
-	// そのふちのギザギザは FXAA が消す。TAA でなめらかになった所は、FXAA が輪郭と見なさないので、二重にぼけることはほぼ無い。
+	// FXAA は、時間方向のアンチエイリアス（TAA）が入でもかける。動くキャラクターと動く光るものには前のフレームの絵を少ししか混ぜないので、
+	// そのふちのギザギザとちらつきは FXAA が消す（--flicker で、外すとキャラクターの上のちらつきが 2.8 → 4.1 / 255、
+	// arena_low を 1 ピクセルずつ振ったときが 1.41 → 1.49 / 255 に増えた）。TAA でなめらかになった所は、FXAA が輪郭と見なさないので、
+	// 二重にぼけることはほぼ無い。
 	// TAA は絵が少し甘くなるので、入のときはシャープを強める。4 つめの値は、FXAA をかけるか（1 = かける、0 = かけない）
 	const bool isTemporalActive = m_isTemporalEnabled && m_debugView == 0;
 	SetPassConstants(isTemporalActive ? FilmSettings::SHARPEN_STRENGTH_WITH_TEMPORAL : FilmSettings::SHARPEN_STRENGTH,

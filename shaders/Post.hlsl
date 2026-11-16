@@ -281,7 +281,10 @@ float4 PSFxaa(FullscreenOutput input) : SV_Target
 	const float3 colorCenter = g_source.SampleLevel(g_linearClamp, input.uv, 0).rgb;
 	bool isEdge = false;
 	float3 color = colorCenter;
-	// 時間方向のアンチエイリアスが入のときは、ギザギザはもう消えているので、FXAA は飛ばす（シャープ・四すみ・粒だけかける）
+	// FXAA は、時間方向のアンチエイリアス（TAA）が入でもかける（SceneRenderer::RenderTonemapAndAntialias が w = 1 を渡す）。
+	// TAA は動くキャラクターと動く光るものの所で前のフレームの絵を少ししか混ぜないので、そこに残るギザギザとちらつきを FXAA が消す。
+	// 見比べ（--flicker）では、TAA 入で FXAA を外すと、止めたキャラクターの上のちらつきが 平均 2.8 → 4.1 / 255 に増えた。
+	// w = 0 にすると FXAA を飛ばし、シャープ・四すみ・粒だけかける
 	if (g_passParams0.w > 0.5f)
 	{
 		color = Fxaa(input.uv, colorCenter, isEdge);
