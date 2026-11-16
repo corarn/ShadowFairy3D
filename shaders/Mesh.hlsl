@@ -142,6 +142,9 @@ static const float FLOOR_PATH_BRIGHTEN = 0.45f;
 static const float FLOOR_JOINT_FADE_NEAR = 13.0f;
 static const float FLOOR_JOINT_FADE_FAR = 30.0f;
 
+// 床の真ん中の光だまりを、月のある側へずらす距離（m）
+static const float FLOOR_MOON_POOL_SHIFT = 2.0f;
+
 // 月の紋章（石に彫った溝と、色の違う石のはめ込み）の半径（m）。前の光る板（直径 11.5 m）と同じ大きさ
 static const float FLOOR_EMBLEM_RADIUS = 5.75f;
 // 溝の深さ（m）と、溝の中の暗さ
@@ -355,7 +358,7 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 		{
 			FloorMoonEmblem(p, footprint, groove, emblemInlay);
 		}
-		albedo = lerp(albedo, albedo * float3(1.00f, 1.14f, 1.50f) * 1.15f, emblemInlay * 0.85f);
+		albedo = lerp(albedo, albedo * float3(1.00f, 1.14f, 1.50f) * 1.28f, emblemInlay * 0.85f);
 		roughness = lerp(roughness, roughness * 0.70f, emblemInlay);
 		albedo *= 1.0f - groove * FLOOR_GROOVE_DARKEN;
 		occlusion *= 1.0f - groove * 0.25f;
@@ -406,7 +409,9 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 	{
 		// 遊ぶ場所の真ん中を明るく、手すりへ向かって少し落とす（真ん中も端も同じ明るさで、目の集まる所が無かった）
 		// （0.70 倍・半径の 0.45 からでは、撮った絵で分からなかったので、0.55 倍・0.30 からにした）
-		albedo *= lerp(1.0f, 0.55f, smoothstep(ARENA_RADIUS * 0.30f, ARENA_RADIUS, fromCenter));
+		// 光だまりの中心は、月のある側へ少しずらす。月に近い側の床が明るく、反対側（影の側）が暗くなり、月がどちらから差しているかが床の明暗で読める
+		const float poolDistance = length(p - normalize(g_sunDirection.xz + 1e-4f) * FLOOR_MOON_POOL_SHIFT);
+		albedo *= lerp(1.0f, 0.55f, smoothstep(ARENA_RADIUS * 0.30f, ARENA_RADIUS * 1.15f, poolDistance));
 
 		// 真ん中の、月の紋章の下に、少し青い丸い石の盤。そのふちに、明るい石の輪。
 		// （前は 0.46, 0.52, 0.84 倍の濃い紺で、広場の真ん中に大きな暗い円ができ、そこに入った黒猫が見えにくかった）
