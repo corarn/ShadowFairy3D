@@ -28,7 +28,7 @@ namespace
 	// 動くキャラクターの所で、履歴を押し込む色の範囲の広さ（標準偏差の何倍か）。狭くして、前の位置の色（残像）を残さない
 	const float DYNAMIC_BOX_SCALE = 1.0f;
 
-	const uint32_t SOURCE_COUNT = 5;
+	const uint32_t SOURCE_COUNT = 6;
 }
 
 bool TemporalPass::Initialize(ID3D11Device* device, uint32_t width, uint32_t height)
@@ -50,6 +50,7 @@ bool TemporalPass::Initialize(ID3D11Device* device, uint32_t width, uint32_t hei
 	blend.RenderTarget[1] = blend.RenderTarget[0];
 	blend.RenderTarget[1].BlendOp = D3D11_BLEND_OP_MAX;
 	blend.RenderTarget[1].BlendOpAlpha = D3D11_BLEND_OP_MAX;
+	blend.RenderTarget[2] = blend.RenderTarget[1];
 	if (FAILED(device->CreateBlendState(&blend, &m_glowBlendState)))
 	{
 		return false;
@@ -57,12 +58,18 @@ bool TemporalPass::Initialize(ID3D11Device* device, uint32_t width, uint32_t hei
 
 	return m_history[0].Create(device, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT)
 		&& m_history[1].Create(device, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT)
-		&& m_glowMask.Create(device, width, height, DXGI_FORMAT_R16_FLOAT);
+		&& m_glowMask.Create(device, width, height, DXGI_FORMAT_R16_FLOAT)
+		&& m_staticGlowMask.Create(device, width, height, DXGI_FORMAT_R16_FLOAT);
 }
 
 ID3D11RenderTargetView* TemporalPass::GetGlowMaskTarget() const
 {
 	return m_glowMask.GetRenderTargetView();
+}
+
+ID3D11RenderTargetView* TemporalPass::GetStaticGlowMaskTarget() const
+{
+	return m_staticGlowMask.GetRenderTargetView();
 }
 
 const RenderTexture& TemporalPass::GetGlowMask() const
@@ -85,9 +92,9 @@ ID3D11ShaderResourceView* TemporalPass::Render(FullscreenDrawer& drawer, const P
 		XMFLOAT4(BLEND_STILL, BLEND_MOVING, m_hasHistory ? 1.0f : 0.0f, COLOR_BOX_SCALE),
 		XMFLOAT4(MOTION_PIXELS_FOR_MOVING, CLIPPED_LUMA_FOR_MOVING, BLEND_DYNAMIC, DYNAMIC_BOX_SCALE));
 
-	// t0 = 今の絵、t1 = 奥行き、t2 = 前のフレームまでの履歴、t3 = 動くキャラクターの印、t4 = 動く光るものの印
+	// t0 = 今の絵、t1 = 奥行き、t2 = 前のフレームまでの履歴、t3 = 動くキャラクターの印、t4 = 動く光るものの印、t5 = 舞台の光るものの印
 	ID3D11ShaderResourceView* sources[SOURCE_COUNT] = { inputs.color, inputs.depth, m_history[readIndex].GetShaderResourceView(), inputs.dynamicMask,
-		m_glowMask.GetShaderResourceView() };
+		m_glowMask.GetShaderResourceView(), m_staticGlowMask.GetShaderResourceView() };
 	drawer.Draw(SHADER_FILE, "PSMain", writeTexture.GetRenderTargetView(), inputs.width, inputs.height, sources, SOURCE_COUNT);
 
 	// 結果は履歴として残し、後のパス（ブルーム・トーンマップ）も同じ画像を読む

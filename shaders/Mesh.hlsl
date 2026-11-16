@@ -34,6 +34,7 @@ cbuffer ObjectConstants : register(b1)
 	float4 g_materialParams;	// x = ざらつき, y = 金属っぽさ, z = 見た目の種類, w = 模様の繰り返し
 	float4 g_emissive;			// rgb = 自分で光る色, a = 動きのずらし
 	float4 g_objectFlags;		// x = 1 なら、動くキャラクター・動く光（TAA 用の射影のずらしを打ち消して描く）。yzw = 輪郭の光の色
+	float4 g_glowFlags;			// 光るものだけ：x = 1 なら動く光るもの、y = 1 なら舞台の光るもの（TAA の印をどちらに書くか。PSGlow）。zw は使わない
 };
 
 // 起動時に焼き込んだ模様。A は rgb = 色 / a = 高さ、B は rg = 凹凸の向き / b = ざらつき / a = くぼみの暗さ
@@ -784,7 +785,9 @@ bool UsesSoftFade(int kind, out float fadeDistance)
 // 光るものは奥行きを書かないので、TAA が後ろの床の動きで位置を合わせてしまい、動く線・弾・予告のふちが暗くなって尾を引く。
 // 印は、光の明るさそのもの（0～1 に収めない。R16F の画像に、重なった所は大きいほうを残す）。
 // TAA（Temporal.hlsl）は、まわり 3×3 の印の差が大きい所（細い線・弾・面のふち。広い面の上に乗った線も）だけ、今の絵をそのまま使う。
-// 動く光るものかどうかは、光るものでは使っていない「金属っぽさ」の枠（g_materialParams.y）で受け取る（RenderWorld::AddGlow / 粒は 1）
+// 動く光るものかどうかは、物ごとの定数の g_glowFlags.x で受け取る（SceneRenderer::UpdateObjectConstants。粒は 1）。
+// 舞台の光るもの（ランタンの光・水晶・滝・光の幕・床の魔法陣。g_glowFlags.y = 1）は、ずらしは打ち消さないが、3 枚目（SV_Target2）に印を書く。
+// TAA は、光がそのピクセルの明るさを占める割合に応じて、前の絵を混ぜる割合を下げる（流れる滝が溶けず、光の玉がカメラに遅れて付いてこない）
 
 // 敵の予告の範囲の中だけ、後ろの絵（床）を少し暗くする描画（SceneRenderer::RenderZoneShade）。2 段で描く：
 //   PSGlowShade      … 予告の板を「暗くする量」（0～1）として、別の画像に描く（重なった所は大きいほうが残る）
@@ -833,6 +836,7 @@ struct GlowOutput
 {
 	float4 color : SV_Target0;
 	float4 dynamicMask : SV_Target1;
+	float4 stageGlowMask : SV_Target2;
 };
 
 GlowOutput PSGlow(VSOutput input)
@@ -850,7 +854,10 @@ GlowOutput PSGlow(VSOutput input)
 	}
 	GlowOutput output;
 	output.color = float4(g_emissive.rgb * glow * input.color.rgb * softFade, 1.0f);
-	const float mask = Luminance(output.color.rgb) * g_materialParams.y;
-	output.dynamicMask = float4(mask, mask, mask, mask);
+	const float glowLuminance = Luminance(output.color.rgb);
+	const float movingMask = glowLuminance * g_glowFlags.x;
+	const float stageMask = glowLuminance * g_glowFlags.y;
+	output.dynamicMask = float4(movingMask, movingMask, movingMask, movingMask);
+	output.stageGlowMask = float4(stageMask, stageMask, stageMask, stageMask);
 	return output;
 }

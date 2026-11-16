@@ -531,6 +531,10 @@ void SceneRenderer::UpdateObjectConstants(const DrawItem& item)
 	constants.materialParams = XMFLOAT4(material.roughness, material.metallic, static_cast<float>(material.kind), material.textureScale);
 	constants.emissive = XMFLOAT4(material.emissive.x, material.emissive.y, material.emissive.z, material.animationPhase);
 	constants.objectFlags = XMFLOAT4(item.isDynamic ? 1.0f : 0.0f, material.rimColor.x, material.rimColor.y, material.rimColor.z);
+	// 光るものの TAA の印：x = 動く光るもの、y = 舞台の光るもの（動かないが、奥行きを書かない光）
+	const bool isMovingGlow = item.isGlow && item.isDynamic;
+	const bool isStageGlow = item.isGlow && !item.isDynamic;
+	constants.glowFlags = XMFLOAT4(isMovingGlow ? 1.0f : 0.0f, isStageGlow ? 1.0f : 0.0f, 0.0f, 0.0f);
 	m_objectBuffer.Update(m_context, &constants, sizeof(constants));
 }
 
@@ -1065,9 +1069,11 @@ void SceneRenderer::RenderGlow(const RenderWorld& world)
 	// 2 枚目の描き込み先に「動く光るものの印」を付けて、色と一緒に描く（印は大きいほうを残す）。印は、TAA が使う。
 	// TAA が切のときは、印は使わないが、2 枚目は付けたままにする。光るもののシェーダー（PSGlow）は
 	// いつも 2 枚目にも書くので、付けていないと、D3D11 が「描き込み先が付いていない」という警告を出すため
-	ID3D11RenderTargetView* targets[] = { m_hdr.GetRenderTargetView(), m_temporalPass.GetGlowMaskTarget() };
+	// 3 枚目には「舞台の光るもの（動かないが、奥行きを書かない光）の印」を描く（TAA が、前の絵を混ぜすぎないように使う）
+	ID3D11RenderTargetView* targets[] = { m_hdr.GetRenderTargetView(), m_temporalPass.GetGlowMaskTarget(), m_temporalPass.GetStaticGlowMaskTarget() };
 	const float clearMask[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	m_context->ClearRenderTargetView(targets[1], clearMask);
+	m_context->ClearRenderTargetView(targets[2], clearMask);
 	m_context->OMSetRenderTargets(static_cast<UINT>(std::size(targets)), targets, m_depth.GetReadOnlyDepthStencilView());
 	SetViewport(m_width, m_height);
 	m_context->RSSetState(m_noCullRasterizerState.Get());
@@ -1196,9 +1202,8 @@ void SceneRenderer::RenderParticles(const RenderWorld& world)
 	item.material.kind = MaterialKind::GlowSoft;
 	item.material.emissive = XMFLOAT3(1.0f, 1.0f, 1.0f);
 
-	// 粒はどれも動くので、全部に「動く光るもの」の印を付ける（光るものでは使わない「金属っぽさ」の枠で渡す。Mesh.hlsl の PSGlow）
-	item.material.metallic = 1.0f;
-	// 粒も、ずらさずに描く（動くキャラクターと同じ理由）
+	// 粒はどれも動くので、「動く光るもの」として、ずらさずに描き、印を付ける（動くキャラクターと同じ理由。Mesh.hlsl の PSGlow）
+	item.isGlow = true;
 	item.isDynamic = true;
 	UpdateObjectConstants(item);
 

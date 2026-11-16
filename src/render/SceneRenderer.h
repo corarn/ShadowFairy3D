@@ -104,6 +104,7 @@ private:
 		DirectX::XMFLOAT4 materialParams;
 		DirectX::XMFLOAT4 emissive;
 		DirectX::XMFLOAT4 objectFlags;	// x = 1 なら、動くキャラクター・動く光（TAA 用の射影のずらしを打ち消して描く）。yzw = 輪郭の光の色
+		DirectX::XMFLOAT4 glowFlags;	// 光るものだけ：x = 1 なら動く光るもの、y = 1 なら舞台の光るもの（TAA の印をどちらに書くか）。zw は使わない
 	};
 
 	// Post.hlsl の PassConstants と同じ並びにすること

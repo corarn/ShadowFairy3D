@@ -60,9 +60,8 @@ void RenderWorld::AddGlow(const Mesh* mesh, const XMMATRIX& world, const XMFLOAT
 	item.isGlow = true;
 
 	// 動くもの（GameView が足す予告・弾・線・目印・リングの光）には印を付ける。
-	// 光るものは「金属っぽさ」を使わないので、その枠で印をシェーダー（Mesh.hlsl の PSGlow）へ渡す（定数の並びを変えないため）
+	// 印は SceneRenderer が、物ごとの定数の専用の枠（glowFlags）でシェーダー（Mesh.hlsl の PSGlow）へ渡す
 	item.isDynamic = m_isAddingDynamic;
-	item.material.metallic = m_isAddingDynamic ? 1.0f : 0.0f;
 	m_drawItems.push_back(item);
 }
 
