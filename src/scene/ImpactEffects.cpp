@@ -45,6 +45,7 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 	for (HitPopup& popup : m_popups)
 	{
 		popup.ageSec += deltaSec;
+		popup.totalSec += deltaSec;
 		popup.bounceSec += deltaSec;
 		popup.position.y += popup.riseSpeed * deltaSec;
 	}
@@ -244,7 +245,7 @@ void ImpactEffects::AddMergedPopup(const Vec2& position, int value, const XMFLOA
 	{
 		const Vec2 offset = popup.source - position;
 		const bool isSameTarget = offset.Length() <= MERGE_DISTANCE;
-		if (popup.isMergeable && isSameTarget && popup.ageSec <= MERGE_SEC)
+		if (popup.isMergeable && isSameTarget && popup.ageSec <= MERGE_SEC && popup.totalSec <= MAX_MERGE_TOTAL_SEC)
 		{
 			popup.value += value;
 			popup.source = position;
