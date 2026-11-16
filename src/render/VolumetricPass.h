@@ -3,10 +3,12 @@
 #include <d3d11.h>
 #include "render/FullscreenDrawer.h"
 #include "render/PostPassInputs.h"
+#include "render/RenderTexture.h"
 #include "render/RenderWorld.h"
 
 // ボリュームフォグ。空気の中の霧が光を受けて見える「光のすじ」（月の光・ランタン・水晶）と、谷にたまる霧を足す。
 // シェーダーは shaders/Volumetric.hlsl。
+// 霧は細かい形を持たないので、画面の半分の大きさで計算して（重さが 4 分の 1）、奥行きを見ながら拡大して重ねる。
 class VolumetricPass
 {
 public:
@@ -16,4 +18,8 @@ public:
 	// inputs.color（今の絵）を読んで、結果を target に描く。
 	// target は、inputs.color とは別の、画面と同じ大きさの HDR の画像（R16G16B16A16_FLOAT）。必ず画面ぜんたいを描くこと
 	void Render(FullscreenDrawer& drawer, const PostPassInputs& inputs, const RenderWorld& world, ID3D11RenderTargetView* target);
+
+private:
+	// 半分の大きさの霧の計算結果（rgb = 霧が受けた光, a = 霧の向こうが透けて見える割合）
+	RenderTexture m_fogHalf;
 };
