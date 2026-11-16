@@ -109,6 +109,9 @@ private:
 	RenderTexture m_bloomDown;
 	RenderTexture m_bloomUp;
 	// （仕上げ（ブルーム・色の調整）のための画像を足すときは、この行のすぐ下に足す）
+	// 横に伸びる光のすじ（アナモルフィック）。1回目で m_streak へ、2回目で m_streakWide へ伸ばし、トーンマップで足す
+	RenderTexture m_streak;
+	RenderTexture m_streakWide;
 
 	RenderTexture m_tonemapped;
 	RenderTexture m_output;
