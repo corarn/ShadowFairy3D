@@ -22,15 +22,56 @@
 #define GLOW_MOON 27
 #define GLOW_VEIL 28
 
-// ボスの予告（扇・輪・直線）の、共通の塗り方。
+// 「白く熱い」光を足すための、色ごとの掛け算の値を返す。
+// 出す色は 光の色（g_emissive）× この値 なので、光の色の弱い成分ほど大きく掛けると、3つの成分に同じだけ足したこと（= 白を足したこと）になる。
+// amount は足す白の明るさ（光の色のいちばん強い成分を 1 としたときの割合）
+float3 WhiteHot(float amount)
+{
+	const float3 color = max(g_emissive.rgb, 0.0001f);
+	const float peak = max(color.r, max(color.g, color.b));
+	return amount * peak / max(color, peak * 0.03f);
+}
+
+// 敵の予告（円・扇・輪・直線）の、共通の塗り方。光の強さ（intensity）と、そこに足す白の明るさ（white）を返す。
 //   inside       … 形の中なら 1、外なら 0
 //   edgePixels   … 形のふちまでの距離（画面のピクセル数）。ふちの線を、形の大きさに関係なく同じ太さで描くのに使う
-//   isFilled     … 「埋まった」所なら 1。時間とともに広がって、全部埋まったら攻撃が出る
-float ZoneIntensity(float inside, float edgePixels, float isFilled, float time)
+//   fillCoord    … 埋まっていく向きの座標（0 = 埋まり始める所、1 = 最後に埋まる所）
+//   fillFront    … いま埋まっている所の先頭（fillCoord がこれより小さい所が「埋まった」所）
+//   progress     … 攻撃までの進み具合（0 = 予告が出た瞬間、1 = 攻撃が出る瞬間）。近づくほど速く・強く脈打たせる
+// ふちの線（= 当たり判定のふち）は、いつも細くくっきり描く。形の大きさは変えない
+void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, float progress, float time, out float intensity, out float white)
 {
-	const float outline = 1.0f - smoothstep(2.0f, 4.5f, edgePixels);
-	const float pulse = 0.85f + 0.15f * sin(time * 14.0f);
-	return inside * (outline * 1.6f + isFilled * 0.42f + 0.10f) * pulse;
+	const float urgency = saturate(progress);
+
+	// 脈打ち：攻撃が近づくほど、速く・深くする（6 回/秒 → 24 回/秒、ゆれ幅 10% → 40%）
+	const float pulseSpeed = lerp(6.0f, 24.0f, urgency * urgency);
+	const float pulseDepth = lerp(0.10f, 0.40f, urgency);
+	const float pulse = 1.0f - pulseDepth * (0.5f + 0.5f * sin(time * pulseSpeed));
+
+	// ふちの細い線と、その内側にだけ寄りそう、やわらかい光（ふちから離れるほど弱く）
+	const float outline = 1.0f - smoothstep(1.2f, 2.8f, edgePixels);
+	const float edgeHalo = exp(-edgePixels * 0.08f) * 0.40f;
+
+	// 1 ピクセルが fillCoord でいくつぶんか。線や目盛りを、形の大きさに関係なく同じ太さで描くのに使う
+	const float pixelsPerUnit = 1.0f / max(fwidth(fillCoord), 0.00001f);
+
+	// 埋まった所：先頭へ向かって流れる帯（矢羽のような縞）。「埋まっていく向き」が止まった絵でも分かる
+	const float filled = step(fillCoord, fillFront);
+	const float band = frac(fillCoord * 10.0f - time * 1.6f);
+	const float stripe = smoothstep(0.0f, 0.12f, band) * (1.0f - smoothstep(0.30f, 0.45f, band));
+	const float fillBody = filled * (0.26f + 0.24f * stripe);
+
+	// 埋まっている先頭の線（いちばん明るく、白く光らせる）
+	const float frontPixels = abs(fillCoord - fillFront) * pixelsPerUnit;
+	const float frontLine = (1.0f - smoothstep(1.0f, 3.0f, frontPixels)) * step(0.001f, fillFront) * step(fillCoord, 0.999f);
+
+	// まだ埋まっていない所：10 等分の目盛り（あとどれだけで埋まるかの物差し）
+	const float tickBand = frac(fillCoord * 10.0f);
+	const float tickPixels = min(tickBand, 1.0f - tickBand) * 0.1f * pixelsPerUnit;
+	const float ticks = (1.0f - smoothstep(0.5f, 1.5f, tickPixels)) * (1.0f - filled) * 0.16f;
+
+	intensity = inside * ((outline * 1.9f + edgeHalo + fillBody + ticks + 0.08f) * pulse + frontLine * 1.3f);
+	white = inside * (outline * 0.35f * pulse + frontLine * 0.55f);
 }
 
 // 光の強さを、色ごと（rgb）に返す。ふつうは3つとも同じ値だが、形の中で色を変えたいときは、ここで変えてよい。
@@ -43,6 +84,10 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 	const float2 centered = input.uv * 2.0f - 1.0f;
 	const float radius = length(centered);
 	float intensity = 0.0f;
+	// 光の色に足す白の明るさ（芯が白く熱く見える所だけ使う。最後に WhiteHot で色ごとの値に直す）
+	float white = 0.0f;
+	// 1 ピクセルが radius でいくつぶんか（ふちの線を、形の大きさに関係なく同じ太さで描くのに使う）
+	const float radiusPerPixel = max(fwidth(radius), 0.00001f);
 
 	if (kind == GLOW_SOFT)
 	{
@@ -61,12 +106,9 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 	}
 	else if (kind == GLOW_AOE)
 	{
-		// 外側の輪はいつも見せ、内側は時間とともに外へ向かって埋まっていく（埋まりきったら爆発）
-		const float ring = smoothstep(0.90f, 0.95f, radius) * (1.0f - smoothstep(0.97f, 1.0f, radius));
-		const float fill = (1.0f - smoothstep(param - 0.03f, param, radius)) * 0.42f;
-		const float base = (1.0f - smoothstep(0.95f, 1.0f, radius)) * 0.10f;
-		const float pulse = 0.85f + 0.15f * sin(time * 14.0f);
-		intensity = (ring * 1.6f + fill + base) * pulse;
+		// 外側の輪（= 当たり判定のふち、半径 1）はいつも見せ、内側は時間とともに外へ向かって埋まっていく（埋まりきったら爆発）
+		const float inside = step(radius, 1.0f);
+		ZoneGlow(inside, (1.0f - radius) / radiusPerPixel, radius, param, param, time, intensity, white);
 	}
 	else if (kind == GLOW_WING)
 	{
@@ -114,18 +156,51 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		const float inside = 1.0f - smoothstep(0.94f, 1.0f, radius);
 		const float fade = 1.0f - param;
 
-		// 範囲全体の光。中心から放射状の筋を入れて、ただの円に見えないようにする
-		// （角度の数字をそのまま使うと 1 周した所に継ぎ目が出るので、中心からの向きそのものを模様の座標にする）
+		// 中心からの向き。角度の数字をそのまま使うと 1 周した所に継ぎ目が出るので、向きそのものを模様の座標にする
 		const float2 direction = centered / max(radius, 0.001f);
-		const float streaks = 0.55f + 0.45f * Fbm(direction * 2.2f + 40.0f + phase, 1024.0f, 3);
-		const float flash = inside * fade * fade * fade * streaks * 0.8f;
 
-		// 外へ広がる輪。最初は速く、だんだん遅くなる
-		const float front = lerp(0.10f, 0.96f, sqrt(saturate(param)));
-		const float distanceToFront = (radius - front) / 0.085f;
-		const float wave = exp(-distanceToFront * distanceToFront) * fade * 1.8f;
+		// 放射状のすじ：細かい模様を強く絞って、細い光の線だけを残す。外へ向かって伸びながら消える
+		const float rayNoise = Fbm(direction * 5.0f + 40.0f + phase, 1024.0f, 3);
+		const float rays = pow(saturate(rayNoise * 1.8f - 0.45f), 3.0f);
+		const float rayReach = lerp(0.35f, 1.0f, sqrt(saturate(param * 1.6f)));
+		const float rayLight = rays * (1.0f - smoothstep(rayReach - 0.25f, rayReach, radius)) * fade * fade * 2.2f;
 
-		intensity = (flash + wave) * inside;
+		// 範囲全体の光（最初の一瞬だけ強い）
+		const float flash = fade * fade * fade * (0.40f + 0.25f * rayNoise) * 0.8f;
+
+		// 外へ広がる衝撃の輪を 3 重にする。1 本めがいちばん速く細く明るく、後の輪は遅れて、太く弱く追いかける
+		float waves = 0.0f;
+		float leadingWave = 0.0f;
+		[unroll] for (int ringIndex = 0; ringIndex < 3; ringIndex++)
+		{
+			const float ringProgress = saturate(param * 1.3f - ringIndex * 0.15f);
+			const float front = lerp(0.08f, 0.96f, sqrt(ringProgress));
+			const float width = 0.045f + 0.035f * ringIndex;
+			const float distanceToFront = (radius - front) / width;
+			const float ringWeight = (ringIndex == 0) ? 2.0f : ((ringIndex == 1) ? 1.0f : 0.6f);
+			const float wave = exp(-distanceToFront * distanceToFront) * (1.0f - ringProgress) * step(0.001f, ringProgress) * ringWeight;
+			waves += wave;
+			leadingWave = (ringIndex == 0) ? wave : leadingWave;
+		}
+		// 先頭の輪は、ちぎれたように明るさをむらにする
+		const float tear = 0.45f + 0.9f * Fbm(direction * 4.0f + float2(param * 3.0f, phase) + 90.0f, 1024.0f, 2);
+		waves += leadingWave * (tear - 1.0f);
+
+		// ちぎれる火の粉：先頭の輪のすぐ後ろに、小さな点を散らす。点の位置は格子ごとの乱数で決め、外へ流す
+		const float2 emberCoord = float2(direction.x * 9.0f + direction.y * 3.0f + phase * 5.0f, radius * 14.0f - param * 9.0f);
+		const float2 emberCell = floor(emberCoord);
+		const float2 emberLocal = frac(emberCoord) - 0.5f;
+		const float2 emberOffset = (Hash22(emberCell) - 0.5f) * 0.6f;
+		const float emberDot = 1.0f - smoothstep(0.05f, 0.14f, length(emberLocal - emberOffset));
+		const float emberAlive = step(0.55f, Hash21(emberCell + 17.0f));
+		const float frontNow = lerp(0.08f, 0.96f, sqrt(saturate(param * 1.3f)));
+		const float emberBand = smoothstep(frontNow - 0.35f, frontNow - 0.05f, radius) * (1.0f - smoothstep(frontNow, frontNow + 0.04f, radius));
+		const float embers = emberDot * emberAlive * emberBand * fade * 2.4f;
+
+		intensity = (flash + rayLight + waves + embers) * inside;
+		// 爆発した直後の真ん中と、先頭の輪の芯は白く熱くする
+		const float hotCore = pow(saturate(1.0f - radius * 1.6f), 2.0f) * pow(fade, 4.0f) * 1.6f;
+		white = (hotCore + leadingWave * 0.35f + embers * 0.4f) * inside;
 	}
 	else if (kind == GLOW_BOLT)
 	{
@@ -138,11 +213,35 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		// 地面に近いほどずれを小さくして、狙った敵の真上に落ちるようにする
 		const float offset = (wide * 1.3f + fine * 0.35f) * smoothstep(0.0f, 0.30f, input.uv.x);
 		const float distanceToBolt = abs(centered.y - offset);
-		const float core = pow(saturate(1.0f - distanceToBolt / 0.10f), 2.0f);
+
+		// 太さのゆらぎ：高さごとに太さを変える（ちらつきに合わせて変わる）
+		const float thickness = 0.10f * (0.55f + 0.9f * Fbm(float2(input.uv.x * 9.0f + phase * 5.0f, flicker * 0.23f) + 400.0f, 1024.0f, 2));
+		const float core = pow(saturate(1.0f - distanceToBolt / thickness), 2.0f);
 		const float halo = pow(saturate(1.0f - distanceToBolt / 0.55f), 3.0f) * 0.35f;
 
+		// 枝分かれ：幹の途中から、斜め下（地面の向き）へ細い枝を 2 本出す。根元から先へ向かって細く弱くなる
+		float branches = 0.0f;
+		[unroll] for (int branchIndex = 0; branchIndex < 2; branchIndex++)
+		{
+			const float branchSeed = phase * 3.1f + branchIndex * 5.7f + flicker * 0.13f;
+			const float branchTop = 0.50f + 0.30f * Hash21(float2(branchSeed, 1.0f));
+			const float branchLength = 0.18f + 0.14f * Hash21(float2(branchSeed, 2.0f));
+			const float side = (Hash21(float2(branchSeed, 3.0f)) < 0.5f) ? -1.0f : 1.0f;
+			// 枝の根元（branchTop）からの、下向きの距離（0～1）
+			const float along = saturate((branchTop - input.uv.x) / branchLength);
+			const float onBranch = step(input.uv.x, branchTop) * step(branchTop - branchLength, input.uv.x);
+			const float bend = Fbm(float2(input.uv.x * 18.0f + branchSeed, flicker * 0.5f) + 500.0f, 1024.0f, 2) - 0.5f;
+			const float branchOffset = offset + side * (along * 0.9f + bend * 0.35f * along);
+			const float branchWidth = 0.05f * (1.0f - along * 0.8f);
+			const float branchCore = pow(saturate(1.0f - abs(centered.y - branchOffset) / branchWidth), 2.0f);
+			branches += branchCore * onBranch * (1.0f - along) * 1.3f;
+		}
+
 		// 空の側の端は、すっと消す（板のふちで急に切れて見えないように）
-		intensity = (core * 2.2f + halo) * param * (1.0f - smoothstep(0.85f, 1.0f, input.uv.x));
+		const float topFade = 1.0f - smoothstep(0.85f, 1.0f, input.uv.x);
+		intensity = (core * 2.2f + halo + branches) * param * topFade;
+		// 幹の芯は白く熱くする
+		white = (core * core * 1.2f + branches * 0.3f) * param * topFade;
 	}
 	else if (kind == GLOW_SECTOR)
 	{
@@ -152,24 +251,25 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		const float inside = step(radius, 1.0f) * step(angle, phase);
 
 		// ふちは、外側の弧と、左右のまっすぐな辺。近いほうまでの距離を、ピクセル数に直す
-		const float toArc = (1.0f - radius) / max(fwidth(radius), 0.00001f);
-		const float toSide = (phase - angle) * radius / max(fwidth(radius), 0.00001f);
+		const float toArc = (1.0f - radius) / radiusPerPixel;
+		const float toSide = (phase - angle) * radius / radiusPerPixel;
 		const float edgePixels = (phase >= PI - 0.01f) ? toArc : min(toArc, toSide);
-		intensity = ZoneIntensity(inside, edgePixels, step(radius, param), time);
+		ZoneGlow(inside, edgePixels, radius, param, param, time, intensity, white);
 	}
 	else if (kind == GLOW_DONUT)
 	{
 		// 輪。phase が内側の穴の半径（板の半分を 1 としたときの割合）。穴の中は安全。穴のふちから外へ向かって埋まる
 		const float inside = step(phase, radius) * step(radius, 1.0f);
-		const float edgePixels = min(radius - phase, 1.0f - radius) / max(fwidth(radius), 0.00001f);
-		const float fillFront = lerp(phase, 1.0f, param);
-		intensity = ZoneIntensity(inside, edgePixels, step(radius, fillFront), time);
+		const float edgePixels = min(radius - phase, 1.0f - radius) / radiusPerPixel;
+		// 埋まる向きの座標を、穴のふち = 0、外のふち = 1 にそろえる
+		const float fillCoord = saturate((radius - phase) / max(1.0f - phase, 0.001f));
+		ZoneGlow(inside, edgePixels, fillCoord, param, param, time, intensity, white);
 	}
 	else if (kind == GLOW_RECT)
 	{
 		// 直線（長方形）。板そのものが形。板の手前側（uv.y が 1 の側）がボスの位置で、奥へ向かって埋まる
 		const float2 toEdge = (0.5f - abs(input.uv - 0.5f)) / max(fwidth(input.uv), 0.00001f);
-		intensity = ZoneIntensity(1.0f, min(toEdge.x, toEdge.y), step(1.0f - input.uv.y, param), time);
+		ZoneGlow(1.0f, min(toEdge.x, toEdge.y), 1.0f - input.uv.y, param, param, time, intensity, white);
 	}
 
 	else if (kind == GLOW_STAR)
@@ -255,14 +355,28 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		// 滝。板は縦に立てて使う（uv.y が 0 = 落ち始める所、1 = 滝つぼ）。param は滝の高さ（m）。
 		// 水のすじ：横には細かく、縦には長くのびた模様を、下へ流す。高さを掛けて、滝が長くても模様が間のびしないようにする
 		const float down = input.uv.y * param;
-		const float streaks = Fbm(float2(input.uv.x * 7.0f + phase * 5.0f, down * 0.22f - time * 1.5f) + 30.0f, 1024.0f, 3);
-		const float fine = Fbm(float2(input.uv.x * 26.0f + phase * 3.0f, down * 0.9f - time * 3.4f) + 80.0f, 1024.0f, 2);
+		// 3 層の水のすじ：太くゆっくり（奥の水の厚み）・中くらい・細く速い（手前のしぶき）。層ごとに落ちる速さを変えると、奥行きが出る
+		const float broad = Fbm(float2(input.uv.x * 6.0f + phase * 5.0f, down * 0.20f - time * 1.3f) + 30.0f, 1024.0f, 3);
+		const float middle = Fbm(float2(input.uv.x * 15.0f + phase * 3.0f, down * 0.55f - time * 2.6f) + 80.0f, 1024.0f, 2);
+		const float fine = Fbm(float2(input.uv.x * 38.0f + phase * 7.0f, down * 1.40f - time * 4.8f) + 130.0f, 1024.0f, 2);
+		const float streaks = broad * broad * 0.9f + pow(middle, 3.0f) * 1.2f + pow(saturate(fine * 1.5f - 0.35f), 3.0f) * 1.4f;
 
-		// 両わきは、すっと消す。落ち始めは白く泡立ち、滝つぼに近づくと水けむりにとけて消える
+		// 両わきは、すっと消す。滝つぼに近づくと、すじは水けむりにとけて消える
 		const float sides = pow(saturate(1.0f - abs(centered.x)), 0.7f);
-		const float foam = 1.0f - smoothstep(0.0f, 1.2f, down);
-		const float fade = 1.0f - smoothstep(0.70f, 1.0f, input.uv.y);
-		intensity = sides * ((0.22f + 1.1f * streaks * streaks + 0.6f * fine * fine) * fade + foam * 1.4f);
+		const float fade = 1.0f - smoothstep(0.72f, 0.95f, input.uv.y);
+
+		// 落ち口の泡：はじめの 1.5m ほどを、ちらちら動く白い泡にする
+		const float foamNoise = Fbm(float2(input.uv.x * 20.0f + phase, down * 3.0f - time * 2.2f) + 170.0f, 1024.0f, 2);
+		const float foam = (1.0f - smoothstep(0.0f, 1.5f, down)) * (0.5f + 1.0f * foamNoise);
+
+		// 滝つぼの水けむり：下の 3 割に、横へ広がりながらゆっくり昇る、もやもやした光
+		const float mistNoise = Fbm(float2(input.uv.x * 3.0f + time * 0.15f + phase, down * 0.35f + time * 0.6f) + 210.0f, 1024.0f, 3);
+		const float mistZone = smoothstep(0.62f, 0.90f, input.uv.y) * (1.0f - smoothstep(0.93f, 1.0f, input.uv.y));
+		const float mistSides = pow(saturate(1.0f - abs(centered.x)), 0.35f);
+		const float mist = mistZone * mistSides * mistNoise * mistNoise * 1.3f;
+
+		intensity = sides * ((0.18f + streaks) * fade + foam * 1.3f) + mist;
+		white = sides * foam * 0.35f + mist * 0.25f;
 	}
 	else if (kind == GLOW_MOON)
 	{
@@ -286,7 +400,9 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 	// 舞台より大きい予告は、手すりの外を描かない
 	if (kind >= GLOW_SECTOR && kind <= GLOW_RECT)
 	{
-		intensity *= step(length(input.worldPosition.xz), ARENA_RADIUS);
+		const float onStage = step(length(input.worldPosition.xz), ARENA_RADIUS);
+		intensity *= onStage;
+		white *= onStage;
 	}
-	return float3(intensity, intensity, intensity);
+	return intensity + WhiteHot(white);
 }
