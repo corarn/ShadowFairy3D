@@ -167,8 +167,9 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		const float rayReach = lerp(0.35f, 1.0f, sqrt(saturate(param * 1.6f)));
 		const float rayLight = rays * (1.0f - smoothstep(rayReach - 0.25f, rayReach, radius)) * fade * fade * 2.2f;
 
-		// 範囲全体の光（最初の一瞬だけ強い）
-		const float flash = fade * fade * fade * (0.40f + 0.25f * rayNoise) * 0.8f;
+		// 範囲全体の光（最初の一瞬だけ強い）。0.8 だと面が白く塗られて、猫や予告を隠していたので 0.3 にした。
+		// 派手さは、外へ広がる輪・光のすじ・火の粉で出す
+		const float flash = fade * fade * fade * (0.40f + 0.25f * rayNoise) * 0.3f;
 
 		// 外へ広がる衝撃の輪を 3 重にする。1 本めがいちばん速く細く明るく、後の輪は遅れて、太く弱く追いかける
 		float waves = 0.0f;
@@ -281,8 +282,9 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		// 累乗の数が小さいほど、とがった腕が細くなる（0.5 だと細すぎて見えず、0.72 だと太すぎて白い菱形になった）
 		// 最後に 2.2 乗して、腕から離れた所を急に暗くする（1.2 乗のときは、腕の間まで白く埋まって、夜の舞台では白い四角に見えた）
 		const float star = saturate(1.0f - (pow(abs(centered.x), 0.64f) + pow(abs(centered.y), 0.64f)));
-		const float core = saturate(1.0f - radius * 1.8f);
-		intensity = (pow(star, 2.2f) * 3.0f + core * core * 0.9f) * param;
+		// 真ん中の丸い光は、0.9 だと倒した瞬間の大きな星（5.6 m）で白い円盤になり、猫や予告を隠した。とがった腕を主役にして、丸は弱くする
+		const float core = saturate(1.0f - radius * 2.2f);
+		intensity = (pow(star, 2.2f) * 3.0f + core * core * 0.5f) * param;
 	}
 
 	else if (kind == GLOW_CIRCLE)
