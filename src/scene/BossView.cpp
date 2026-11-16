@@ -39,6 +39,9 @@ namespace
 	constexpr float PUNCH_ARM_SPREAD = 0.45f;
 	constexpr float SETTLE_START_RATIO = 0.45f;
 
+	// 毛の材質の「模様の繰り返し」に入れる値。Mesh.hlsl の BOSS_FUR_STYLE_THRESHOLD（1.5）以上で、ボスだけの毛の描き方になる
+	constexpr float BOSS_FUR_STYLE = 2.0f;
+
 	// 0→1 へ、最初と最後がゆるやかな S 字で進むカーブ
 	float Ease(float t)
 	{
@@ -488,6 +491,8 @@ void BossView::AddRat(const Game& game, RenderWorld& world, const Camera& camera
 	fur.kind = MaterialKind::Fur;
 	fur.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
 	fur.roughness = 0.72f;
+	// ボスだけの毛の描き方（Mesh.hlsl の ShadeBossFur）に切り替える。猫は 1 のままなので変わらない
+	fur.textureScale = BOSS_FUR_STYLE;
 	const float hurtRemaining = 1.0f - body->GetHurtProgress();
 	fur.effectParam = hurtRemaining * hurtRemaining * hurtRemaining * HURT_FLASH_STRENGTH;
 	world.AddMesh(&m_body, bodyMatrix, fur);
