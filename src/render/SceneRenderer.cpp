@@ -401,7 +401,6 @@ void SceneRenderer::RenderGBuffer(const RenderWorld& world, const Camera& camera
 		m_context->ClearRenderTargetView(target, clearColor);
 	}
 	m_context->ClearDepthStencilView(m_depth.GetDepthStencilView(), D3D11_CLEAR_DEPTH, 1.0f, 0);
-	m_context->OMSetRenderTargets(static_cast<UINT>(std::size(targets)), targets, m_depth.GetDepthStencilView());
 
 	SetViewport(m_width, m_height);
 	m_context->RSSetState(m_rasterizerState.Get());
@@ -410,19 +409,62 @@ void SceneRenderer::RenderGBuffer(const RenderWorld& world, const Camera& camera
 
 	m_context->IASetInputLayout(m_shaders->GetMeshInputLayout());
 	m_context->VSSetShader(m_shaders->GetVertexShader(MESH_SHADER_FILE, "VSMain"), nullptr, 0);
-	m_context->PSSetShader(m_shaders->GetPixelShader(MESH_SHADER_FILE, "PSGBuffer"), nullptr, 0);
-	m_context->PSSetShaderResources(0, static_cast<UINT>(std::size(m_surfaceTextures)), m_surfaceTextures);
 
-	// カメラに写る範囲（視錐台）。写る範囲から球ごと外れている物（カメラの後ろ・画面の外）は描かない
+	// カメラに写る範囲（視錐台）。写る範囲から球ごと外れている物（カメラの後ろ・画面の外）は描かない。
+	// 写る物は、足した順（色を描く順）と、カメラに近い順（奥行きだけ先に描く順）の2通りに並べる
 	BoundingFrustum frustum(camera.GetProjectionMatrix());
 	frustum.Transform(frustum, XMMatrixInverse(nullptr, camera.GetViewMatrix()));
-
-	for (const DrawItem& item : world.GetDrawItems())
+	const std::vector<DrawItem>& items = world.GetDrawItems();
+	const XMFLOAT3 cameraPositionValue = camera.GetPosition();
+	const XMVECTOR cameraPosition = XMLoadFloat3(&cameraPositionValue);
+	m_gbufferVisibleItems.clear();
+	m_depthPrepassOrder.clear();
+	for (uint32_t index = 0; index < static_cast<uint32_t>(items.size()); index++)
 	{
-		if (item.isGlow || !frustum.Intersects(GetWorldBounds(item)))
+		const DrawItem& item = items[index];
+		if (item.isGlow)
 		{
 			continue;
 		}
+		const BoundingSphere bounds = GetWorldBounds(item);
+		if (!frustum.Intersects(bounds))
+		{
+			continue;
+		}
+		m_gbufferVisibleItems.push_back(index);
+
+		// 石畳の床は、ピクセルシェーダーで円の外を切り落とす（clip）。色を計算しない奥行きだけの描画では切り落とせず、
+		// 円の外にも奥行きを書いてしまうので、先に描く仲間に入れない
+		if (item.material.kind != MaterialKind::StoneFloor)
+		{
+			const float distanceSquared = XMVectorGetX(XMVector3LengthSq(XMLoadFloat3(&bounds.Center) - cameraPosition));
+			m_depthPrepassOrder.push_back(SortedDraw{ distanceSquared, index });
+		}
+	}
+
+	// 1回目：奥行きだけを、カメラに近い順に描く（色の計算はしない）。どの順で描いても、残るのは「いちばん手前の奥行き」なので、
+	// 並べ替えても結果は変わらない。近い順にするのは、この描画自体も、隠れたピクセルを早く捨てられるようにするため
+	std::sort(m_depthPrepassOrder.begin(), m_depthPrepassOrder.end(),
+		[](const SortedDraw& a, const SortedDraw& b) { return a.distanceSquared < b.distanceSquared; });
+	m_context->OMSetRenderTargets(0, nullptr, m_depth.GetDepthStencilView());
+	m_context->PSSetShader(nullptr, nullptr, 0);
+	for (const SortedDraw& draw : m_depthPrepassOrder)
+	{
+		const DrawItem& item = items[draw.itemIndex];
+		UpdateObjectConstants(item);
+		item.mesh->Draw(m_context);
+	}
+
+	// 2回目：色・向き・ざらつきを、足した順のまま描く。奥行きはもう手前の値が入っているので、隠れているピクセルは
+	// 重い模様の計算（岩・石積み・水）の前に捨てられる。奥行きの比べ方は「同じか手前なら描く」なので、
+	// 同じ奥行きのピクセルが重なった所は、これまでどおり後から描いた物が残る（描く順を変えると、そこの絵が変わってしまう）。
+	// 頂点シェーダーは1回目と同じなので、同じ奥行きの値がビット単位で同じに出る
+	m_context->OMSetRenderTargets(static_cast<UINT>(std::size(targets)), targets, m_depth.GetDepthStencilView());
+	m_context->PSSetShader(m_shaders->GetPixelShader(MESH_SHADER_FILE, "PSGBuffer"), nullptr, 0);
+	m_context->PSSetShaderResources(0, static_cast<UINT>(std::size(m_surfaceTextures)), m_surfaceTextures);
+	for (const uint32_t index : m_gbufferVisibleItems)
+	{
+		const DrawItem& item = items[index];
 		UpdateObjectConstants(item);
 		item.mesh->Draw(m_context);
 	}
