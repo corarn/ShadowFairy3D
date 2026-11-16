@@ -36,8 +36,25 @@ private:
 		float gravityScale;
 	};
 
+	// 粒の位置と時間から、空気の乱れ（うねり）の加速度を出す
+	DirectX::XMFLOAT3 ComputeTurbulence(const Particle& particle) const;
+
 	std::vector<Particle> m_particles;
 	bool m_hasGround = true;
+	// 空気の乱れを時間で動かすための、経過時間（秒）
+	float m_timeSec = 0.0f;
+
+	// 空気の乱れの強さ（m/秒²）と、うねりの細かさ（1m あたりの波の数）・変わる速さ（1秒あたり）
+	static constexpr float TURBULENCE_ACCEL = 1.8f;
+	static constexpr float TURBULENCE_FREQUENCY = 1.7f;
+	static constexpr float TURBULENCE_SPEED = 1.2f;
+
+	// 生まれてから、この割合の間は白く熱い芯の色。そこから粒の色へ移る
+	static constexpr float HOT_FRACTION = 0.18f;
+	// 寿命のこの割合を過ぎたら、色を深く（暗く濃く）していく
+	static constexpr float COOL_START_FRACTION = 0.5f;
+	// 生まれた瞬間の大きさの倍率（ぱっと大きく光ってから、本来の大きさに落ち着く）
+	static constexpr float BIRTH_SIZE_SCALE = 1.4f;
 
 	// これ以上は新しく出さない。粒は全部まとめて1回で描くので、数千あっても軽い
 	static constexpr size_t MAX_PARTICLE_COUNT = 6000;
