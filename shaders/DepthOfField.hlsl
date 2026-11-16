@@ -39,7 +39,8 @@ static const float IN_FOCUS_MARGIN = 0.6f;
 // 手前側は、くっきりの幅を広くとる（ボスにピントが合っているとき、ボスより手前にいる猫までは、くっきり残すため）
 static const float NEAR_IN_FOCUS_RATIO = 0.35f;
 // 奥のぼけの増え方。「(距離 - ピント) ÷ 距離」はレンズのぼけと同じ形（遠くへ行くほど一定の大きさに近づく）。それに掛ける倍率
-static const float FAR_SCALE = 1.6f;
+// （1.6 だと、タイトル画面の背景の城も広場も、形の分からない紫のかたまりになっていた。城の形が分かる程度にする）
+static const float FAR_SCALE = 1.0f;
 // 手前のぼけの増え方。カットシーンで、ボスより手前にいる猫が見分けられなくならないよう、ゆるやかにする
 // （ピントの約 6 割の距離で、いちばん大きいぼけになる）
 static const float NEAR_SCALE = 0.7f;

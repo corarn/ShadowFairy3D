@@ -441,9 +441,16 @@ void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t scr
 	const float appear = EaseOut(timeSec / TITLE_APPEAR_SEC);
 	const float rise = (1.0f - appear) * 18.0f * scale;
 
-	// ロゴ：暗いふち取りで、明るい月や空の上でも形がくっきり見えるようにする
-	hud.SetImageOutline(3.0f * scale, XMFLOAT4(0.06f, 0.03f, 0.10f, 0.75f));
-	images.AddWord(hud, images.GetTitle(), centerX, height * 0.045f + rise, 150.0f * scale, WithAlpha(WHITE, appear), TextAlign::Center);
+	// ロゴ：後ろに、ふちの丸い暗い帯を 2 枚重ねて敷き（真ん中ほど濃い）、太めの暗いふち取りも付けて、明るい月や空から浮かせる
+	const float logoTop = height * 0.045f + rise;
+	const float logoHeight = 150.0f * scale;
+	const float backingWidth = width * 0.86f;
+	hud.AddRect(centerX - backingWidth / 2.0f, logoTop - 6.0f * scale, backingWidth, logoHeight + 12.0f * scale,
+		XMFLOAT4(0.01f, 0.0f, 0.03f, 0.20f * appear), logoHeight * 0.5f);
+	hud.AddRect(centerX - backingWidth * 0.42f, logoTop + 14.0f * scale, backingWidth * 0.84f, logoHeight - 28.0f * scale,
+		XMFLOAT4(0.01f, 0.0f, 0.03f, 0.25f * appear), logoHeight * 0.4f);
+	hud.SetImageOutline(4.5f * scale, XMFLOAT4(0.05f, 0.02f, 0.09f, 0.90f));
+	images.AddWord(hud, images.GetTitle(), centerX, logoTop, logoHeight, WithAlpha(WHITE, appear), TextAlign::Center);
 	hud.SetImageOutline(0.0f, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f));
 	const float subtitleY = height * 0.258f + rise;
 	AddHeadingOrnament(hud, centerX, subtitleY + 16.0f * scale, 318.0f * scale, 70.0f * scale, scale, WithAlpha(GOLD, appear));
@@ -463,13 +470,14 @@ void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t scr
 	const int difficultyIndex = static_cast<int>(difficulty);
 	const int difficultyCount = static_cast<int>(Difficulty::Count);
 	const DifficultyText& difficultyText = DIFFICULTY_TEXTS[difficultyIndex];
-	const float labelY = height * 0.385f + rise;
-	hud.AddText(L"むずかしさ", centerX, labelY, ToPixels(15.0f, scale), WithAlpha(GOLD, appear * 0.9f), TextAlign::Center);
+	// メニューは、猫（画面の下 4 割）にかぶらないよう、ロゴのすぐ下にまとめて詰める（前は 7 行を真ん中に積み、「Esc：おわる」が猫の頭にかぶっていた）。
+	// 「むずかしさ」の見出しは、札の左の三角の外に小さく出す（1 行減らす）
 	const float tabWidth = 120.0f * scale;
 	const float tabHeight = 34.0f * scale;
 	const float tabGap = 10.0f * scale;
 	const float tabsWidth = tabWidth * static_cast<float>(difficultyCount) + tabGap * static_cast<float>(difficultyCount - 1);
-	const float tabTop = labelY + 24.0f * scale;
+	const float tabTop = height * 0.390f + rise;
+	hud.AddText(L"むずかしさ", centerX - tabsWidth / 2.0f - 56.0f * scale, tabTop + 8.0f * scale, ToPixels(15.0f, scale), WithAlpha(GOLD, appear * 0.9f), TextAlign::Right);
 	for (int i = 0; i < difficultyCount; i++)
 	{
 		const bool isSelected = (i == difficultyIndex);
@@ -496,11 +504,13 @@ void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t scr
 	{
 		hud.AddText(L"▶", centerX + arrowOffset, arrowY, ToPixels(22.0f, scale), WithAlpha(GOLD, pulse * appear), TextAlign::Center);
 	}
-	hud.AddText(difficultyText.description, centerX, tabTop + tabHeight + 6.0f * scale, ToPixels(17.0f, scale), WithAlpha(WHITE, appear), TextAlign::Center);
-	hud.AddText(L"← → ／ 十字キー：むずかしさを変える", centerX, tabTop + tabHeight + 30.0f * scale, ToPixels(14.0f, scale), WithAlpha(SOFT_WHITE, appear * 0.85f), TextAlign::Center);
+	// 難しさの説明と、変え方を 1 行にまとめる
+	hud.AddText(std::wstring(difficultyText.description) + L"　（← → ／ 十字キーで変える）", centerX, tabTop + tabHeight + 6.0f * scale,
+		ToPixels(16.0f, scale), WithAlpha(WHITE, appear), TextAlign::Center);
 
-	hud.AddText(L"T ／ △：チュートリアル（はじめての人はこちら）", centerX, height * 0.535f + rise, ToPixels(20.0f, scale), WithAlpha(GOLD, appear), TextAlign::Center);
-	hud.AddText(L"Esc：おわる", centerX, height * 0.574f + rise, ToPixels(15.0f, scale), WithAlpha(SOFT_WHITE, appear), TextAlign::Center);
+	// チュートリアルと「おわる」も 1 行にまとめ、猫の頭より上に置く
+	hud.AddText(L"T ／ △：チュートリアル（はじめての人はこちら）", centerX - 60.0f * scale, tabTop + tabHeight + 34.0f * scale, ToPixels(19.0f, scale), WithAlpha(GOLD, appear), TextAlign::Center);
+	hud.AddText(L"Esc：おわる", centerX + 290.0f * scale, tabTop + tabHeight + 37.0f * scale, ToPixels(15.0f, scale), WithAlpha(SOFT_WHITE, appear), TextAlign::Left);
 
 	// 下の帯：操作の早見表
 	const float bandHeight = 44.0f * scale;
