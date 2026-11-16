@@ -101,10 +101,10 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 			break;
 
 		case GameEventKind::EnemyKilled:
-			// 倒した瞬間は、長めに止めて大きな星を出し、得点を飛び出させる
+			// 倒した瞬間は、長めに止めて、得点を飛び出させる。
+			// 白い光は、ここでは出さない（止まって・敵がつぶれた後に、GameView が白い芯と破片を出す。同じ瞬間に出すと「溜め」が無くなる）
 			HitStop(HIT_STOP_KILL_SEC);
 			Shake(SHAKE_KILL);
-			AddSpark(event.position, HIT_HEIGHT, KILL_SPARK_COLOR, 5.6f, random);
 			AddScoreGain(event.position, HIT_HEIGHT, event.value);
 			break;
 

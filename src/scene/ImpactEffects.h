@@ -172,7 +172,8 @@ private:
 	static constexpr float SPARK_LIFE_SEC = 0.20f;
 	static constexpr float POPUP_LIFE_SEC = 0.75f;
 	static constexpr float POPUP_RISE_SPEED = 1.6f;
-	static constexpr float HURT_FLASH_SEC = 0.35f;
+	// 食らったときの赤い光の長さ。長いと、食らった直後に自分の位置を見失う（0.35 → 0.25）
+	static constexpr float HURT_FLASH_SEC = 0.25f;
 
 	// 弾と衝撃波は同じ出来事で届くので、ダメージの大きさで見分ける（弾は 8、合体中の弾は 14、衝撃波は 15 から）。
 	// 大きさ = 重要度：リング（いちばん大事な手ごたえ）がいちばん大きく、雷・衝撃波がその次、弾は 0.6 倍の小さく目立たない数字

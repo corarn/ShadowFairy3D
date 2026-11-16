@@ -67,6 +67,31 @@ public:
 	static constexpr float BREAK_BANNER_DELAY_SEC = 0.35f;
 
 private:
+	// ---------------------------------------------------------------------------------------------
+	// 演出の設計：「光る円盤」をやめ、6 つの「形の部品」を、出来事ごとに選んで・順番に出す。
+	//   ① 白い芯（0.04～0.06 秒の十字の光）  ② 外へ走る細い輪（幅は半径の 8%、内側はほぼ塗らない）
+	//   ③ 放射状のすじ  ④ 破片（重力で落ちて地面ではねる。光る粒と、光らない小さなメッシュ）
+	//   ⑤ 地面に残るしみ（その色で 1～1.5 秒）  ⑥ 土煙の輪（地面を低く広がる）
+	// 派手さは「面の明るさ」ではなく「動きの速さ・破片の数・輪の走り・溜めと解放の順番」で出す。
+	// 出来事の起きた点は、芯の一瞬のあとすぐ空ける（輪もすじも外へ逃げる形にしてある）ので、猫・敵・予告・弾を隠さない。
+	//
+	// | 出来事             | 0 秒（その瞬間）                      | 続き                                                    | 色                 |
+	// |--------------------|---------------------------------------|---------------------------------------------------------|--------------------|
+	// | リングの命中       | 十字の光（芯）+ 尾を引く火花 + ③ 短く | ―                                                       | 金（リングの色）   |
+	// | 撃破               | 止める 0.07 秒 → 敵を 0.05 秒つぶす    | 0.12 秒で ① 白い芯 0.05 → ④ 敵の色の破片 10 + しぶき → ② 輪 → ③ → ⑤ しみ 1.3 秒 | 敵の色（芯だけ白） |
+	// | 衝撃波（自分）     | ② 輪が 0.25 秒で半径いっぱい + ほこり  | 0.06 秒で 2 本めの細い輪が追いかける                    | 当てた猫の色       |
+	// | 雷                 | 縦のすじ + ① + ③ + 火花 + ② 小さく    | ―                                                       | 雷の青白           |
+	// | 敵が出てくる       | ② 輪が外から内へ縮む + 立ち昇る粒      | ―                                                       | 敵の色             |
+	// | よけた             | ② 細い輪 + 粒                          | ―                                                       | よけた猫の色       |
+	// | 食らった           | ② 赤い細い輪 + 赤い粒 + 体の赤い光     | 画面の赤は四すみだけ 0.25 秒（GameHud に依頼）          | 赤                 |
+	// | 敵の範囲攻撃の爆発 | ② 範囲のふちまで走る輪 + ③ + 火の粉    | ―                                                       | 赤・橙             |
+	// | ボスの攻撃の着弾   | 予告の外の輪だけ 0.15 秒 + ⑥ 土煙 + ④ 石の破片 | ―                                              | 予告の色・土・石   |
+	// | ボスの着地         | ⑥ 土煙 + ④ 石の破片 20 + 揺れ          | 0.08 秒で 2 本めの土煙                                  | 土・石             |
+	// | 弾                 | 色の付いた短い尾（白い玉にしない）      | ―                                                       | 黒猫 紫・白猫 水色・敵 赤 |
+	// なぜこの順番か：撃破は「止まる → つぶれる → はじける」の溜めと解放。全部を同じ瞬間に出すと、何が起きたか読めない。
+	// 外へ走る輪は「ここから力が出た」、内へ縮む輪は「ここへ集まって何かが出てくる」と、止まった絵 1 枚でも読める。
+	// ---------------------------------------------------------------------------------------------
+
 	// 遅らせて出す演出の種類。大きな出来事の演出を、全部同じ瞬間に出さず、少しずつずらして「ため」を作る
 	enum class DelayedEffectKind
 	{
@@ -74,6 +99,9 @@ private:
 		DefeatBurst,		// ボスを倒した：白い粒と地面の輪
 		DefeatFountain,		// ボスを倒した：金の粒と噴水
 		FusionGoldBurst,	// 合体：金の粒・地面の輪・噴水
+		EnemyBurst,			// 敵を倒した：つぶれた後に、芯・破片・輪・すじ・しみ（color と radius を使う）
+		EchoRing,			// 衝撃波：少し遅れて、追いかける 2 本めの輪（color と radius を使う）
+		EchoDust,			// 着地：少し遅れて、2 本めの土煙（radius を使う）
 	};
 
 	// 遅らせて出す演出 1 つ。remainingSec が 0 になったら出す（本当の時間で数える。ヒットストップの間も進む）
@@ -82,6 +110,53 @@ private:
 		DelayedEffectKind kind;
 		Vec2 position;
 		float remainingSec;
+		DirectX::XMFLOAT3 color = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
+		float radius = 0.0f;
+	};
+
+	// 地面の「形の部品」の種類。GlowShapes.hlsli の GLOW_BLAST の中の番号と合わせること
+	enum class BlastStyle
+	{
+		Ring = 0,			// ② 外へ走る細い輪
+		RingInward = 1,		// ② 外から内へ縮む細い輪（敵が出てくる）
+		Stain = 2,			// ⑤ 地面に残るしみ
+		Dust = 3,			// ⑥ 土煙の輪
+		Streaks = 4,		// ③ 放射状のすじ
+		Tail = 5,			// 弾の尾（地面ではなく、弾の後ろに立てる）
+	};
+
+	// ① 白い芯。カメラを向いた十字の光を、ほんの一瞬だけ出す
+	struct Core
+	{
+		DirectX::XMFLOAT3 position;
+		DirectX::XMFLOAT3 color;
+		float size;
+		float ageSec;
+		float lifeSec;
+	};
+
+	// ④ 破片のメッシュ（光らない石のかけら・敵のゼリーのかたまり）。重力で落ちて、地面ではねて、転がって止まる
+	struct Debris
+	{
+		DirectX::XMFLOAT3 position;
+		DirectX::XMFLOAT3 velocity;
+		float yawRad;
+		float pitchRad;
+		float yawSpeed;
+		float pitchSpeed;
+		float size;
+		float ageSec;
+		float lifeSec;
+		DirectX::XMFLOAT3 color;
+		bool isJelly;
+	};
+
+	// 前のフレームの、自分の弾 1 つ（誰が撃った弾かを、フレームをまたいで覚える）
+	struct BulletTrack
+	{
+		Vec2 position;
+		Vec2 direction;
+		int owner;
 	};
 
 	static constexpr int WING_COUNT = 2;
@@ -110,6 +185,7 @@ private:
 		DirectX::XMFLOAT3 color;
 		float ageSec;
 		float lifeSec;
+		BlastStyle style;
 	};
 
 	// 雷1本
@@ -198,6 +274,20 @@ private:
 	std::vector<Blast> m_blasts;
 	std::vector<Bolt> m_bolts;
 	std::vector<DelayedEffect> m_delayedEffects;
+	std::vector<Core> m_cores;
+	std::vector<Debris> m_debris;
+
+	// 倒した敵をつぶし始めた場所と、そこからの本当の時間（秒）。ヒットストップでゲームが止まっている間も、つぶす動きを進めるため
+	struct KillSquash
+	{
+		Vec2 position;
+		float ageSec;
+	};
+	std::vector<KillSquash> m_killSquashes;
+
+	// 前のフレームの自分の弾と、今のフレームの弾それぞれの撃ち手（game.GetBullets() と同じ並び。敵の弾は -1）
+	std::vector<BulletTrack> m_bulletTracks;
+	std::vector<int> m_bulletOwners;
 
 	// ブレイクしてからの本当の時間（秒）。まだブレイクしていなければ、大きな値
 	float m_secondsSinceBossBroken = NEVER_BROKEN_SEC;
@@ -257,6 +347,21 @@ private:
 	void UpdateCutscene(const Game& game, float deltaSec);
 	void StartEnemyIntroduction(EnemyKind kind, const Vec2& position, float radius);
 	void AddFlash(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float radius, float lifeSec);
+
+	// --- 形の部品を出す ---
+	void AddBlast(const Vec2& center, float radius, const DirectX::XMFLOAT3& color, float lifeSec, BlastStyle style);
+	void AddCore(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float size, float lifeSec);
+	// 破片のメッシュを count 個、center から放射状に飛ばす。isJelly なら敵の色のゼリー、false なら暗い石
+	void EmitDebris(const Vec2& center, float spread, const DirectX::XMFLOAT3& color, int count, float speed, bool isJelly);
+	// 重力で落ちて地面ではねる、光る粒（しぶき・火花）。上向きの速さを足して、放物線で飛ばす
+	void EmitArcBurst(const Vec2& center, float height, const DirectX::XMFLOAT3& color, int count, float speed, float lifeSec, float size);
+	void UpdateDebris(float deltaSec);
+	// 弾の撃ち手を、前のフレームの弾から引き継ぐ（新しい弾は、いちばん近い猫が撃ったとみなす）
+	void UpdateBulletOwners(const Game& game);
+	int FindNearestPlayer(const Game& game, const Vec2& position) const;
+	DirectX::XMFLOAT3 BulletColor(const Bullet& bullet, size_t index) const;
+	void AddCores(RenderWorld& world, const Camera& camera) const;
+	void AddDebris(RenderWorld& world) const;
 
 	// 範囲の中のあちこちから、上へ昇る火の粉を出す（「この範囲全部が攻撃された」と見て分かるように）
 	void EmitRisingSparks(const Vec2& center, float radius, const DirectX::XMFLOAT3& color, int count);
@@ -363,10 +468,6 @@ private:
 	// 食らった後、次を食らわない間は点滅させる。その1回ぶんの長さ
 	static constexpr float HURT_BLINK_SEC = 0.12f;
 
-	// 敵が出てきたとき・倒されたときに地面を走る輪の明るさ（その敵の色に掛ける）。
-	// 強すぎると輪の中が真っ白になって、火花や数字が見えなくなる
-	static constexpr float SPAWN_BLAST_BRIGHTNESS = 0.7f;
-	static constexpr float KILL_BLAST_BRIGHTNESS = 1.4f;
 
 	// 猫の輪郭の光の強さ（猫の色に掛ける）。強すぎると体ぜんたいが光って見え、弱いと黒猫が暗い床に溶ける
 	static constexpr float CAT_RIM_STRENGTH = 1.6f;
@@ -414,19 +515,67 @@ private:
 	static constexpr float MARKER_BRIGHTNESS = 0.55f;
 
 	// --- 爆発・雷 ---
-	static constexpr float BLAST_LIFE_SEC = 0.55f;
-	// この距離（m）より近くに、自分より新しい爆発が MAX_CROWDED_BLAST_COUNT 個あれば、古い爆発は描かない
+	// この距離（m）より近くに、自分より新しい同じ部品が MAX_CROWDED_BLAST_COUNT 個あれば、古いほうは描かない
 	static constexpr float BLAST_CROWD_DISTANCE = 3.0f;
 	static constexpr int MAX_CROWDED_BLAST_COUNT = 2;
 	static constexpr float BLAST_HEIGHT = 0.07f;
 
-	// 爆発の明るさ（元の色に掛ける）。強すぎると範囲の中が真っ白になって、猫や敵が見えなくなる。
-	// 敵の攻撃は「危ない」と伝えたいので強め、自分の衝撃波は邪魔にならないよう弱めにする
-	static constexpr float AOE_BLAST_BRIGHTNESS = 0.6f;
-	static constexpr float SHOCKWAVE_BLAST_BRIGHTNESS = 0.06f;
 	static constexpr float BOLT_LIFE_SEC = 0.28f;
 	static constexpr float BOLT_HEIGHT = 11.0f;
 	static constexpr float BOLT_WIDTH = 2.6f;
+
+	// --- 形の部品 ---
+	// 部品の番号を、光の板の animationPhase に「番号 × この値 + 模様のずらし」として入れる（GlowShapes.hlsli の BLAST_STYLE_STRIDE と同じ値）
+	static constexpr float BLAST_STYLE_STRIDE = 1000.0f;
+	static constexpr float BLAST_SEED_RANGE = 100.0f;
+
+	// ① 白い芯：出している秒数（0.04～0.06 秒。1 フレームだけだと見えない、長いと白い円盤に戻る）
+	static constexpr float CORE_LIFE_SEC = 0.05f;
+	static constexpr size_t MAX_CORE_COUNT = 16;
+
+	// ④ 破片のメッシュ：同時に出しておく数の上限（描く数が増えすぎないように）・重力（m/秒²。粒より強くして、重い物に見せる）・
+	// 地面ではねたときに残る縦の速さと横の速さの割合
+	static constexpr size_t MAX_DEBRIS_COUNT = 40;
+	static constexpr float DEBRIS_GRAVITY = 22.0f;
+	static constexpr float DEBRIS_BOUNCE = 0.32f;
+	static constexpr float DEBRIS_FRICTION = 0.55f;
+	// 寿命のこの割合を過ぎたら、小さくして消す
+	static constexpr float DEBRIS_SHRINK_FRACTION = 0.7f;
+	static constexpr float STONE_DEBRIS_SIZE = 0.30f;
+	static constexpr float JELLY_DEBRIS_SIZE = 0.13f;
+	// ゼリーのかたまりを自分で光らせる強さ（夜でも敵の色が読めるように。石の色は GameView.cpp の STONE_DEBRIS_COLOR）
+	static constexpr float JELLY_DEBRIS_GLOW = 1.4f;
+
+	// 撃破：最後の 1 発のあと、敵をつぶす割合（死ぬ動きの 0～1 のうち、この所まで）と、つぶれたあと消えきるまで
+	// （死ぬ動きは 0.6 秒なので、0.083 で 0.05 秒、0.2 で 0.12 秒）
+	static constexpr float KILL_SQUASH_END = 0.083f;
+	// つぶす動きの秒数（本当の時間。ヒットストップの間に、つぶれきる）
+	static constexpr float KILL_SQUASH_SEC = 0.05f;
+	static constexpr float KILL_POP_END = 0.2f;
+	static constexpr float KILL_SQUASH_HEIGHT = 0.6f;
+	static constexpr float KILL_SQUASH_WIDTH = 1.4f;
+	// つぶれきった所で、はじける（ヒットストップ 0.07 秒 + つぶれる 0.05 秒）
+	static constexpr float KILL_BURST_DELAY_SEC = 0.12f;
+	static constexpr int KILL_DEBRIS_COUNT = 10;
+	static constexpr float KILL_RING_RADIUS_RATIO = 2.4f;
+	static constexpr float KILL_STAIN_RADIUS_RATIO = 1.7f;
+	static constexpr float KILL_STAIN_LIFE_SEC = 1.3f;
+
+	// 衝撃波の輪：半径いっぱいまで広がる秒数（輪の進み方は 3 乗で止まるので、寿命はその約 1.3 倍）と、2 本めが遅れる秒数
+	static constexpr float SHOCKWAVE_RING_LIFE_SEC = 0.32f;
+	static constexpr float SHOCKWAVE_ECHO_DELAY_SEC = 0.06f;
+
+	// 着地・着弾の土煙と石：2 本めの土煙が遅れる秒数・土煙の半径の上限（舞台ぜんたいの攻撃でも、画面を土煙で埋めない）
+	static constexpr float LANDING_ECHO_DELAY_SEC = 0.08f;
+	static constexpr float MAX_DUST_RADIUS = 9.0f;
+	static constexpr int LANDING_DEBRIS_COUNT = 20;
+	static constexpr int STRIKE_DEBRIS_COUNT = 10;
+
+	// 弾の尾：長さ（m）・幅（m）
+	static constexpr float BULLET_TAIL_LENGTH = 1.3f;
+	static constexpr float BULLET_TAIL_WIDTH = 0.34f;
+	// 前のフレームの弾と同じ弾とみなす距離（m。1 フレームで進む距離より十分大きく、となりの弾より小さく）
+	static constexpr float BULLET_TRACK_DISTANCE = 1.5f;
 
 	// --- 出しっぱなしの粒 ---
 	// 1/60 秒を1回ぶんとして出す。フレームが大きく飛んでも、まとめて出すのは 3 回ぶんまで
@@ -445,9 +594,6 @@ private:
 
 	// 弾の尾：弾1つが、1回に粒を出す確率
 	static constexpr float BULLET_TRAIL_CHANCE = 0.6f;
-
-	// よけたときに地面を走る輪の明るさ（よけた色に掛ける）
-	static constexpr float DODGE_BLAST_BRIGHTNESS = 0.16f;
 
 	// 点光源は全部で 16 個までなので、弾に使う数を絞る
 	static constexpr size_t MAX_BULLET_LIGHT_COUNT = 4;
