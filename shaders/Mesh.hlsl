@@ -118,6 +118,159 @@ float3 ApplyPlanarNormal(float3 normal, float2 bump, float3 axisU, float3 axisV,
 	return normalize(normal + (axisU * bump.x + axisV * bump.y) * strength);
 }
 
+// ---------- 石畳（ShadeStoneFloor）が使う、自分用の関数と値 ----------
+
+// 焼いた床の模様の、石の並べ方（Bake.hlsl の EvaluateFloor と同じ数にすること）
+static const float FLOOR_ROW_COUNT = 8.0f;
+static const float FLOOR_COLUMN_COUNT = 5.0f;
+static const float FLOOR_SPLIT_ACROSS_CHANCE = 0.22f;
+static const float FLOOR_SPLIT_ALONG_CHANCE = 0.48f;
+
+// 石 1 枚ごとの、明るさのずれ（±12%）と、色みのずれ（暖かい ⇔ 冷たい。色相で ±3 度くらい）
+static const float FLOOR_STONE_TONE_RANGE = 0.24f;
+static const float FLOOR_STONE_HUE_RANGE = 0.05f;
+
+// 割れて沈んだ石の割合と、その傾きの強さ
+static const float FLOOR_BROKEN_CHANCE = 0.09f;
+static const float FLOOR_BROKEN_TILT = 0.22f;
+
+// 中心から東西南北（門・橋の向き）へ通る、すり減った道。幅の半分（m）と、明るくする量
+static const float FLOOR_PATH_HALF_WIDTH = 0.75f;
+static const float FLOOR_PATH_BRIGHTEN = 0.45f;
+
+// 細かい目地を弱め始める・弱め終わるカメラからの距離（m）。遊ぶときのカメラは 15 ～ 30 m 離れている
+static const float FLOOR_JOINT_FADE_NEAR = 13.0f;
+static const float FLOOR_JOINT_FADE_FAR = 30.0f;
+
+// 月の紋章（石に彫った溝と、色の違う石のはめ込み）の半径（m）。前の光る板（直径 11.5 m）と同じ大きさ
+static const float FLOOR_EMBLEM_RADIUS = 5.75f;
+// 溝の深さ（m）と、溝の中の暗さ
+static const float FLOOR_GROOVE_DEPTH = 0.012f;
+static const float FLOOR_GROOVE_DARKEN = 0.30f;
+
+// 焼いた床の模様で、段 row の k 番目の継ぎ目の位置（Bake.hlsl の FloorJointPosition と同じ式）
+float FloorStoneJoint(float k, float row)
+{
+	const float wrapped = WrapCell(float2(k, 0.0f), FLOOR_COLUMN_COUNT).x;
+	return k + Hash21(float2(wrapped, row) + 2.9f) * 0.62f;
+}
+
+// 床の uv（4 m で 1）から、乗っている石の番号を出す。焼いた模様と同じ並べ方を、ノイズを使わずに計算し直す。
+// 焼いた模様は 4 m ごとに同じ石が繰り返すが、この番号は繰り返さないので、石ごとの明るさ・色みで繰り返しを崩せる
+float2 FloorStoneKey(float2 uv)
+{
+	const float rowGlobal = floor(uv.y * FLOOR_ROW_COUNT);
+	const float row = WrapCell(float2(rowGlobal, 0.0f), FLOOR_ROW_COUNT).x;
+	const float rowFraction = frac(uv.y * FLOOR_ROW_COUNT);
+	const float columnPosition = uv.x * FLOOR_COLUMN_COUNT + Hash21(float2(row, 1.0f)) * FLOOR_COLUMN_COUNT;
+	const float column = floor(columnPosition);
+
+	float stoneColumn = column;
+	float left = FloorStoneJoint(column, row);
+	float right = FloorStoneJoint(column + 1.0f, row);
+	if (columnPosition < left)
+	{
+		stoneColumn = column - 1.0f;
+		right = left;
+		left = FloorStoneJoint(column - 1.0f, row);
+	}
+	// 焼いた模様と同じく、一部の石は 2 つに割れている。割れた片方ずつに、別の番号を付ける
+	const float2 stone = float2(WrapCell(float2(stoneColumn, 0.0f), FLOOR_COLUMN_COUNT).x, row);
+	const float splitRoll = Hash21(stone + 51.7f);
+	float half = 0.0f;
+	if (splitRoll < FLOOR_SPLIT_ACROSS_CHANCE)
+	{
+		half = step(0.5f, rowFraction);
+	}
+	else
+	{
+		const float columnToRow = FLOOR_ROW_COUNT / FLOOR_COLUMN_COUNT;
+		const float width = (right - left) * columnToRow;
+		if (splitRoll < FLOOR_SPLIT_ALONG_CHANCE && width > 1.1f)
+		{
+			const float cut = width * (0.40f + Hash21(stone + 3.1f) * 0.20f);
+			half = 2.0f * step(cut, (columnPosition - left) * columnToRow);
+		}
+	}
+	return float2(stoneColumn + half * 0.31f, rowGlobal);
+}
+
+// 高さ（m）の模様から、面の向きを傾ける（となりのピクセルとの差を使う。PerturbNormalByHeight と同じ考え方の、床用）
+float3 FloorPerturbByHeight(VSOutput input, float3 surfaceNormal, float height)
+{
+	const float3 positionDx = ddx(input.worldPosition);
+	const float3 positionDy = ddy(input.worldPosition);
+	const float3 tangentX = cross(positionDy, surfaceNormal);
+	const float3 tangentY = cross(surfaceNormal, positionDx);
+	const float area = dot(positionDx, tangentX);
+	const float3 slope = sign(area) * (ddx(height) * tangentX + ddy(height) * tangentY);
+	return normalize(abs(area) * surfaceNormal - slope);
+}
+
+// 細い線（中心からの距離 distance が 0 の所）を、1 ピクセルの幅（pixel）ぶん太くぼかして描く。遠くでちらつかないように、太くしたぶん薄くする
+float FloorLine(float distance, float halfWidth, float pixel)
+{
+	const float width = halfWidth + pixel;
+	return (1.0f - smoothstep(width * 0.5f, width, distance)) * saturate(halfWidth / width + 0.35f);
+}
+
+// 月の紋章を、石に彫った溝（groove）と、色の違う石のはめ込み（inlay）として計算する。
+// 形は、前の光る紋章（GlowShapes.hlsli の GLOW_CIRCLE）と同じ：外側の二重の輪・内側の輪・8 方向のひし形・あいだの点・真ん中の三日月
+void FloorMoonEmblem(float2 position, out float groove, out float inlay)
+{
+	// p は、半径を 1 とした座標（+Z = 奥が上）
+	const float2 p = position / FLOOR_EMBLEM_RADIUS;
+	const float radius = length(p);
+	const float pixel = fwidth(radius);
+
+	// 輪：彫った溝
+	groove = FloorLine(abs(radius - 0.93f), 0.014f, pixel);
+	groove = max(groove, FloorLine(abs(radius - 0.86f), 0.008f, pixel));
+	groove = max(groove, FloorLine(abs(radius - 0.50f), 0.010f, pixel));
+
+	// 8 方向のひし形：はめ込んだ石。ふちには細い溝
+	const float turn = atan2(p.y, p.x) / (2.0f * PI) * 8.0f;
+	const float offAxis = abs(frac(turn + 0.5f) - 0.5f) / 8.0f * (2.0f * PI) * radius;
+	const float along = saturate((radius - 0.52f) / 0.32f);
+	const float spikeHalfWidth = 0.040f * (1.0f - along);
+	const float spikeDistance = max(offAxis - spikeHalfWidth, max(0.52f - radius, radius - 0.84f));
+	const float spikePixel = pixel * 1.5f;
+	const float spike = 1.0f - smoothstep(-spikePixel, spikePixel, spikeDistance);
+
+	// ひし形のあいだの点：小さな丸い穴
+	const float offHalf = abs(frac(turn) - 0.5f) / 8.0f * (2.0f * PI) * radius;
+	const float dotHole = 1.0f - smoothstep(0.012f - pixel, 0.016f + pixel, length(float2(radius - 0.70f, offHalf)));
+
+	// 真ん中の三日月（大きい円から、ずらした円をくり抜く）：はめ込んだ石。ふちには細い溝
+	const float moonDistance = max(radius - 0.356f, 0.306f - length(p - float2(0.120f, 0.060f)));
+	const float moon = 1.0f - smoothstep(-pixel, pixel, moonDistance);
+
+	inlay = max(spike, moon);
+	groove = max(groove, max(FloorLine(abs(spikeDistance), 0.0035f, spikePixel), FloorLine(abs(moonDistance), 0.004f, pixel)));
+	groove = max(groove, dotHole);
+}
+
+// 散った落ち葉と、白っぽい花びら。0.35 m のマスに 1 枚まで、ところどころに置く。density = 置く割合（0 ～ 1）。
+// 戻り値: x = 葉の覆い具合, y = 花びらの覆い具合
+float2 FloorLitter(float2 position, float density)
+{
+	static const float CELL_SIZE = 0.35f;
+	const float2 cell = floor(position / CELL_SIZE);
+	const float2 jitter = Hash22(cell + 13.7f);
+	const float roll = Hash21(cell + 4.1f);
+	const float2 local = (position / CELL_SIZE - cell - (0.25f + jitter * 0.5f)) * CELL_SIZE;
+	// 向きをばらばらに回した、細長い楕円
+	const float angle = roll * 37.0f;
+	const float2 axis = float2(cos(angle), sin(angle));
+	const float2 rotated = float2(dot(local, axis), dot(local, float2(-axis.y, axis.x)));
+	const float isPetal = step(0.55f, Hash21(cell + 8.3f));
+	const float2 size = lerp(float2(0.100f, 0.055f), float2(0.055f, 0.036f), isPetal);
+	const float shape = length(rotated / size);
+	const float edge = fwidth(shape) + 0.15f;
+	const float cover = (1.0f - smoothstep(1.0f - edge, 1.0f, shape)) * step(roll, density);
+	return float2(cover * (1.0f - isPetal), cover * isPetal);
+}
+
 void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, inout float roughness, inout float occlusion)
 {
 	// 戦いの舞台（円い広場）では、床は四角い板で描いているので、円の外を切り落とす。
@@ -129,26 +282,102 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 		clip(plazaRadius - fromCenter);
 	}
 
-	const float2 uv = input.worldPosition.xz * g_materialParams.w;
+	const float2 p = input.worldPosition.xz;
+	const float2 uv = p * g_materialParams.w;
 	const float4 a = g_floorTextureA.Sample(g_linearWrap, uv);
 	const float4 b = g_floorTextureB.Sample(g_linearWrap, uv);
 	albedo = a.rgb * g_baseColor.rgb;
 	roughness = b.b;
 	occlusion = b.a;
+	const bool isPlaza = (plazaRadius > 0.5f);
+
+	// 目地（石と石のすき間）の所。焼いた高さが低い所が目地
+	const float joint = 1.0f - smoothstep(0.25f, 0.42f, a.a);
+	// カメラから遠い所ほど、細かい目地を弱める（遠くの細かい格子は、絵のざわつきにしかならない）。控室は今のまま
+	const float farFade = isPlaza ? smoothstep(FLOOR_JOINT_FADE_NEAR, FLOOR_JOINT_FADE_FAR, distance(input.worldPosition, g_cameraPos.xyz)) : 0.0f;
+
 	// 凹凸の強さ。円い広場では 0.6 に弱める（1.0 だと、黒い目地の細かい格子が、猫や敵と同じ強さで目に入った。目地は「模様」ではなく「質感」にする）
-	const float bumpStrength = (plazaRadius > 0.5f) ? 0.6f : 1.0f;
+	// 遠くでは、さらに弱める
+	const float bumpStrength = isPlaza ? lerp(0.6f, 0.35f, farFade) : 1.0f;
 	normal = ApplyPlanarNormal(normal, b.rg * 2.0f - 1.0f, float3(1, 0, 0), float3(0, 0, 1), bumpStrength);
+
+	if (isPlaza)
+	{
+		// 遠くの目地を、石の平均の色へ寄せ、くぼみの暗さも戻す
+		const float jointSoften = joint * farFade * 0.65f;
+		albedo = lerp(albedo, float3(0.33f, 0.32f, 0.31f) * g_baseColor.rgb, jointSoften);
+		occlusion = lerp(occlusion, 1.0f, jointSoften);
+
+		// ---- 石 1 枚ごとの違い（石の番号からの乱数。ノイズは使わない） ----
+		const float2 stoneKey = FloorStoneKey(uv);
+		const float stoneTone = Hash21(stoneKey + 0.37f);
+		const float stoneHue = Hash21(stoneKey + 19.1f);
+		const float stoneRoll = Hash21(stoneKey + 47.3f);
+		albedo *= 1.0f + (stoneTone - 0.5f) * FLOOR_STONE_TONE_RANGE;
+		albedo *= 1.0f + (stoneHue - 0.5f) * FLOOR_STONE_HUE_RANGE * float3(1.0f, 0.0f, -1.0f);
+
+		// 遊ぶ場所の真ん中（紋章の盤の内側）は落ち着かせる。飾り（割れた石・草・落ち葉）は、外側・ふち・道の脇に寄せる
+		const float outer = smoothstep(PLAZA_INLAY_RADIUS + 0.4f, ARENA_RADIUS * 0.80f, fromCenter);
+
+		// ---- すり減った道：中心から東西南北（門・橋の向き）へ。踏まれて、明るく・なめらかで、目地が浅い ----
+		const float pathWobble = (NoiseVolumeFbm(float3(p.x, 2.3f, p.y) * 0.45f, 2) - 0.5f) * 0.7f;
+		const float axisDistance = min(abs(p.x), abs(p.y)) + pathWobble;
+		const float path = (1.0f - smoothstep(FLOOR_PATH_HALF_WIDTH * 0.55f, FLOOR_PATH_HALF_WIDTH * 1.25f, axisDistance))
+			* smoothstep(PLAZA_INLAY_RADIUS - 0.3f, PLAZA_INLAY_RADIUS + 0.6f, fromCenter);
+		albedo = lerp(albedo, float3(0.36f, 0.345f, 0.325f) * g_baseColor.rgb, joint * path * 0.7f);
+		albedo *= 1.0f + FLOOR_PATH_BRIGHTEN * path;
+		roughness = lerp(roughness, roughness * 0.82f, path);
+		// 道のすぐ脇（踏まれない所）に、飾りを寄せる
+		const float pathSide = (1.0f - smoothstep(0.0f, 0.6f, abs(axisDistance - FLOOR_PATH_HALF_WIDTH * 1.6f))) * smoothstep(PLAZA_INLAY_RADIUS, PLAZA_INLAY_RADIUS + 1.5f, fromCenter);
+		const float decor = saturate(max(outer, pathSide * 0.6f));
+
+		// ---- 割れて沈んだ石：暗く、傾き、ひびが走る。道の上と真ん中には置かない ----
+		const float broken = step(stoneRoll, FLOOR_BROKEN_CHANCE * 2.5f * decor) * (1.0f - path);
+		const float2 tiltDirection = Hash22(stoneKey + 3.3f) - 0.5f;
+		normal = normalize(normal + float3(tiltDirection.x, 0.0f, tiltDirection.y) * FLOOR_BROKEN_TILT * broken);
+		// ひびは「値がちょうど 0.5 の所」を線にするので、縮小版を使わずに読み、遠くでは線の幅を広げて薄くする（ShadeRock の割れ目と同じ）
+		const float crackNoise = NoiseVolumeFbmLevel0(float3(p.x, 5.1f + stoneRoll * 3.0f, p.y) * 1.4f, 3);
+		const float crackWidth = 0.022f + fwidth(crackNoise) * 1.5f;
+		const float crack = (1.0f - smoothstep(0.0f, crackWidth, abs(crackNoise - 0.5f))) * saturate(0.022f / crackWidth) * broken * (1.0f - joint);
+		albedo *= lerp(1.0f, 0.86f, broken) * (1.0f - crack * 0.55f);
+		occlusion *= 1.0f - crack * 0.4f;
+
+		// ---- 月の紋章：石に彫った溝と、月明かりの銀青の石のはめ込み ----
+		float groove;
+		float emblemInlay;
+		FloorMoonEmblem(p, groove, emblemInlay);
+		albedo = lerp(albedo, albedo * float3(1.00f, 1.14f, 1.50f) * 1.15f, emblemInlay * 0.85f);
+		roughness = lerp(roughness, roughness * 0.70f, emblemInlay);
+		albedo *= 1.0f - groove * FLOOR_GROOVE_DARKEN;
+		occlusion *= 1.0f - groove * 0.25f;
+
+		// 溝とひびの深さで、面の向きをへこませる
+		normal = FloorPerturbByHeight(input, normal, -(groove * FLOOR_GROOVE_DEPTH + crack * 0.006f));
+
+		// ---- 目地の草と、散った落ち葉・花びら（ふち・道の脇だけ） ----
+		const float tuftNoise = NoiseVolumeFbm(float3(p.x, 8.9f, p.y) * 1.6f, 2);
+		const float tuft = joint * decor * smoothstep(0.45f, 0.65f, tuftNoise);
+		albedo = lerp(albedo, float3(0.075f, 0.140f, 0.060f) * (0.7f + tuftNoise * 0.6f), tuft * 0.8f);
+		roughness = lerp(roughness, 0.95f, tuft);
+		const float2 litter = FloorLitter(p, decor * 0.28f);
+		albedo = lerp(albedo, float3(0.26f, 0.17f, 0.075f), litter.x * 0.85f);
+		albedo = lerp(albedo, float3(0.50f, 0.47f, 0.42f), litter.y * 0.75f);
+		roughness = lerp(roughness, 0.80f, litter.x + litter.y);
+		occlusion = lerp(occlusion, 1.0f, litter.x + litter.y);
+	}
 
 	// 雨上がり。地面のゆるやかなくぼみに水が残っている。
 	// まず石がぬれて暗く・なめらかになり（damp）、いちばん低い所は水たまりになって鏡のように映り込む（puddle）
-	const float low = Fbm(input.worldPosition.xz * 0.17f + 11.0f, 1024.0f, 4);
+	// （前は 2D の Fbm を 4 段計算していた。焼いた 3D ノイズの読み出しに替えた。値の狭い範囲を取り出す形なので、縮小版を使わずに読む）
+	const float low = NoiseVolumeFbmLevel0(float3(p.x * 0.17f + 11.0f, 7.7f, p.y * 0.17f + 11.0f), 4);
 	// （ぬれた所を 0.80 倍・水たまりを 0.70 倍に暗くしていたが、こけと重なって床に大きな暗いかたまりができ、黒猫が沈んで見えた。
 	//   ぬれる範囲を狭め、暗さも弱くした。なめらかさ（映り込み）は残す）
 	// 円い広場では、水たまりとぬれた所を、ふちの近くだけに出す。真ん中の 6 割に水たまりがあると、つるつるの面が暗い夜空を映して、
 	// 上から見ると「誰かの黒い影」に見え、その上に来た黒猫が消えた（fusion.png の左）。ふつうの四角い床（控室）は今のまま
 	const float wetArea = (plazaRadius > 0.5f) ? smoothstep(ARENA_RADIUS * 0.6f, ARENA_RADIUS * 0.8f, fromCenter) : 1.0f;
-	const float damp = smoothstep(0.56f, 0.66f, low) * lerp(0.35f, 1.0f, wetArea);
-	const float puddle = smoothstep(0.655f, 0.680f, low - (a.a - 0.5f) * 0.10f) * wetArea;
+	const float lowEdge = fwidth(low);
+	const float damp = smoothstep(0.56f - lowEdge, 0.66f + lowEdge, low) * lerp(0.35f, 1.0f, wetArea);
+	const float puddle = smoothstep(0.655f - lowEdge, 0.680f + lowEdge, low - (a.a - 0.5f) * 0.10f) * wetArea;
 	albedo *= lerp(1.0f, 0.90f, damp);
 	// （ぬれた石のなめらかさ。0.45 倍まで下げると、月の光がそのまま跳ね返って、床に白い楕円ができた）
 	roughness = lerp(roughness, roughness * 0.72f, damp);
@@ -179,11 +408,13 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 		albedo = lerp(albedo, albedo * float3(1.28f, 1.24f, 1.16f), curb * 0.6f);
 
 		// こけ：ふちに近いほど、石のすき間（高さの低い所）から緑が広がる。真ん中の盤には生やさない
-		const float mossNoise = Fbm(input.worldPosition.xz * 0.33f + 70.0f, 1024.0f, 4);
+		// （前は 2D の Fbm を 4 段計算していた。焼いた 3D ノイズの読み出しに替えた）
+		const float mossNoise = NoiseVolumeFbmLevel0(float3(p.x * 0.33f + 70.0f, 12.3f, p.y * 0.33f + 70.0f), 4);
 		// （こけが広場の中ほどまで大きく広がり、暗い緑のかたまりになって黒猫が沈んでいた。生える所を、ふちの近くへ寄せ、
 		//   色を明るく・かぶせ方を薄くした（0.85 → 0.55）。石の目地から生えている程度に見せる）
 		const float towardRim = smoothstep(ARENA_RADIUS * 0.68f, ARENA_RADIUS + 0.6f, fromCenter);
-		const float moss = smoothstep(0.70f - towardRim * 0.30f, 0.78f - towardRim * 0.28f, mossNoise + (0.5f - a.a) * 0.22f) * (1.0f - inlay);
+		const float mossEdge = fwidth(mossNoise);
+		const float moss = smoothstep(0.70f - towardRim * 0.30f - mossEdge, 0.78f - towardRim * 0.28f + mossEdge, mossNoise + (0.5f - a.a) * 0.22f) * (1.0f - inlay);
 		albedo = lerp(albedo, float3(0.080f, 0.160f, 0.095f) * (0.6f + a.a * 0.8f), moss * 0.55f);
 		roughness = lerp(roughness, 0.95f, moss);
 	}

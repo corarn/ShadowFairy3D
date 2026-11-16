@@ -13,15 +13,12 @@ namespace
 	const XMFLOAT3 MOON_COLOR(3.4f, 3.4f, 4.3f);
 
 	// 石畳に掛ける色（月明かりの下の、少し青い灰色。0.62, 0.67, 0.86 は青すぎ、0.70, 0.70, 0.80 は灰色すぎて夜の広場らしさが消えた）
-	const XMFLOAT3 FLOOR_TINT(0.66f, 0.68f, 0.84f);
+	// （0.66, 0.68, 0.84 では、床が猫・敵と同じくらい明るく、画面の 6 割が同じ明るさで埋まっていた。0.8 倍にして、主役との明暗の差を広げた）
+	const XMFLOAT3 FLOOR_TINT(0.53f, 0.545f, 0.67f);
 
 	// 光の色（明るさ込み）
 	const XMFLOAT3 LANTERN_COLOR(10.0f, 5.2f, 1.8f);
 	const XMFLOAT3 CRYSTAL_COLOR(2.6f, 1.4f, 5.4f);
-	// 床の紋章は、月明かりの銀青。金色は「リングと、遊びの大事な知らせ」だけの色にする
-	// （前の金色 0.95, 0.80, 0.46 は、画面でいちばん面積の大きい線が、リングや集合の予告と同じ色・明るさで競っていた）
-	// （0.30, 0.34, 0.52 では薄すぎて、真ん中の見せ場として読めなかった。金にはせず、銀青のまま少し明るく戻す）
-	const XMFLOAT3 EMBLEM_COLOR(0.40f, 0.46f, 0.70f);
 	const XMFLOAT3 WATERFALL_COLOR(0.45f, 0.95f, 1.70f);
 	const XMFLOAT3 MIST_COLOR(0.20f, 0.50f, 1.00f);
 	const XMFLOAT3 VEIL_COLOR(1.5f, 1.1f, 3.4f);
@@ -581,11 +578,10 @@ void ArenaScene::AddGround(RenderWorld& world, float timeSec) const
 	floorMaterial.animationPhase = FLOOR_RADIUS;
 	world.AddMesh(&m_floor, XMMatrixIdentity(), floorMaterial, false);
 
-	// 真ん中の、月の紋章（三日月と、8方向の光）。「よく見ると彫ってある」くらいの、うすい銀青にする。
-	// 敵の予告（赤）やリング（金色）と見まちがえないよう、線だけを、うすく光らせる
-	const float pulse = 0.9f + 0.1f * std::sin(timeSec * 1.2f);
-	world.AddGlow(&m_quad, XMMatrixScaling(EMBLEM_DIAMETER, 1.0f, EMBLEM_DIAMETER) * XMMatrixTranslation(0.0f, DECAL_HEIGHT, 0.0f),
-		Scale(EMBLEM_COLOR, 0.40f * pulse), MaterialKind::GlowCircle, 1.0f);
+	// 真ん中の月の紋章は、床の模様（Mesh.hlsl の ShadeStoneFloor）の中で、石に彫った溝と、銀青の石のはめ込みとして描く。
+	// （前は足し算で光る板だったので、猫の足元の輪と同じ「白く光る細い線」に見え、照明も受けず、床から浮いて見えた。
+	//   光る白い線は、猫の輪と予告だけに使う）
+	(void)timeSec;
 }
 
 void ArenaScene::AddRailings(RenderWorld& world) const
