@@ -300,16 +300,18 @@ void SceneRenderer::UpdateFrameConstants(const RenderWorld& world, const Camera&
 	m_frameBuffer.Update(m_context, &constants, sizeof(constants));
 }
 
-void SceneRenderer::UpdateObjectConstants(const DrawItem& item)
+void SceneRenderer::UpdateObjectConstants(const DrawItem& item, bool isNormalMatrixNeeded)
 {
-	const XMMATRIX world = XMLoadFloat4x4(&item.world);
-
-	// 面の向きは、形をつぶす拡大縮小があると位置と同じ行列では正しく直せない。逆行列を転置したもので直す
-	const XMMATRIX worldInverseTranspose = XMMatrixTranspose(XMMatrixInverse(nullptr, world));
-
 	ObjectConstants constants{};
 	constants.world = item.world;
-	XMStoreFloat4x4(&constants.worldInverseTranspose, worldInverseTranspose);
+
+	// 面の向きは、形をつぶす拡大縮小があると位置と同じ行列では正しく直せない。逆行列を転置したもので直す。
+	// 影や奥行きだけの描画は面の向きを使わない（色を計算しない）ので、逆行列の計算を省く（中身は 0 のまま）
+	if (isNormalMatrixNeeded)
+	{
+		const XMMATRIX worldInverseTranspose = XMMatrixTranspose(XMMatrixInverse(nullptr, XMLoadFloat4x4(&item.world)));
+		XMStoreFloat4x4(&constants.worldInverseTranspose, worldInverseTranspose);
+	}
 	const Material& material = item.material;
 	constants.baseColor = XMFLOAT4(material.baseColor.x, material.baseColor.y, material.baseColor.z, material.effectParam);
 	constants.materialParams = XMFLOAT4(material.roughness, material.metallic, static_cast<float>(material.kind), material.textureScale);
@@ -381,7 +383,7 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 		{
 			continue;
 		}
-		UpdateObjectConstants(item);
+		UpdateObjectConstants(item, false);
 		item.mesh->Draw(m_context);
 	}
 	m_context->OMSetRenderTargets(0, nullptr, nullptr);
@@ -451,7 +453,7 @@ void SceneRenderer::RenderGBuffer(const RenderWorld& world, const Camera& camera
 	for (const SortedDraw& draw : m_depthPrepassOrder)
 	{
 		const DrawItem& item = items[draw.itemIndex];
-		UpdateObjectConstants(item);
+		UpdateObjectConstants(item, false);
 		item.mesh->Draw(m_context);
 	}
 

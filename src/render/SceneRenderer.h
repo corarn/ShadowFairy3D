@@ -172,7 +172,8 @@ private:
 
 	bool CreateStates();
 	void UpdateFrameConstants(const RenderWorld& world, const Camera& camera);
-	void UpdateObjectConstants(const DrawItem& item);
+	// isNormalMatrixNeeded が false なら、面の向き用の逆行列を計算しない（影・奥行きだけの描画用）
+	void UpdateObjectConstants(const DrawItem& item, bool isNormalMatrixNeeded = true);
 	void BakeSkyIfNeeded(const RenderWorld& world);
 	void RenderShadowMap(const RenderWorld& world);
 	// カメラの視錐台の外にある物は描かない。奥行きだけを近い順に先に描いてから、色を足した順に描く
