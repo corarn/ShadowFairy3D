@@ -257,13 +257,13 @@ class RatBodyShape:
         # 首まわりの毛（えり巻き）。首の受けのふちから外・下へ流れる房で、頭を回したときの境目を隠す
         # 王様らしい、厚みのあるたてがみにするため、とがった房を上下2段にずらして並べる
         self.tufts = []
-        for ring, (first_deg, drop, reach, radius_start) in enumerate(((-150.0, -0.30, 0.52, 0.24), (-135.0, -0.62, 0.44, 0.22))):
+        for ring, (first_deg, drop, reach, radius_start) in enumerate(((-150.0, -0.30, 0.40, 0.25), (-135.0, -0.62, 0.34, 0.23))):
             for step in range(11 - ring):
                 angle = math.radians(first_deg + 30.0 * step)
                 outward = normalized((math.sin(angle), math.cos(angle), drop))
                 start = NECK_JOINT + outward * (NECK_SOCKET_RADIUS - 0.12)
                 end = start + normalized(outward + vec(0.0, 0.0, -0.55)) * reach
-                self.tufts.append((start, end, radius_start, 0.05))
+                self.tufts.append((start, end, radius_start, 0.12))
 
         # 背骨には房を並べず、胴体の丸みと浅い毛のでこぼこだけを残す
 
@@ -335,7 +335,7 @@ class RatBodyShape:
         cream = sd_ellipsoid(positions - vec(*self.CREAM[0]), self.CREAM[1])
         rgb = mix(rgb, COLOR_FUR_CREAM, smoothstep(0.14, -0.16, cream + patch_noise * 0.45))
         # 毛の色むら
-        rgb = rgb * (1.0 + 0.16 * self.noise.fbm(positions + 3.0, 3.1, 2))[:, None]
+        rgb = rgb * (1.0 + 0.07 * self.noise.fbm(positions + 3.0, 3.1, 2))[:, None]
 
         # 尻尾の付け根と足先はピンク
         behind_tail = smoothstep(0.05, -0.20, positions[:, 1] - TAIL_JOINT[1])
@@ -437,10 +437,9 @@ class RatHeadShape:
         self.tufts = []
         for side in (1.0, -1.0):
             for start, end, radius_start, radius_end in (
-                    ((0.52, 0.48, 0.38), (0.90, 0.24, 0.50), 0.20, 0.06),
-                    ((0.54, 0.46, 0.20), (0.96, 0.20, 0.16), 0.22, 0.06),
-                    ((0.46, 0.46, 0.02), (0.82, 0.22, -0.18), 0.20, 0.05),
-                    ((0.30, 0.40, -0.10), (0.52, 0.18, -0.36), 0.17, 0.05)):
+                    ((0.52, 0.48, 0.36), (0.80, 0.30, 0.42), 0.20, 0.12),
+                    ((0.54, 0.46, 0.18), (0.84, 0.28, 0.12), 0.22, 0.12),
+                    ((0.44, 0.46, 0.02), (0.70, 0.30, -0.14), 0.20, 0.11)):
                 self.tufts.append((vec(side * start[0], start[1], start[2]), vec(side * end[0], end[1], end[2]), radius_start, radius_end))
 
     @staticmethod
@@ -536,7 +535,7 @@ class RatHeadShape:
         for side in (1.0, -1.0):
             muzzle = np.maximum(muzzle, smoothstep(0.30, 0.12, length(positions - self.mirrored(self.WHISKER_PAD, side))))
         rgb = mix(rgb, COLOR_FUR_CREAM, np.maximum(low, muzzle * 0.8))
-        rgb = rgb * (1.0 + 0.16 * self.noise.fbm(positions + 3.0, 4.2, 2))[:, None]
+        rgb = rgb * (1.0 + 0.07 * self.noise.fbm(positions + 3.0, 4.2, 2))[:, None]
 
         # まゆは濃くして、目つきをはっきりさせる
         rgb = mix(rgb, COLOR_FUR_DARK * 0.7, smoothstep(0.05, 0.0, self.brows_distance(positions)))
@@ -747,7 +746,7 @@ class RatArmShape:
         self.wrist = vec(side * 0.03, 0.03, -1.08)
         self.hand = vec(side * 0.02, 0.05, -1.28)
         # 指4本の横の位置。親指は内側（体の側）に付ける
-        self.finger_x = [side * (0.02 + shift) for shift in (-0.24, -0.08, 0.08, 0.24)]
+        self.finger_x = [side * (0.02 + shift) for shift in (-0.17, 0.0, 0.17)]
         self.thumb = (vec(side * -0.24, 0.02, -1.20), vec(side * -0.36, -0.05, -1.38))
 
     def hand_distance(self, points):
@@ -767,9 +766,9 @@ class RatArmShape:
         d = np.full(len(points), 1.0, dtype=FLOAT)
         for x in self.finger_x:
             # 付け根から下へ伸びて、先が手のひらの側（-Y）へ曲がる。2つの円すいをつないで、曲がったつめにする
-            bend = (x * 1.03, 0.02, -1.70)
-            d = np.minimum(d, sd_round_cone(points, (x, 0.07, -1.52), bend, 0.088, 0.055))
-            d = np.minimum(d, sd_round_cone(points, bend, (x * 1.05, -0.12, -1.86), 0.055, 0.014))
+            bend = (x * 1.02, 0.04, -1.62)
+            d = np.minimum(d, sd_round_cone(points, (x, 0.07, -1.52), bend, 0.080, 0.055))
+            d = np.minimum(d, sd_round_cone(points, bend, (x * 1.03, -0.04, -1.72), 0.055, 0.022))
         return d
 
     def smooth_distance(self, points):
@@ -800,14 +799,14 @@ class RatArmShape:
         rgb = np.tile(COLOR_FUR, (len(positions), 1))
         # 外側と後ろは濃い
         rgb = mix(rgb, COLOR_FUR_DARK, smoothstep(0.15, 0.95, normals[:, 0] * self.side * 0.55 - normals[:, 1] * 0.45 + patch_noise * 0.6))
-        rgb = rgb * (1.0 + 0.16 * self.noise.fbm(mirrored + 3.0, 4.2, 2))[:, None]
+        rgb = rgb * (1.0 + 0.07 * self.noise.fbm(mirrored + 3.0, 4.2, 2))[:, None]
         # 手のひらと指はピンク。手の甲（前を向いた側）は毛のまま
         palm = np.maximum(smoothstep(0.35, -0.15, normals[:, 1]), smoothstep(0.03, 0.0, self.fingers_distance(positions)))
         skin = smoothstep(0.06, 0.01, self.hand_distance(positions)) * palm
         rgb = mix(rgb, COLOR_SKIN_PINK, skin)
         # つめは根もとが濃い角（つの）の色、先ほど白っぽい
         claw = smoothstep(0.02, 0.0, self.claws_distance(positions)) * smoothstep(-1.48, -1.55, positions[:, 2])
-        claw_color = mix(np.tile(COLOR_CLAW, (len(positions), 1)), COLOR_CLAW_TIP, smoothstep(-1.60, -1.82, positions[:, 2]))
+        claw_color = mix(np.tile(COLOR_CLAW, (len(positions), 1)), COLOR_CLAW_TIP, smoothstep(-1.58, -1.72, positions[:, 2]))
         rgb = rgb * (1.0 - claw[:, None]) + claw_color * claw[:, None]
         # 手の甲は毛が短いので、毛すじを弱くする
         bare = np.maximum(np.maximum(skin, claw), smoothstep(0.10, 0.02, self.hand_distance(positions)) * 0.6)
@@ -995,8 +994,9 @@ def build_cheese(seed):
 
 # ---------- 王様の飾り（マント・金の首飾り・宝石・ぬれた鼻） ----------
 
-COLOR_VELVET = display_color(0.70, 0.10, 0.14)
-COLOR_VELVET_DEEP = display_color(0.36, 0.04, 0.08)
+# マントは藍色。赤は「攻撃の予告と敵の弾」だけの色にするので、ボスの大部分を占めるマントには使わない
+COLOR_VELVET = display_color(0.20, 0.24, 0.58)
+COLOR_VELVET_DEEP = display_color(0.09, 0.10, 0.30)
 COLOR_ERMINE = display_color(0.97, 0.95, 0.90)
 COLOR_ERMINE_SPOT = display_color(0.10, 0.08, 0.09)
 COLOR_GEM_RED = display_color(1.00, 0.18, 0.22)
@@ -1017,6 +1017,8 @@ CAPE_FOLD_DEPTH = 0.085
 # マントの縁取り（白い毛皮 = アーミン）の幅。
 # （内側に金の刺しゅうの線も入れてみたが、頂点の色では線がぎざぎざになり、炎のように見えたのでやめた）
 CAPE_ERMINE_WIDTH = 0.16
+# 白い毛皮は、布のふちに沿った丸い巻き（太さの半径）。色の塗り分けだけだと、境目が縦にちぎれたように見えた
+CAPE_ERMINE_ROLL_RADIUS = 0.085
 
 
 class RatCapeShape:
@@ -1043,13 +1045,20 @@ class RatCapeShape:
         """布のふち（すそ・前のふち）までの距離。"""
         return np.minimum(points[:, 2] - self.hem_height(points), CAPE_FRONT_Y - points[:, 1])
 
-    def distance(self, points):
+    def cloth_distance(self, points):
         torso = self.body.torso_distance(points)
         shell = np.abs(torso - CAPE_OFFSET - self.folds(points)) - CAPE_HALF_THICKNESS
-        # ふちの白い毛皮は、布より少し厚くふくらませる
-        ermine = smoothstep(CAPE_ERMINE_WIDTH, CAPE_ERMINE_WIDTH * 0.5, self.edge_distance(points))
-        shell = shell - ermine * 0.035
         return smooth_intersect(shell, -self.edge_distance(points), 0.03)
+
+    def ermine_distance(self, points):
+        """ふちに沿った、白い毛皮の丸い巻き。布の面からの高さと、ふちからの距離の2つで測った「管」。"""
+        torso = self.body.torso_distance(points)
+        lift = torso - CAPE_OFFSET - self.folds(points)
+        along = self.edge_distance(points) - CAPE_ERMINE_ROLL_RADIUS * 0.6
+        return np.sqrt(lift * lift + along * along) - CAPE_ERMINE_ROLL_RADIUS
+
+    def distance(self, points):
+        return smooth_union(self.cloth_distance(points), self.ermine_distance(points), 0.02)
 
     def colors(self, mesh):
         positions = get_positions(mesh)
@@ -1058,14 +1067,12 @@ class RatCapeShape:
         rgb = mix(np.tile(COLOR_VELVET, (len(positions), 1)), COLOR_VELVET_DEEP, smoothstep(0.2, -0.9, folds) * 0.8)
         # ビロードの、細かい色むら
         rgb = rgb * (0.9 + 0.2 * self.noise.fbm(positions * 2.0, 3.0, 2))[:, None]
-        ermine = smoothstep(CAPE_ERMINE_WIDTH + 0.01, CAPE_ERMINE_WIDTH - 0.01, edge)
-        # 白い毛皮の黒い斑点（アーミンの尾）。間をあけて、ぽつぽつと並ぶ
-        spots = smoothstep(0.66, 0.72, self.noise.fbm(positions * 1.0 + 31.0, 7.0, 2)) * smoothstep(0.03, 0.06, edge)
-        ermine_color = mix(np.tile(COLOR_ERMINE, (len(positions), 1)), COLOR_ERMINE_SPOT, spots)
-        rgb = rgb * (1.0 - ermine[:, None]) + ermine_color * ermine[:, None]
+        # 白い毛皮：巻きの面の上にある頂点（布より巻きのほうが近い所）
+        ermine = smoothstep(0.012, -0.012, self.ermine_distance(positions) - self.cloth_distance(positions))
+        rgb = mix(rgb, COLOR_ERMINE, ermine)
         rgb = rgb * occlusion_shade(self.body.smooth_distance, mesh)[:, None]
-        # 毛皮のところだけ、毛すじを付ける
-        return rgb, ermine * (1.0 - spots * 0.5)
+        # 毛皮のところだけ、ふわふわの毛を付ける
+        return rgb, ermine
 
 
 def build_rat_cape(seed):
