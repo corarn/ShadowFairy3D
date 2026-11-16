@@ -81,6 +81,11 @@ bool ArenaScene::Initialize(ID3D11Device* device, const std::wstring& modelDirec
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/stage_castle.sfm", m_castle);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/stage_castle_glow.sfm", m_castleGlow);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/stage_moon.sfm", m_moonStatue);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/stage_pine_tall.sfm", m_pineTall);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/stage_ruin.sfm", m_ruin);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/stage_rubble.sfm", m_rubble);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/stage_crystal_big.sfm", m_crystalBig);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/stage_crystal_base.sfm", m_crystalBase);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/lobby_balustrade.sfm", m_balustrade);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/lobby_lantern.sfm", m_lantern);
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/lobby_lantern_glow.sfm", m_lanternGlow);
@@ -101,21 +106,22 @@ void ArenaScene::AddProp(const Mesh* mesh, const XMFLOAT3& position, float yawRa
 
 MaterialKind ArenaScene::GetPropKind(const Mesh* mesh) const
 {
-	// 岩：広場の下の崖・庭・浮き島
-	if (mesh == &m_plaza || mesh == &m_garden || mesh == &m_islands[0] || mesh == &m_islands[1] || mesh == &m_islands[2])
+	// 岩：広場の下の崖・庭・浮き島・大きな水晶の根元の岩
+	if (mesh == &m_plaza || mesh == &m_garden || mesh == &m_islands[0] || mesh == &m_islands[1] || mesh == &m_islands[2]
+		|| mesh == &m_crystalBase)
 	{
 		return MaterialKind::Rock;
 	}
 
-	// 葉：松と、花の株
-	if (mesh == &m_pine || mesh == &m_flowers)
+	// 葉：松（2種類）と、花の株
+	if (mesh == &m_pine || mesh == &m_pineTall || mesh == &m_flowers)
 	{
 		return MaterialKind::Foliage;
 	}
 
-	// 積んだ石：塔・アーチ・橋・石段・門の柱・水晶の台・あずまや・三日月の像
+	// 積んだ石：塔・アーチ・橋・石段・門の柱・水晶の台・あずまや・三日月の像・遺跡・がれき
 	if (mesh == &m_tower || mesh == &m_archway || mesh == &m_bridge || mesh == &m_stairs || mesh == &m_gatepost
-		|| mesh == &m_pedestal || mesh == &m_gazebo || mesh == &m_moonStatue)
+		|| mesh == &m_pedestal || mesh == &m_gazebo || mesh == &m_moonStatue || mesh == &m_ruin || mesh == &m_rubble)
 	{
 		return MaterialKind::Masonry;
 	}
@@ -131,6 +137,60 @@ void ArenaScene::AddFlowers(const XMFLOAT3& position, Random& random)
 	AddProp(&m_flowersGlow, position, yawRad, scale, FLOWER_GLOW);
 }
 
+// 松を1本置く。3本に1本くらいを、細くて背の高い松にする（同じ形が並ぶと、作り物っぽく見えるため）
+void ArenaScene::AddPine(const XMFLOAT3& position, float minScale, float maxScale, Random& random)
+{
+	const bool isTall = random.NextFloat() < TALL_PINE_RATIO;
+	const float yawRad = random.NextRange(0.0f, XM_2PI);
+	const float scale = random.NextRange(minScale, maxScale);
+	AddProp(isTall ? &m_pineTall : &m_pine, position, yawRad, isTall ? scale * TALL_PINE_SCALE : scale);
+}
+
+// 大きな水晶の群れを1つ置く。根元の岩はふつうの置く物、水晶は AddLights で光らせて描く。
+// 点光源は使わず、まわりのぼんやりした光と、足元の紫の明かりで、光って見せる
+void ArenaScene::AddBigCrystal(const XMFLOAT3& position, float yawRad, float scale)
+{
+	AddProp(&m_crystalBase, position, yawRad, scale);
+	m_bigCrystals.push_back({ position, yawRad, scale });
+	m_halos.push_back({ XMFLOAT3(position.x, position.y + BIG_CRYSTAL_HEIGHT * 0.55f * scale, position.z), 7.0f * scale, Scale(CRYSTAL_COLOR, 0.07f) });
+	m_pools.push_back({ XMFLOAT3(position.x, position.y + POOL_HEIGHT + 0.2f, position.z), 4.2f * scale, PURPLE_POOL_COLOR });
+}
+
+// 橋の手すりの壁の上と、石段の両わきの壁の上に、ランタンを並べる（お手本の「灯りの列が道を示す」に寄せる）。
+// 点光源は使わない（地面の暖かい明かりと、ぼんやりした光だけ）
+void ArenaScene::PlacePathLanterns()
+{
+	// 橋：手すりの壁（中心から ±1.08・高さ 0.54）の上に、左右で互い違いに2つずつ
+	constexpr float BRIDGE_CENTER = 17.6f;
+	constexpr float BRIDGE_WALL_SIDE = 1.08f;
+	constexpr float BRIDGE_WALL_TOP = 0.54f;
+	const float bridgeAlong[] = { -1.4f, 1.4f };
+	for (float side = -1.0f; side <= 1.0f; side += 2.0f)
+	{
+		for (int i = 0; i < 2; i++)
+		{
+			const float wallSide = (i == 0) ? BRIDGE_WALL_SIDE : -BRIDGE_WALL_SIDE;
+			const XMFLOAT3 position(side * (BRIDGE_CENTER + bridgeAlong[i]), BRIDGE_WALL_TOP, wallSide);
+			m_lanterns.push_back({ position, (side > 0.0f) ? -XM_PIDIV2 : XM_PIDIV2, false, PATH_LANTERN_SCALE });
+			m_pools.push_back({ XMFLOAT3(position.x, POOL_HEIGHT + 0.05f, wallSide * 0.5f), 1.8f, Scale(WARM_POOL_COLOR, 0.8f) });
+		}
+	}
+
+	// 石段：両わきの壁の、半分ほど下りた所（壁の上の面の高さ -0.4）
+	constexpr float STAIR_WALL_SIDE = 1.75f;
+	constexpr float STAIR_MIDDLE = 14.75f;
+	constexpr float STAIR_WALL_TOP = -0.4f;
+	for (float side = -1.0f; side <= 1.0f; side += 2.0f)
+	{
+		for (float x = -1.0f; x <= 1.0f; x += 2.0f)
+		{
+			const XMFLOAT3 position(x * STAIR_WALL_SIDE, STAIR_WALL_TOP, side * STAIR_MIDDLE);
+			m_lanterns.push_back({ position, (side > 0.0f) ? XM_PI : 0.0f, false, PATH_LANTERN_SCALE });
+		}
+		m_pools.push_back({ XMFLOAT3(0.0f, -1.0f + POOL_HEIGHT, side * STAIR_MIDDLE), 2.6f, Scale(WARM_POOL_COLOR, 0.8f) });
+	}
+}
+
 // 浮き島を1つ置く。上に松を生やし、広場の側の崖から滝を落とす。
 // radius は島の上の面のおおよその半径（松を生やす範囲と、滝を落とす場所を決めるのに使う）
 void ArenaScene::AddIsland(int kind, float x, float y, float z, float yawRad, float radius, int pineCount, Random& random)
@@ -142,8 +202,7 @@ void ArenaScene::AddIsland(int kind, float x, float y, float z, float yawRad, fl
 		// ふちから落ちないよう、真ん中寄りに生やす
 		const float angle = random.NextRange(0.0f, XM_2PI);
 		const float distance = radius * random.NextRange(0.1f, 0.62f);
-		AddProp(&m_pine, XMFLOAT3(x + std::cos(angle) * distance, y, z + std::sin(angle) * distance),
-			random.NextRange(0.0f, XM_2PI), random.NextRange(0.75f, 1.35f));
+		AddPine(XMFLOAT3(x + std::cos(angle) * distance, y, z + std::sin(angle) * distance), 0.75f, 1.35f, random);
 	}
 
 	// 広場（原点）の側の崖に、滝を1本。滝の板は、広場のほうを向ける
@@ -178,6 +237,7 @@ void ArenaScene::PlaceProps()
 	PlaceStairTerrace(-1.0f, false, random);
 
 	PlaceFarIslands(random);
+	PlacePathLanterns();
 
 	// 広場の崖から、滝を 8 本（門と庭の間の、崖が見えている所から）。
 	// 崖はでこぼこしているので、岩に埋もれないよう、いちばん出っぱった所より外から落とす
@@ -278,9 +338,13 @@ void ArenaScene::PlaceGarden(float angleRad, int index, Random& random)
 	// 崩れた塔（奥の両わき。片方は低い）と、松
 	AddProp(&m_tower, at(1.6f, 3.6f, 0.0f), yawRad + 0.3f);
 	AddProp(&m_tower, at(2.0f, -3.5f, 0.0f), yawRad - 0.2f, 0.78f);
-	AddProp(&m_pine, at(3.0f, 1.5f, 0.0f), random.NextRange(0.0f, XM_2PI), random.NextRange(0.95f, 1.25f));
-	AddProp(&m_pine, at(3.3f, -1.2f, 0.0f), random.NextRange(0.0f, XM_2PI), random.NextRange(0.85f, 1.10f));
-	AddProp(&m_pine, at(1.4f, 0.4f, 0.0f), random.NextRange(0.0f, XM_2PI), random.NextRange(0.70f, 0.90f));
+	AddPine(at(3.0f, 1.5f, 0.0f), 0.95f, 1.25f, random);
+	AddPine(at(3.3f, -1.2f, 0.0f), 0.85f, 1.10f, random);
+	AddPine(at(1.4f, 0.4f, 0.0f), 0.70f, 0.90f, random);
+
+	// がれき（広場に近い側。低いので、広場の中を隠さない）
+	AddProp(&m_rubble, at(-2.6f, -3.6f, 0.0f), yawRad + 0.7f, 0.9f);
+	AddProp(&m_rubble, at(0.4f, 3.2f, 0.0f), yawRad - 1.1f, 0.75f);
 
 	// 花と、小さな水晶
 	constexpr int FLOWER_COUNT = 6;
@@ -311,13 +375,16 @@ void ArenaScene::PlaceBridgeIsland(float side, Random& random)
 	{
 		AddProp(&m_banner, XMFLOAT3(side * 23.4f, 0.0f, z * 2.4f), yawRad);
 		m_lanterns.push_back({ XMFLOAT3(side * 22.5f, 0.0f, z * 1.8f), yawRad, false });
-		AddProp(&m_pine, XMFLOAT3(side * 28.4f, 0.0f, z * 3.5f), random.NextRange(0.0f, XM_2PI), random.NextRange(0.9f, 1.25f));
+		AddPine(XMFLOAT3(side * 28.4f, 0.0f, z * 3.5f), 0.9f, 1.25f, random);
 		AddFlowers(XMFLOAT3(side * 25.0f, 0.05f, z * 3.3f), random);
 		AddFlowers(XMFLOAT3(side * 27.2f, 0.05f, z * 1.6f), random);
 	}
 	m_pools.push_back({ XMFLOAT3(side * 22.8f, POOL_HEIGHT + 0.1f, 0.0f), 4.5f, WARM_POOL_COLOR });
-	m_crystals.push_back({ XMFLOAT3(side * 25.6f, 0.0f, 3.0f), 0.75f, false, false });
-	m_crystals.push_back({ XMFLOAT3(side * 26.4f, 0.0f, -3.2f), 0.50f, false, false });
+
+	// 島の片側に大きな水晶の群れ、反対側に崩れた柱の遺跡（お手本の「紫の水晶」と「ツタのからんだ遺跡」）
+	AddBigCrystal(XMFLOAT3(side * 26.0f, 0.0f, 3.1f), side * 0.6f, 0.95f);
+	AddProp(&m_ruin, XMFLOAT3(side * 26.6f, 0.0f, -3.0f), FaceCenter(angleRad) + 0.4f);
+	m_crystals.push_back({ XMFLOAT3(side * 24.6f, 0.0f, -1.9f), 0.50f, false, false });
 }
 
 // 奥（side = 1）か手前（side = -1）の門の先：下りの石段と、その先の一段低い島。
@@ -336,8 +403,8 @@ void ArenaScene::PlaceStairTerrace(float side, bool hasGazebo, Random& random)
 	for (float x = -1.0f; x <= 1.0f; x += 2.0f)
 	{
 		m_lanterns.push_back({ XMFLOAT3(x * 2.5f, TERRACE_HEIGHT, side * 17.5f), FaceCenter(angleRad), false });
-		AddProp(&m_pine, XMFLOAT3(x * 6.4f, TERRACE_HEIGHT, side * 21.6f), random.NextRange(0.0f, XM_2PI), random.NextRange(0.95f, 1.3f));
-		AddProp(&m_pine, XMFLOAT3(x * 7.7f, TERRACE_HEIGHT, side * 20.0f), random.NextRange(0.0f, XM_2PI), random.NextRange(0.7f, 0.95f));
+		AddPine(XMFLOAT3(x * 6.4f, TERRACE_HEIGHT, side * 21.6f), 0.95f, 1.3f, random);
+		AddPine(XMFLOAT3(x * 7.7f, TERRACE_HEIGHT, side * 20.0f), 0.7f, 0.95f, random);
 		AddFlowers(XMFLOAT3(x * 3.6f, TERRACE_HEIGHT + 0.05f, side * 19.2f), random);
 		AddFlowers(XMFLOAT3(x * 4.6f, TERRACE_HEIGHT + 0.05f, side * 22.6f), random);
 		m_crystals.push_back({ XMFLOAT3(x * 4.4f, TERRACE_HEIGHT, side * 20.6f), random.NextRange(0.45f, 0.65f), false, false });
@@ -394,15 +461,20 @@ void ArenaScene::PlaceFarIslands(Random& random)
 		const XMFLOAT3 position = Polar(angleRad, island.distance, island.height);
 		AddIsland(island.kind, position.x, position.y, position.z, FaceCenter(angleRad), island.radius, island.pineCount, random);
 
-		// 大きい島には、崩れた塔と水晶を足す。細長い島には、アーチの壁
+		// 大きい島には、崩れた塔と大きな水晶の群れを足す。小さい島には、遺跡。細長い島には、アーチの壁とがれき
 		if (island.kind == 0)
 		{
 			AddProp(&m_tower, XMFLOAT3(position.x + 1.6f, position.y, position.z - 1.2f), static_cast<float>(index), 1.2f);
-			m_crystals.push_back({ XMFLOAT3(position.x - 1.4f, position.y, position.z + 1.0f), 1.0f, false, false });
+			AddBigCrystal(XMFLOAT3(position.x - 1.4f, position.y, position.z + 1.0f), static_cast<float>(index) * 1.3f, 1.1f);
 		}
-		else if (island.kind == 2)
+		else if (island.kind == 1)
+		{
+			AddProp(&m_ruin, XMFLOAT3(position.x, position.y, position.z), FaceCenter(angleRad) + 0.5f, 0.9f);
+		}
+		else
 		{
 			AddProp(&m_archway, position, FaceCenter(angleRad));
+			AddProp(&m_rubble, XMFLOAT3(position.x + 1.5f, position.y, position.z - 1.0f), static_cast<float>(index));
 		}
 		index++;
 	}
@@ -532,14 +604,16 @@ void ArenaScene::AddLights(RenderWorld& world, const Camera& camera, float timeS
 	for (size_t i = 0; i < m_lanterns.size(); i++)
 	{
 		const Lantern& lantern = m_lanterns[i];
-		const XMMATRIX matrix = XMMatrixRotationY(lantern.yawRad) * XMMatrixTranslation(lantern.position.x, lantern.position.y, lantern.position.z);
+		const XMMATRIX matrix = XMMatrixScaling(lantern.scale, lantern.scale, lantern.scale) * XMMatrixRotationY(lantern.yawRad)
+			* XMMatrixTranslation(lantern.position.x, lantern.position.y, lantern.position.z);
 		world.AddMesh(&m_lantern, matrix, iron);
 		world.AddMesh(&m_lanternGlow, matrix, lanternGlow, false);
 
 		// ろうそくの火のように、明るさをほんの少しゆらす
 		const float flicker = 0.92f + 0.08f * std::sin(timeSec * 9.0f + static_cast<float>(i) * 2.3f);
-		const XMFLOAT3 lightPosition(lantern.position.x, lantern.position.y + LANTERN_LIGHT_HEIGHT, lantern.position.z);
-		world.AddGlow(&m_quad, camera.MakeBillboard(lightPosition, 1.8f, 1.8f), Scale(LANTERN_COLOR, 0.08f * flicker), MaterialKind::GlowSoft);
+		const XMFLOAT3 lightPosition(lantern.position.x, lantern.position.y + LANTERN_LIGHT_HEIGHT * lantern.scale, lantern.position.z);
+		const float haloSize = 1.8f * lantern.scale;
+		world.AddGlow(&m_quad, camera.MakeBillboard(lightPosition, haloSize, haloSize), Scale(LANTERN_COLOR, 0.08f * flicker), MaterialKind::GlowSoft);
 		if (lantern.hasLight)
 		{
 			world.AddPointLight(lightPosition, LANTERN_LIGHT_RADIUS, Scale(LANTERN_COLOR, flicker));
@@ -568,6 +642,16 @@ void ArenaScene::AddLights(RenderWorld& world, const Camera& camera, float timeS
 		{
 			world.AddPointLight(center, CRYSTAL_LIGHT_RADIUS, Scale(CRYSTAL_COLOR, 1.5f * pulse));
 		}
+	}
+
+	// 大きな水晶の群れ。地面に生えているので動かさず、明るさだけ、ゆっくり脈打たせる
+	for (size_t i = 0; i < m_bigCrystals.size(); i++)
+	{
+		const BigCrystal& crystal = m_bigCrystals[i];
+		const float pulse = 0.85f + 0.15f * std::sin(timeSec * 1.4f + static_cast<float>(i) * 2.7f);
+		crystalMaterial.emissive = XMFLOAT3(BIG_CRYSTAL_GLOW * pulse, BIG_CRYSTAL_GLOW * pulse, BIG_CRYSTAL_GLOW * pulse);
+		world.AddMesh(&m_crystalBig, XMMatrixScaling(crystal.scale, crystal.scale, crystal.scale) * XMMatrixRotationY(crystal.yawRad)
+			* XMMatrixTranslation(crystal.position.x, crystal.position.y, crystal.position.z), crystalMaterial);
 	}
 
 	// 灯りのまわりの、ぼんやりした光

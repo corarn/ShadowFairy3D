@@ -76,9 +76,21 @@ def shade(color, amount):
 # ---------- 岩 ----------
 
 # 岩を輪切りにしたときの、深さ（全体の深さに対する割合）と、太さの割合。
-# ふちのすぐ下で少し張り出し、下へ行くほど細くなって、最後はとがる
-ROCK_LEVELS = [(0.00, 1.00), (0.03, 1.03), (0.09, 0.98), (0.18, 0.92), (0.30, 0.83),
-               (0.45, 0.70), (0.62, 0.53), (0.80, 0.33), (1.00, 0.06)]
+# ふちのすぐ下で張り出して「ひさし」になり、その下で急にえぐれる。途中に3つの「段」（ほぼ同じ深さで、太さだけ急に
+# 細くなる輪の組）を入れて、地層の段々に見せる。下へ行くほど細くなって、最後はとがる。
+# 単調な円すいに見えないよう、段の深さと出っぱりは、向きごとにずらす（add_rock の中）
+ROCK_LEVELS = [(0.00, 1.00), (0.025, 1.06), (0.05, 1.04), (0.075, 0.93),
+               (0.15, 0.91), (0.165, 0.83),
+               (0.27, 0.80), (0.29, 0.71),
+               (0.42, 0.66), (0.50, 0.60), (0.52, 0.50),
+               (0.66, 0.42), (0.82, 0.29), (1.00, 0.06)]
+
+# 段の深さを、向きごとに上下へずらす幅（全体の深さに対する割合）。段が水平な輪に見えないようにする
+ROCK_LEDGE_TILT = 0.035
+
+# 縦の割れ目：向き 何本ぶんに1本入れるか（輪の点の数で割る）と、割れ目の深さ（その向きの太さに対する割合）
+ROCK_CRACK_SPACING = 7
+ROCK_CRACK_DEPTH = 0.16
 
 # 上の面を、ふちから真ん中へ何重かの輪に分ける（ふちからの割合）。細かく分けるほど、草の色むらが出せる
 ROCK_TOP_RINGS = (0.86, 0.68, 0.46, 0.22)
@@ -102,11 +114,32 @@ def add_rock(p, half_x, half_y, depth, seed, center=(0.0, 0.0, 0.0), around=44, 
         around_points = np.stack([cos_a * 1.6, sin_a * 1.6, np.zeros(around)], axis=1) + 50.0
         outline = outline * (1.0 + wobble * 2.0 * noise.fbm(around_points, 1.0, 3))
 
+    # 縦の割れ目：ROCK_CRACK_SPACING 本ごとに、間隔を少しでたらめにして、その向きの列をへこませる（となりの列も少し）。
+    # いちばん上の輪（ふち）はへこませない
+    rng = np.random.default_rng([int(seed[0]), int(seed[1]), 99])
+    crack = np.zeros(around)
+    index = int(rng.integers(0, ROCK_CRACK_SPACING))
+    while index < around:
+        crack[index] = max(crack[index], float(rng.uniform(0.6, 1.0)))
+        crack[(index - 1) % around] = max(crack[(index - 1) % around], 0.3)
+        crack[(index + 1) % around] = max(crack[(index + 1) % around], 0.3)
+        index += int(rng.integers(ROCK_CRACK_SPACING - 2, ROCK_CRACK_SPACING + 3))
+
+    # 段の深さのずれ（向きごと。なめらかに変わるよう、ノイズで決める）
+    tilt_points = np.stack([cos_a * 2.3, sin_a * 2.3, np.full(around, 7.0)], axis=1)
+    tilt = noise.fbm(tilt_points, 1.0, 2) * 2.0 * ROCK_LEDGE_TILT
+
     vertices = []
-    for depth_ratio, width_ratio in ROCK_LEVELS:
+    for level, (depth_ratio, width_ratio) in enumerate(ROCK_LEVELS):
         for index in range(around):
             radius = outline[index] * width_ratio
-            vertices.append((cos_a[index] * radius, sin_a[index] * radius, -depth * depth_ratio))
+            level_depth = depth_ratio
+            if level >= 2:
+                radius *= 1.0 - ROCK_CRACK_DEPTH * crack[index]
+            if level >= 4:
+                # ひさしより下の輪だけ。上の輪と順番が入れ替わらないよう、ひさしの輪はずらさない
+                level_depth = min(depth_ratio + tilt[index], 1.0)
+            vertices.append((cos_a[index] * radius, sin_a[index] * radius, -depth * level_depth))
     vertices = np.asarray(vertices, dtype=np.float64)
 
     # 出っぱり：いちばん上の輪は動かさない（広場や草の面のふちを、きれいな形に保つ）
@@ -220,6 +253,170 @@ def build_pine(seed):
     return p.finish()
 
 
+def add_ragged_tier(p, center, radius, height, color, rng, points=9):
+    """枝の段1つ。上から見ると、ぎざぎざの星形（枝先が出っぱる）で、枝先ほど垂れる。少しかたむける。"""
+    angles = TAU * np.arange(points * 2) / (points * 2) + float(rng.uniform(0.0, TAU))
+    vertices = [(0.0, 0.0, height)]
+    for index, angle in enumerate(angles):
+        # 枝先（偶数）と、枝の間（奇数）
+        is_tip = index % 2 == 0
+        reach = radius * (float(rng.uniform(0.85, 1.12)) if is_tip else 0.62)
+        droop = -0.16 if is_tip else 0.10
+        vertices.append((reach * math.cos(angle), reach * math.sin(angle), droop))
+    vertices.append((0.0, 0.0, 0.05))
+    count = len(angles)
+    faces = []
+    for index in range(count):
+        following = index + 1 if index + 1 < count else 0
+        faces.append((0, 1 + index, 1 + following))
+        faces.append((count + 1, 1 + following, 1 + index))
+    tilt = mm.rotation(float(rng.uniform(-6.0, 6.0)), float(rng.uniform(-6.0, 6.0)), 0.0)
+    p.mesh(np.asarray(vertices) @ tilt.T + np.asarray(center), faces, color)
+
+
+def build_pine_tall(seed):
+    """形の違う松：細くて背の高い、枝先のぎざぎざした松（高さ 約 6.6）。幹が少し曲がっている。"""
+    p = Parts("stage_pine_tall")
+    rng = np.random.default_rng([seed[0], seed[1], 5])
+    p.rod((0, 0, 0), (0.10, 0.05, 1.4), 0.15, BARK, 8, 0.11)
+    p.rod((0.10, 0.05, 1.4), (0.02, -0.04, 5.6), 0.11, BARK, 6, 0.04)
+    tier_count = 7
+    for index in range(tier_count):
+        blend = index / (tier_count - 1)
+        base = 1.15 + index * 0.72
+        radius = 1.35 * (1.0 - blend * 0.78)
+        color = tuple((a * (1.0 - blend) + b * blend) * float(rng.uniform(0.9, 1.1)) for a, b in zip(PINE, PINE_TIP))
+        add_ragged_tier(p, (0.06 * math.sin(index), 0.04 * math.cos(index), base), radius, 1.05, color, rng)
+    p.lathe((0.02, -0.04, base + 0.6), [(0, 0), (0.22, 0), (0, 0.9)], PINE_TIP, 6)
+    return p.finish()
+
+
+# ---------- 遺跡・がれき・水晶 ----------
+
+IVY = (0.13, 0.33, 0.22)
+IVY_LIGHT = (0.22, 0.46, 0.28)
+
+
+def add_ivy(p, start, end, rng, sway=0.12, leaf_count=7):
+    """ツタ1本：start から end へ、ゆれながら伸びる細い管と、ところどころの葉のかたまり。"""
+    start, end = np.asarray(start, dtype=np.float64), np.asarray(end, dtype=np.float64)
+    steps = 6
+    points = []
+    for index in range(steps + 1):
+        t = index / steps
+        wobble = np.array((math.sin(t * 7.0 + float(rng.uniform(0, 3))), math.cos(t * 5.0), 0.0)) * sway * math.sin(t * math.pi)
+        points.append(start * (1.0 - t) + end * t + wobble)
+    p.path(points, 0.035, IVY, 5)
+    for _ in range(leaf_count):
+        t = float(rng.uniform(0.05, 1.0))
+        center = start * (1.0 - t) + end * t + np.array((float(rng.uniform(-0.1, 0.1)), float(rng.uniform(-0.1, 0.1)), 0.0))
+        size = float(rng.uniform(0.10, 0.20))
+        p.ball(center, (size, size, size * 0.7), shade(IVY_LIGHT, float(rng.uniform(0.8, 1.15))), 6, 3)
+
+
+def add_column(p, base, height, radius, rng, broken=True):
+    """みぞの付いた石の柱（太鼓形の石を積む）。broken なら、てっぺんを斜めに欠けさせる。"""
+    x, y, z = base
+    p.box((x, y, z + 0.12), (radius * 2.6, radius * 2.6, 0.24), STONE_DARK)
+    p.lathe((x, y, z + 0.24), [(0, 0), (radius * 1.15, 0), (radius * 1.15, 0.10), (radius, 0.18), (0, 0.18)], STONE_LIGHT, 12)
+    drum = 0.55
+    level = z + 0.42
+    while level + drum <= z + height:
+        # 太鼓形の石の側面に、12本の縦みぞ（星形の断面）
+        profile_color = shade(STONE, float(rng.uniform(0.9, 1.04)))
+        p.lathe((x, y, level), [(0, 0), (radius, 0), (radius, drum - 0.02), (0, drum - 0.02)], profile_color, 12,
+                rotation=mm.rotation(0, 0, float(rng.uniform(0, 30))))
+        level += drum
+    if broken:
+        # 欠けたてっぺん：斜めに切れた、低い石
+        cut = [(x + radius * math.cos(a), y + radius * math.sin(a), level + 0.05 + 0.32 * (1.0 + math.cos(a - 0.8)) / 2.0)
+               for a in np.linspace(0, TAU, 9)[:-1]]
+        bottom = [(cx, cy, level) for cx, cy, _ in cut]
+        faces = [tuple(range(8))[::-1], tuple(range(8, 16))]
+        faces += [(i, (i + 1) % 8, 8 + (i + 1) % 8, 8 + i) for i in range(8)]
+        p.mesh(bottom + cut, faces, shade(STONE, 0.97))
+    else:
+        p.box((x, y, level + 0.09), (radius * 2.5, radius * 2.5, 0.18), STONE_LIGHT)
+    return level
+
+
+def add_rubble(p, center, spread, count, rng, max_size=0.45):
+    """がれき：大きさと向きのばらばらな石を、地面に散らす。"""
+    cx, cy, cz = center
+    for _ in range(count):
+        size = np.array((float(rng.uniform(0.18, max_size)), float(rng.uniform(0.15, max_size)), float(rng.uniform(0.10, max_size * 0.7))))
+        position = (cx + float(rng.uniform(-spread, spread)), cy + float(rng.uniform(-spread, spread)), cz + size[2] * 0.35)
+        turn = mm.rotation(float(rng.uniform(-14, 14)), float(rng.uniform(-14, 14)), float(rng.uniform(0, 90)))
+        p.box(position, size, shade(STONE, float(rng.uniform(0.75, 1.0))), turn)
+
+
+def build_ruin(seed):
+    """崩れた柱の遺跡（4m × 3m・いちばん高い所 約 2.7）。折れた柱2本・倒れた柱・がれき・ツタ。
+    広場のふちの近くにも置けるよう、背は低めにしてある。"""
+    p = Parts("stage_ruin")
+    rng = np.random.default_rng([seed[0], seed[1], 7])
+    # 欠けた石の床
+    for index in range(6):
+        p.box((-1.3 + (index % 3) * 1.1 + float(rng.uniform(-0.05, 0.05)), -0.5 + (index // 3) * 1.1, 0.06),
+              (1.04, 1.04, 0.12), shade(STONE_DARK, float(rng.uniform(0.9, 1.1))), mm.rotation(0, 0, float(rng.uniform(-4, 4))))
+    tall = add_column(p, (-1.2, 0.0, 0.0), 2.5, 0.30, rng)
+    add_column(p, (1.0, 0.1, 0.0), 1.3, 0.30, rng)
+    # 倒れた柱：太鼓形の石が、横向きに転がっている
+    for index in range(3):
+        start = np.array((0.0 + index * 0.62, 1.35, 0.30))
+        p.rod(start, start + np.array((0.58, 0.08 * index, 0.0)), 0.29, shade(STONE, 0.9 + 0.05 * index), 12)
+    add_rubble(p, (0.2, -0.4, 0.0), 1.6, 9, rng)
+    # ツタ：高い柱に巻きつき、垂れ下がる
+    for index in range(3):
+        angle = index * 2.1
+        top = (-1.2 + 0.34 * math.cos(angle), 0.34 * math.sin(angle), tall - 0.2 * index)
+        add_ivy(p, top, (-1.2 + 0.36 * math.cos(angle + 1.4), 0.36 * math.sin(angle + 1.4), 0.15), rng, 0.08, 6)
+    add_ivy(p, (1.0 + 0.32, 0.1, 1.2), (1.0 + 0.40, 0.3, 0.1), rng, 0.06, 4)
+    return p.finish()
+
+
+def build_rubble(seed):
+    """がれきの山（直径 約 2・高さ 0.6 まで）。広場のふちのすぐ外にも置ける低さ。"""
+    p = Parts("stage_rubble")
+    rng = np.random.default_rng([seed[0], seed[1], 11])
+    add_rubble(p, (0.0, 0.0, 0.0), 0.8, 12, rng, 0.42)
+    # 半分うまった、四角く切った大きな石
+    p.box((0.2, -0.1, 0.18), (0.9, 0.55, 0.42), STONE_LIGHT, mm.rotation(0, 8, 25))
+    return p.finish()
+
+
+# 大きな水晶の群れ：(左右, 前後, 太さ, 高さ, かたむき X, かたむき Y)
+CRYSTAL_CLUSTER = [(0.0, 0.0, 0.42, 3.4, 0.0, 0.0), (0.55, 0.25, 0.30, 2.3, 0.35, 0.12), (-0.50, 0.30, 0.28, 2.0, -0.30, 0.15),
+                   (0.20, -0.55, 0.26, 1.7, 0.10, -0.35), (-0.30, -0.45, 0.20, 1.2, -0.25, -0.28), (0.80, -0.30, 0.18, 0.9, 0.40, -0.20),
+                   (-0.85, -0.05, 0.17, 0.85, -0.45, 0.0), (0.35, 0.75, 0.16, 0.8, 0.15, 0.40)]
+CRYSTAL_PALETTE = [(0.77, 0.57, 1.00), (0.62, 0.65, 1.00), (0.86, 0.72, 1.00), (0.65, 0.46, 0.94), (0.73, 0.79, 1.00), (0.84, 0.62, 1.00)]
+
+
+def build_crystal_big(seed):
+    """大きな水晶の群れ（高さ 約 3.4）。六角柱の先をとがらせ、外へかたむけて束ねる。根元は岩。
+    エンジンは控室の水晶と同じ材質（自分で光る）で描く。"""
+    p = Parts("stage_crystal_big")
+    for x, y, r, h, tx, ty in CRYSTAL_CLUSTER:
+        vertices = [(x + r * math.cos(a), y + r * math.sin(a), -0.1) for a in np.linspace(0, TAU, 7)[:-1]]
+        vertices += [(x + tx * h * 0.72 + r * math.cos(a), y + ty * h * 0.72 + r * math.sin(a), h * 0.72) for a in np.linspace(0, TAU, 7)[:-1]]
+        vertices += [(x + tx * h, y + ty * h, h)]
+        # 面ごとに頂点を分けて、カット面ごとに色を変える（宝石の面に見せる）
+        for j in range(6):
+            k = (j + 1) % 6
+            p.mesh([vertices[i] for i in (j, k, k + 6, j + 6)], [(0, 1, 2, 3)], CRYSTAL_PALETTE[j])
+            p.mesh([vertices[i] for i in (j + 6, k + 6, 12)], [(0, 1, 2)], CRYSTAL_PALETTE[(j + 2) % 6])
+    return p.finish()
+
+
+def build_crystal_base(seed):
+    """大きな水晶の群れの根元の岩（stage_crystal_big と同じ原点）。水晶とは材質が違うので、別のモデルにする。"""
+    p = Parts("stage_crystal_base")
+    add_rock(p, 1.25, 1.05, 0.7, seed, center=(0.0, 0.0, 0.18), around=16, roundness=2.2, has_grass=False)
+    rng = np.random.default_rng([seed[0], seed[1], 13])
+    add_rubble(p, (0.0, 0.0, 0.0), 1.4, 6, rng, 0.35)
+    return p.finish()
+
+
 def flower_spots():
     """花1輪ずつの場所（左右, 前後, 高さ, 花の半径, 色の番号）。茎と花びらの両方のモデルで使う。"""
     rng = np.random.default_rng([STAGE_SEED, FLOWER_SEED])
@@ -283,6 +480,13 @@ def build_tower(seed):
     for index in range(4):
         turn = mm.rotation(0, 0, index * 90)
         p.box(np.array((0, 0.635, 1.75)) @ turn.T, (0.20, 0.03, 0.80), shade(STONE_DARK, 0.45), turn)
+    # ツタ（2つの面に垂れ下がる）と、根元に崩れ落ちた石
+    rng = np.random.default_rng([seed[0], seed[1], 17])
+    for index in range(2):
+        turn = mm.rotation(0, 0, index * 90 + 45)
+        top = np.array((0.30, 0.70, 3.0)) @ turn.T
+        add_ivy(p, top, np.array((0.45, 0.72, 0.6)) @ turn.T, rng, 0.10, 6)
+    add_rubble(p, (0.9, -0.9, 0.0), 0.5, 5, rng, 0.35)
     return p.finish()
 
 
@@ -312,6 +516,16 @@ def build_archway(seed):
     # 両端の柱の上に、とがった飾り
     for x in (pier_x[0], pier_x[-1]):
         p.lathe((x, 0, 5.14), [(0, 0), (0.42, 0), (0.30, 0.9), (0, 2.0)], STONE_DARK, 4, rotation=mm.rotation(0, 0, 45))
+    # ツタ：壁の上から、柱とアーチの表と裏に垂れ下がる。根元に、崩れ落ちた石
+    for x in pier_x:
+        for side in (-1, 1):
+            hang = float(rng.uniform(2.0, 4.6))
+            add_ivy(p, (x + float(rng.uniform(-0.3, 0.3)), side * 0.44, 5.1), (x + float(rng.uniform(-0.4, 0.4)), side * 0.50, 5.1 - hang), rng, 0.10, 6)
+    for left, right in zip(pier_x[:-1], pier_x[1:]):
+        middle = (left + right) / 2.0
+        add_ivy(p, (middle, -0.42, 4.9), (middle + 0.2, -0.46, 3.6), rng, 0.08, 4)
+    add_rubble(p, (-4.6, 0.6, 0.0), 0.7, 5, rng)
+    add_rubble(p, (2.8, -0.7, 0.0), 0.6, 4, rng)
     return p.finish()
 
 
@@ -546,6 +760,11 @@ STAGE_BUILDERS = [
     ("stage_flowers_glow", build_flowers_glow),
     ("stage_gazebo", build_gazebo),
     ("stage_gazebo_glow", build_gazebo_glow),
+    ("stage_pine_tall", build_pine_tall),
+    ("stage_ruin", build_ruin),
+    ("stage_rubble", build_rubble),
+    ("stage_crystal_big", build_crystal_big),
+    ("stage_crystal_base", build_crystal_base),
 ]
 
 
