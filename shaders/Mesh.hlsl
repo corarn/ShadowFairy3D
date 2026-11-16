@@ -789,9 +789,13 @@ bool UsesSoftFade(int kind, out float fadeDistance)
 // 敵の予告の範囲の中だけ、後ろの絵（床）を少し暗くする描画（SceneRenderer::RenderZoneShade）。2 段で描く：
 //   PSGlowShade      … 予告の板を「暗くする量」（0～1）として、別の画像に描く（重なった所は大きいほうが残る）
 //   PSZoneShadeApply … 全画面で 1 回、その量に応じた明るさを、今の絵に掛ける（掛け算で混ぜる）
-// 形は、光るものと同じ ComputeGlow で決める（光の強さが少しでもある所 = 範囲の中）
+// 形は、光るものと同じ ComputeGlow で決める（光の強さが少しでもある所 = 範囲の中）。
+// 予告の光（GlowShapes.hlsli の ZoneGlow）は、形の外ではちょうど 0、中ではいちばん弱い所（まだ埋まっていない所 × 脈打ちの谷）でも 0 より大きい。
+// 前は「光の強さ × 25」を 0～1 に収めていたが、埋まっていない所は 0.018～0.03 しかなく 1 に届かず、24 回/秒の脈打ち・ふちの内側のにじみ・
+// 目盛りの輪が、そのまま床の暗さの模様に出ていた。光の強さそのものは使わず、「少しでも光っている所」を 1 にする
+// （ZoneGlow の明るさの配分を変えても、形の外が 0 である限り、暗さは変わらない）
 static const float ZONE_SHADE = 0.58f;					// 範囲の中の床に掛ける明るさ（1 = 変えない）
-static const float ZONE_SHADE_COVERAGE_GAIN = 25.0f;	// 範囲の中（光の強さが少しでもある所）を 1 にするための倍率
+static const float ZONE_SHADE_MIN_GLOW = 1.0e-4f;		// 光の強さがこれより大きい所を「範囲の中」とみなす（0 との比べ。計算の誤差だけを除く）
 static const float ZONE_SHADE_COLOR_GAIN = 0.5f;		// 予告の色の明るさが、この逆数（2）以上なら、いっぱいまで暗くする
 // 予告の進み具合（g_baseColor.a。0 = 出た瞬間、1 = 攻撃が出る瞬間）で、暗さを出し入れする。
 // 出てからこの割合までで、なめらかに暗くなりきる（出た瞬間に床が急に暗くならない）
@@ -806,7 +810,7 @@ float4 PSGlowShade(VSOutput input) : SV_Target
 	const int kind = (int)g_materialParams.z;
 	const float progress = g_baseColor.a;
 	const float3 glow = ComputeGlow(input, kind, g_cameraPos.w, g_emissive.a, progress);
-	const float coverage = saturate(max(glow.r, max(glow.g, glow.b)) * ZONE_SHADE_COVERAGE_GAIN);
+	const float coverage = (max(glow.r, max(glow.g, glow.b)) > ZONE_SHADE_MIN_GLOW) ? 1.0f : 0.0f;
 	const float strength = saturate(max(g_emissive.r, max(g_emissive.g, g_emissive.b)) * ZONE_SHADE_COLOR_GAIN);
 	const float fadeIn = smoothstep(0.0f, ZONE_SHADE_FADE_IN_END, progress);
 	const float fadeOut = (progress < 1.0f) ? 1.0f - smoothstep(ZONE_SHADE_FADE_OUT_START, 1.0f, progress) : 1.0f;
