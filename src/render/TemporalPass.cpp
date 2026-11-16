@@ -65,6 +65,11 @@ ID3D11RenderTargetView* TemporalPass::GetGlowMaskTarget() const
 	return m_glowMask.GetRenderTargetView();
 }
 
+const RenderTexture& TemporalPass::GetGlowMask() const
+{
+	return m_glowMask;
+}
+
 ID3D11BlendState* TemporalPass::GetGlowBlendState() const
 {
 	return m_glowBlendState.Get();

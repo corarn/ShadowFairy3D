@@ -729,25 +729,50 @@ int App::RunCapture(const CommandLine& commandLine)
 
 	// ちらつきの計測（--flicker）の、ゲームの場面版：自動操縦で --time まで進めてから、ゲームを止めて同じ場面を描き続ける。
 	// 何も動いていないので、となり合うフレームの差は全部「ちらつき」（射影のずらしの揺れ・毎フレーム変わるノイズ）。
-	// 動くキャラクター（猫・敵・ボス。印の付いた所と、そのふち 1 ピクセル）の上と、それ以外に分けて出す
+	// キャラクターの上・キャラクターのふちの外側 1 ピクセル・動く光るものの下・それ以外、の 4 つに分けて出す
 	if (commandLine.GetFlickerFrames() > 0 && IsGameScene(scene))
 	{
 		constexpr uint32_t FLICKER_WARM_UP_FRAME_COUNT = 32;
 		constexpr float VISIBLE_FLICKER_LEVEL = 6.0f;
 		constexpr float MASK_THRESHOLD = 128.0f;
 		m_gameView.SetCameraMode(CameraMode::Follow);
+
+		// 撮影モードと同じ場面にする（合体・ボス戦・強化の確認用の場面）
+		if (scene == "game_fusion")
+		{
+			m_game.GrantShards(Game::FUSION_SHARD_COST);
+		}
+		if (scene == "game_boss")
+		{
+			m_game.StartBossFight(true);
+			m_gameView.SnapCamera();
+			m_renderer.ResetTemporalHistory();
+		}
+		if (scene == "game_powers")
+		{
+			m_game.GrantUpgrade(UpgradeKind::Lightning);
+			m_game.GrantUpgrade(UpgradeKind::Lightning);
+			m_game.GrantUpgrade(UpgradeKind::Shockwave);
+			m_game.GrantUpgrade(UpgradeKind::Shockwave);
+			m_game.GrantUpgrade(UpgradeKind::RingSize);
+		}
 		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
 		for (uint64_t step = 0; step <= stepCount; step++)
 		{
 			StepGame(m_demoPilot.Update(m_game), FIXED_STEP_US);
 		}
 
+		// 分け方：0 = キャラクター（そのピクセル自身に印）、1 = キャラクターのふちの外側 1 ピクセル（まわりにだけ印）、
+		// 2 = 動く光るものの下（光の印があり、まわりにキャラクターが無い。予告の面・合体の光・リングの光など）、3 = それ以外
+		constexpr int GROUP_COUNT = 4;
+		constexpr float GLOW_MASK_THRESHOLD = 64.0f;	// 光の印（0～255）がこれ以上なら「光の下」（光の明るさ 約 0.06 以上）
 		std::vector<float> previous;
 		std::vector<float> current;
 		std::vector<float> mask;
-		float sums[2] = {};
-		uint64_t counts[2] = {};
-		uint64_t visibleCounts[2] = {};
+		std::vector<float> glowMask;
+		float sums[GROUP_COUNT] = {};
+		uint64_t counts[GROUP_COUNT] = {};
+		uint64_t visibleCounts[GROUP_COUNT] = {};
 		const uint32_t totalFrameCount = FLICKER_WARM_UP_FRAME_COUNT + commandLine.GetFlickerFrames();
 		for (uint32_t frame = 0; frame < totalFrameCount; frame++)
 		{
@@ -760,6 +785,7 @@ int App::RunCapture(const CommandLine& commandLine)
 			if (mask.empty())
 			{
 				ReadLuminance(m_graphics.GetDevice(), m_graphics.GetContext(), m_renderer.GetDynamicMask().GetTexture(), mask);
+				ReadLuminance(m_graphics.GetDevice(), m_graphics.GetContext(), m_renderer.GetGlowMask().GetTexture(), glowMask);
 			}
 			if (!previous.empty())
 			{
@@ -767,18 +793,20 @@ int App::RunCapture(const CommandLine& commandLine)
 				{
 					for (uint32_t x = 1; x + 1 < m_width; x++)
 					{
-						// 印の付いた所と、そのふち 1 ピクセル（輪郭の揺れを数えるため）
-						bool isCharacter = false;
-						for (int dy = -1; dy <= 1 && !isCharacter; dy++)
+						const size_t index = static_cast<size_t>(y) * m_width + x;
+						bool isNearCharacter = false;
+						for (int dy = -1; dy <= 1 && !isNearCharacter; dy++)
 						{
-							for (int dx = -1; dx <= 1 && !isCharacter; dx++)
+							for (int dx = -1; dx <= 1 && !isNearCharacter; dx++)
 							{
-								isCharacter = mask[static_cast<size_t>(y + dy) * m_width + (x + dx)] >= MASK_THRESHOLD;
+								isNearCharacter = mask[static_cast<size_t>(y + dy) * m_width + (x + dx)] >= MASK_THRESHOLD;
 							}
 						}
-						const size_t index = static_cast<size_t>(y) * m_width + x;
+						int group = 3;
+						if (mask[index] >= MASK_THRESHOLD) { group = 0; }
+						else if (isNearCharacter) { group = 1; }
+						else if (glowMask[index] >= GLOW_MASK_THRESHOLD) { group = 2; }
 						const float difference = std::fabs(current[index] - previous[index]);
-						const int group = isCharacter ? 0 : 1;
 						sums[group] += difference;
 						counts[group]++;
 						visibleCounts[group] += (difference >= VISIBLE_FLICKER_LEVEL) ? 1 : 0;
@@ -787,8 +815,8 @@ int App::RunCapture(const CommandLine& commandLine)
 			}
 			std::swap(previous, current);
 		}
-		const char* groupNames[2] = { "characters", "everything else" };
-		for (int group = 0; group < 2; group++)
+		const char* groupNames[GROUP_COUNT] = { "characters", "1 px outside characters", "under moving glows", "everything else" };
+		for (int group = 0; group < GROUP_COUNT; group++)
 		{
 			const float count = static_cast<float>(std::max<uint64_t>(counts[group], 1));
 			std::cout << "[flicker] " << scene << " (game frozen) taa " << (commandLine.IsTemporalEnabled() ? "on" : "off") << ", " << groupNames[group]

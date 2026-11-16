@@ -32,6 +32,9 @@ public:
 	// 光るものは奥行きを書かないので、カメラの動きでは位置合わせができない。印の所では、前のフレームの絵を混ぜない
 	ID3D11RenderTargetView* GetGlowMaskTarget() const;
 
+	// 印の画像そのもの（ちらつきの計測 --flicker で、光の下を分けるのに使う）
+	const RenderTexture& GetGlowMask() const;
+
 	// 光るものを描くときのブレンド：1 枚目（色）は足し算、2 枚目（印）は大きいほうを残す
 	ID3D11BlendState* GetGlowBlendState() const;
 
