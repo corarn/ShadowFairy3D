@@ -590,8 +590,9 @@ void App::PrepareInspectScene(const std::string& sceneName, float simulateSec)
 		{
 			targetPosition = bossEnemy->GetPosition();
 		}
-		targetHeight = 1.9f;
-		distance = 9.0f;
+		// 頭（冠の先まで）が画面に収まる高さと距離。ボスの頭を大きくしたときに、冠の上が切れたので、少し引いてある
+		targetHeight = 2.2f;
+		distance = 10.8f;
 		eyeRise = 0.8f;
 	}
 	else if (sceneName.find("model_enemies") == 0)
