@@ -152,13 +152,6 @@ private:
 	std::vector<D3D11_RECT> m_frameShadowDirtyRects;
 	Microsoft::WRL::ComPtr<ID3D11DepthStencilState> m_shadowRestoreDepthState;	// 比べずに必ず奥行きを書く（四角を元に戻す用）
 
-	// 影の地図の、64 ピクセル四方ごとの奥行きの最小（r）・最大（g）。光の計算が、全部光・全部影の所で PCSS を飛ばすのに使う。
-	// 動かない物だけの分は地図を描き直したときだけ作り、毎フレームはそれを写して、動く物を描き足した所の最小を 0 にする
-	RenderTexture m_staticShadowMinMaxHalf;	// 1 段目（512 四方）
-	RenderTexture m_staticShadowMinMax;		// 2 段目（64 四方）
-	RenderTexture m_shadowMinMax;			// このフレームの分（光の計算の t7）
-	Microsoft::WRL::ComPtr<ID3D11BlendState> m_minOnlyBlendState;	// r（最小）だけを書く
-
 	// 光の計算が済んだ絵（HDR）。後処理のパスは、片方を読んでもう片方へ描き、1パス終わるごとに役目を入れ替える。
 	// m_currentHdr が、今いちばん新しい絵のあるほうを指す
 	RenderTexture m_hdr;
@@ -253,9 +246,6 @@ private:
 
 	// 前のフレームで動く物を描き足した四角だけ、影の地図を、取っておいた動かない物だけの地図の値に戻す
 	void RestoreShadowRects();
-
-	// 影の地図の、64 ピクセル四方ごとの奥行きの最小・最大を、このフレームの分だけ用意する
-	void UpdateShadowMinMax(bool isStaticRebuilt);
 	// カメラの視錐台の外にある物は描かない。奥行きだけを近い順に先に描いてから、色を足した順に描く
 	void RenderGBuffer(const RenderWorld& world, const Camera& camera);
 	void RenderAmbientOcclusion();
@@ -304,10 +294,6 @@ private:
 
 	// 影の地図の四角を元に戻すとき、包む球の四角のまわりに足す余白（ピクセル）。三角形の端の丸めのぶん
 	static constexpr LONG SHADOW_RESTORE_MARGIN_TEXELS = 2;
-
-	// 影の地図の奥行きの最小・最大を、何ピクセル四方ごとにまとめるか（Lighting.hlsl の同じ名前の値と合わせること）と、1 段の縮め方
-	static constexpr uint32_t SHADOW_MINMAX_TILE_TEXELS = 64;
-	static constexpr uint32_t SHADOW_MINMAX_REDUCTION = 8;
 
 	// ノイズの模様を何フレームで1周させるか（InterleavedGradientNoise のずらし）
 	static constexpr uint32_t NOISE_FRAME_PERIOD = 64;
