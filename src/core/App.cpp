@@ -573,7 +573,11 @@ void App::PrepareInspectScene(const std::string& sceneName, float simulateSec)
 		}
 		targetPosition = Vec2::Lerp(m_game.GetPlayer(0).position, m_game.GetPlayer(1).position, 0.5f);
 		facing = m_game.GetPlayer(0).facing;
-		distance = 4.2f;
+
+		// 合体した姿は、まわりを回るリングの光が強いので、光の中にカメラが入らないよう、少し遠くから見る
+		constexpr float CATS_DISTANCE = 4.2f;
+		constexpr float FUSION_DISTANCE = 6.5f;
+		distance = m_game.IsFused() ? FUSION_DISTANCE : CATS_DISTANCE;
 	}
 	m_gameView.SnapCamera();
 

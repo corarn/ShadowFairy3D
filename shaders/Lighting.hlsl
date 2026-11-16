@@ -117,6 +117,14 @@ static const float RIM_FADE_END = 45.0f;
 static const float3 RIM_COLOR = float3(0.90f, 1.05f, 2.00f);
 // 月の影に入っている所でも、この割合はふちの光を残す（まわりの空からの光のふちとして）
 static const float RIM_SHADOWED_AMOUNT = 0.45f;
+// ふちの光は、月のほうを向いたふちで強く、反対側では弱くする（ぐるりと同じ太さで光ると、シールの縁取りのように見えるため）。
+// RIM_MOON_WRAP は「月に対して真横を向いた面」にどれだけ光を回り込ませるか、RIM_FAR_SIDE_AMOUNT は反対側に残す割合
+// （0 にすると、黒猫の月と反対側のふちが暗い床に溶けるので、少し残す）
+static const float RIM_MOON_WRAP = 0.6f;
+static const float RIM_FAR_SIDE_AMOUNT = 0.45f;
+// 輪郭を探すずらし幅（RIM_SCREEN_OFFSET_PX）は、この高さ（ピクセル）の画面で合わせた値。
+// 画面が大きいときは同じ割合で広げて、ふちの太さが解像度で変わらないようにする
+static const float RIM_REFERENCE_SCREEN_HEIGHT = 720.0f;
 
 // 夜の環境光：上（空）は青紫、下（石畳からの照り返し）は暖かい灰色。空の画像の明るさに掛ける色の傾き
 static const float3 AMBIENT_SKY_TINT = float3(0.85f, 0.90f, 1.25f);
@@ -239,7 +247,8 @@ float RimMask(float2 uv, float3 normal, float3 worldPosition, float nDotV)
 {
 	const float3 viewNormal = mul(normal, (float3x3)g_view);
 	const float2 screenDirection = normalize(float2(viewNormal.x, -viewNormal.y) + 0.0001f);
-	const float2 sampleUv = uv + screenDirection * RIM_SCREEN_OFFSET_PX * g_screenSize.zw;
+	const float offsetPixels = RIM_SCREEN_OFFSET_PX * g_screenSize.y / RIM_REFERENCE_SCREEN_HEIGHT;
+	const float2 sampleUv = uv + screenDirection * offsetPixels * g_screenSize.zw;
 	const float sampleDepth = g_depth.SampleLevel(g_pointClamp, sampleUv, 0).r;
 	const float centerDistance = length(worldPosition - g_cameraPos.xyz);
 
@@ -338,7 +347,9 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	// 月の逆光の、輪郭の光（リムライト）。猫・敵が暗い床に埋もれず、形が読めるようにする。
 	// 月が物の向こう側（カメラから見て奥）にあるほど強い。表面の色にはあまりよらない（黒猫でも光る）
 	const float backLight = lerp(0.5f, 1.0f, saturate(dot(viewRay, sunDirection) * 0.5f + 0.5f));
-	const float rim = RimMask(input.uv, normal, worldPosition, nDotV) * backLight * lerp(RIM_SHADOWED_AMOUNT, 1.0f, shadow);
+	const float moonSide = saturate(dot(normal, sunDirection) * RIM_MOON_WRAP + (1.0f - RIM_MOON_WRAP));
+	const float rimDirection = lerp(RIM_FAR_SIDE_AMOUNT, 1.0f, moonSide * moonSide);
+	const float rim = RimMask(input.uv, normal, worldPosition, nDotV) * backLight * rimDirection * lerp(RIM_SHADOWED_AMOUNT, 1.0f, shadow);
 	color += RIM_COLOR * lerp(float3(1.0f, 1.0f, 1.0f), albedo, 0.3f) * rim * g_sunColor.a;
 
 	color += emissiveOcclusion.rgb;
