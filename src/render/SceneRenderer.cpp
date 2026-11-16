@@ -443,6 +443,12 @@ void SceneRenderer::RenderGlow(const RenderWorld& world)
 	m_context->VSSetShader(m_shaders->GetVertexShader(MESH_SHADER_FILE, "VSMain"), nullptr, 0);
 	m_context->PSSetShader(m_shaders->GetPixelShader(MESH_SHADER_FILE, "PSGlow"), nullptr, 0);
 
+	// 同じ奥行きを、画像としても t4 に付ける（Mesh.hlsl の g_sceneDepth）。大きな光の板が物と交わる所を、なめらかに消すため（ソフトパーティクル）。
+	// 奥行きは「読むだけ」で付けているので、読む画像として同時に付けても D3D11 のエラーにならない。t0～t3 は G バッファを描くときの模様が使う番号
+	constexpr UINT GLOW_DEPTH_SLOT = 4;
+	ID3D11ShaderResourceView* depthSource = m_depth.GetShaderResourceView();
+	m_context->PSSetShaderResources(GLOW_DEPTH_SLOT, 1, &depthSource);
+
 	for (const DrawItem& item : world.GetDrawItems())
 	{
 		if (!item.isGlow)
@@ -457,6 +463,7 @@ void SceneRenderer::RenderGlow(const RenderWorld& world)
 
 	m_context->OMSetRenderTargets(0, nullptr, nullptr);
 	m_context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+	UnbindShaderResources();
 }
 
 bool SceneRenderer::CreateParticleBuffers()

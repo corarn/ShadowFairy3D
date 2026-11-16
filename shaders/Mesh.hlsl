@@ -470,8 +470,63 @@ GBufferOutput PSGBuffer(VSOutput input)
 // 形は GlowShapes.hlsli が決める。ここでは、その強さに、光の色（材質の色 × 頂点の色）を掛けて返すだけ
 #include "GlowShapes.hlsli"
 
+// 画面の奥行き（光るものを描くときだけ付ける。SceneRenderer::RenderGlow。奥行きは「読むだけ」で付けてあるので、同時に読める）
+Texture2D g_sceneDepth : register(t4);
+
+// ソフトパーティクル：ぼんやりした大きな光の板が、床・岩・手すりと交わる所で、まっすぐな切れ目にならないよう、
+// 板と後ろの面の距離（m）が近い所ほど、光を弱める
+static const float SOFT_FADE_DISTANCE = 0.5f;		// この距離（m）より離れていれば、弱めない（いちばん大きな板のとき）
+static const float SOFT_FADE_PER_SIZE = 0.07f;		// 板の大きさ 1m あたりの、弱める距離（m）。小さめの板は、弱める幅も狭くする
+static const float SOFT_PARTICLE_MIN_SIZE = 3.0f;	// これより小さいカメラ向きの板（弾・リングのまわりの光・ランタン・粒）には掛けない
+static const float WATERFALL_FADE_DISTANCE = 0.15f;	// 滝の板の、弱める距離（m）
+static const float BILLBOARD_FACING = 0.999f;		// 板の表の向きが、カメラの向きとここまでそろっていれば「カメラ向きの板」
+
+// 奥行きの画像の値（0～1）を、カメラからの前向きの距離（m）に直す。透視の行列の逆算
+float LinearizeSceneDepth(float depth)
+{
+	return g_proj._43 / (depth - g_proj._33);
+}
+
+// この光の板に、ソフトパーティクルを掛けるか。
+// 掛けるのは、ぼんやりした大きな板だけ：大きなカメラ向きの GLOW_SOFT（水晶・ポータル・ボスの気配など）、光の幕、滝。
+// 床に寝かせた板（床の光だまり・予告の輪・足元の目印）は床に接しているので、掛けると消える。リング・弾の光は小さいので外れる
+bool UsesSoftFade(int kind, out float fadeDistance)
+{
+	fadeDistance = SOFT_FADE_DISTANCE;
+	if (kind == GLOW_VEIL)
+	{
+		return true;
+	}
+	if (kind == GLOW_WATERFALL)
+	{
+		// 滝は崖の面にそって落ちるので、0.5m で弱めると、落ち口の泡まで広く薄れる。崖とぶつかる線のまわりだけを、なめらかにする
+		fadeDistance = WATERFALL_FADE_DISTANCE;
+		return true;
+	}
+	if (kind != GLOW_SOFT)
+	{
+		return false;
+	}
+	// 板（XZ に寝た 1×1）の表の向きは、世界の行列の 2 行目。カメラ向きの板（Camera::MakeBillboard）は、ここがカメラの向きの逆になる
+	const float3 cameraForward = float3(g_view._13, g_view._23, g_view._33);
+	const bool isBillboard = dot(normalize(g_world[1].xyz), cameraForward) < -BILLBOARD_FACING;
+	const float size = length(g_world[0].xyz);
+	fadeDistance = min(SOFT_FADE_DISTANCE, size * SOFT_FADE_PER_SIZE);
+	return isBillboard && size >= SOFT_PARTICLE_MIN_SIZE;
+}
+
 float4 PSGlow(VSOutput input) : SV_Target
 {
-	const float3 glow = ComputeGlow(input, (int)g_materialParams.z, g_cameraPos.w, g_emissive.a, g_baseColor.a);
-	return float4(g_emissive.rgb * glow * input.color.rgb, 1.0f);
+	const int kind = (int)g_materialParams.z;
+	const float3 glow = ComputeGlow(input, kind, g_cameraPos.w, g_emissive.a, g_baseColor.a);
+
+	float softFade = 1.0f;
+	float fadeDistance;
+	if (UsesSoftFade(kind, fadeDistance))
+	{
+		// 画面の奥行きと、自分の奥行き（ピクセルシェーダーの SV_Position.w は、カメラからの前向きの距離）の差
+		const float sceneDistance = LinearizeSceneDepth(g_sceneDepth.Load(int3(input.svPosition.xy, 0)).r);
+		softFade = saturate((sceneDistance - input.svPosition.w) / fadeDistance);
+	}
+	return float4(g_emissive.rgb * glow * input.color.rgb * softFade, 1.0f);
 }
