@@ -61,7 +61,7 @@ public:
 	// 動くキャラクターが写っている所の印（R8）。ちらつきの計測（--flicker）で、キャラクターの上とそれ以外を分けるのに使う
 	const RenderTexture& GetDynamicMask() const;
 
-	// 動く光るものの印（R8。TemporalPass が持つ）。--flicker で、光の下を分けるのに使う
+	// 動く光るものの印（R16_FLOAT。光の明るさそのもの。TemporalPass が持つ）。--flicker で、光の下を分けるのに使う
 	const RenderTexture& GetGlowMask() const;
 
 	// 手順の区切りごとに GPU の時間を測る道具（計測モードが、有効にして結果を読む）

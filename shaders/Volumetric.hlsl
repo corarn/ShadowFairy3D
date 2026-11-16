@@ -22,7 +22,8 @@ static const float AMBIENT_DENSITY = 0.006f;		// どこにでもある薄い霧�
 static const float VALLEY_DENSITY = 0.07f;			// 谷の底の霧の濃さ（1m あたり）
 static const float VALLEY_TOP_HEIGHT = 0.0f;		// これより低いと谷の霧が出はじめる
 static const float VALLEY_FULL_DEPTH = 9.0f;		// VALLEY_TOP_HEIGHT からこれだけ下で、谷の霧がいちばん濃くなる
-static const float ARENA_RADIUS = 12.0f;			// 広場の半径。遊ぶ場所なので霧を薄くする
+// 霧を薄くする範囲の半径（m）。遊ぶ場所なので霧を薄くする。舞台の半径（Mesh.hlsl の ARENA_RADIUS = 11m）より 1m 広く取り、手すりの上まで薄くする
+static const float ARENA_THIN_FOG_RADIUS = 12.0f;
 static const float ARENA_FADE_WIDTH = 4.0f;			// 広場の端から、霧がふつうの濃さに戻るまでの幅
 static const float ARENA_DENSITY_SCALE = 0.12f;		// 広場の上の霧の濃さの倍率
 static const float NOISE_SCALE = 0.11f;				// 霧のむらの細かさ（1m あたりの模様の数）
@@ -46,12 +47,12 @@ static const float MIN_TRANSMITTANCE = 0.3f;		// 霧の向こうが、少なく�
 Texture2D g_color : register(t0);		// 今の絵（HDR）。PSComposite で使う
 Texture2D g_depth : register(t1);		// 奥行き
 Texture2D g_shadowMap : register(t2);	// 月から見た奥行き。PSScatter で使う
-Texture2D g_fogHalf : register(t3);		// 1/4 の大きさの霧（rgb = 霧が受けた光, a = 透けて見える割合）。PSBlur と PSComposite で使う
+Texture2D g_fogQuarter : register(t3);		// 1/4 の大きさの霧（rgb = 霧が受けた光, a = 透けて見える割合）。PSBlur と PSComposite で使う
 
 // 広場の上かどうか（1 = 広場の真上, 0 = 広場の外）
 float ArenaMask(float3 position)
 {
-	const float inside = 1.0f - saturate((length(position.xz) - ARENA_RADIUS) / ARENA_FADE_WIDTH);
+	const float inside = 1.0f - saturate((length(position.xz) - ARENA_THIN_FOG_RADIUS) / ARENA_FADE_WIDTH);
 	const float above = saturate(position.y + 1.0f);
 	return inside * above;
 }
@@ -180,7 +181,7 @@ static const float BLUR_SIGMA = 1.5f;				// 釣り鐘形の重みの広がり（
 
 // 1/4 の大きさの画像の上で、その uv の点が表す面までの、カメラからの距離（m）。
 // PSScatter が読んだのと同じ奥行き（同じ uv を点で読む）を使う
-float HalfResDistance(float2 uv)
+float QuarterResDistance(float2 uv)
 {
 	const float depth = g_depth.SampleLevel(g_pointClamp, uv, 0).r;
 	return length(ReconstructSceneWorldPosition(uv, depth) - g_cameraPos.xyz);
@@ -191,7 +192,7 @@ float HalfResDistance(float2 uv)
 float4 PSBlur(FullscreenOutput input) : SV_Target
 {
 	const float2 stepUv = g_passParams1.xy;
-	const float distanceHere = HalfResDistance(input.uv);
+	const float distanceHere = QuarterResDistance(input.uv);
 
 	float4 sum = 0.0f;
 	float totalWeight = 0.0f;
@@ -200,9 +201,9 @@ float4 PSBlur(FullscreenOutput input) : SV_Target
 	{
 		const float2 sampleUv = input.uv + stepUv * i;
 		const float gaussian = exp(-(i * i) / (2.0f * BLUR_SIGMA * BLUR_SIGMA));
-		const float depthDifference = abs(HalfResDistance(sampleUv) - distanceHere) / max(distanceHere, 1.0f);
+		const float depthDifference = abs(QuarterResDistance(sampleUv) - distanceHere) / max(distanceHere, 1.0f);
 		const float weight = gaussian * exp(-depthDifference * DEPTH_AWARE_UPSAMPLE_SHARPNESS * DEPTH_AWARE_UPSAMPLE_SHARPNESS) + ((i == 0) ? 1.0e-4f : 0.0f);
-		sum += g_fogHalf.SampleLevel(g_pointClamp, sampleUv, 0) * weight;
+		sum += g_fogQuarter.SampleLevel(g_pointClamp, sampleUv, 0) * weight;
 		totalWeight += weight;
 	}
 	return sum / totalWeight;
@@ -221,7 +222,7 @@ float4 PSComposite(FullscreenOutput input) : SV_Target
 	[unroll]
 	for (int i = 0; i < 4; i++)
 	{
-		fog += g_fogHalf.SampleLevel(g_pointClamp, taps.uv[i], 0) * taps.weight[i];
+		fog += g_fogQuarter.SampleLevel(g_pointClamp, taps.uv[i], 0) * taps.weight[i];
 		totalWeight += taps.weight[i];
 	}
 	fog /= totalWeight;
