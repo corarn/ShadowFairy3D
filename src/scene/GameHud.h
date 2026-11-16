@@ -66,6 +66,8 @@ private:
 	static constexpr float HP_SEGMENT_WIDTH = 22.0f;
 	static constexpr float HP_SEGMENT_HEIGHT = 16.0f;
 	static constexpr float HP_SEGMENT_GAP = 4.0f;
+	// 残り HP が少ないときに、板とマスが脈打つ速さ（ラジアン／秒。だいたい 1 秒に 1.5 回）
+	static constexpr float LOW_HP_PULSE_SPEED = 9.5f;
 	static constexpr float ENEMY_BAR_WIDTH = 52.0f;
 	static constexpr float ENEMY_BAR_HEIGHT = 6.0f;
 	static constexpr float BOSS_BAR_WIDTH = 520.0f;
@@ -84,6 +86,10 @@ private:
 	// 命中の数字の高さ（ピクセル。倍率 1 のとき）と、出た瞬間に大きく見せる秒数
 	static constexpr float POPUP_TEXT_HEIGHT = 34.0f;
 	static constexpr float POPUP_POP_SEC = 0.10f;
+	// 命中の数字のまわりに付ける、暗いふち取りの太さ（ピクセル。倍率 1 のとき）
+	static constexpr float POPUP_OUTLINE_PX = 2.5f;
+	// タイトル画面を開いたとき、ロゴと項目が下からふわっと出てくるまでの秒数
+	static constexpr float TITLE_APPEAR_SEC = 0.6f;
 	static constexpr float CONTROLS_HINT_SEC = 9.0f;
 	// 強化の選択で、カーソルが合っているカードを持ち上げる高さ
 	static constexpr float UPGRADE_SELECTED_LIFT = 14.0f;
