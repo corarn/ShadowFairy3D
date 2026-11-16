@@ -66,6 +66,10 @@ public:
 	// ブレイクの知らせの帯を出すまでの秒数（一瞬止まる → ボスがよろめく → 粒がはじける → 文字、の順に見せる）
 	static constexpr float BREAK_BANNER_DELAY_SEC = 0.35f;
 
+	// 今のカメラの状態を 1 行の文字で返す（撮影モードのログ用）。カメラの位置・注視点・距離・猫の画面上の高さ（ピクセル）・
+	// 画面の外にいる敵の数・画面の外にはみ出した予告の数。screenHeight は描いた画面の縦のピクセル数
+	std::string GetCameraReport(const Game& game, const Camera& camera, int screenHeight) const;
+
 private:
 	// 遅らせて出す演出の種類。大きな出来事の演出を、全部同じ瞬間に出さず、少しずつずらして「ため」を作る
 	enum class DelayedEffectKind
@@ -139,6 +143,9 @@ private:
 		Vec2 focus;
 		float focusHeight = 0.0f;
 		float distance = 0.0f;
+
+		// 寄ったときの見下ろす角度。ボスの登場だけ、低い所から見上げる角度にする
+		float pitchRad = CUTSCENE_PITCH_RAD;
 		float elapsedSec = 0.0f;
 		float durationSec = 0.0f;
 		int captionKind = NO_CAPTION;
@@ -223,6 +230,15 @@ private:
 	Vec2 m_cameraTarget;
 	float m_cameraDistance = CAMERA_MIN_DISTANCE;
 
+	// 距離をばねで動かすための、今の寄り引きの速さ（m/秒）。寄り始め・引き始めがなめらかになるよう、速さも持ち越す
+	float m_cameraDistanceSpeed = 0.0f;
+
+	// 今の目標の距離（全部が収まる距離）。撮影のログで、追いかけの遅れと見比べるために持っておく
+	float m_cameraGoalDistance = CAMERA_MIN_DISTANCE;
+
+	// カメラに収めたい点（猫・近い敵・弾・予告の端）。毎フレーム作り直すので、メモリを取り直さないよう持っておく
+	std::vector<DirectX::XMFLOAT3> m_framePoints;
+
 	// カメラが回り込んでいる角度（ラジアン）。0 のとき手前（-Z）から奥を見る。ばねで目標へ近づけるので、速さも持ち越す
 	float m_cameraYawRad = 0.0f;
 	float m_cameraYawVelocity = 0.0f;
@@ -235,6 +251,12 @@ private:
 
 	void UpdateCamera(const Game& game, float deltaSec);
 	void UpdateCameraYaw(const Vec2& fromPlayer1ToPlayer2, float deltaSec);
+
+	// 画面に収めたい点を m_framePoints に集める。猫から遠い脅威ほど、猫のほうへ引き寄せた点にする（遠くの敵のために引きすぎないように）
+	void CollectFramePoints(const Game& game);
+
+	// 点 point を、猫から近い（nearDistance 以内）ならそのまま、遠い（farDistance 以上）なら猫の位置まで引き寄せて足す。間はなめらかにつなぐ
+	void AddThreatPoint(const Game& game, const DirectX::XMFLOAT3& point, float nearDistance, float farDistance);
 	void HandleEvents(const Game& game);
 	// 遅らせた演出の時間を進めて、時間が来たものを出す
 	void UpdateDelayedEffects(float deltaSec);
@@ -279,9 +301,16 @@ private:
 	static DirectX::XMFLOAT3 Scale(const DirectX::XMFLOAT3& color, float scale);
 
 	// --- カメラ ---
-	static constexpr float CAMERA_PITCH_RAD = 0.89f;	// 約 51 度。見下ろす角度
+	// 見下ろす角度。約 46 度（前の約 51 度より少し寝かせて、猫の顔が見える割合を増やす。寝かせすぎると、手すりの外のぼけた背景が増える）
+	static constexpr float CAMERA_PITCH_RAD = 0.80f;
 	static constexpr float CAMERA_FOV_Y_RAD = 0.70f;	// 約 40 度
-	static constexpr float CAMERA_MIN_DISTANCE = 15.0f;
+
+	// 注視点の高さ（地面から少し上。猫の体の高さあたり）
+	static constexpr float CAMERA_TARGET_HEIGHT = 0.4f;
+
+	// 寄り引きの両端。2 体が近くて、まわりに脅威がないときが最も寄った距離（猫が画面の高さの約 9%）。
+	// 2 体が離れたり、脅威が近づいたりしたら、全部が収まる距離まで引く
+	static constexpr float CAMERA_MIN_DISTANCE = 11.5f;
 	static constexpr float CAMERA_MAX_DISTANCE = 30.0f;
 	static constexpr float CAMERA_CLOSE_UP_DISTANCE = 5.5f;
 
@@ -294,10 +323,47 @@ private:
 	static constexpr float TITLE_SWAY_ANGLE_RAD = 0.38f;
 	static constexpr float TITLE_SWAY_SPEED = 0.22f;
 
-	// 2体のまわりに、最低これだけの余白（m）を映す
-	static constexpr float CAMERA_MARGIN_X = 9.0f;
-	static constexpr float CAMERA_MARGIN_Z = 7.0f;
-	static constexpr float CAMERA_FOLLOW_SPEED = 4.0f;
+	// 猫のまわりに、最低これだけの余白（m）を映す（動く先と、すぐ近くの敵が見えるように）
+	static constexpr float CAMERA_CAT_MARGIN = 2.5f;
+	// 猫の上の、収めたい高さ（羽の先まで）
+	static constexpr float CAMERA_CAT_TOP_HEIGHT = 2.2f;
+
+	// 収めたい点を、画面の端からこれだけ内側（画面の半分の幅・高さに対する割合）に入れる。
+	// 上は HP やボスの名前の帯、下は合体の帯があるので、上下を広めにとる
+	static constexpr float CAMERA_SAFE_SIDE = 0.10f;
+	static constexpr float CAMERA_SAFE_TOP = 0.22f;
+	static constexpr float CAMERA_SAFE_BOTTOM = 0.16f;
+
+	// 注視点が追いかける速さ（1 秒あたり、残りの距離のどれだけを詰めるか）
+	static constexpr float CAMERA_FOLLOW_SPEED = 3.0f;
+
+	// 寄り引きのばねの硬さ。引く（危ないものを早く見せる）ほうを硬く、寄るほうはゆっくりにする。
+	// 行き過ぎずに着く減衰（臨界減衰）と組にして使うので、着くまでの時間はおよそ 4 / √(硬さ) 秒（引く 約 1 秒、寄る 約 2 秒）
+	static constexpr float CAMERA_ZOOM_OUT_SPRING = 16.0f;
+	static constexpr float CAMERA_ZOOM_IN_SPRING = 4.0f;
+
+	// 脅威を収める範囲。猫からの距離が near 以内なら必ず収め、far より遠いものは気にしない（間はなめらかにつなぐ）。
+	// 弾を撃つ敵は遠くから撃ってくるので広めに、ボスの予告は大きいので広めにとる
+	static constexpr float THREAT_MELEE_NEAR = 5.0f;
+	static constexpr float THREAT_MELEE_FAR = 9.0f;
+	static constexpr float THREAT_SHOOTER_NEAR = 8.0f;
+	static constexpr float THREAT_SHOOTER_FAR = 12.0f;
+	static constexpr float THREAT_BULLET_NEAR = 6.0f;
+	static constexpr float THREAT_BULLET_FAR = 9.0f;
+	static constexpr float THREAT_AOE_NEAR = 6.0f;
+	static constexpr float THREAT_AOE_FAR = 10.0f;
+	static constexpr float THREAT_BOSS_ZONE_NEAR = 9.0f;
+	static constexpr float THREAT_BOSS_ZONE_FAR = 14.0f;
+
+	// ボスの予告のうち、舞台ぜんたいのような大きなものは、中心からこの半径までを収める（全部を収めると引きすぎて、猫が豆粒になる）
+	static constexpr float BOSS_ZONE_FRAME_LIMIT = 9.0f;
+
+	// ボスの頭の上（冠）までの高さ
+	static constexpr float BOSS_TOP_HEIGHT = 4.8f;
+
+	// のしかかりの予備動作が始まったら、跳んだ時の高さまで先に上へ振って・少し引いておく（跳んでから引くと、上へ消えたボスを追いかけることになる）。
+	// 一番高い所（足の高さ 7 m。BossView の SLAM_JUMP_HEIGHT）では体の下半分が見えればよい。頭まで全部収めると、引きすぎて猫が豆粒になる
+	static constexpr float BOSS_SLAM_FRAME_HEIGHT = 7.5f;
 
 	// --- 回り込み ---
 	// ばねの硬さ。大きいほど早く回り込む。行き過ぎずに最速で着く減衰（臨界減衰）と組にして使う
@@ -327,7 +393,9 @@ private:
 	// 寄ったときの見下ろす角度（ふだんの約 51 度より低くして、敵を横から見上げ気味に映す）と、敵までの距離
 	static constexpr float CUTSCENE_PITCH_RAD = 0.52f;
 	static constexpr float CUTSCENE_ENEMY_DISTANCE = 6.0f;
-	static constexpr float CUTSCENE_BOSS_DISTANCE = 13.0f;
+	// ボスの登場は、寄って（10 m）、低い所から冠を見上げる（約 17 度）。体が上の黒い帯からはみ出さないよう、見る高さは体の真ん中
+	static constexpr float CUTSCENE_BOSS_DISTANCE = 10.0f;
+	static constexpr float CUTSCENE_BOSS_PITCH_RAD = 0.30f;
 	static constexpr float CUTSCENE_BOSS_HEIGHT = 2.6f;
 
 	// 落ちてくるボスを見上げるとき、これより高い所は追わない（真上を向きすぎて、地面が見えなくなるのを防ぐ）
@@ -335,8 +403,8 @@ private:
 
 	// --- 合体 ---
 	// 合体した猫を描く大きさと、浮かせる高さ。モデルはふだんの猫と同じ大きさで作ってあるので、
-	// ふだんの猫（1.35 倍）の約 1.4 倍にして、ひと回り大きく見せる
-	static constexpr float FUSION_SCALE = 1.9f;
+	// ふだんの猫（1.6 倍）の約 1.4 倍にして、ひと回り大きく見せる
+	static constexpr float FUSION_SCALE = 2.2f;
 	static constexpr float FUSION_HOVER_HEIGHT = 1.25f;
 
 	// 合体した瞬間に、小さい所からふくらんで現れるのにかける秒数
@@ -346,7 +414,7 @@ private:
 	static constexpr float FUSION_WARN_SEC = 1.8f;
 
 	// 合体した瞬間にカメラを寄せる距離と、寄せておく秒数
-	static constexpr float FUSION_CAMERA_DISTANCE = 8.5f;
+	static constexpr float FUSION_CAMERA_DISTANCE = 6.0f;
 	static constexpr float FUSION_CAMERA_SEC = 1.3f;
 
 	// かけら：描く大きさ・浮かせる高さ・消える前に点滅を始める秒数
@@ -377,8 +445,13 @@ private:
 	// --- 見た目 ---
 	static constexpr float CAT_HOVER_HEIGHT = 0.90f;
 
-	// モデルは全長 約 0.76m。当たり判定の円（直径 1m）とだいたい同じ大きさに見えるよう、少し大きく描く
-	static constexpr float CAT_SCALE = 1.35f;
+	// モデルは全長 約 0.76m。主役として画面の中で読める大きさにするため、当たり判定の円（直径 1m）より大きく描く。
+	// 当たり判定は変えていない（足元の輪が判定の大きさを示す）
+	static constexpr float CAT_SCALE = 1.6f;
+
+	// カメラの報告で、猫の高さを測る線の、体の原点から下・上への長さ（モデルの大きさ。CAT_SCALE を掛けて使う）
+	static constexpr float CAT_REPORT_BELOW = 0.25f;
+	static constexpr float CAT_REPORT_ABOVE = 0.45f;
 
 	// スライムの体の横幅（半径）を、当たり判定の半径の何倍で見せるか。少し大きめにすると、触れたときに納得しやすい
 	static constexpr float SLIME_WIDTH_RATIO = 1.18f;
