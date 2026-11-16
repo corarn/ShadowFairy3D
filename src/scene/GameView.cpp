@@ -1090,6 +1090,20 @@ void GameView::AddBlasts(RenderWorld& world) const
 {
 	for (const Blast& blast : m_blasts)
 	{
+		// 近くに、自分より新しい爆発がもう 2 つあれば、描かない（古いほうから消える。輪が広がりきる前でも、重なりを減らすほうを優先する）
+		int newerNearbyCount = 0;
+		for (const Blast& other : m_blasts)
+		{
+			if (&other != &blast && other.ageSec < blast.ageSec && Vec2::Distance(other.center, blast.center) < BLAST_CROWD_DISTANCE)
+			{
+				newerNearbyCount++;
+			}
+		}
+		if (newerNearbyCount >= MAX_CROWDED_BLAST_COUNT)
+		{
+			continue;
+		}
+
 		const float diameter = blast.radius * 2.0f;
 		world.AddGlow(&m_quad, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(blast.center.x, BLAST_HEIGHT, blast.center.y),
 			blast.color, MaterialKind::GlowBlast, blast.ageSec / blast.lifeSec, blast.center.x + blast.center.y);

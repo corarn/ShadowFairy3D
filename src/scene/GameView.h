@@ -366,6 +366,9 @@ private:
 
 	// --- 爆発・雷 ---
 	static constexpr float BLAST_LIFE_SEC = 0.55f;
+	// この距離（m）より近くに、自分より新しい爆発が MAX_CROWDED_BLAST_COUNT 個あれば、古い爆発は描かない
+	static constexpr float BLAST_CROWD_DISTANCE = 3.0f;
+	static constexpr int MAX_CROWDED_BLAST_COUNT = 2;
 	static constexpr float BLAST_HEIGHT = 0.07f;
 
 	// 爆発の明るさ（元の色に掛ける）。強すぎると範囲の中が真っ白になって、猫や敵が見えなくなる。

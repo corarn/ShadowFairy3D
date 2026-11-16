@@ -742,7 +742,7 @@ static const float GLOW_MASK_GAIN = 4.0f;
 
 // 敵の予告の範囲の中だけ、後ろの絵（床）を少し暗くする描画（掛け算で混ぜる。SceneRenderer::RenderZoneShade）。
 // 形は、光るものと同じ ComputeGlow で決める（光の強さが少しでもある所 = 範囲の中）。予告が消えていくときは、暗さも一緒に消える
-static const float ZONE_SHADE = 0.70f;					// 範囲の中の床に掛ける明るさ（1 = 変えない）
+static const float ZONE_SHADE = 0.58f;					// 範囲の中の床に掛ける明るさ（1 = 変えない）
 static const float ZONE_SHADE_COVERAGE_GAIN = 25.0f;	// 範囲の中（光の強さが少しでもある所）を 1 にするための倍率
 static const float ZONE_SHADE_COLOR_GAIN = 0.5f;		// 予告の色の明るさが、この逆数（2）以上なら、いっぱいまで暗くする
 

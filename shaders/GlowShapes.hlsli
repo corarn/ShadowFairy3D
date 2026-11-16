@@ -50,7 +50,7 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 
 	// ふちの細い線と、その内側にだけ寄りそう、やわらかい光（ふちから離れるほど弱く）
 	const float outline = 1.0f - smoothstep(1.2f, 2.8f, edgePixels);
-	const float edgeHalo = exp(-edgePixels * 0.08f) * 0.40f;
+	const float edgeHalo = exp(-edgePixels * 0.08f) * 0.18f;
 
 	// 1 ピクセルが fillCoord でいくつぶんか。線や目盛りを、形の大きさに関係なく同じ太さで描くのに使う
 	const float pixelsPerUnit = 1.0f / max(fwidth(fillCoord), 0.00001f);
@@ -61,7 +61,7 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 	// 面の明るさは控えめにする（0.26 + 0.24 → 0.15 + 0.11）。強いと、範囲の中の物が全部同じ色に染まって、形が溶ける
 	const float band = frac(fillCoord * 5.0f - time * 0.8f);
 	const float stripe = smoothstep(0.0f, 0.12f, band) * (1.0f - smoothstep(0.30f, 0.45f, band));
-	const float fillBody = filled * (0.15f + 0.11f * stripe);
+	const float fillBody = filled * (0.07f + 0.07f * stripe);
 
 	// 埋まっている先頭の線（いちばん明るく、白く光らせる）
 	const float frontPixels = abs(fillCoord - fillFront) * pixelsPerUnit;
@@ -74,7 +74,7 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 	const float ticks = (1.0f - smoothstep(0.5f, 1.5f, tickPixels)) * (1.0f - filled) * 0.05f;
 
 	// まだ埋まっていない所にも、うすい面を敷く（0.08 → 0.14）。範囲ぜんたいが、ひとかたまりの「危ない面」に見えるように
-	intensity = inside * ((outline * 2.2f + edgeHalo + fillBody + ticks + 0.10f) * pulse + frontLine * 1.6f);
+	intensity = inside * ((outline * 2.2f + edgeHalo + fillBody + ticks + 0.03f) * pulse + frontLine * 1.6f);
 	white = inside * (outline * 0.35f * pulse + frontLine * 0.55f);
 }
 
@@ -167,11 +167,13 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		const float rayNoise = Fbm(direction * 5.0f + 40.0f + phase, 1024.0f, 3);
 		const float rays = pow(saturate(rayNoise * 1.8f - 0.45f), 3.0f);
 		const float rayReach = lerp(0.35f, 1.0f, sqrt(saturate(param * 1.6f)));
-		const float rayLight = rays * (1.0f - smoothstep(rayReach - 0.25f, rayReach, radius)) * fade * fade * 2.2f;
+		const float rayLight = rays * (1.0f - smoothstep(rayReach - 0.25f, rayReach, radius)) * fade * fade * 1.4f;
 
 		// 範囲全体の光（最初の一瞬だけ強い）。0.8 だと面が白く塗られて、猫や予告を隠していたので 0.3 にした。
 		// 派手さは、外へ広がる輪・光のすじ・火の粉で出す
-		const float flash = fade * fade * fade * (0.40f + 0.25f * rayNoise) * 0.3f;
+		// 面の光は、最初の一瞬（寿命の 1 割ほど）だけにする。fade の 3 乗だと、輪が広がりきるまで面が残って、
+		// 何体かの演出が重なったときに、画面の真ん中が光の水たまりになる。12 乗なら、パッと光ってすぐ消える
+		const float flash = pow(fade, 12.0f) * (0.40f + 0.25f * rayNoise) * 0.6f;
 
 		// 外へ広がる衝撃の輪を 3 重にする。1 本めがいちばん速く細く明るく、後の輪は遅れて、太く弱く追いかける
 		float waves = 0.0f;
