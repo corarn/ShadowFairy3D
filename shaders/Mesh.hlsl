@@ -416,14 +416,17 @@ void ShadeFoliage(VSOutput input, inout float3 albedo, inout float3 normal, inou
 // 頂点の色の a に「毛の量」（1 = 毛、0 = 肌・歯・つめ）が入っている。肌の所には毛すじを付けない
 void ShadeBossFur(VSOutput input, inout float3 albedo, inout float3 normal, inout float roughness, inout float occlusion, inout float3 emissive)
 {
-	// 毛のかたまり（房）と毛すじの細かさ（1m あたりの数）。流れに直角な向きは細かく、流れの向きは粗くして、すじに見せる
-	static const float CLUMP_ACROSS = 6.5f;
-	static const float CLUMP_ALONG = 1.7f;
-	static const float STRAND_ACROSS = 42.0f;
-	static const float STRAND_ALONG = 4.5f;
-	// 房のすき間の深さと、毛すじの深さ（m）。面の向きを傾けて、光の当たり方に凹凸を出す
-	static const float CLUMP_DEPTH = 0.030f;
-	static const float STRAND_DEPTH = 0.004f;
+	// 毛のかたまり（房）と毛すじの細かさ（1m あたりの数）。猫と同じ「やわらかい毛のかたまり」に見せるため、
+	// 房は丸に近く（縦横の差を小さく）、毛すじは細かく短くする。差を大きくすると、引き伸ばした筆のあとの縞に見えた
+	static const float CLUMP_ACROSS = 7.5f;
+	static const float CLUMP_ALONG = 4.0f;
+	static const float STRAND_ACROSS = 95.0f;
+	static const float STRAND_ALONG = 30.0f;
+	// 房のすき間の深さと、毛すじの深さ（m）。面の向きを傾けて、光の当たり方にやわらかい凹凸を出す
+	static const float CLUMP_DEPTH = 0.012f;
+	static const float STRAND_DEPTH = 0.002f;
+	// 肌・布・毛皮のつやの上限（ざらつきの下限）。ピンクの手足がつるつる光らないように
+	static const float MATTE_ROUGHNESS = 0.78f;
 	// 夜の舞台で黒いかたまりにならないための、絵本ふうの補助の光（カメラ側の斜め上から当たる）。色に掛ける明るさ
 	static const float3 FILL_COLOR = float3(0.58f, 0.52f, 0.62f);
 	static const float FILL_UP_BIAS = 0.9f;
@@ -446,11 +449,13 @@ void ShadeBossFur(VSOutput input, inout float3 albedo, inout float3 normal, inou
 	normal = PerturbNormalByHeight(input, normal, height);
 
 	// すき間は暗く、房の上と毛先は少し明るく
-	const float furShade = lerp(0.72f, 1.06f, tuft) * lerp(0.86f, 1.10f, strand);
+	// （明暗の幅は狭く。広いと、汚れた半分写実の毛に見えて、猫のぬいぐるみの質感とそろわなかった）
+	// （房の暗さを強くすると、ひょうのような斑点に見えた）
+	const float furShade = lerp(0.93f, 1.03f, tuft) * lerp(0.93f, 1.05f, strand);
 	albedo *= lerp(1.0f, furShade, furAmount);
-	occlusion *= lerp(1.0f, lerp(0.72f, 1.0f, tuft), furAmount);
-	// 肌・布（毛のない所）は材質のざらつきのまま。つるつるにすると、マントが風船のように光ってしまう
-	roughness = lerp(roughness, lerp(0.74f, 0.95f, strand), furAmount);
+	occlusion *= lerp(1.0f, lerp(0.93f, 1.0f, tuft), furAmount);
+	// 肌・布（毛のない所）もつやを消す。つるつるにすると、マントは風船のように、手足はゴムのように光ってしまう
+	roughness = lerp(max(roughness, MATTE_ROUGHNESS), lerp(0.82f, 0.95f, strand), furAmount);
 
 	const float3 viewDirection = normalize(g_cameraPos.xyz - input.worldPosition);
 	const float3 fillDirection = normalize(viewDirection + float3(0.0f, FILL_UP_BIAS, 0.0f));
