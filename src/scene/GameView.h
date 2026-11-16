@@ -338,32 +338,33 @@ private:
 	static constexpr float CAMERA_FOLLOW_SPEED = 3.0f;
 
 	// 寄り引きのばねの硬さ。引く（危ないものを早く見せる）ほうを硬く、寄るほうはゆっくりにする。
-	// 行き過ぎずに着く減衰（臨界減衰）と組にして使うので、着くまでの時間はおよそ 4 / √(硬さ) 秒（引く 約 1 秒、寄る 約 2 秒）
+	// 行き過ぎずに着く減衰（臨界減衰）と組にして使うので、着くまでの時間はおよそ 4 / √(硬さ) 秒（引く 約 1 秒、寄る 約 1.6 秒）
 	static constexpr float CAMERA_ZOOM_OUT_SPRING = 16.0f;
-	static constexpr float CAMERA_ZOOM_IN_SPRING = 4.0f;
+	static constexpr float CAMERA_ZOOM_IN_SPRING = 6.0f;
 
 	// 脅威を収める範囲。猫からの距離が near 以内なら必ず収め、far より遠いものは気にしない（間はなめらかにつなぐ）。
 	// 弾を撃つ敵は遠くから撃ってくるので広めに、ボスの予告は大きいので広めにとる
-	static constexpr float THREAT_MELEE_NEAR = 5.0f;
+	// 間（near～far）にある脅威は、猫のほうへ引き寄せた点で数えるので、画面の端で体が切れることがある。間は狭くしておく
+	static constexpr float THREAT_MELEE_NEAR = 7.0f;
 	static constexpr float THREAT_MELEE_FAR = 9.0f;
-	static constexpr float THREAT_SHOOTER_NEAR = 8.0f;
+	static constexpr float THREAT_SHOOTER_NEAR = 9.0f;
 	static constexpr float THREAT_SHOOTER_FAR = 12.0f;
-	static constexpr float THREAT_BULLET_NEAR = 6.0f;
+	static constexpr float THREAT_BULLET_NEAR = 7.0f;
 	static constexpr float THREAT_BULLET_FAR = 9.0f;
 	static constexpr float THREAT_AOE_NEAR = 6.0f;
 	static constexpr float THREAT_AOE_FAR = 10.0f;
-	static constexpr float THREAT_BOSS_ZONE_NEAR = 9.0f;
-	static constexpr float THREAT_BOSS_ZONE_FAR = 14.0f;
+	static constexpr float THREAT_BOSS_ZONE_NEAR = 6.0f;
+	static constexpr float THREAT_BOSS_ZONE_FAR = 11.0f;
 
 	// ボスの予告のうち、舞台ぜんたいのような大きなものは、中心からこの半径までを収める（全部を収めると引きすぎて、猫が豆粒になる）
-	static constexpr float BOSS_ZONE_FRAME_LIMIT = 9.0f;
+	static constexpr float BOSS_ZONE_FRAME_LIMIT = 8.0f;
 
 	// ボスの頭の上（冠）までの高さ
 	static constexpr float BOSS_TOP_HEIGHT = 4.8f;
 
 	// のしかかりの予備動作が始まったら、跳んだ時の高さまで先に上へ振って・少し引いておく（跳んでから引くと、上へ消えたボスを追いかけることになる）。
 	// 一番高い所（足の高さ 7 m。BossView の SLAM_JUMP_HEIGHT）では体の下半分が見えればよい。頭まで全部収めると、引きすぎて猫が豆粒になる
-	static constexpr float BOSS_SLAM_FRAME_HEIGHT = 7.5f;
+	static constexpr float BOSS_SLAM_FRAME_HEIGHT = 9.0f;
 
 	// --- 回り込み ---
 	// ばねの硬さ。大きいほど早く回り込む。行き過ぎずに最速で着く減衰（臨界減衰）と組にして使う

@@ -666,6 +666,9 @@ std::string GameView::GetCameraReport(const Game& game, const Camera& camera, in
 
 	int enemyOutside = 0;
 	int enemyCount = 0;
+	std::ostringstream outsideDistances;
+	outsideDistances.setf(std::ios::fixed);
+	outsideDistances.precision(1);
 	for (const Enemy& enemy : game.GetEnemies())
 	{
 		if (enemy.IsDying() || enemy.IsGone())
@@ -673,7 +676,14 @@ std::string GameView::GetCameraReport(const Game& game, const Camera& camera, in
 			continue;
 		}
 		enemyCount++;
-		enemyOutside += isOnScreen(ToWorld(enemy.GetPosition(), 0.3f)) ? 0 : 1;
+		if (!isOnScreen(ToWorld(enemy.GetPosition(), 0.3f)))
+		{
+			enemyOutside++;
+			// 画面の外の敵が、近いほうの猫からどれだけ離れているか（遠い敵は、外にいてよい）
+			const float toCat1 = (enemy.GetPosition() - game.GetPlayer(0).position).Length();
+			const float toCat2 = (enemy.GetPosition() - game.GetPlayer(1).position).Length();
+			outsideDistances << " " << std::min(toCat1, toCat2);
+		}
 	}
 	int bulletOutside = 0;
 	for (const Bullet& bullet : game.GetBullets())
@@ -700,7 +710,7 @@ std::string GameView::GetCameraReport(const Game& game, const Camera& camera, in
 		<< " target (" << target.x << ", " << target.y << ", " << target.z << ")"
 		<< " distance " << m_cameraDistance << " (goal " << m_cameraGoalDistance << ")"
 		<< " catPx " << catPixels
-		<< " enemiesOut " << enemyOutside << "/" << enemyCount
+		<< " enemiesOut " << enemyOutside << "/" << enemyCount << " (m from cat:" << outsideDistances.str() << ")"
 		<< " enemyBulletsOut " << bulletOutside
 		<< " aoeOut " << aoeOutside
 		<< " boss " << bossText;
