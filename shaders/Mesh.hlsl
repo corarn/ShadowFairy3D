@@ -423,7 +423,7 @@ void ShadeBossFur(VSOutput input, inout float3 albedo, inout float3 normal, inou
 	static const float STRAND_ACROSS = 95.0f;
 	static const float STRAND_ALONG = 30.0f;
 	// 房のすき間の深さと、毛すじの深さ（m）。面の向きを傾けて、光の当たり方にやわらかい凹凸を出す
-	static const float CLUMP_DEPTH = 0.016f;
+	static const float CLUMP_DEPTH = 0.012f;
 	static const float STRAND_DEPTH = 0.002f;
 	// 肌・布・毛皮のつやの上限（ざらつきの下限）。ピンクの手足がつるつる光らないように
 	static const float MATTE_ROUGHNESS = 0.78f;
@@ -450,9 +450,10 @@ void ShadeBossFur(VSOutput input, inout float3 albedo, inout float3 normal, inou
 
 	// すき間は暗く、房の上と毛先は少し明るく
 	// （明暗の幅は狭く。広いと、汚れた半分写実の毛に見えて、猫のぬいぐるみの質感とそろわなかった）
-	const float furShade = lerp(0.86f, 1.04f, tuft) * lerp(0.94f, 1.05f, strand);
+	// （房の暗さを強くすると、ひょうのような斑点に見えた）
+	const float furShade = lerp(0.93f, 1.03f, tuft) * lerp(0.93f, 1.05f, strand);
 	albedo *= lerp(1.0f, furShade, furAmount);
-	occlusion *= lerp(1.0f, lerp(0.86f, 1.0f, tuft), furAmount);
+	occlusion *= lerp(1.0f, lerp(0.93f, 1.0f, tuft), furAmount);
 	// 肌・布（毛のない所）もつやを消す。つるつるにすると、マントは風船のように、手足はゴムのように光ってしまう
 	roughness = lerp(max(roughness, MATTE_ROUGHNESS), lerp(0.82f, 0.95f, strand), furAmount);
 

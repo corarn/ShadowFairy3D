@@ -327,7 +327,7 @@ class RatBodyShape:
         rgb = np.tile(COLOR_FUR, (len(positions), 1))
         # 背骨に沿った濃い帯。上から見ても、どちらが背中か（＝どちらを向いているか）が分かる
         spine = smoothstep(0.75, 0.10, np.abs(positions[:, 0]) + patch_noise * 0.20)
-        back = smoothstep(-0.10, 0.60, -normals[:, 1] * 0.70 + normals[:, 2] * 0.35 + patch_noise * 0.3)
+        back = smoothstep(-0.10, 0.60, -normals[:, 1] * 0.70 + normals[:, 2] * 0.35 + (patch_noise - 0.5) * 0.12 + 0.12)
         rgb = mix(rgb, COLOR_FUR_DARK, spine * back * 0.85)
         # 下のほう（地面の近く・ももの裏）は少し暗く。明るさの段を付ける
         rgb = mix(rgb, COLOR_FUR_DARK, smoothstep(0.95, 0.15, positions[:, 2]) * 0.45)
@@ -526,8 +526,9 @@ class RatHeadShape:
 
         rgb = np.tile(COLOR_FUR, (len(positions), 1))
         # 頭頂も中央から左右へ明るくする。幅を頭に合わせ、色むらで境目をぼかす
+        # （色むらを強くすると、ひょうのような斑点に見えたので、弱くしてある）
         top_center = smoothstep(0.66, 0.06, np.abs(positions[:, 0]) + patch_noise * 0.08)
-        dark = smoothstep(0.25, 0.95, normals[:, 2] * 0.65 - normals[:, 1] * 0.45 + patch_noise * 0.5)
+        dark = smoothstep(0.25, 0.95, normals[:, 2] * 0.65 - normals[:, 1] * 0.45 + (patch_noise - 0.5) * 0.15 + 0.2)
         rgb = mix(rgb, COLOR_FUR_DARK, dark * (0.30 + 0.70 * top_center))
         # あごの下・ほおの下・口もとは明るいクリーム色
         low = smoothstep(0.36, 0.06, positions[:, 2] + patch_noise * 0.25) * smoothstep(0.0, 0.5, positions[:, 1])
@@ -798,7 +799,7 @@ class RatArmShape:
 
         rgb = np.tile(COLOR_FUR, (len(positions), 1))
         # 外側と後ろは濃い
-        rgb = mix(rgb, COLOR_FUR_DARK, smoothstep(0.15, 0.95, normals[:, 0] * self.side * 0.55 - normals[:, 1] * 0.45 + patch_noise * 0.6))
+        rgb = mix(rgb, COLOR_FUR_DARK, smoothstep(0.15, 0.95, normals[:, 0] * self.side * 0.55 - normals[:, 1] * 0.45 + (patch_noise - 0.5) * 0.15 + 0.25))
         rgb = rgb * (1.0 + 0.07 * self.noise.fbm(mirrored + 3.0, 4.2, 2))[:, None]
         # 手のひらと指はピンク。手の甲（前を向いた側）は毛のまま
         palm = np.maximum(smoothstep(0.35, -0.15, normals[:, 1]), smoothstep(0.03, 0.0, self.fingers_distance(positions)))
