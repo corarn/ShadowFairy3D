@@ -138,6 +138,12 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	// まわり 3×3 の、動く光るものの印の最大と最小。差が大きい所が、細い線・小さい弾・面のふち（光の外側 1 ピクセルまで含む）
 	float glowMax = 0.0f;
 	float glowMin = 1.0e9f;
+	// 動くキャラクターの印が無いサンプルだけの、色の平均と散らばり・最小と最大（輪郭の外側 1 ピクセルで、色の範囲を作り直すのに使う）
+	float3 backgroundSum = 0.0f;
+	float3 backgroundSumSquared = 0.0f;
+	float3 backgroundMin = 1.0e9f;
+	float3 backgroundMax = -1.0e9f;
+	float backgroundCount = 0.0f;
 	[unroll]
 	for (int y = -1; y <= 1; y++)
 	{
@@ -159,7 +165,16 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 				currentLuminance = Luminance(safeColor);
 				dynamicCenter = g_dynamicMask.Load(int3(samplePixel, 0));
 			}
-			dynamicAmount = max(dynamicAmount, g_dynamicMask.Load(int3(samplePixel, 0)));
+			const float sampleDynamic = g_dynamicMask.Load(int3(samplePixel, 0));
+			dynamicAmount = max(dynamicAmount, sampleDynamic);
+			if (sampleDynamic < 0.5f)
+			{
+				backgroundSum += color;
+				backgroundSumSquared += color * color;
+				backgroundMin = min(backgroundMin, color);
+				backgroundMax = max(backgroundMax, color);
+				backgroundCount += 1.0f;
+			}
 			const float glowMark = g_glowMask.Load(int3(samplePixel, 0));
 			glowMax = max(glowMax, glowMark);
 			glowMin = min(glowMin, glowMark);
@@ -201,12 +216,18 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 
 	// 色の範囲：平均 ± 標準偏差の何倍か。ただし、実際の最小・最大より外へは広げない。
 	// 動くキャラクターの所は、範囲を狭めて、前の位置の色（残像）を強く押し込む
+	// 輪郭の外側 1 ピクセル（自分には印が無く、まわりにだけある所）は背景なので、印の無いサンプルだけで範囲を作る。
+	// キャラクターの色まで範囲に入れると、前のフレームにそこにいたキャラクターの色（残像）が押し込まれずに、後ろ側のふちに 1 ピクセル残るため
+	const bool isOutline = (dynamicCenter < 0.5f) && (dynamicAmount > 0.5f);
 	const float SAMPLE_COUNT = 9.0f;
-	const float3 mean = sum / SAMPLE_COUNT;
-	const float3 deviation = sqrt(abs(sumSquared / SAMPLE_COUNT - mean * mean));
-	const float boxScale = lerp(g_passParams0.w, g_passParams1.w, dynamicAmount);
-	const float3 clipMin = max(mean - deviation * boxScale, boxMin);
-	const float3 clipMax = min(mean + deviation * boxScale, boxMax);
+	const float boxCount = isOutline ? backgroundCount : SAMPLE_COUNT;
+	const float3 boxSum = isOutline ? backgroundSum : sum;
+	const float3 boxSumSquared = isOutline ? backgroundSumSquared : sumSquared;
+	const float3 mean = boxSum / boxCount;
+	const float3 deviation = sqrt(abs(boxSumSquared / boxCount - mean * mean));
+	const float boxScale = isOutline ? g_passParams0.w : lerp(g_passParams0.w, g_passParams1.w, dynamicAmount);
+	const float3 clipMin = max(mean - deviation * boxScale, isOutline ? backgroundMin : boxMin);
+	const float3 clipMax = min(mean + deviation * boxScale, isOutline ? backgroundMax : boxMax);
 
 	// 履歴に NaN・無限大が入っていたら（前のフレームまでに、どこかで入ってしまった）、このピクセルは履歴を使わず今の絵にする。
 	// NaN は大小の比べをすり抜けるので、箱への押し込みでは消えない。ここで弾けば、次のフレームの履歴は有限の値に戻る
