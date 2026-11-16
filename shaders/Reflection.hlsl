@@ -203,6 +203,120 @@ float3 ReflectPointLights(float3 origin, float3 normal, float3 direction, float 
 	return sum;
 }
 
+// ---------- 2 段に分けて描く ----------
+// 1. PSTrace  : 画面の縦横半分の大きさで、光線をたどった色と点光源の映り込み（足す色）と「信じる度合い」を求める（重いのはここ）
+// 2. PSMain   : 画面の大きさで、半分の大きさの結果を奥行きを見ながら拡大し、空の映り込みを差し替えて足す
+// 映り込みは、ざらつきに応じてもともとぼかしてあり、TAA でもならされるので、半分の大きさでも形は保たれる（少しやわらかくなる）。
+// 強さ（フレネル）・引く空の量は、画面の大きさのピクセルごとに計算するので、光の計算が足した空とずれない
+
+// 半分の大きさの結果（PSTrace が描き、PSMain が読む）。
+//   rgb = ぶつかった物の色 × 信じる度合い × 強さ ＋ 点光源の映り込み ×（1 − 信じる度合い）× 強さ（空を引く前の、足す色）
+//   a   = 信じる度合い（映さないピクセルは -1）
+Texture2D g_traced : register(t7);
+
+// PSTrace で、映さないピクセル（空・ざらざらの面）に入れる印。拡大するときに、まわりの映すピクセルだけを使う
+static const float TRACE_INVALID = -1.0f;
+
+// 半分の大きさの結果を拡大するときに、奥行きの差をどれだけ厳しく見るか（大きいほど、物の輪郭で映り込みがにじまない）
+static const float TRACE_DEPTH_SHARPNESS = 6.0f;
+
+// 映り込みを計算するピクセルか（空と、ざらざらの面は計算しない）
+bool IsReflectiveSurface(float depth, float roughness)
+{
+	return depth < 1.0f && roughness < ROUGHNESS_CUTOFF;
+}
+
+// 面の上の、光線の出発点と反射の向き（PSTrace と PSMain で同じ式にする）。
+// ここは、ずらし込みのまま逆算する（ReconstructSceneWorldPosition にしない）。光線をたどる MarchRay は、ずらし込みの g_viewProj で
+// 画面へ戻して奥行きと比べるので、出発点も同じずらし込みの空間で求めないと、動く物の上で、出発点の自分の面に毎フレーム違う量でぶつかり、
+// かえってちらつく（ロビーの猫の上で、ちらつくピクセルが 0.04% → 0.14% に増えた）
+void GetReflectionRay(float2 uv, float depth, float3 normal, out float3 worldPosition, out float3 viewRay, out float3 direction)
+{
+	worldPosition = ReconstructWorldPosition(uv, depth);
+	viewRay = normalize(worldPosition - g_cameraPos.xyz);
+	direction = reflect(viewRay, normal);
+}
+
+// 1. 半分の大きさで、光線をたどる。uv は半分の大きさのピクセルの中心で、画面の大きさの画像を点で読む（PSMain の拡大でも同じ uv で奥行きを読む）
+float4 PSTrace(FullscreenOutput input) : SV_Target
+{
+	const float depth = g_depth.SampleLevel(g_pointClamp, input.uv, 0).r;
+	const float4 normalRoughness = g_normalRoughness.SampleLevel(g_pointClamp, input.uv, 0);
+	const float roughness = normalRoughness.a;
+	if (!IsReflectiveSurface(depth, roughness))
+	{
+		return float4(0.0f, 0.0f, 0.0f, TRACE_INVALID);
+	}
+
+	const float3 normal = SafeNormalize(normalRoughness.xyz);
+	float3 worldPosition;
+	float3 viewRay;
+	float3 direction;
+	GetReflectionRay(input.uv, depth, normal, worldPosition, viewRay, direction);
+	const float3 viewDirection = -viewRay;
+
+	const float jitter = InterleavedGradientNoiseForScene(input.svPosition.xy, input.uv);
+	const float3 origin = worldPosition + normal * START_OFFSET;
+	const float4 hit = MarchRay(origin, direction, jitter);
+
+	// 点光源の映り込み（光るものは奥行きを書かないので、レイマーチではぶつからない。ReflectPointLights）。
+	// 光の数だけ繰り返す重い計算なので、光線たどりと一緒に半分の大きさで計算する
+	const float3 pointLights = ReflectPointLights(origin, normal, direction, roughness) * g_passParams0.y;
+	if (hit.w <= 0.0f)
+	{
+		return float4(pointLights, 0.0f);
+	}
+
+	// ぶつかった面が、光線と同じ向きを向いている（物の裏側に当たった）なら信じない
+	const float3 hitNormal = SafeNormalize(g_normalRoughness.SampleLevel(g_pointClamp, hit.xy, 0).xyz);
+	const float backFace = smoothstep(0.35f, 0.0f, dot(hitNormal, direction));
+	// カメラのほうへ戻ってくる光線は、物の裏側（画面に映っていない所）に当たりやすいので弱める
+	const float towardCamera = smoothstep(0.75f, 0.25f, dot(direction, viewDirection));
+	// 遠くまで進んだ当たりほど、あやしいので弱める
+	const float distanceFade = 1.0f - smoothstep(MAX_RAY_DISTANCE * 0.6f, MAX_RAY_DISTANCE, hit.z);
+	const float confidence = ScreenEdgeFade(hit.xy) * backFace * towardCamera * distanceFade;
+
+	// ざらつくほど、進んだ距離が長いほど、映り込みはぼける
+	const float hitViewDistance = max(ProjectToScreen(origin + direction * hit.z).z, 0.1f);
+	const float blurWorld = hit.z * roughness * BLUR_SPREAD;
+	const float blurUv = min(blurWorld * g_proj._22 * 0.5f / hitViewDistance, MAX_BLUR_UV);
+	const float3 traced = SampleHitColor(hit.xy, blurUv, jitter * PI);
+	// レイマーチで物に当たった所は、その物が光を隠しているので、点光源の映り込みを弱める
+	return float4(traced * confidence * g_passParams0.x + pointLights * (1.0f - confidence), confidence);
+}
+
+// 半分の大きさの結果を、近い 4 ピクセルから「位置の近さ × 奥行きの近さ」で混ぜて読む（映さないピクセルは混ぜない）。
+// rgb = 足す色（g_traced と同じ）、a = 信じる度合い。halfTexel は、半分の大きさの画像の 1 ピクセルの大きさ（uv）
+float4 SampleTracedUpsampled(float2 uv, float2 halfTexel, float viewDepthHere)
+{
+	const float2 halfPixel = uv / halfTexel - 0.5f;
+	const float2 basePixel = floor(halfPixel);
+	const float2 fraction = halfPixel - basePixel;
+
+	float4 sum = 0.0f;
+	float totalWeight = 0.0f;
+	[unroll]
+	for (int y = 0; y <= 1; y++)
+	{
+		[unroll]
+		for (int x = 0; x <= 1; x++)
+		{
+			const float2 sampleUv = (basePixel + float2(x, y) + 0.5f) * halfTexel;
+			const float4 traced = g_traced.SampleLevel(g_pointClamp, sampleUv, 0);
+			// PSTrace が、その半分の大きさのピクセルで読んだのと同じ奥行き
+			const float sampleViewDepth = LinearizeDepth(g_depth.SampleLevel(g_pointClamp, sampleUv, 0).r);
+			const float bilinear = (x == 0 ? 1.0f - fraction.x : fraction.x) * (y == 0 ? 1.0f - fraction.y : fraction.y);
+			const float depthDifference = abs(sampleViewDepth - viewDepthHere) / max(viewDepthHere, 1.0f);
+			const float isValid = (traced.a >= 0.0f) ? 1.0f : 0.0f;
+			const float weight = bilinear * exp(-depthDifference * TRACE_DEPTH_SHARPNESS * TRACE_DEPTH_SHARPNESS) * isValid;
+			sum += traced * weight;
+			totalWeight += weight;
+		}
+	}
+	return (totalWeight > 1.0e-4f) ? sum / totalWeight : float4(0.0f, 0.0f, 0.0f, 0.0f);
+}
+
+// 2. 画面の大きさで、映り込みを今の絵に足す（g_passParams1.xy = 半分の大きさの画像の 1 ピクセルの大きさ）
 float4 PSMain(FullscreenOutput input) : SV_Target
 {
 	// a は後のパスが使う値なので、そのまま渡す
@@ -213,20 +327,17 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	const float roughness = normalRoughness.a;
 
 	// 空と、ざらざらの面は、何もしない（ほとんどのピクセルはここで終わるので、速さにも効く）
-	if (depth >= 1.0f || roughness >= ROUGHNESS_CUTOFF)
+	if (!IsReflectiveSurface(depth, roughness))
 	{
 		return sceneSample;
 	}
 
-	// ここは、ずらし込みのまま逆算する（ReconstructSceneWorldPosition にしない）。光線をたどる MarchRay は、ずらし込みの g_viewProj で
-	// 画面へ戻して奥行きと比べるので、出発点も同じずらし込みの空間で求めないと、動く物の上で、出発点の自分の面に毎フレーム違う量でぶつかり、
-	// かえってちらつく（ロビーの猫の上で、ちらつくピクセルが 0.04% → 0.14% に増えた）
-	const float3 worldPosition = ReconstructWorldPosition(input.uv, depth);
 	const float3 normal = SafeNormalize(normalRoughness.xyz);
-	const float3 viewRay = normalize(worldPosition - g_cameraPos.xyz);
+	float3 worldPosition;
+	float3 viewRay;
+	float3 direction;
+	GetReflectionRay(input.uv, depth, normal, worldPosition, viewRay, direction);
 	const float3 viewDirection = -viewRay;
-	const float nDotV = saturate(dot(normal, viewDirection));
-	const float3 direction = reflect(viewRay, normal);
 
 	// 映り込みの強さ。浅い角度ほど強い（フレネル）。ざらつくほど弱い
 	const float4 albedoMetallic = g_albedoMetallic.SampleLevel(g_pointClamp, input.uv, 0);
@@ -247,30 +358,9 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 		* exp(-max(worldPosition.y, 0.0f) * g_fogParams.y);
 	const float fogKeep = 1.0f - saturate(fogAmount);
 
-	// --- 1. レイマーチ ---
-	const float jitter = InterleavedGradientNoiseForScene(input.svPosition.xy, input.uv);
-	const float3 origin = worldPosition + normal * START_OFFSET;
-	const float4 hit = MarchRay(origin, direction, jitter);
-
-	float3 traced = 0.0f;
-	float confidence = 0.0f;
-	if (hit.w > 0.0f)
-	{
-		// ぶつかった面が、光線と同じ向きを向いている（物の裏側に当たった）なら信じない
-		const float3 hitNormal = SafeNormalize(g_normalRoughness.SampleLevel(g_pointClamp, hit.xy, 0).xyz);
-		const float backFace = smoothstep(0.35f, 0.0f, dot(hitNormal, direction));
-		// カメラのほうへ戻ってくる光線は、物の裏側（画面に映っていない所）に当たりやすいので弱める
-		const float towardCamera = smoothstep(0.75f, 0.25f, dot(direction, viewDirection));
-		// 遠くまで進んだ当たりほど、あやしいので弱める
-		const float distanceFade = 1.0f - smoothstep(MAX_RAY_DISTANCE * 0.6f, MAX_RAY_DISTANCE, hit.z);
-		confidence = ScreenEdgeFade(hit.xy) * backFace * towardCamera * distanceFade;
-
-		// ざらつくほど、進んだ距離が長いほど、映り込みはぼける
-		const float hitViewDistance = max(ProjectToScreen(origin + direction * hit.z).z, 0.1f);
-		const float blurWorld = hit.z * roughness * BLUR_SPREAD;
-		const float blurUv = min(blurWorld * g_proj._22 * 0.5f / hitViewDistance, MAX_BLUR_UV);
-		traced = SampleHitColor(hit.xy, blurUv, jitter * PI);
-	}
+	// --- 1. レイマーチの結果（半分の大きさ）を拡大して読む ---
+	const float4 traced = SampleTracedUpsampled(input.uv, g_passParams1.xy, LinearizeDepth(depth));
+	const float confidence = traced.a;
 
 	// 光の計算は、空の映り込みをもう足している。ぶつかった所は、その空を、ぶつかった物の色に差し替える
 	const float mipCount = g_misc.w;
@@ -279,10 +369,8 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 		* ZoneShadeFactor(g_zoneShade.Load(int3(input.svPosition.xy, 0)));
 	// 強さを掛けるのは、ぶつかった物の色だけ。空は光の計算が 1 回ぶん足しているので、ちょうど 1 回ぶんだけ引く
 	// （強さを空にも掛けると、引きすぎて床が黒くなり、光の計算が足した点光源のつやまで消えてしまう）
-	float3 added = (traced * g_passParams0.x - skyReflection) * confidence;
-
-	// --- 2. 点光源の映り込み。レイマーチで物に当たった所は、その物が光を隠しているので弱める ---
-	added += ReflectPointLights(origin, normal, direction, roughness) * (1.0f - confidence) * g_passParams0.y;
+	// （点光源の映り込みは、PSTrace が足す色に入れてある）
+	const float3 added = traced.rgb - skyReflection * confidence;
 
 	const float3 result = sceneColor + added * specularWeight * fogKeep;
 	return float4(max(result, 0.0f), sceneSample.a);
