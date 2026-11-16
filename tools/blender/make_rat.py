@@ -127,10 +127,27 @@ def trace_surface(distance_function, origin, direction):
     return reach
 
 
+# 跳ねる房の、先の部分の長さ（房全体の長さに対する割合）と、跳ね上げる強さ
+TUFT_FLICK_RATIO = 0.40
+TUFT_FLICK_LIFT = 0.55
+
+
 def tufts_union(distance, points, tufts, blend):
-    """毛の房（付け根, 先, 付け根の太さ, 先の太さ）をまとめて、なめらかにつなぐ。"""
+    """毛の房（付け根, 先, 付け根の太さ, 先の太さ）をまとめて、なめらかにつなぐ。
+
+    房は、付け根から途中までまっすぐ伸び、そこから先だけを外・上へ跳ね上げた「やわらかい三角」にする
+    （まっすぐ下へ垂らすと、溶けたパテの滴のように見えた）。
+    """
     for start, end, radius_start, radius_end in tufts:
-        distance = smooth_union(distance, sd_round_cone(points, start, end, radius_start, radius_end), blend)
+        start = np.asarray(start, dtype=FLOAT)
+        end = np.asarray(end, dtype=FLOAT)
+        reach = float(np.linalg.norm(end - start))
+        direction = (end - start) / max(reach, 1e-6)
+        bend = start + direction * reach * (1.0 - TUFT_FLICK_RATIO)
+        tip = bend + normalized(direction + vec(0.0, 0.0, TUFT_FLICK_LIFT)) * reach * TUFT_FLICK_RATIO
+        radius_bend = radius_start + (radius_end - radius_start) * 0.55
+        distance = smooth_union(distance, sd_round_cone(points, start, bend, radius_start, radius_bend), blend)
+        distance = smooth_union(distance, sd_round_cone(points, bend, tip, radius_bend, radius_end), blend * 0.6)
     return distance
 
 
@@ -257,13 +274,13 @@ class RatBodyShape:
         # 首まわりの毛（えり巻き）。首の受けのふちから外・下へ流れる房で、頭を回したときの境目を隠す
         # 王様らしい、厚みのあるたてがみにするため、とがった房を上下2段にずらして並べる
         self.tufts = []
-        for ring, (first_deg, drop, reach, radius_start) in enumerate(((-150.0, -0.30, 0.40, 0.25), (-135.0, -0.62, 0.34, 0.23))):
+        for ring, (first_deg, drop, reach, radius_start) in enumerate(((-150.0, -0.30, 0.46, 0.24), (-135.0, -0.62, 0.40, 0.22))):
             for step in range(11 - ring):
                 angle = math.radians(first_deg + 30.0 * step)
                 outward = normalized((math.sin(angle), math.cos(angle), drop))
                 start = NECK_JOINT + outward * (NECK_SOCKET_RADIUS - 0.12)
-                end = start + normalized(outward + vec(0.0, 0.0, -0.55)) * reach
-                self.tufts.append((start, end, radius_start, 0.12))
+                end = start + normalized(outward + vec(0.0, 0.0, -0.20)) * reach
+                self.tufts.append((start, end, radius_start, 0.07))
 
         # 背骨には房を並べず、胴体の丸みと浅い毛のでこぼこだけを残す
 
@@ -407,7 +424,7 @@ class RatHeadShape:
 
     # 耳（片側の中心・半径・厚みの半分・耳の穴が向く向き）。大きな丸い耳は、遠目に「ネズミだ」と分かるいちばんの手がかり
     EAR_CENTER = (0.76, 0.10, 1.18)
-    EAR_RADIUS = 0.47
+    EAR_RADIUS = 0.49
     EAR_HALF_THICKNESS = 0.075
     EAR_FACING = (0.35, 0.93, 0.10)
     # 耳の皿のくぼみを作る大きな球（耳の中心からの距離, 半径）
@@ -437,9 +454,9 @@ class RatHeadShape:
         self.tufts = []
         for side in (1.0, -1.0):
             for start, end, radius_start, radius_end in (
-                    ((0.52, 0.48, 0.36), (0.80, 0.30, 0.42), 0.20, 0.12),
-                    ((0.54, 0.46, 0.18), (0.84, 0.28, 0.12), 0.22, 0.12),
-                    ((0.44, 0.46, 0.02), (0.70, 0.30, -0.14), 0.20, 0.11)):
+                    ((0.52, 0.48, 0.36), (0.86, 0.30, 0.40), 0.19, 0.07),
+                    ((0.54, 0.46, 0.18), (0.90, 0.26, 0.12), 0.21, 0.07),
+                    ((0.44, 0.46, 0.02), (0.76, 0.28, -0.10), 0.19, 0.07)):
                 self.tufts.append((vec(side * start[0], start[1], start[2]), vec(side * end[0], end[1], end[2]), radius_start, radius_end))
 
     @staticmethod
@@ -497,6 +514,7 @@ class RatHeadShape:
         d = smooth_subtract(d, self.sockets_distance(points), 0.05)
         d = smooth_union(d, self.brows_distance(points), 0.05)
         d = tufts_union(d, points, self.tufts, 0.08)
+        d = np.minimum(d, self.crown_cap_distance(points))
         for side in (1.0, -1.0):
             disc, dish, _, _ = self.ear_fields(points, side)
             ear = smooth_subtract(disc, dish, 0.03)
@@ -506,11 +524,17 @@ class RatHeadShape:
             d = smooth_union(d, ear, 0.09)
         return d
 
+    def crown_cap_distance(self, points):
+        """冠の中の、藍のビロードの帽子（上から見て、冠が輪に見えないように閉じる）。冠と同じ置き方。"""
+        local = (points - vec(*CROWN_BASE)) @ rotation(*CROWN_TILT_DEG)
+        return sd_ellipsoid(local - vec(0.0, 0.0, CROWN_CAP_CENTER_HEIGHT), CROWN_CAP_RADII)
+
     def fur_strength(self, points):
         """毛のでこぼこの深さ。鼻・歯・目のまわり・耳は平らにする（部品の形がくずれないように）。"""
         bare = smoothstep(0.12, 0.02, sd_sphere(points, self.NOSE_CENTER, self.NOSE_RADIUS))
         bare = np.maximum(bare, smoothstep(0.08, 0.02, self.teeth_distance(points)))
         bare = np.maximum(bare, smoothstep(0.16, 0.05, self.sockets_distance(points)))
+        bare = np.maximum(bare, smoothstep(0.06, 0.0, self.crown_cap_distance(points)))
         for side in (1.0, -1.0):
             disc, _, _, _ = self.ear_fields(points, side)
             bare = np.maximum(bare, smoothstep(0.08, 0.0, disc))
@@ -564,7 +588,9 @@ class RatHeadShape:
         scar = smoothstep(0.035, 0.012, self.eye_scar_distance(positions))
         rgb = mix(rgb, COLOR_SCAR, scar * (1.0 - tooth))
         sockets = smoothstep(0.03, 0.0, self.sockets_distance(positions))
-        bare = np.maximum.reduce([ear_skin * 0.75, nose, tooth, scar, sockets])
+        cap = smoothstep(0.02, -0.005, self.crown_cap_distance(positions))
+        rgb = mix(rgb, COLOR_CROWN_CAP, cap)
+        bare = np.maximum.reduce([ear_skin * 0.75, nose, tooth, scar, sockets, cap])
         return rgb * occlusion_shade(self.smooth_distance, mesh)[:, None], 1.0 - bare
 
     def eye_scar_distance(self, points):
@@ -653,11 +679,18 @@ CROWN_PEAK_HEIGHT = 0.46
 CROWN_VALLEY_HEIGHT = 0.22
 CROWN_WALL_THICKNESS = 0.030
 # 上へ行くほど外へ開く割合
-CROWN_FLARE = 0.22
+# 上から見ても、5つのとがりが外へ張り出した星の形に見えるよう、大きく開く（0.22 では、上から見て金の輪に見えた）
+CROWN_FLARE = 0.42
 # 下のふちの帯（出っぱり, 高さ）
 CROWN_BAND_DEPTH = 0.028
 CROWN_BAND_HEIGHT = 0.065
-CROWN_BALL_RADIUS = 0.062
+CROWN_BALL_RADIUS = 0.075
+# 冠の中の帽子（冠の座標。底からの中心の高さと、半径）。とがりの谷より上まで盛り上げる
+CROWN_CAP_CENTER_HEIGHT = 0.06
+CROWN_CAP_RADII = (0.30, 0.30, 0.36)
+COLOR_CROWN_CAP = display_color(0.22, 0.24, 0.60)
+# 帽子のてっぺんの、金の玉（冠の座標）
+CROWN_TOP_ORB_RADIUS = 0.085
 # 王冠を置く場所（頭の座標。底の中心）と、傾ける角度
 CROWN_BASE = (0.02, 0.42, 1.08)
 CROWN_TILT_DEG = (-12.0, 13.0, 0.0)
@@ -706,6 +739,11 @@ def build_rat_crown(seed):
         ball = bmesh.ops.create_icosphere(work, subdivisions=2, radius=CROWN_BALL_RADIUS, matrix=Matrix.Translation(center))
         for vertex in ball["verts"]:
             vertex[shade_layer] = 1.0
+    # 帽子のてっぺんの金の玉
+    top = Vector((0.0, 0.0, CROWN_CAP_CENTER_HEIGHT + CROWN_CAP_RADII[2] + CROWN_TOP_ORB_RADIUS * 0.6))
+    orb = bmesh.ops.create_icosphere(work, subdivisions=2, radius=CROWN_TOP_ORB_RADIUS, matrix=Matrix.Translation(top))
+    for vertex in orb["verts"]:
+        vertex[shade_layer] = 1.0
     bmesh.ops.recalc_face_normals(work, faces=work.faces)
     bmesh.ops.triangulate(work, faces=work.faces)
 
@@ -1010,8 +1048,9 @@ CAPE_HALF_THICKNESS = 0.045
 # 前のふち（これより前 = +Y には掛けない。肩の関節と腕に重ならないように）
 CAPE_FRONT_Y = 0.02
 # すそ（背中の真ん中の高さ）と、すその波
-CAPE_HEM_Z = 0.98
-CAPE_HEM_WAVE = 0.10
+# （すそを 0.98 まで下げていたときは、上から見てボスの 6 割がマントになり、何の生き物か分からなかった）
+CAPE_HEM_Z = 1.90
+CAPE_HEM_WAVE = 0.08
 # ひだ（布が垂れてできる縦のしわ）の数と深さ。すそへ行くほど深い
 CAPE_FOLD_COUNT = 11
 CAPE_FOLD_DEPTH = 0.085
@@ -1040,7 +1079,7 @@ class RatCapeShape:
 
     def folds(self, points):
         angle = self.around_angle(points)
-        return np.sin(angle * CAPE_FOLD_COUNT) * CAPE_FOLD_DEPTH * smoothstep(2.9, 1.4, points[:, 2])
+        return np.sin(angle * CAPE_FOLD_COUNT) * CAPE_FOLD_DEPTH * smoothstep(3.0, 2.0, points[:, 2])
 
     def edge_distance(self, points):
         """布のふち（すそ・前のふち）までの距離。"""
@@ -1078,7 +1117,7 @@ class RatCapeShape:
 
 def build_rat_cape(seed):
     shape = RatCapeShape(seed)
-    obj = build_object("rat_cape", shape.distance, (-1.80, -2.00, 0.70), (1.80, 0.25, 3.20), 0.024, 7000, smooth_iterations=1)
+    obj = build_object("rat_cape", shape.distance, (-1.80, -2.00, 0.70), (1.80, 0.25, 3.20), 0.024, 4200, smooth_iterations=1)
     rgb, fur = shape.colors(obj.data)
     set_fur_colors(obj.data, rgb, fur)
     return obj
