@@ -59,17 +59,6 @@ float3 EvaluateLight(float3 normal, float3 viewDirection, float3 lightDirection,
 	return (diffuse + specular) * nDotL;
 }
 
-// まわりの空からの映り込みの強さを、ざらつきと見る角度から近似する（表を引かずに式で済ませる方法）
-float3 EnvironmentBrdf(float3 f0, float roughness, float nDotV)
-{
-	const float4 c0 = float4(-1.0f, -0.0275f, -0.572f, 0.022f);
-	const float4 c1 = float4(1.0f, 0.0425f, 1.04f, -0.04f);
-	const float4 r = roughness * c0 + c1;
-	const float a004 = min(r.x * r.x, exp2(-9.28f * nDotV)) * r.x + r.y;
-	const float2 scaleBias = float2(-1.04f, 1.04f) * a004 + r.zw;
-	return f0 * scaleBias.x + scaleBias.y;
-}
-
 // --- 影 ---
 
 static const float2 POISSON_DISK[16] =
@@ -285,40 +274,21 @@ float RimMask(float2 uv, float3 normal, float3 worldPosition, float nDotV)
 	return silhouette * fresnel * distanceFade;
 }
 
-// 半分の大きさの SSAO を拡大するときに、奥行きの差をどれだけ厳しく見るか（Volumetric.hlsl の霧の拡大と同じ値）
-static const float AMBIENT_OCCLUSION_DEPTH_SHARPNESS = 6.0f;
-
-// 半分の大きさの SSAO を、奥行きを見ながら拡大して読む。
-// ふつうの拡大（となり 4 点をそのまま混ぜる）だと、輪郭をまたいで床の暗さが体の端へしみ出し、体の端は明るく抜ける。
-// 近い 4 点を「位置の近さ × 奥行きの近さ」で混ぜて、このピクセルと同じ物の上にある点だけを使う
+// 半分の大きさの SSAO を、奥行きを見ながら拡大して読む（Common.hlsli の GetDepthAwareUpsampleTaps。輪郭をまたいで床の暗さが体の端へしみ出さない）
 float SampleAmbientOcclusion(float2 uv, float distanceHere)
 {
 	float occlusionWidth;
 	float occlusionHeight;
 	g_ambientOcclusion.GetDimensions(occlusionWidth, occlusionHeight);
-	const float2 occlusionTexel = 1.0f / float2(occlusionWidth, occlusionHeight);
-	const float2 occlusionPixel = uv / occlusionTexel - 0.5f;
-	const float2 basePixel = floor(occlusionPixel);
-	const float2 fraction = occlusionPixel - basePixel;
+	const DepthAwareTaps taps = GetDepthAwareUpsampleTaps(g_depth, uv, 1.0f / float2(occlusionWidth, occlusionHeight), distanceHere);
 
 	float occlusion = 0.0f;
 	float totalWeight = 0.0f;
 	[unroll]
-	for (int y = 0; y <= 1; y++)
+	for (int i = 0; i < 4; i++)
 	{
-		[unroll]
-		for (int x = 0; x <= 1; x++)
-		{
-			const float2 sampleUv = (basePixel + float2(x, y) + 0.5f) * occlusionTexel;
-			// SSAO を計算したときに、その半分の大きさのピクセルで読んだのと同じ奥行き。距離だけが要るので、逆行列を掛けずに出す
-			const float sampleDepth = g_depth.SampleLevel(g_pointClamp, sampleUv, 0).r;
-			const float sampleDistance = length(ReconstructViewPosition(sampleUv, sampleDepth));
-			const float bilinear = (x == 0 ? 1.0f - fraction.x : fraction.x) * (y == 0 ? 1.0f - fraction.y : fraction.y);
-			const float depthDifference = abs(sampleDistance - distanceHere) / max(distanceHere, 1.0f);
-			const float weight = bilinear * exp(-depthDifference * AMBIENT_OCCLUSION_DEPTH_SHARPNESS * AMBIENT_OCCLUSION_DEPTH_SHARPNESS) + 1.0e-4f;
-			occlusion += g_ambientOcclusion.SampleLevel(g_pointClamp, sampleUv, 0).r * weight;
-			totalWeight += weight;
-		}
+		occlusion += g_ambientOcclusion.SampleLevel(g_pointClamp, taps.uv[i], 0).r * taps.weight[i];
+		totalWeight += taps.weight[i];
 	}
 	return occlusion / totalWeight;
 }
@@ -356,7 +326,7 @@ LightingOutput PSMain(FullscreenOutput input)
 	const float3 albedo = albedoMetallic.rgb;
 	const float metallic = albedoMetallic.a;
 	const float3 normal = SafeNormalize(normalRoughness.xyz);
-	const float roughness = clamp(normalRoughness.a, 0.045f, 1.0f);
+	const float roughness = clamp(normalRoughness.a, MIN_SPECULAR_ROUGHNESS, 1.0f);
 	const float occlusion = emissiveOcclusion.a * screenOcclusion;
 	const float3 viewDirection = -viewRay;
 	const float nDotV = max(dot(normal, viewDirection), 0.0001f);
@@ -420,8 +390,7 @@ LightingOutput PSMain(FullscreenOutput input)
 
 	// 霧。遠いほど・低いほど濃く、太陽の方向は橙に染まる
 	const float distanceToCamera = length(worldPosition - g_cameraPos.xyz);
-	const float fogAmount = (1.0f - exp(-max(distanceToCamera - g_fogParams.z, 0.0f) * g_fogParams.x))
-		* exp(-max(worldPosition.y, 0.0f) * g_fogParams.y);
+	const float fogAmount = DistanceFogAmount(worldPosition, distanceToCamera);
 	const float sunAmount = pow(saturate(dot(viewRay, sunDirection)), 6.0f);
 	float3 fogColor = lerp(float3(0.20f, 0.22f, 0.29f), float3(0.95f, 0.52f, 0.26f), sunAmount);
 	if (g_sunColor.a > 0.5f)

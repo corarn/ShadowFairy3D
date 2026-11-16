@@ -43,9 +43,6 @@ static const float CINEMATIC_DENSITY_SCALE = 1.6f;	// タイトルなど遊ん�
 static const float SHADOW_BIAS = 0.0008f;			// 影の画像と比べるときのずれ（自分の影に入る縞を防ぐ）
 static const float MIN_TRANSMITTANCE = 0.3f;		// 霧の向こうが、少なくともこれだけは透けて見えるようにする
 
-// ---- 拡大のしかた ----
-static const float DEPTH_WEIGHT_SHARPNESS = 6.0f;	// 奥行きの差をどれだけ厳しく見るか（大きいほど輪郭でにじまない）
-
 Texture2D g_color : register(t0);		// 今の絵（HDR）。PSComposite で使う
 Texture2D g_depth : register(t1);		// 奥行き
 Texture2D g_shadowMap : register(t2);	// 月から見た奥行き。PSScatter で使う
@@ -204,42 +201,28 @@ float4 PSBlur(FullscreenOutput input) : SV_Target
 		const float2 sampleUv = input.uv + stepUv * i;
 		const float gaussian = exp(-(i * i) / (2.0f * BLUR_SIGMA * BLUR_SIGMA));
 		const float depthDifference = abs(HalfResDistance(sampleUv) - distanceHere) / max(distanceHere, 1.0f);
-		const float weight = gaussian * exp(-depthDifference * DEPTH_WEIGHT_SHARPNESS * DEPTH_WEIGHT_SHARPNESS) + ((i == 0) ? 1.0e-4f : 0.0f);
+		const float weight = gaussian * exp(-depthDifference * DEPTH_AWARE_UPSAMPLE_SHARPNESS * DEPTH_AWARE_UPSAMPLE_SHARPNESS) + ((i == 0) ? 1.0e-4f : 0.0f);
 		sum += g_fogHalf.SampleLevel(g_pointClamp, sampleUv, 0) * weight;
 		totalWeight += weight;
 	}
 	return sum / totalWeight;
 }
 
-// 3. 1/4 の大きさの結果を、奥行きの近いものだけを使って拡大し、今の絵に重ねる
+// 3. 1/4 の大きさの結果を、奥行きの近いものだけを使って拡大し、今の絵に重ねる（Common.hlsli の GetDepthAwareUpsampleTaps）
 float4 PSComposite(FullscreenOutput input) : SV_Target
 {
 	const float3 sceneColor = g_color.SampleLevel(g_pointClamp, input.uv, 0).rgb;
 	const float depth = g_depth.SampleLevel(g_pointClamp, input.uv, 0).r;
-	const float distanceHere = length(ReconstructSceneWorldPosition(input.uv, depth) - g_cameraPos.xyz);
-
-	// 近くにある 1/4 の大きさの 4 ピクセルを、位置の近さ × 奥行きの近さで混ぜる
-	const float2 halfTexel = g_passParams0.xy;
-	const float2 halfPixel = input.uv / halfTexel - 0.5f;
-	const float2 basePixel = floor(halfPixel);
-	const float2 fraction = halfPixel - basePixel;
+	const float distanceHere = length(ReconstructViewPosition(input.uv, depth));
+	const DepthAwareTaps taps = GetDepthAwareUpsampleTaps(g_depth, input.uv, g_passParams0.xy, distanceHere);
 
 	float4 fog = 0.0f;
 	float totalWeight = 0.0f;
-	for (int y = 0; y <= 1; y++)
+	[unroll]
+	for (int i = 0; i < 4; i++)
 	{
-		for (int x = 0; x <= 1; x++)
-		{
-			const float2 sampleUv = (basePixel + float2(x, y) + 0.5f) * halfTexel;
-			// PSScatter が、その 1/4 の大きさのピクセルで読んだのと同じ奥行き
-			const float sampleDepth = g_depth.SampleLevel(g_pointClamp, sampleUv, 0).r;
-			const float sampleDistance = length(ReconstructSceneWorldPosition(sampleUv, sampleDepth) - g_cameraPos.xyz);
-			const float bilinear = (x == 0 ? 1.0f - fraction.x : fraction.x) * (y == 0 ? 1.0f - fraction.y : fraction.y);
-			const float depthDifference = abs(sampleDistance - distanceHere) / max(distanceHere, 1.0f);
-			const float weight = bilinear * exp(-depthDifference * DEPTH_WEIGHT_SHARPNESS * DEPTH_WEIGHT_SHARPNESS) + 1.0e-4f;
-			fog += g_fogHalf.SampleLevel(g_pointClamp, sampleUv, 0) * weight;
-			totalWeight += weight;
-		}
+		fog += g_fogHalf.SampleLevel(g_pointClamp, taps.uv[i], 0) * taps.weight[i];
+		totalWeight += taps.weight[i];
 	}
 	fog /= totalWeight;
 

@@ -747,12 +747,6 @@ static const float SOFT_PARTICLE_MIN_SIZE = 3.0f;	// これより小さいカメ
 static const float WATERFALL_FADE_DISTANCE = 0.15f;	// 滝の板の、弱める距離（m）
 static const float BILLBOARD_FACING = 0.999f;		// 板の表の向きが、カメラの向きとここまでそろっていれば「カメラ向きの板」
 
-// 奥行きの画像の値（0～1）を、カメラからの前向きの距離（m）に直す。透視の行列の逆算
-float LinearizeSceneDepth(float depth)
-{
-	return g_proj._43 / (depth - g_proj._33);
-}
-
 // この光の板に、ソフトパーティクルを掛けるか。
 // 掛けるのは、ぼんやりした大きな板だけ：大きなカメラ向きの GLOW_SOFT（水晶・ポータル・ボスの気配など）、光の幕、滝。
 // 床に寝かせた板（床の光だまり・予告の輪・足元の目印）は床に接しているので、掛けると消える。リング・弾の光は小さいので外れる
@@ -849,7 +843,7 @@ GlowOutput PSGlow(VSOutput input)
 	if (UsesSoftFade(kind, fadeDistance))
 	{
 		// 画面の奥行きと、自分の奥行き（ピクセルシェーダーの SV_Position.w は、カメラからの前向きの距離）の差
-		const float sceneDistance = LinearizeSceneDepth(g_sceneDepth.Load(int3(input.svPosition.xy, 0)).r);
+		const float sceneDistance = LinearizeDepth(g_sceneDepth.Load(int3(input.svPosition.xy, 0)).r);
 		softFade = saturate((sceneDistance - input.svPosition.w) / fadeDistance);
 	}
 	GlowOutput output;

@@ -35,9 +35,6 @@ Texture2D g_specularOcclusion : register(t5);
 // 光の計算が足した空の映り込みは、この後で予告の暗さを掛けられているので、引く量にも同じ明るさを掛ける
 Texture2D<float> g_zoneShade : register(t6);
 
-// 光の計算（Lighting.hlsl）と同じ、ざらつきの下限。ここで切らないと、つるつるの面で引く空の量が光の計算と合わない
-static const float MIN_ROUGHNESS = 0.045f;
-
 // --- レイマーチの設定 ---
 // （歩数は 28 → 16 に減らし、届く距離（約 13m）が変わらないよう、1 歩ごとの伸びを 1.13 → 1.31 倍にした。1080p で約 0.2 ms 軽くなる）
 static const int MARCH_STEP_COUNT = 16;			// 光線を進める回数
@@ -76,17 +73,6 @@ float ScreenEdgeFade(float2 uv)
 	const float2 distanceToEdge = min(uv, 1.0f - uv);
 	const float2 fade = saturate(distanceToEdge / EDGE_FADE_WIDTH);
 	return smoothstep(0.0f, 1.0f, fade.x * fade.y);
-}
-
-// まわりの空からの映り込みの強さ（Lighting.hlsl と同じ式。光の計算と同じ強さで映すため）
-float3 EnvironmentBrdf(float3 f0, float roughness, float nDotV)
-{
-	const float4 c0 = float4(-1.0f, -0.0275f, -0.572f, 0.022f);
-	const float4 c1 = float4(1.0f, 0.0425f, 1.04f, -0.04f);
-	const float4 r = roughness * c0 + c1;
-	const float a004 = min(r.x * r.x, exp2(-9.28f * nDotV)) * r.x + r.y;
-	const float2 scaleBias = float2(-1.04f, 1.04f) * a004 + r.zw;
-	return f0 * scaleBias.x + scaleBias.y;
 }
 
 // 明るすぎる色を、色合いを保ったまま上限まで下げる
@@ -337,8 +323,8 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 	const float4 albedoMetallic = g_albedoMetallic.SampleLevel(g_pointClamp, input.uv, 0);
 	const float3 f0 = lerp(float3(0.04f, 0.04f, 0.04f), albedoMetallic.rgb, albedoMetallic.a);
 	const float roughnessFade = smoothstep(ROUGHNESS_CUTOFF, ROUGHNESS_FULL, roughness);
-	// 空の映り込みの強さ・空の画像のぼけ具合は、光の計算と同じ下限で切ったざらつきで出す（引く量を、足した量とそろえるため）
-	const float brdfRoughness = clamp(roughness, MIN_ROUGHNESS, 1.0f);
+	// 空の映り込みの強さ・空の画像のぼけ具合は、光の計算と同じ下限（MIN_SPECULAR_ROUGHNESS）で切ったざらつきで出す（引く量を、足した量とそろえるため）
+	const float brdfRoughness = clamp(roughness, MIN_SPECULAR_ROUGHNESS, 1.0f);
 	const float brdfNDotV = max(dot(normal, viewDirection), 0.0001f);
 	const float3 specularWeight = EnvironmentBrdf(f0, brdfRoughness, brdfNDotV) * roughnessFade;
 
@@ -348,8 +334,7 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 
 	// 霧。光の計算と同じ式で、遠くの床の映り込みは霧に沈める
 	const float distanceToCamera = length(worldPosition - g_cameraPos.xyz);
-	const float fogAmount = (1.0f - exp(-max(distanceToCamera - g_fogParams.z, 0.0f) * g_fogParams.x))
-		* exp(-max(worldPosition.y, 0.0f) * g_fogParams.y);
+	const float fogAmount = DistanceFogAmount(worldPosition, distanceToCamera);
 	const float fogKeep = 1.0f - saturate(fogAmount);
 
 	// --- 1. レイマーチの結果（半分の大きさ）を拡大して読む ---

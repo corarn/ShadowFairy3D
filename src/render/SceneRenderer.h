@@ -271,6 +271,13 @@ private:
 	void BakeSkyIfNeeded(const RenderWorld& world);
 	void RenderShadowMap(const RenderWorld& world);
 
+	// 月から見た影の地図の、ビュー行列と射影行列（正射影の箱）。UpdateFrameConstants と RenderShadowMap が同じ物を使う
+	DirectX::XMMATRIX GetShadowViewMatrix(const DirectX::XMFLOAT3& sunDirection) const;
+	DirectX::XMMATRIX GetShadowProjectionMatrix() const;
+
+	// TAA（射影のずらし・ノイズのフレームごとの変化・前の絵との混ぜ合わせ）をかけるか。切にしたときと、確認用の表示のときはかけない
+	bool IsTemporalActive() const;
+
 	// 影の地図を取っておける物か（影を落とし、光るものでも動く物でもなく、頂点シェーダーで形が揺れない）
 	static bool IsStaticShadowCaster(const DrawItem& item);
 
@@ -330,6 +337,11 @@ private:
 	static constexpr uint32_t INDICES_PER_PARTICLE = 6;
 	static constexpr uint32_t SHADER_RESOURCE_SLOT_COUNT = 8;
 	static constexpr float DEFAULT_SHADOW_RADIUS = 24.0f;
+
+	// 影のカメラ：範囲の中心から、月の向きへ「半径 × これ」だけ離れた所に置く。奥行きは近い面～「半径 × SHADOW_FAR_CLIP_SCALE」
+	static constexpr float SHADOW_EYE_DISTANCE_SCALE = 2.0f;
+	static constexpr float SHADOW_NEAR_CLIP = 0.1f;
+	static constexpr float SHADOW_FAR_CLIP_SCALE = 4.0f;
 
 	// 影の地図の四角を元に戻すとき、包む球の四角のまわりに足す余白（ピクセル）。三角形の端の丸めのぶん
 	static constexpr LONG SHADOW_RESTORE_MARGIN_TEXELS = 2;

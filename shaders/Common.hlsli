@@ -89,6 +89,30 @@ float3 ReconstructViewPosition(float2 uv, float depth)
 	return float3(slope * viewDepth, viewDepth);
 }
 
+// 光の計算（Lighting.hlsl）と映り込み（Reflection.hlsl）が使う、映り込みの計算のざらつきの下限。
+// 両方で同じ値で切らないと、つるつるの面で、映り込みが引く空の量が、光の計算が足した量と合わない
+static const float MIN_SPECULAR_ROUGHNESS = 0.045f;
+
+// まわりの空からの映り込みの強さを、ざらつきと見る角度から近似する（表を引かずに式で済ませる方法）。
+// 光の計算が空の映り込みを足すときと、映り込みのパスがそれを引くときの両方で使う（同じ強さでないと、引きすぎ・引き残しが出る）
+float3 EnvironmentBrdf(float3 f0, float roughness, float nDotV)
+{
+	const float4 c0 = float4(-1.0f, -0.0275f, -0.572f, 0.022f);
+	const float4 c1 = float4(1.0f, 0.0425f, 1.04f, -0.04f);
+	const float4 r = roughness * c0 + c1;
+	const float a004 = min(r.x * r.x, exp2(-9.28f * nDotV)) * r.x + r.y;
+	const float2 scaleBias = float2(-1.04f, 1.04f) * a004 + r.zw;
+	return f0 * scaleBias.x + scaleBias.y;
+}
+
+// 遠くの霧の濃さ（0～1 に収める前の値）。遠いほど・低いほど濃い（g_fogParams。LightingSettings.h の FOG_～）。
+// 光の計算が霧を掛けるときと、映り込みのパスが遠くの映り込みを霧に沈めるときの両方で使う
+float DistanceFogAmount(float3 worldPosition, float distanceToCamera)
+{
+	return (1.0f - exp(-max(distanceToCamera - g_fogParams.z, 0.0f) * g_fogParams.x))
+		* exp(-max(worldPosition.y, 0.0f) * g_fogParams.y);
+}
+
 // 明るさ（人の目の感じ方に合わせた重み付け）
 float Luminance(float3 color)
 {
@@ -141,6 +165,46 @@ float3 ReconstructSceneViewPosition(float2 uv, float depth)
 	const float isDynamic = g_sceneDynamicMask.SampleLevel(g_pointClamp, uv, 0);
 	const float2 unjitterOffset = (isDynamic > 0.5f) ? g_temporalParams.xy : float2(0.0f, 0.0f);
 	return ReconstructViewPosition(uv + unjitterOffset, depth);
+}
+
+// ---------- 小さく計算した画像を、奥行きを見ながら拡大する ----------
+// ふつうの拡大（となり 4 点をそのまま混ぜる）だと、物の輪郭をまたいで、後ろの床の値が体の端へしみ出す。
+// 近い 4 点を「位置の近さ × 奥行きの近さ」で混ぜて、このピクセルと同じ物の上にある点だけを使う。
+// 光の計算の SSAO（半分の大きさ）と、霧（1/4 の大きさ）の拡大で使う
+
+// 奥行きの差をどれだけ厳しく見るか（大きいほど、物の輪郭でにじまない）
+static const float DEPTH_AWARE_UPSAMPLE_SHARPNESS = 6.0f;
+
+// 拡大に使う、近い 4 点の位置（uv）と重み（合計は 1 にしていない）
+struct DepthAwareTaps
+{
+	float2 uv[4];
+	float weight[4];
+};
+
+// uv = 画面の大きさのピクセルの位置、lowTexel = 小さい画像の 1 ピクセルの大きさ（uv）、distanceHere = このピクセルの、カメラからの距離（m）。
+// 4 点の奥行きは、小さい画像を計算したときに、そのピクセルで読んだのと同じ位置（ピクセルの中心）で読む
+DepthAwareTaps GetDepthAwareUpsampleTaps(Texture2D depthTexture, float2 uv, float2 lowTexel, float distanceHere)
+{
+	const float2 lowPixel = uv / lowTexel - 0.5f;
+	const float2 basePixel = floor(lowPixel);
+	const float2 fraction = lowPixel - basePixel;
+
+	DepthAwareTaps taps;
+	[unroll]
+	for (int i = 0; i < 4; i++)
+	{
+		const int x = i & 1;
+		const int y = i >> 1;
+		const float2 sampleUv = (basePixel + float2(x, y) + 0.5f) * lowTexel;
+		const float sampleDepth = depthTexture.SampleLevel(g_pointClamp, sampleUv, 0).r;
+		const float sampleDistance = length(ReconstructViewPosition(sampleUv, sampleDepth));
+		const float bilinear = (x == 0 ? 1.0f - fraction.x : fraction.x) * (y == 0 ? 1.0f - fraction.y : fraction.y);
+		const float depthDifference = abs(sampleDistance - distanceHere) / max(distanceHere, 1.0f);
+		taps.uv[i] = sampleUv;
+		taps.weight[i] = bilinear * exp(-depthDifference * DEPTH_AWARE_UPSAMPLE_SHARPNESS * DEPTH_AWARE_UPSAMPLE_SHARPNESS) + 1.0e-4f;
+	}
+	return taps;
 }
 
 // ---------- 焼いておいた 3D のノイズを読む ----------

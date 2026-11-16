@@ -336,16 +336,15 @@ void SceneRenderer::PrepareTemporalFrame(const Camera& camera)
 	m_previousCameraPosition = position;
 
 	// 確認用の表示（色だけ・面の向きだけ）では、後処理をかけないので、ずらさない
-	const bool isTemporalActive = m_isTemporalEnabled && m_debugView == 0;
 	m_frameIndex++;
-	m_jitterPixels = isTemporalActive ? Camera::GetHaltonJitter(m_frameIndex) : XMFLOAT2(0.0f, 0.0f);
+	m_jitterPixels = IsTemporalActive() ? Camera::GetHaltonJitter(m_frameIndex) : XMFLOAT2(0.0f, 0.0f);
 }
 
 void SceneRenderer::RenderTemporal(const RenderWorld& world)
 {
 	// ブルームとトーンマップが読む絵。TAA をかけないときは、後処理のパスが済んだ絵そのもの
 	m_finishedHdr = m_currentHdr->GetShaderResourceView();
-	if (!m_isTemporalEnabled || m_debugView != 0)
+	if (!IsTemporalActive())
 	{
 		return;
 	}
@@ -397,11 +396,8 @@ void SceneRenderer::UpdateFrameConstants(const RenderWorld& world, const Camera&
 
 	// 影用のカメラ：太陽の向きから、ステージ全体が入る箱をまっすぐ（遠近なしで）見下ろす
 	const XMFLOAT3 sunDirectionValue = world.GetSunDirection();
-	const XMVECTOR sunDirection = XMLoadFloat3(&sunDirectionValue);
-	const XMVECTOR shadowCenter = XMLoadFloat3(&m_shadowCenter);
-	const XMVECTOR shadowEye = shadowCenter + sunDirection * (m_shadowRadius * 2.0f);
-	const XMMATRIX shadowView = XMMatrixLookAtLH(shadowEye, shadowCenter, XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f));
-	const XMMATRIX shadowProj = XMMatrixOrthographicLH(m_shadowRadius * 2.0f, m_shadowRadius * 2.0f, 0.1f, m_shadowRadius * 4.0f);
+	const XMMATRIX shadowView = GetShadowViewMatrix(sunDirectionValue);
+	const XMMATRIX shadowProj = GetShadowProjectionMatrix();
 
 	FrameConstants constants{};
 	XMStoreFloat4x4(&constants.view, view);
@@ -437,7 +433,7 @@ void SceneRenderer::UpdateFrameConstants(const RenderWorld& world, const Camera&
 		XMStoreFloat4x4(&m_previousViewProj, unjitteredViewProj);
 	}
 	constants.previousViewProj = m_previousViewProj;
-	const bool isTemporalActive = m_isTemporalEnabled && m_debugView == 0;
+	const bool isTemporalActive = IsTemporalActive();
 	const float noiseFrame = isTemporalActive ? static_cast<float>(m_frameIndex % NOISE_FRAME_PERIOD) : 0.0f;
 	constants.temporalParams = XMFLOAT4(m_jitterPixels.x / static_cast<float>(m_width), m_jitterPixels.y / static_cast<float>(m_height),
 		noiseFrame, isTemporalActive ? 1.0f : 0.0f);
@@ -562,6 +558,26 @@ void SceneRenderer::BakeSkyIfNeeded(const RenderWorld& world)
 	m_skyCube.GenerateMips(m_context);
 }
 
+XMMATRIX SceneRenderer::GetShadowViewMatrix(const XMFLOAT3& sunDirection) const
+{
+	// 影の範囲の中心から、月の向きへ半径の 2 倍だけ離れた所から、中心を見る
+	const XMVECTOR shadowCenter = XMLoadFloat3(&m_shadowCenter);
+	const XMVECTOR shadowEye = shadowCenter + XMLoadFloat3(&sunDirection) * (m_shadowRadius * SHADOW_EYE_DISTANCE_SCALE);
+	return XMMatrixLookAtLH(shadowEye, shadowCenter, XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f));
+}
+
+XMMATRIX SceneRenderer::GetShadowProjectionMatrix() const
+{
+	// 横と縦は ±半径、奥行きは近い面～半径の 4 倍（月の側から、範囲の向こう端まで入る）
+	return XMMatrixOrthographicLH(m_shadowRadius * 2.0f, m_shadowRadius * 2.0f, SHADOW_NEAR_CLIP, m_shadowRadius * SHADOW_FAR_CLIP_SCALE);
+}
+
+bool SceneRenderer::IsTemporalActive() const
+{
+	// 確認用の表示（色だけ・面の向きだけ）では、後処理をかけないので、TAA もかけない
+	return m_isTemporalEnabled && m_debugView == 0;
+}
+
 bool SceneRenderer::IsStaticShadowCaster(const DrawItem& item)
 {
 	// スライムは、頂点シェーダーが時間で形を揺らすので、置物の扱いにしない（毎フレーム描く）
@@ -580,14 +596,11 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 	m_context->VSSetShader(m_shaders->GetVertexShader(MESH_SHADER_FILE, "VSShadow"), nullptr, 0);
 	m_context->PSSetShader(nullptr, nullptr, 0);
 
-	// 月から見た範囲（正射影の箱）。UpdateFrameConstants の shadowView / shadowProj と同じ作り方にすること。
+	// 月から見た範囲（正射影の箱）。UpdateFrameConstants と同じ行列（GetShadowViewMatrix / GetShadowProjectionMatrix）。
 	// カメラに写っていない物も、写っている所へ影を落とすので、カメラの視錐台では切らず、この箱だけで切る
 	const XMFLOAT3 sunDirectionValue = world.GetSunDirection();
-	const XMVECTOR shadowCenter = XMLoadFloat3(&m_shadowCenter);
-	const XMVECTOR shadowEye = shadowCenter + XMLoadFloat3(&sunDirectionValue) * (m_shadowRadius * 2.0f);
-	const XMMATRIX shadowView = XMMatrixLookAtLH(shadowEye, shadowCenter, XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f));
-	constexpr float SHADOW_NEAR_CLIP = 0.1f;
-	const float shadowFarClip = m_shadowRadius * 4.0f;
+	const XMMATRIX shadowView = GetShadowViewMatrix(sunDirectionValue);
+	const float shadowFarClip = m_shadowRadius * SHADOW_FAR_CLIP_SCALE;
 
 	// 球の中心を月から見た座標へ直し、箱（横と縦は ±半径、奥行きは近い面～遠い面）から球ごと外れていたら描かない。
 	// isRecordingRect なら、描いた物が影の地図のどの四角に収まるか（ピクセル）を覚える（次のフレームで、そこだけ元に戻すため）
@@ -1380,7 +1393,7 @@ void SceneRenderer::RenderTonemapAndAntialias()
 	// arena_low を 1 ピクセルずつ振ったときが 1.41 → 1.49 / 255 に増えた）。TAA でなめらかになった所は、FXAA が輪郭と見なさないので、
 	// 二重にぼけることはほぼ無い。
 	// TAA は絵が少し甘くなるので、入のときはシャープを強める。4 つめの値は、FXAA をかけるか（1 = かける、0 = かけない）
-	const bool isTemporalActive = m_isTemporalEnabled && m_debugView == 0;
+	const bool isTemporalActive = IsTemporalActive();
 	SetPassConstants(isTemporalActive ? FilmSettings::SHARPEN_STRENGTH_WITH_TEMPORAL : FilmSettings::SHARPEN_STRENGTH,
 		FilmSettings::VIGNETTE_STRENGTH, FilmSettings::GRAIN_STRENGTH, 1.0f);
 	ID3D11ShaderResourceView* antialiasSource = m_tonemapped.GetShaderResourceView();
