@@ -4,6 +4,7 @@
 使い方（ShadowFairy3D フォルダで。ウィンドウは出ない）:
     blender -b -P tools/blender/make_enemies.py
     blender -b -P tools/blender/make_enemies.py -- --only tank,ranged   … 一部の種類だけ作り直す
+    blender -b -P tools/blender/make_enemies.py -- --preview             … 確認用の画像も出す（captures/enemies/）
 
 形の作り方は make_models.py と同じ（距離の式 → surface nets → 頂点色 → export_sfm）。道具もそこから借りる。
 
@@ -346,7 +347,7 @@ def build_basic(seed):
     center = (0.0, 0.0, 0.62)
     features = eye_pair(body, center, 0.36, 0.10, (0.13, 0.17, 0.07))
     # にっこりした小さい口
-    features.append(face_feature(body, center, (0.0, 1.0, -0.26), (0.11, 0.05, 0.04), COLOR_MOUTH, cut=((0.0, 1.0, 0.0), 0.15)))
+    features.append(face_feature(body, center, (0.0, 1.0, -0.26), (0.14, 0.065, 0.04), COLOR_MOUTH, cut=((0.0, 1.0, 0.0), 0.15)))
 
     parts = {"slime": jelly_body("slime", body), "enemy_basic_face": build_face("enemy_basic_face", features)}
     normalize_kind(parts, "slime", FOOTPRINT_HEIGHT)
@@ -391,9 +392,9 @@ def build_tank(seed):
     # 怒った眉：目の上に、内側が下がった石の出っぱり
     brows = []
     for side in (1.0, -1.0):
-        point = trace_surface(body, core, (side * 0.30, 1.0, 0.62))
+        point = trace_surface(body, core, (side * 0.32, 1.0, 0.40))
         normal = surface_normal(body, point)
-        brows.append((point + normal * 0.02, surface_frame(normal, side * 22.0)))
+        brows.append((point + normal * 0.02, surface_frame(normal, -side * 22.0)))
 
     def stone(points):
         d = None
@@ -432,7 +433,7 @@ def build_tank(seed):
         spikes.append(crystal_geometry(center - axis * 0.06, axis, 0.13, spike_length * 0.55, spike_length * 0.45, 6, twist_deg=plate_index * 17.0))
     crystal_obj = build_crystals("enemy_tank_crystal", spikes)
 
-    features = eye_pair(body, core, 0.30, 0.16, (0.11, 0.12, 0.06), angry=True, shine=0.28)
+    features = eye_pair(body, core, 0.32, 0.20, (0.13, 0.13, 0.06), angry=True, shine=0.28)
     # 横長の口と、下の牙2本
     features.append(face_feature(body, core, (0.0, 1.0, -0.05), (0.21, 0.04, 0.04), COLOR_MOUTH))
     for side in (1.0, -1.0):
@@ -456,8 +457,8 @@ def build_ranged(seed):
     def body(points):
         # 細長いしずく。前に、弾を撃つ筒（口）が突き出ている
         d = sd_ellipsoid(points - vec(0.0, 0.0, 0.42), (1.0, 1.0, 0.52))
-        d = smooth_union(d, sd_round_cone(points, (0.0, 0.0, 0.55), (0.0, -0.06, 1.50), 0.60, 0.20), 0.30)
-        d = smooth_union(d, sd_sphere(points, (0.0, -0.14, 1.72), 0.09), 0.20)
+        d = smooth_union(d, sd_round_cone(points, (0.0, 0.0, 0.55), (0.0, -0.06, 1.40), 0.60, 0.20), 0.30)
+        d = smooth_union(d, sd_sphere(points, (0.0, -0.12, 1.58), 0.09), 0.20)
         d = smooth_union(d, sd_round_cone(points, (0.0, 0.40, 0.78), RANGED_MUZZLE, 0.25, 0.19), 0.16)
         d = smooth_subtract(d, sd_sphere(points, np.array(RANGED_MUZZLE) + np.array((0.0, 0.10, 0.0)), 0.13), 0.04)
         return d + noise.fbm(points, 1.2, 2) * 0.03
@@ -469,8 +470,9 @@ def build_ranged(seed):
                      "frame": surface_frame((0.0, 1.0, 0.0)), "radii": np.array((0.12, 0.12, 0.06), dtype=FLOAT),
                      "color": COLOR_MOUTH, "cut": None, "iris": False})
 
-    crystal_center = np.array((0.0, -0.06, 1.98))
-    crystal = crystal_geometry(crystal_center - np.array((0.0, 0.0, 0.10)), (0.0, 0.0, 1.0), 0.20, 0.16, 0.26, 6, bottom_tip=0.22)
+    # 頭の先から少し離して浮かべる（すき間が見えると「浮いている」と分かる）
+    crystal_center = np.array((0.0, -0.06, 2.04))
+    crystal = crystal_geometry(crystal_center - np.array((0.0, 0.0, 0.10)), (0.0, 0.0, 1.0), 0.20, 0.16, 0.26, 6, bottom_tip=0.14)
     halo = torus_geometry(crystal_center, normalized((0.0, -0.25, 1.0)), 0.36, 0.038, 28, 6)
     shards = [crystal_geometry(crystal_center + np.array((0.36 * math.cos(a), 0.36 * math.sin(a), -0.02)), (0.0, 0.0, 1.0),
                                0.035, 0.03, 0.06, 4, bottom_tip=0.05) for a in (0.3, 2.4, 4.5)]
@@ -524,9 +526,10 @@ def build_turret(seed):
     pot_color = mix(np.repeat(COLOR_POT[None, :], len(positions), axis=0), COLOR_POT_DARK, smoothstep(0.0, 0.25, grime) + (1.0 - smoothstep(0.0, 0.18, positions[:, 2])) * 0.5)
     set_colors(mesh, pot_color * occlusion_shade(pot, mesh)[:, None])
 
-    center = (0.0, 0.0, 1.02)
-    features = eye_pair(body, center, 0.34, 0.12, (0.11, 0.14, 0.06))
-    features.append(face_feature(body, center, (0.0, 1.0, -0.22), (0.07, 0.07, 0.04), COLOR_MOUTH))
+    center = (0.0, 0.0, 1.08)
+    features = eye_pair(body, center, 0.34, 0.16, (0.11, 0.14, 0.06))
+    # 口は、つぼのふちに隠れない高さに置く
+    features.append(face_feature(body, center, (0.0, 1.0, -0.06), (0.07, 0.06, 0.04), COLOR_MOUTH))
 
     parts = {"enemy_turret_stone": pot_obj, "enemy_turret_body": jelly_body("enemy_turret_body", body),
              "enemy_turret_face": build_face("enemy_turret_face", features)}
@@ -546,8 +549,14 @@ KIND_BUILDERS = [
 
 
 def main():
-    only, _ = mm.parse_arguments()
+    only, preview = mm.parse_arguments()
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    camera = None
+    if preview:
+        # 確認用の画像（横・前・斜め上の3枚）は captures/enemies/ に出す
+        mm.PREVIEW_DIR = os.path.join(mm.PROJECT_DIR, "captures", "enemies")
+        os.makedirs(mm.PREVIEW_DIR, exist_ok=True)
+        camera = mm.setup_preview_scene()
     for index, (kind, builder) in enumerate(KIND_BUILDERS):
         if only is not None and kind not in only:
             continue
@@ -559,6 +568,8 @@ def main():
             total += len(obj.data.loop_triangles)
             export_sfm(obj.data, os.path.join(mm.MODEL_DIR, name + ".sfm"))
         print(f"[build] {kind}: {total} triangles in all, {time.time() - start:.1f} s")
+        if preview:
+            mm.render_preview(list(parts.values()), camera, "enemy_" + kind)
 
 
 if __name__ == "__main__":
