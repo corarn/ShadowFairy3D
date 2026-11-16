@@ -43,7 +43,7 @@ private:
 	static void AddHurtFlash(const GameView& view, HudRenderer& hud, float width, float height);
 	static void AddTutorial(const Tutorial& tutorial, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
 	static void AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer& hud, float width, float height, float scale);
-	static void AddBossStatus(const Game& game, HudRenderer& hud, float width, float height, float scale);
+	static void AddBossStatus(const Game& game, const GameView& view, HudRenderer& hud, float width, float height, float scale);
 	static void AddFusionGauge(const Game& game, HudRenderer& hud, float width, float height, float scale);
 	static void AddControlsHint(const Game& game, HudRenderer& hud, float width, float height, float scale);
 	static void AddUpgradeChoice(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
@@ -79,6 +79,10 @@ private:
 	static constexpr float BOSS_CAST_SECTION_HEIGHT = 36.0f;
 	// ボス戦の知らせの帯を出す高さ（画面の高さに対する割合）
 	static constexpr float BOSS_BANNER_Y_RATIO = 0.72f;
+	// ブレイクの帯を出す高さ。0.72 だと、手前の金の円（かけら）とボスの尾に重なったので、合体ゲージ（下端から 70px）のすぐ上へ
+	static constexpr float BOSS_BREAK_BANNER_Y_RATIO = 0.815f;
+	// 知らせの帯が広がって出てくるまでの秒数
+	static constexpr float BANNER_APPEAR_SEC = 0.15f;
 	// 続けて出た数字を左右へずらす幅（ピクセル。縦 720 のとき）。
 	// （26px = 約 0.35 m では、2 けたの数字どうしが横に重なって「1125」のように読めたので、2 けたの幅より少し広くした）
 	static constexpr float POPUP_LANE_OFFSET = 56.0f;

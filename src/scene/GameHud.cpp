@@ -239,7 +239,7 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 	AddStatus(game, images, hud, width, scale, view.GetImpact().GetHurtFlash());
 	if (game.GetState() == GameState::Playing)
 	{
-		AddBossStatus(game, hud, width, height, scale);
+		AddBossStatus(game, view, hud, width, height, scale);
 		AddFusionGauge(game, hud, width, height, scale);
 	}
 
@@ -688,7 +688,7 @@ void GameHud::AddStatus(const Game& game, const HudImages& images, HudRenderer& 
 
 // ボス戦の表示。MMORPG のボス戦と同じように、名前と HP を画面の上に、今ためている攻撃の名前と進み具合をその下に出す。
 // 攻撃の名前が見えるので、何度か戦えば「この名前のときはこう動く」と覚えられる
-void GameHud::AddBossStatus(const Game& game, HudRenderer& hud, float width, float height, float scale)
+void GameHud::AddBossStatus(const Game& game, const GameView& view, HudRenderer& hud, float width, float height, float scale)
 {
 	const Boss& boss = game.GetBoss();
 	const Enemy* body = game.GetBossEnemy();
@@ -807,8 +807,16 @@ void GameHud::AddBossStatus(const Game& game, HudRenderer& hud, float width, flo
 	}
 
 	case BossState::Stunned:
-		AddBanner(hud, BOSS_BREAK_TEXT, centerX, bannerY, scale, EaseOut(progress / 0.05f), GOLD);
+	{
+		// ブレイクの帯は、一瞬止まって粒がはじけた後（BREAK_BANNER_DELAY_SEC 後）に出す。
+		// 場所は、ボスの尾や足元の金の円と重ならない、合体ゲージのすぐ上
+		const float sinceBreakSec = view.GetSecondsSinceBossBroken() - GameView::BREAK_BANNER_DELAY_SEC;
+		if (sinceBreakSec >= 0.0f)
+		{
+			AddBanner(hud, BOSS_BREAK_TEXT, centerX, height * BOSS_BREAK_BANNER_Y_RATIO, scale, EaseOut(sinceBreakSec / BANNER_APPEAR_SEC), GOLD);
+		}
 		break;
+	}
 
 	default:
 		break;
