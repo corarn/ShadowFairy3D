@@ -428,6 +428,15 @@ void ArenaScene::PlaceStairTerrace(float side, bool hasGazebo, Random& random)
 		AddProp(&m_moonStatue, center, FaceCenter(angleRad));
 		m_crystals.push_back({ XMFLOAT3(center.x, center.y + CRESCENT_HEIGHT, center.z), 0.8f, false, true });
 		m_pools.push_back({ XMFLOAT3(center.x, center.y + POOL_HEIGHT + 0.14f, center.z - side * 1.2f), 6.0f, PURPLE_POOL_COLOR });
+
+		// 像の奥の両わきに、大きな水晶の群れ（お手本の、三日月の像を囲む水晶）。
+		// タイトル画面で谷の向こうの城を隠さないよう、像より外側の、低めの所に置く
+		constexpr float STATUE_CRYSTAL_SIDE = 4.4f;
+		constexpr float STATUE_CRYSTAL_BACK = 2.0f;
+		for (float x = -1.0f; x <= 1.0f; x += 2.0f)
+		{
+			AddBigCrystal(XMFLOAT3(x * STATUE_CRYSTAL_SIDE, TERRACE_HEIGHT, center.z + side * STATUE_CRYSTAL_BACK), x * 0.9f, 0.75f);
+		}
 	}
 }
 
