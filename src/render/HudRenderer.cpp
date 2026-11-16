@@ -159,6 +159,12 @@ void HudRenderer::AddDiamond(float centerX, float centerY, float width, float he
 		border, XMFLOAT4(borderPx, 0.0f, 0.0f, 0.0f) });
 }
 
+void HudRenderer::AddIcon(int icon, float centerX, float centerY, float size, const XMFLOAT4& color, const XMFLOAT4& outline, float glowStrength)
+{
+	m_quads.push_back({ XMFLOAT4(centerX - size / 2.0f, centerY - size / 2.0f, size, size), color, 0.0f, QuadKind::Icon, nullptr,
+		outline, XMFLOAT4(static_cast<float>(icon), ICON_OUTLINE_WIDTH, glowStrength, 0.0f) });
+}
+
 void HudRenderer::Render(ID3D11DeviceContext* context, ID3D11RenderTargetView* target, uint32_t screenWidth, uint32_t screenHeight)
 {
 	context->OMSetRenderTargets(1, &target, nullptr);

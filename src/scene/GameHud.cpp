@@ -1091,11 +1091,19 @@ void GameHud::AddUpgradeChoice(const Game& game, const HudImages& images, HudRen
 	hud.AddText(UPGRADE_TITLE_TEXT, width / 2.0f, height * 0.32f, ToPixels(UPGRADE_TITLE_SIZE, scale), WithAlpha(WHITE, fade), TextAlign::Center, TextStyle::Heading);
 
 	const float cardWidth = 300.0f * scale;
-	const float cardHeight = 170.0f * scale;
+	const float cardHeight = 216.0f * scale;
 	const float cardGap = 30.0f * scale;
 	const float totalWidth = cardWidth * Game::UPGRADE_CHOICE_COUNT + cardGap * (Game::UPGRADE_CHOICE_COUNT - 1);
 	const float top = height * 0.44f;
 	const int cursor = game.GetUpgradeCursor();
+
+	// 3 枚とも初めて取るものなら、「NEW」は情報にならないので出さない。混ざっているときだけ、初めてのカードに「NEW」の札を付ける
+	bool isAllNew = true;
+	for (int i = 0; i < Game::UPGRADE_CHOICE_COUNT; i++)
+	{
+		isAllNew = isAllNew && (game.GetUpgradeLevel(game.GetUpgradeOffer(i)) == 0);
+	}
+
 	for (int i = 0; i < Game::UPGRADE_CHOICE_COUNT; i++)
 	{
 		const UpgradeKind kind = game.GetUpgradeOffer(i);
@@ -1131,15 +1139,40 @@ void GameHud::AddUpgradeChoice(const Game& game, const HudImages& images, HudRen
 			XMFLOAT4(0.02f, 0.01f, 0.03f, cardAlpha), 1.5f * scale);
 		const float textTop = cardTop + cardRise;
 
-		// いま何段階目か。初めて取るものは NEW と出す
-		const int level = game.GetUpgradeLevel(kind);
-		const std::wstring levelText = (level == 0) ? std::wstring(UPGRADE_NEW_TEXT) : MakeLevelText(level);
-		hud.AddText(levelText, centerX, textTop + 18.0f * scale, ToPixels(UPGRADE_LEVEL_SIZE, scale), WithAlpha(GOLD, brightness * cardAlpha), TextAlign::Center);
-		// 段階と名前の間に、細い区切りの線
+		// 強化の記号：金のふちの丸い台の上に、Hud.hlsl の式で描く（画像は使えない）。
+		// 選んでいるカードは金に光らせ、ほかはくすんだ色にする（どれを選んでいるかが、記号の色でも分かる）
+		const float medallionCenterY = textTop + UPGRADE_MEDALLION_Y * scale;
+		const float medallionRadius = UPGRADE_MEDALLION_RADIUS * scale;
+		const float rim = 2.5f * scale;
+		hud.AddRect(centerX - medallionRadius - rim, medallionCenterY - medallionRadius - rim, (medallionRadius + rim) * 2.0f, (medallionRadius + rim) * 2.0f,
+			WithAlpha(isSelected ? PANEL_BORDER_STRONG : PANEL_BORDER, cardAlpha * (isSelected ? 0.95f : 1.2f)), medallionRadius + rim);
+		hud.AddRect(centerX - medallionRadius, medallionCenterY - medallionRadius, medallionRadius * 2.0f, medallionRadius * 2.0f,
+			isSelected ? XMFLOAT4(0.17f, 0.11f, 0.05f, cardAlpha) : XMFLOAT4(0.03f, 0.025f, 0.05f, cardAlpha), medallionRadius);
+		const XMFLOAT4 iconColor = isSelected ? XMFLOAT4(1.0f, 0.80f, 0.32f, cardAlpha) : XMFLOAT4(0.55f, 0.50f, 0.44f, cardAlpha);
+		hud.AddIcon(static_cast<int>(kind), centerX, medallionCenterY, UPGRADE_ICON_SIZE * scale, iconColor,
+			XMFLOAT4(0.02f, 0.01f, 0.03f, 0.9f * cardAlpha), isSelected ? 0.45f * pulse : 0.0f);
+
+		// 名前（見出しの書体）と、区切りの線と、説明
+		hud.AddText(label.name, centerX, textTop + 106.0f * scale, ToPixels(UPGRADE_NAME_SIZE, scale), WithAlpha(WHITE, brightness * cardAlpha), TextAlign::Center, TextStyle::Heading);
 		const float dividerWidth = cardWidth * 0.5f;
-		hud.AddRect(centerX - dividerWidth / 2.0f, textTop + 50.0f * scale, dividerWidth, std::max(1.0f * scale, 1.0f), WithAlpha(PANEL_BORDER, cardAlpha * brightness));
-		hud.AddText(label.name, centerX, textTop + 58.0f * scale, ToPixels(UPGRADE_NAME_SIZE, scale), WithAlpha(WHITE, brightness * cardAlpha), TextAlign::Center, TextStyle::Heading);
-		hud.AddText(label.description, centerX, textTop + 116.0f * scale, ToPixels(UPGRADE_DESCRIPTION_SIZE, scale), WithAlpha(SOFT_WHITE, brightness * cardAlpha), TextAlign::Center);
+		hud.AddRect(centerX - dividerWidth / 2.0f, textTop + 152.0f * scale, dividerWidth, std::max(1.0f * scale, 1.0f), WithAlpha(PANEL_BORDER, cardAlpha * brightness));
+		hud.AddText(label.description, centerX, textTop + 162.0f * scale, ToPixels(UPGRADE_DESCRIPTION_SIZE, scale), WithAlpha(SOFT_WHITE, brightness * cardAlpha), TextAlign::Center);
+
+		// 持っている強化は、下に段階を出す。初めてのものは、ほかに持っている強化が並んでいるときだけ、右上に「NEW」の札
+		const int level = game.GetUpgradeLevel(kind);
+		if (level > 0)
+		{
+			hud.AddText(MakeLevelText(level), centerX, textTop + 186.0f * scale, ToPixels(UPGRADE_LEVEL_SIZE, scale), WithAlpha(GOLD, brightness * cardAlpha), TextAlign::Center);
+		}
+		else if (!isAllNew)
+		{
+			const float badgeWidth = 58.0f * scale;
+			const float badgeHeight = 26.0f * scale;
+			const float badgeLeft = left + cardWidth - badgeWidth - 10.0f * scale;
+			const float badgeTop = textTop + 10.0f * scale;
+			AddStyledPanel(hud, badgeLeft, badgeTop, badgeWidth, badgeHeight, scale, cardAlpha, PANEL_BORDER_STRONG, XMFLOAT4(0.30f, 0.20f, 0.06f, 0.95f));
+			hud.AddText(UPGRADE_NEW_TEXT, badgeLeft + badgeWidth / 2.0f, badgeTop + 1.0f * scale, ToPixels(UPGRADE_LEVEL_SIZE, scale), WithAlpha(GOLD, cardAlpha), TextAlign::Center);
+		}
 
 		if (isSelected)
 		{

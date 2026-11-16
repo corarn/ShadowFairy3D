@@ -19,6 +19,15 @@ static const float KIND_IMAGE = 2.0f;
 static const float KIND_PANEL = 3.0f;
 static const float KIND_BAR = 4.0f;
 static const float KIND_DIAMOND = 5.0f;
+static const float KIND_ICON = 6.0f;
+
+// 強化の記号の番号。並び順は UpgradeKind と同じにすること
+static const int ICON_MAX_HP = 0;
+static const int ICON_MOVE_SPEED = 1;
+static const int ICON_RING_SPEED = 2;
+static const int ICON_RING_SIZE = 3;
+static const int ICON_LIGHTNING = 4;
+static const int ICON_SHOCKWAVE = 5;
 
 // ふち取りを作るときに、まわりを見る向きの数（8 方向）
 static const int OUTLINE_DIRECTION_COUNT = 8;
@@ -78,6 +87,96 @@ float DilatedCoverage(float2 uv, float2 texelSize, float outlinePx, bool isGlyph
 		coverage = max(coverage, SampleCoverage(uv + offset * 0.5f, isGlyph));
 	}
 	return coverage;
+}
+
+// --- 強化の記号（画像は使えないので、形までの距離の式で描く。中では負、外では正。単位は、記号の半分の大きさを 1 とした長さ） ---
+
+// 線分 a-b までの距離
+float SegmentDistance(float2 p, float2 a, float2 b)
+{
+	const float2 pa = p - a;
+	const float2 ba = b - a;
+	const float h = saturate(dot(pa, ba) / dot(ba, ba));
+	return length(pa - ba * h);
+}
+
+// 輪（中心 center・半径 radius）の線までの距離
+float RingDistance(float2 p, float2 center, float radius)
+{
+	return abs(length(p - center) - radius);
+}
+
+// ハート（下の先が原点、上のふくらみが高さ 1 あたり）。Inigo Quilez さんの式
+float HeartDistance(float2 p)
+{
+	p.x = abs(p.x);
+	if (p.y + p.x > 1.0f)
+	{
+		return length(p - float2(0.25f, 0.75f)) - 0.35355339f;
+	}
+	const float2 toTop = p - float2(0.0f, 1.0f);
+	const float2 toMiddle = p - 0.5f * max(p.x + p.y, 0.0f);
+	return sqrt(min(dot(toTop, toTop), dot(toMiddle, toMiddle))) * sign(p.x - p.y);
+}
+
+// 記号ごとの形。p は記号の真ん中が原点、上が +y、端が ±1
+float IconDistance(int icon, float2 p)
+{
+	if (icon == ICON_MAX_HP)
+	{
+		// ハート（最大 HP）。右上に「＋」も付けてみたが、小さい丸の中ではハートのふくらみとくっついて読めなかったので、ハートだけにした
+		const float heartScale = 1.45f;
+		return HeartDistance((p - float2(0.0f, -0.78f)) / heartScale) * heartScale;
+	}
+	if (icon == ICON_MOVE_SPEED)
+	{
+		// 「》」の形を 2 つ（速く進む）
+		float distance = 1e5f;
+		[unroll]
+		for (int i = 0; i < 2; i++)
+		{
+			const float x = -0.32f + 0.58f * (float)i;
+			const float chevron = min(SegmentDistance(p, float2(x - 0.28f, 0.55f), float2(x + 0.22f, 0.0f)),
+				SegmentDistance(p, float2(x + 0.22f, 0.0f), float2(x - 0.28f, -0.55f)));
+			distance = min(distance, chevron - 0.13f);
+		}
+		return distance;
+	}
+	if (icon == ICON_RING_SPEED)
+	{
+		// 輪と、後ろに流れる速さの線（リングが速く往復する）
+		const float ring = RingDistance(p, float2(0.25f, 0.0f), 0.52f) - 0.11f;
+		float lines = 1e5f;
+		[unroll]
+		for (int i = 0; i < 3; i++)
+		{
+			const float y = 0.34f * (float)(i - 1);
+			const float lineLength = (i == 1) ? 0.40f : 0.28f;
+			lines = min(lines, SegmentDistance(p, float2(-0.95f, y), float2(-0.95f + lineLength, y)) - 0.07f);
+		}
+		return min(ring, lines);
+	}
+	if (icon == ICON_RING_SIZE)
+	{
+		// 小さい輪から大きい輪へ（リングが大きくなる）
+		const float small = RingDistance(p, float2(-0.55f, -0.45f), 0.26f) - 0.08f;
+		const float big = RingDistance(p, float2(0.22f, 0.18f), 0.66f) - 0.11f;
+		return min(small, big);
+	}
+	if (icon == ICON_LIGHTNING)
+	{
+		// ジグザグの稲妻
+		const float2 a = float2(0.30f, 0.95f);
+		const float2 b = float2(-0.28f, 0.06f);
+		const float2 c = float2(0.24f, 0.06f);
+		const float2 d = float2(-0.30f, -0.95f);
+		return min(min(SegmentDistance(p, a, b), SegmentDistance(p, b, c)), SegmentDistance(p, c, d)) - 0.12f;
+	}
+	// ICON_SHOCKWAVE：真ん中の点から広がる 2 つの輪
+	const float center = length(p) - 0.20f;
+	const float inner = RingDistance(p, float2(0.0f, 0.0f), 0.52f) - 0.08f;
+	const float outer = RingDistance(p, float2(0.0f, 0.0f), 0.86f) - 0.05f;
+	return min(center, min(inner, outer));
 }
 
 float4 PSMain(HudOutput input) : SV_Target
@@ -172,6 +271,31 @@ float4 PSMain(HudOutput input) : SV_Target
 		const float borderMask = saturate((diamond - (1.0f - borderWidth)) / edgeSoftness);
 		const float3 color = lerp(g_color.rgb, g_color2.rgb, borderMask * g_color2.a);
 		const float alpha = max(g_color.a, borderMask * g_color2.a) * inside;
+		return float4(color, alpha);
+	}
+
+	if (abs(kind - KIND_ICON) < 0.5f)
+	{
+		// 強化の記号。下から「やわらかい光 → 暗い縁取り → 記号」の順に重ねる
+		// params2：x = 記号の番号, y = 縁取りの太さ, z = 光の強さ（記号の半分の大きさを 1 とした長さ）
+		const int icon = (int)(g_params2.x + 0.5f);
+		// 記号は四角形の真ん中の 1/ICON_MARGIN に収め、まわりは縁取りと光のための余白にする
+		const float ICON_MARGIN = 1.35f;
+		const float2 p = float2(input.uv.x * 2.0f - 1.0f, 1.0f - input.uv.y * 2.0f) * ICON_MARGIN;
+		const float distance = IconDistance(icon, p);
+		const float pixel = 2.0f * ICON_MARGIN / max(g_rect.z, 1.0f);
+		const float fill = saturate(0.5f - distance / pixel) * g_color.a;
+		const float outline = saturate(0.5f - (distance - g_params2.y) / pixel) * g_color2.a;
+		const float glow = exp(-max(distance, 0.0f) * 5.0f) * g_params2.z * g_color.a;
+
+		float3 color = g_color.rgb;
+		float alpha = glow;
+		// 縁取りを光の上に重ねる
+		color = lerp(g_color.rgb, g_color2.rgb, outline / max(outline + alpha * (1.0f - outline), 1e-4f));
+		alpha = outline + alpha * (1.0f - outline);
+		// 記号を縁取りの上に重ねる
+		color = lerp(color, g_color.rgb, fill / max(fill + alpha * (1.0f - fill), 1e-4f));
+		alpha = fill + alpha * (1.0f - fill);
 		return float4(color, alpha);
 	}
 

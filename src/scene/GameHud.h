@@ -133,6 +133,10 @@ private:
 	static constexpr float CONTROLS_HINT_SEC = 9.0f;
 	// 強化の選択で、カーソルが合っているカードを持ち上げる高さ
 	static constexpr float UPGRADE_SELECTED_LIFT = 14.0f;
+	// 強化のカードの記号：丸い台の中心の高さ（カードの上端から）と半径、記号の大きさ（ピクセル。縦 720 のとき）
+	static constexpr float UPGRADE_MEDALLION_Y = 56.0f;
+	static constexpr float UPGRADE_MEDALLION_RADIUS = 38.0f;
+	static constexpr float UPGRADE_ICON_SIZE = 86.0f;
 	static constexpr float RESULT_FADE_SEC = 1.2f;
 	static constexpr float RETRY_HINT_DELAY_SEC = 1.5f;
 };
