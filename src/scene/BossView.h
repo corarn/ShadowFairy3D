@@ -91,6 +91,8 @@ private:
 	// 体の向き（ラジアン）。Boss の向きは攻撃のたびに一瞬で変わるので、見た目はなめらかに追いかけさせる
 	float m_yawRad = 3.14159265f;
 	bool m_isYawSnapped = false;
+	// 振り向きのばねの、向きの変わる速さ（ラジアン毎秒）
+	float m_yawVelocity = 0.0f;
 	float m_timeSec = 0.0f;
 
 	// 予告の火の粉を出すための、たまった時間（フレームの速さで量が変わらないようにする）
@@ -122,6 +124,9 @@ private:
 	static DirectX::XMMATRIX MakeBodyMatrix(const Pose& pose, float yawRad, const Vec2& position);
 	static DirectX::XMMATRIX MakeArmMatrix(const Pose& pose, int side, const DirectX::XMMATRIX& bodyMatrix);
 	void AddSwingTrail(const Boss& boss, const Vec2& position, RenderWorld& world, const Camera& camera) const;
+	// 1 本の腕の残像。delaySec は、その腕の振り抜きが、1 発目の判定から何秒遅れるか（段階 2 からの 2 発目のパンチ）
+	void AddArmTrail(const Boss& boss, int side, float strikeSec, float delaySec, float recoverSec, float castSec,
+		const Vec2& position, RenderWorld& world, const Camera& camera) const;
 	// pose に、(from - to) × amount を、姿勢の全部の値に足したものを返す
 	static Pose AddPoseDifference(const Pose& pose, const Pose& from, const Pose& to, float amount);
 	static void ApplyBrokenPose(Pose& pose, float elapsedSec, float timeSec);
@@ -162,8 +167,12 @@ private:
 	// --- 演出 ---
 	static constexpr float INTRO_FALL_HEIGHT = 24.0f;
 	static constexpr float YAW_FOLLOW_SPEED = 9.0f;
-	// 予備動作の間の、向きを追いかける速さ（0.2 秒ほどで向き終える）
-	static constexpr float YAW_CAST_FOLLOW_SPEED = 18.0f;
+	// 予備動作の間の、振り向きのばね。固有の速さ（ラジアン毎秒）と減衰の割合（1 未満で少し行き過ぎる）。
+	// 12 / 0.6 で、約 0.3 秒で向きの行き過ぎの山（約 10%）に着き、0.5 秒ほどで落ち着く。（前は、速さ 18 で 0.2 秒で向き終えていた）
+	static constexpr float YAW_SPRING_FREQUENCY = 12.0f;
+	static constexpr float YAW_SPRING_DAMPING = 0.6f;
+	// ばねを進める刻み（秒）。フレームが大きく飛んでも、ばねが暴れないように
+	static constexpr float YAW_SPRING_STEP_SEC = 1.0f / 240.0f;
 	static constexpr float ZONE_FLASH_SEC = 0.4f;
 
 	// 予告の火の粉：1/60 秒を1回ぶんとして出す。フレームが大きく飛んでも、まとめて出すのは 3 回ぶんまで
