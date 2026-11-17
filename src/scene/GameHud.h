@@ -13,6 +13,9 @@
 // ゲームの状態を見て、画面の上に重ねる表示を HudRenderer にためる。
 // 英語の見出し（SHADOW FAIRY・STAGE・SCORE・Good ! など）と数字は、Cool Text で作った画像（HudImages）で出す。
 // 日本語の説明文は画像にできないので、パソコンのフォントで出す。
+// 書体の決まり：本文・説明・操作の案内・ボタン・カードの名前 = ゴシック（TextStyle::Body）。
+// 明朝（TextStyle::Heading）は、英字の飾り書体と並ぶ大きな見出し（画面の題・ボスや敵の名前・ボスの攻撃名・大きな知らせの帯）だけに使う。
+// 本文の中で強調したい語（キーの名前など）は、書体や空白ではなく、色（金）で見せる。
 // いつも出すもの：HP・ステージ・スコア・敵の HP バー。
 // 場面ごとに出すもの：操作の説明（最初だけ）・強化の選択・ゲームオーバー・クリア。
 class GameHud
@@ -122,6 +125,13 @@ private:
 	// 得点の光（倒した場所から SCORE へ飛ぶ）の大きさと、飛ぶ道の、上へのふくらみ（ピクセル。縦 720 のとき）
 	static constexpr float SCORE_ORB_SIZE = 32.0f;
 	static constexpr float SCORE_ORB_ARC = 70.0f;
+	// SCORE の板の高さ（ピクセル。縦 720 のとき）。得点の光は、この板より下を飛ぶ
+	static constexpr float SCORE_PLATE_HEIGHT = 40.0f;
+	// 得点の光の行き先を、画面の右のふちからどれだけ内へ入れるか（「+100」の数字の真ん中あたり）
+	static constexpr float SCORE_ORB_TARGET_INSET = 34.0f;
+	// 飛ぶ道のこの割合から、光をしぼませ始める。最後にどれだけ小さくするか（1 = 消える）
+	static constexpr float SCORE_ORB_ARRIVE_START = 0.8f;
+	static constexpr float SCORE_ORB_ARRIVE_SHRINK = 0.6f;
 	// SCORE の横に出す「+100」の高さと、着いた瞬間に SCORE を弾ませる秒数・大きさ
 	static constexpr float SCORE_GAIN_TEXT_HEIGHT = 30.0f;
 	static constexpr float SCORE_BUMP_SEC = 0.25f;
@@ -144,6 +154,8 @@ private:
 	static constexpr float UPGRADE_MEDALLION_Y = 56.0f;
 	static constexpr float UPGRADE_MEDALLION_RADIUS = 38.0f;
 	static constexpr float UPGRADE_ICON_SIZE = 86.0f;
+	// 強化のカードの内側の細い金の線（二重の枠）を、外のふちからどれだけ内へ入れるか（ピクセル。縦 720 のとき）
+	static constexpr float UPGRADE_INNER_FRAME_INSET = 7.0f;
 	static constexpr float RESULT_FADE_SEC = 1.2f;
 	static constexpr float RETRY_HINT_DELAY_SEC = 1.5f;
 };
