@@ -65,12 +65,23 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 	// 脈打ち：攻撃が近づくほど、速く・深くする（6 回/秒 → 24 回/秒、ゆれ幅 10% → 35%）
 	const float pulseSpeed = lerp(6.0f, 24.0f, urgency * urgency);
 	const float pulseDepth = lerp(0.10f, 0.35f, urgency);
-	const float pulse = 1.0f - pulseDepth * (0.5f + 0.5f * sin(time * pulseSpeed));
+	// 出る直前の「今だ」の合図：進み具合の最後の 3 割（BEAT_START～1）を 2 つに分け、それぞれの前半だけ、外枠をはっきり明るく・太くする（2 拍の点滅）。
+	// 渡ってくるのは進み具合（割合）だけなので、秒ではなく割合で決める（敵の小さい円 0.78 秒でも、1 拍が約 0.12 秒あって目で数えられる）
+	const float BEAT_START = 0.70f;
+	const float beatPhase = saturate((progress - BEAT_START) / (1.0f - BEAT_START)) * 2.0f;
+	const float inBeatWindow = step(BEAT_START, progress);
+	const float beat = inBeatWindow * step(beatPhase, 1.999f) * (1.0f - smoothstep(0.40f, 0.60f, frac(beatPhase)));
+	// 拍と拍の間は、外枠を少し暗くする（明るい拍との差を大きくして、2 拍をはっきり数えられるようにする）
+	const float beatGain = lerp(1.0f, lerp(0.55f, 2.6f, beat), inBeatWindow);
 
-	// 外枠：時間とともに太く・明るくする（1.5 → 4 ピクセル、明るさ 1.6 → 3.0）。「もうすぐ来る」が外枠だけで読める
-	const float outlineWidth = lerp(1.5f, 4.0f, urgency);
+	// 点滅している間は、細かい脈打ちを止める（2 拍が、24 回/秒のちらつきに埋もれない）
+	const float pulse = lerp(1.0f - pulseDepth * (0.5f + 0.5f * sin(time * pulseSpeed)), 1.0f, beat);
+
+	// 外枠：時間とともに太く・明るくする（1.5 → 4 ピクセル、明るさ 1.6 → 3.0）。「もうすぐ来る」が外枠だけで読める。
+	// 点滅の拍の間は、さらに 2.5 ピクセル太く・2.6 倍明るくする（塗りは変えない。小さい円が「塗りつぶした円」に見えないように）
+	const float outlineWidth = lerp(1.5f, 4.0f, urgency) + beat * 2.5f;
 	const float outline = 1.0f - smoothstep(outlineWidth, outlineWidth + 1.5f, edgePixels);
-	const float outlineStrength = lerp(1.6f, 3.0f, urgency);
+	const float outlineStrength = lerp(1.6f, 3.0f, urgency) * beatGain;
 	const float edgeHalo = exp(-min(edgePixels, 200.0f) * 0.08f) * 0.16f;
 
 	// 出た直後（最初の 1 割）は、面ぜんたいを少し強く光らせて、「どこが危ないか」を 0.2 秒以内に読ませる
@@ -89,12 +100,13 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 	const float filled = step(fillCoord, fillFront);
 	const float pixelsPerUnit = 1.0f / max(fwidth(fillCoord), 0.00001f);
 	const float frontPixels = abs(fillCoord - fillFront) * pixelsPerUnit;
-	const float frontLine = (1.0f - smoothstep(1.5f, 3.5f, frontPixels)) * step(0.001f, fillFront) * step(fillCoord, 0.999f);
+	// 先頭の線は、細く（約 1～2 ピクセル）明るく。「今ここまで来た」をひと目で読ませる
+	const float frontLine = (1.0f - smoothstep(1.0f, 2.2f, frontPixels)) * step(0.001f, fillFront) * step(fillCoord, 0.999f);
 	const float frontBand = filled * smoothstep(fillFront - 0.10f, fillFront, fillCoord) * 0.22f;
 	const float fillBody = filled * 0.02f;
 
-	intensity = inside * ((outline * outlineStrength + edgeHalo) * pulse + face + fillBody + frontBand + frontLine * 1.8f);
-	white = inside * (outline * 0.30f * pulse * urgency + frontLine * 0.55f);
+	intensity = inside * ((outline * outlineStrength + edgeHalo) * pulse + face + fillBody + frontBand + frontLine * 2.6f);
+	white = inside * (outline * (0.30f * pulse * urgency + beat * 1.2f) + frontLine * 0.8f);
 }
 
 // --- 演出の「形の部品」（GLOW_BLAST の中で、phase で選ぶ） ---
@@ -103,7 +115,7 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 #define BLAST_STYLE_STRIDE 1000.0f
 
 // ① 細い輪。outward が true なら中心から外へ走り（衝撃・撃破・よけた）、false なら外から内へ縮む（敵が出てくる）。
-// 幅は今の半径の 8%。内側の塗りは輪の明るさの 1 割以下。白いのは出た直後の輪の芯だけ
+// 幅は今の半径の 8%（ただし画面で 3～4 ピクセルまで）。内側の塗りは輪の明るさの 1 割以下。白いのは出た直後の輪の芯だけ
 void BlastRing(float2 centered, float radius, float radiusPerPixel, float progress, float seed, bool isInward, out float intensity, out float white)
 {
 	const float2 direction = centered / max(radius, 0.001f);
@@ -113,7 +125,8 @@ void BlastRing(float2 centered, float radius, float radiusPerPixel, float progre
 	{
 		// 速く出て、ゆっくり止まる（3 乗の減速）。最初の 3 割で半径の 66% まで走る
 		front = lerp(0.05f, 0.97f, 1.0f - pow(saturate(1.0f - progress), 3.0f));
-		strength = pow(saturate(1.0f - progress), 1.3f);
+		// すぐ消える（2 乗。前の 1.3 乗だと、半分過ぎても 4 割の明るさが残り、敵の予告の輪と同じ明るさで重なって見えた）
+		strength = pow(saturate(1.0f - progress), 2.0f);
 	}
 	else
 	{
@@ -121,8 +134,9 @@ void BlastRing(float2 centered, float radius, float radiusPerPixel, float progre
 		front = lerp(0.97f, 0.12f, progress * progress);
 		strength = smoothstep(0.0f, 0.12f, progress) * (1.0f - smoothstep(0.8f, 1.0f, progress));
 	}
-	// 線の半分の幅。小さすぎると消えるので、最低 1.5 ピクセルは残す
-	const float halfWidth = max(front * 0.04f, radiusPerPixel * 1.5f);
+	// 線の半分の幅。小さすぎると消えるので、最低 1.5 ピクセルは残す。
+	// 大きい輪（衝撃波など）は半径の 4% だと画面で太い線になり、敵の予告の太い外枠と見分けがつかなかったので、2 ピクセルで頭打ちにする（細い線 = 自分の演出）
+	const float halfWidth = clamp(front * 0.04f, radiusPerPixel * 1.5f, radiusPerPixel * 2.0f);
 	const float distanceToFront = abs(radius - front);
 	const float band = 1.0f - smoothstep(halfWidth * 0.5f, halfWidth, distanceToFront);
 
@@ -247,9 +261,13 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 
 	if (kind == GLOW_SOFT)
 	{
-		// 真ん中が強く、ふちへ向かってなめらかに消える
+		// 真ん中が強く、ふちへ向かってなめらかに消える（板に内接する円のふち = radius 1 で、ちょうど 0。四隅も 0）。
+		// 前は「(1 - 半径) の 2 乗」だけだった。明るい粒（光の色 × 数十）だと、半径の 8 割まで白く飽和して平らな板になり、
+		// 数ピクセルの粒では四角に見えた。ぼんやりした裾（2 乗 × 0.3）と、真ん中に集まった芯（5 乗 × 2.2）に分けて、
+		// 飽和する所を真ん中に寄せる（全体の光の量は前の約 9 割）
 		const float falloff = saturate(1.0f - radius);
-		intensity = falloff * falloff;
+		const float falloff2 = falloff * falloff;
+		intensity = falloff2 * 0.3f + falloff2 * falloff2 * falloff * 2.2f;
 	}
 	else if (kind == GLOW_FLAME)
 	{
@@ -537,11 +555,19 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		intensity = pow(saturate(1.0f - height), 1.5f) * (0.30f + 1.3f * streaks * streaks) * sides;
 	}
 
-	// 舞台より大きい予告は、手すりの外を描かない
-	if (kind >= GLOW_SECTOR && kind <= GLOW_RECT)
+	// 敵の予告（円・扇・輪・直線）は、舞台の円（手すりの内側）の中だけに描く。外枠・塗り・帯・にじみを全部まとめて切る。
+	// 前は扇・輪・直線だけを切っていて、敵の小さい円（GLOW_AOE）は手すりの外まで出られた。床を暗くする処理（PSGlowShade）も、ここで 0 になった所は暗くしない
+	if (kind == GLOW_AOE || (kind >= GLOW_SECTOR && kind <= GLOW_RECT))
 	{
-		const float onStage = step(length(input.worldPosition.xz), ARENA_RADIUS);
-		intensity *= onStage;
+		const float fromCenter = length(input.worldPosition.xz);
+		// 切り口は、ふちの手前 STAGE_CLIP_SOFT_M（m）で、なめらかに 0 まで落とす（ぎざぎざにしない）
+		const float STAGE_CLIP_SOFT_M = 0.1f;
+		const float onStage = 1.0f - smoothstep(ARENA_RADIUS - STAGE_CLIP_SOFT_M, ARENA_RADIUS, fromCenter);
+		// 切り口に、円弧に沿った細い線を引く（「舞台の端までが範囲」と読める）。範囲の中（光が少しでもある所）で、攻撃の前（param が 0 以上）だけ
+		const float metersPerPixel = max(fwidth(fromCenter), 0.00001f);
+		const float cutPixels = abs(fromCenter - (ARENA_RADIUS - STAGE_CLIP_SOFT_M * 1.5f)) / metersPerPixel;
+		const float cutLine = (1.0f - smoothstep(1.0f, 2.2f, cutPixels)) * step(1.0e-4f, intensity) * step(0.0f, param);
+		intensity = intensity * onStage + cutLine * 1.2f;
 		white *= onStage;
 	}
 	return intensity + WhiteHot(white);
