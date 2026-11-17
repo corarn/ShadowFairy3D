@@ -170,6 +170,10 @@ static const float FLOOR_EMBLEM_RADIUS = 5.75f;
 // 溝の深さ（m）と、溝の中の暗さ
 static const float FLOOR_GROOVE_DEPTH = 0.012f;
 static const float FLOOR_GROOVE_DARKEN = 0.30f;
+// 遊ぶ場所での、溝の暗さ・くぼみの暗さ・彫りの深さ（目地を静かにしたぶん、紋章の溝の輪と星が、猫の足元の輪や予告の線と競っていたので 1 段やわらげる）
+static const float FLOOR_PLAY_GROOVE_DARKEN = 0.20f;
+static const float FLOOR_PLAY_GROOVE_OCCLUSION = 0.15f;
+static const float FLOOR_PLAY_GROOVE_DEPTH_SCALE = 0.6f;
 
 // 遊ぶ場所（広場の真ん中から、この半径まで）は、細かい模様を抑えて静かにする。手すりの近く（外側の帯）は、今の細かさを残す。
 // （6 回目の講評：目地の濃い線が画面いっぱいに一様に入り、猫・敵・弾と同じくらい目立っていた。模様は縁に寄せ、明暗は大きな光だまりで付ける）
@@ -426,11 +430,12 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 		}
 		albedo = lerp(albedo, albedo * float3(1.00f, 1.14f, 1.50f) * 1.28f, emblemInlay * 0.85f);
 		roughness = lerp(roughness, roughness * 0.70f, emblemInlay);
-		albedo *= 1.0f - groove * FLOOR_GROOVE_DARKEN;
-		occlusion *= 1.0f - groove * 0.25f;
+		albedo *= 1.0f - groove * lerp(FLOOR_GROOVE_DARKEN, FLOOR_PLAY_GROOVE_DARKEN, playZone);
+		occlusion *= 1.0f - groove * lerp(0.25f, FLOOR_PLAY_GROOVE_OCCLUSION, playZone);
+		const float grooveDepth = FLOOR_GROOVE_DEPTH * lerp(1.0f, FLOOR_PLAY_GROOVE_DEPTH_SCALE, playZone);
 
 		// 溝とひびの深さで、面の向きをへこませる
-		normal = FloorPerturbByHeight(input, normal, -(groove * FLOOR_GROOVE_DEPTH + crack * 0.006f));
+		normal = FloorPerturbByHeight(input, normal, -(groove * grooveDepth + crack * 0.006f));
 
 		// ---- 目地の草と、散った落ち葉・花びら（ふち・道の脇だけ） ----
 		const float tuftNoise = dot(floorNoise.ba, float2(0.5f, 0.5f));
