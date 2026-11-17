@@ -895,6 +895,9 @@ class CatShape:
     COLLAR_DRAPE = 0.034
     # うなじ側で、首飾りを毛の中へ沈める深さ（m）。背中の上に金の線が出ると、横・後ろから棒の端に見えた
     COLLAR_SINK = 0.018
+    # 沈め始める所と、沈め切る所（輪の上での「上向きの割合」。1 がうなじの真上、0 が真横）
+    COLLAR_SINK_START = 0.50
+    COLLAR_SINK_END = 0.88
 
     # しっぽの房どうしをつなぐ丸み。体の房（PUFF_BLEND）より小さくして、房の先の切れ込みを輪郭に残す
     # （体と同じ丸みだと房が溶けて、しっぽが太いソーセージに見えた）
@@ -1336,7 +1339,7 @@ class CatShape:
         cos_angle = across / radius
         along = offset @ self.collar_axis - self.collar_shift(cos_angle)
         # うなじ（上）に近いほど深く沈める。のど元・両脇はそのまま見せる
-        sink = self.COLLAR_SINK * smoothstep(0.50, 0.88, upward / radius)
+        sink = self.COLLAR_SINK * smoothstep(self.COLLAR_SINK_START, self.COLLAR_SINK_END, upward / radius)
         return along, sink, offset
 
     def collar_point(self, angle_deg):

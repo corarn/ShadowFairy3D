@@ -88,6 +88,12 @@ class FusionShape(mm.CatShape):
 
     # 首飾りを届かせる範囲。広がった胸と毛束の表面まで帯を届かせる（細い首用の範囲だと、輪が途中で切れる）
     COLLAR_REACH = 0.30
+    # たてがみと胸が厚いぶん、首飾りが横から高い所まで見える。両脇をもう少し垂らし、うなじ側は低い所から毛へ沈める
+    # （ふだんの猫の値のままだと、横から見て、まだ耳の後ろから胸へ斜めに通る線に見えた）
+    COLLAR_DRAPE = 0.050
+    COLLAR_SINK = 0.024
+    COLLAR_SINK_START = 0.28
+    COLLAR_SINK_END = 0.70
 
     def __init__(self, seed):
         super().__init__(seed)
