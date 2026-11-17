@@ -1130,8 +1130,10 @@ static const float ZONE_SHADE_COLOR_GAIN = 0.5f;		// 予告の色の明るさが
 // 出てからこの割合までで、なめらかに暗くなりきる（出た瞬間に床が急に暗くならない）
 static const float ZONE_SHADE_FADE_IN_END = 0.15f;
 // 敵の予告は、攻撃が出ると板ごと消えるので、最後のこの割合で、なめらかに元の明るさへ戻しておく（消えた瞬間に床が急に明るく戻らない）。
-// 進み具合がちょうど 1 の板は、ボスの攻撃が出た後の「当たった範囲の光」（BossView の flash）。これは色が時間で暗くなっていくので、
-// 暗さも色の明るさ（strength）に合わせて消えていく。ここでは戻さない
+// ただし進み具合がちょうど 1 の板（BossView::AddZones・GameView::AddAoeWarnings が std::min で 1 に止めた板。ロビーのポータルの光も、進み具合が 1 になれば同じ）は、
+// 下の fadeOut の枝で戻さずに暗いままにする（この枝は今も使われる）。
+// ボスの攻撃が出た後の「当たった範囲の光」（BossView の m_zoneFlashes）は、進み具合を -1（ZONE_OUTLINE_ONLY = 外枠だけ）で渡すので、
+// fadeIn が 0 になり、床は暗くならない
 static const float ZONE_SHADE_FADE_OUT_START = 0.95f;
 
 float4 PSGlowShade(VSOutput input) : SV_Target
