@@ -51,6 +51,8 @@ bool SceneRenderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* contex
 	isCreated &= m_depth.Create(device, width, height);
 	isCreated &= m_shadowMap.Create(device, LightingSettings::SHADOW_MAP_SIZE, LightingSettings::SHADOW_MAP_SIZE);
 	isCreated &= m_staticShadowMap.Create(device, LightingSettings::SHADOW_MAP_SIZE, LightingSettings::SHADOW_MAP_SIZE);
+	isCreated &= m_characterShadowMap.Create(device, LightingSettings::CHARACTER_SHADOW_MAP_SIZE, LightingSettings::CHARACTER_SHADOW_MAP_SIZE);
+	isCreated &= m_characterGroundMap.Create(device, LightingSettings::CHARACTER_GROUND_MAP_SIZE, LightingSettings::CHARACTER_GROUND_MAP_SIZE);
 	// 光の計算の 2 枚目の描き込み先（映り込みのくぼみの暗さ）。32bit の小数のまま渡して、映り込みが同じ値を使えるようにする
 	isCreated &= m_specularOcclusion.Create(device, width, height, DXGI_FORMAT_R32_FLOAT);
 	// 作り直したら、取っておいた動かない物の影は無いものとする
@@ -73,6 +75,7 @@ bool SceneRenderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* contex
 	isCreated &= m_frameBuffer.Create(device, sizeof(FrameConstants));
 	isCreated &= m_objectBuffer.Create(device, sizeof(ObjectConstants));
 	isCreated &= m_passBuffer.Create(device, sizeof(PassConstants));
+	isCreated &= m_characterShadowBuffer.Create(device, sizeof(CharacterShadowConstants));
 	if (!isCreated || !CreateStates())
 	{
 		return false;
@@ -260,6 +263,7 @@ void SceneRenderer::Render(const RenderWorld& world, const Camera& camera)
 	BakeSkyIfNeeded(world);
 	m_profiler.Mark(m_context, "shadow");
 	RenderShadowMap(world);
+	RenderCharacterShadowMaps(world);
 	m_profiler.Mark(m_context, "gbuffer");
 	RenderGBuffer(world, camera);
 	m_profiler.Mark(m_context, "ambient_occlusion");
@@ -454,6 +458,8 @@ void SceneRenderer::UpdateFrameConstants(const RenderWorld& world, const Camera&
 	m_hasPreviousFrame = true;
 
 	m_frameBuffer.Update(m_context, &constants, sizeof(constants));
+	// 真上から見た地図を描く間だけ影の行列を差し替えるので、送った中身を取っておく
+	m_frameConstants = constants;
 }
 
 void SceneRenderer::SelectPointLights(const std::vector<PointLight>& lights, const XMFLOAT3& cameraPosition)
@@ -725,7 +731,8 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 		m_context->ClearDepthStencilView(m_shadowMap.GetDepthStencilView(), D3D11_CLEAR_DEPTH, 1.0f, 0);
 		for (const DrawItem& item : items)
 		{
-			if (item.castsShadow && !item.isGlow)
+			// キャラクターは、ここではなく、キャラクターだけの地図に描く（RenderCharacterShadowMaps）
+			if (item.castsShadow && !item.isGlow && !IsCharacterShadowCaster(item))
 			{
 				drawCaster(item, false);
 			}
@@ -788,7 +795,8 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 		RestoreShadowRects();
 	}
 
-	// 4. それ以外の影を落とす物（猫・敵・ボス・リング・スライム・動く置物）だけを描き足し、描いた四角を覚えておく。
+	// 4. それ以外の影を落とす物（動く置物・舞台のスライム）だけを描き足し、描いた四角を覚えておく。
+	// キャラクター（猫・敵・ボス・リング）は、ここではなく、キャラクターだけの地図に描く（RenderCharacterShadowMaps）。
 	// 奥行きは「いちばん手前」が残るだけなので、描く順や、2回に分けて描くことで結果は変わらない
 	m_frameShadowDirtyRects.clear();
 	m_context->OMSetRenderTargets(0, nullptr, m_shadowMap.GetDepthStencilView());
@@ -796,7 +804,7 @@ void SceneRenderer::RenderShadowMap(const RenderWorld& world)
 	for (uint32_t index = 0; index < static_cast<uint32_t>(items.size()); index++)
 	{
 		const DrawItem& item = items[index];
-		if (!item.castsShadow || item.isGlow)
+		if (!item.castsShadow || item.isGlow || IsCharacterShadowCaster(item))
 		{
 			continue;
 		}
@@ -876,6 +884,86 @@ void SceneRenderer::RestoreShadowRects()
 uint32_t SceneRenderer::GetStaticShadowRebuildCount() const
 {
 	return m_staticShadowRebuildCount;
+}
+
+bool SceneRenderer::IsCharacterShadowCaster(const DrawItem& item)
+{
+	return item.castsShadow && !item.isGlow && item.isDynamic;
+}
+
+XMMATRIX SceneRenderer::GetCharacterGroundViewMatrix() const
+{
+	// 影の範囲の中心の真上から、真下を見る。真下を向くので、画面の上は +Z にする（上向きの軸と視線が重ならないように）
+	const XMVECTOR center = XMLoadFloat3(&m_shadowCenter);
+	const XMVECTOR eye = center + XMVectorSet(0.0f, LightingSettings::CHARACTER_GROUND_EYE_HEIGHT, 0.0f, 0.0f);
+	return XMMatrixLookAtLH(eye, center, XMVectorSet(0.0f, 0.0f, 1.0f, 0.0f));
+}
+
+void SceneRenderer::RenderCharacterShadowMaps(const RenderWorld& world)
+{
+	// 動くキャラクターの影は、舞台の影と分けて描く。光の計算で、舞台の物の影はそのままの濃さ、
+	// キャラクターの影は薄く・やわらかく掛け、さらに真下に丸い影を足す（浮いている猫の影が、足元から離れた濃い形として床に落ち、
+	// 敵や穴に見えていたため）。どちらも毎フレーム消して描く（キャラクターは数が少ないので軽い）
+	const std::vector<DrawItem>& items = world.GetDrawItems();
+	m_context->RSSetState(m_shadowRasterizerState.Get());
+	m_context->OMSetDepthStencilState(m_depthWriteState.Get(), 0);
+	m_context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+	m_context->IASetInputLayout(m_shaders->GetMeshInputLayout());
+	m_context->VSSetShader(m_shaders->GetVertexShader(MESH_SHADER_FILE, "VSShadow"), nullptr, 0);
+	m_context->PSSetShader(nullptr, nullptr, 0);
+
+	// 地図の箱（横と縦は ±半径、奥行きは近い面～遠い面）から、包む球ごと外れている物は描かない
+	const auto drawInBox = [&](const XMMATRIX& view, float farClip)
+	{
+		for (const DrawItem& item : items)
+		{
+			if (!IsCharacterShadowCaster(item))
+			{
+				continue;
+			}
+			const BoundingSphere bounds = GetWorldBounds(item);
+			XMFLOAT3 lightSpace;
+			XMStoreFloat3(&lightSpace, XMVector3TransformCoord(XMLoadFloat3(&bounds.Center), view));
+			const float reach = m_shadowRadius + bounds.Radius;
+			if (std::fabs(lightSpace.x) > reach || std::fabs(lightSpace.y) > reach
+				|| lightSpace.z < SHADOW_NEAR_CLIP - bounds.Radius || lightSpace.z > farClip + bounds.Radius)
+			{
+				continue;
+			}
+			UpdateObjectConstants(item);
+			item.mesh->Draw(m_context);
+		}
+	};
+
+	// 1. 月から見た地図。舞台の地図と同じ行列（g_shadowViewProj）で描くので、光の計算は同じ位置を読める
+	SetViewport(LightingSettings::CHARACTER_SHADOW_MAP_SIZE, LightingSettings::CHARACTER_SHADOW_MAP_SIZE);
+	m_context->OMSetRenderTargets(0, nullptr, m_characterShadowMap.GetDepthStencilView());
+	m_context->ClearDepthStencilView(m_characterShadowMap.GetDepthStencilView(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+	drawInBox(GetShadowViewMatrix(world.GetSunDirection()), m_shadowRadius * SHADOW_FAR_CLIP_SCALE);
+
+	// 2. 真上から見た地図。VSShadow は g_shadowViewProj で描くので、この間だけ真上の行列に差し替えて送り、描いたら元に戻す
+	// 横と縦は舞台の地図と同じ ±半径、奥行きは近い面～カメラの高さの 2 倍（中心より下へ同じ高さぶん）
+	const float groundFarClip = LightingSettings::CHARACTER_GROUND_EYE_HEIGHT * 2.0f;
+	const XMMATRIX groundView = GetCharacterGroundViewMatrix();
+	const XMMATRIX groundViewProj = groundView * XMMatrixOrthographicLH(m_shadowRadius * 2.0f, m_shadowRadius * 2.0f, SHADOW_NEAR_CLIP, groundFarClip);
+	FrameConstants groundConstants = m_frameConstants;
+	XMStoreFloat4x4(&groundConstants.shadowViewProj, groundViewProj);
+	m_frameBuffer.Update(m_context, &groundConstants, sizeof(groundConstants));
+	SetViewport(LightingSettings::CHARACTER_GROUND_MAP_SIZE, LightingSettings::CHARACTER_GROUND_MAP_SIZE);
+	m_context->OMSetRenderTargets(0, nullptr, m_characterGroundMap.GetDepthStencilView());
+	m_context->ClearDepthStencilView(m_characterGroundMap.GetDepthStencilView(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+	drawInBox(groundView, groundFarClip);
+	m_frameBuffer.Update(m_context, &m_frameConstants, sizeof(m_frameConstants));
+	m_context->OMSetRenderTargets(0, nullptr, nullptr);
+
+	// 3. 光の計算に渡す値
+	CharacterShadowConstants constants{};
+	XMStoreFloat4x4(&constants.groundViewProj, groundViewProj);
+	const float shadowArea = m_shadowRadius * 2.0f;
+	constants.params = XMFLOAT4(shadowArea / static_cast<float>(LightingSettings::CHARACTER_SHADOW_MAP_SIZE),
+		shadowArea / static_cast<float>(LightingSettings::CHARACTER_GROUND_MAP_SIZE),
+		groundFarClip - SHADOW_NEAR_CLIP, 0.0f);
+	m_characterShadowBuffer.Update(m_context, &constants, sizeof(constants));
 }
 
 void SceneRenderer::RenderGBuffer(const RenderWorld& world, const Camera& camera)
@@ -1029,7 +1117,13 @@ void SceneRenderer::RenderLighting()
 		m_shadowMap.GetShaderResourceView(),
 		m_skyCube.GetShaderResourceView(),
 		m_ambientOcclusion.GetShaderResourceView(),
+		m_characterShadowMap.GetShaderResourceView(),	// t7：キャラクターだけの、月から見た影の地図
+		m_characterGroundMap.GetShaderResourceView(),	// t8：キャラクターだけの、真上から見た地図（真下の丸い影）
 	};
+	// b3：キャラクターの影の地図の読み方（RenderCharacterShadowMaps が送った値）
+	constexpr UINT CHARACTER_SHADOW_CONSTANT_SLOT = 3;
+	ID3D11Buffer* characterShadowBuffer = m_characterShadowBuffer.GetBuffer();
+	m_context->PSSetConstantBuffers(CHARACTER_SHADOW_CONSTANT_SLOT, 1, &characterShadowBuffer);
 
 	// 描き込み先は 2 枚：光の計算が済んだ色（HDR）と、映り込みのくぼみの暗さ（映り込みのパスが読む）。
 	// 画面全体を描く道具（FullscreenDrawer）は 1 枚にしか描けないので、ここでは同じ手順を直接書く
