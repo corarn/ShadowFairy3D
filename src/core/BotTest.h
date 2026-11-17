@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <string>
 #include "game/BotPlayer.h"
 #include "game/Game.h"
 
@@ -16,8 +17,12 @@
 class BotTest
 {
 public:
-	// gamesPerCell は、9 通りの組み合わせ1つあたりの、遊ばせる回数。最後まで動いたら true
-	static bool Run(uint32_t gamesPerCell);
+	// gamesPerCell は、9 通りの組み合わせ1つあたりの、遊ばせる回数。最後まで動いたら true。
+	// mode は比べ方（空 = ふだんの出力）。
+	//   "force-upgrade" = スキルを 1 つ決めて「選択肢に出たら必ず取る」ボットで、8 種類のクリア率・ボスが出る時刻・広場で減った HP を比べる
+	//                     （ふだんの「選ばれた割合」は、ボットの好きな順番で決まるだけで、スキルの強さを表さないため）
+	//   "no-timing"     = タイミング打ちの成功を 0% にしたボットで、ふだんと同じ出力を出す（押さなくても勝てるか = 押すのが必須になっていないか）
+	static bool Run(uint32_t gamesPerCell, const std::string& mode);
 
 private:
 	// 食らった原因の種類の数：敵の弾・敵の範囲攻撃・ボスの攻撃（BossAttack の数だけ）
@@ -69,6 +74,10 @@ private:
 		uint32_t aliveSampleCount = 0;
 		int aliveEnemyMax = 0;
 
+		// 同時にいた敵の数を、広場の段階ごとに（段階 1～SpawnDirector::PHASE_COUNT）
+		float aliveByPhaseSum[SpawnDirector::PHASE_COUNT] = {};
+		uint32_t aliveByPhaseCount[SpawnDirector::PHASE_COUNT] = {};
+
 		// 2 体の距離（広場。合体していない間）。平均とばらつき（標準偏差）を出すため、合計と 2 乗の合計を持つ
 		float separationSum = 0.0f;
 		float separationSqSum = 0.0f;
@@ -103,9 +112,16 @@ private:
 		uint32_t clearsWithUpgrade[Game::UPGRADE_KIND_COUNT] = {};
 	};
 
-	static void PlayCell(Difficulty difficulty, const BotSkill& skill, uint32_t gamesPerCell, CellResult* result);
-	static void PlayOne(Difficulty difficulty, const BotSkill& skill, uint32_t seed, CellResult& result);
+	// forcedUpgrade は「出たら必ず取る」強化の番号（-1 なら無し）
+	static void PlayCell(Difficulty difficulty, BotSkill skill, int forcedUpgrade, uint32_t gamesPerCell, CellResult* result);
+	static void PlayOne(Difficulty difficulty, const BotSkill& skill, int forcedUpgrade, uint32_t seed, CellResult& result);
 	static void PrintCell(Difficulty difficulty, const BotSkill& skill, const CellResult& result);
+
+	// 「必ず取る」比べ：難しさ × 腕前 × 強化 8 種を遊ばせて、強化ごとに 1 行ずつ出す
+	static void RunForcedUpgrades(uint32_t gamesPerCell);
+
+	// その強化で出るダメージの出どころ（無ければ -1）。「必ず取る」比べで、広場のダメージの何割がその強化からかを出す
+	static int GetUpgradeDamageSource(int upgradeKind);
 
 	// 1回の遊びを打ち切るまでの、ゲームの中の秒数（ボットが勝ても負けもせず、ずっと続くのを防ぐ）
 	static constexpr float TIME_LIMIT_SEC = 900.0f;

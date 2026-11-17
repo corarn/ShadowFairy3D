@@ -45,6 +45,9 @@ public:
 	// 1フレームぶんの操作を作る。deltaSec は、ゲームを進める1回ぶんの秒数
 	GameInput MakeInput(const Game& game, float deltaSec);
 
+	// 「選択肢に出たら必ず取る」強化を決める（スキルの強さを比べる用。-1 なら決めない = ふだんの選び方）
+	void SetForcedUpgrade(int upgradeKind);
+
 	// 腕前の一覧（下手なほうから順）
 	static constexpr int SKILL_COUNT = 3;
 	static const BotSkill& GetSkill(int index);
@@ -91,6 +94,9 @@ private:
 	// 選ぶ画面にいる間 true と、選ぶと決めた番号
 	bool m_isChoosing = false;
 	int m_wantedUpgradeIndex = 0;
+
+	// 出たら必ず取る強化（UpgradeKind の番号）。-1 なら無し
+	int m_forcedUpgrade = -1;
 
 	// タイミング打ち：前のフレームで窓が開いていたかと、今の窓で押すと決めたか（猫ごと）
 	bool m_wasWindowOpen[Game::PLAYER_COUNT] = {};

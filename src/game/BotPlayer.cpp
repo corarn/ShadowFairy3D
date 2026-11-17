@@ -181,7 +181,21 @@ int BotPlayer::DecideUpgrade(const Game& game)
 			}
 		}
 	}
+
+	// 比べ方で「必ず取る」と決めた強化が出ていれば、何よりも先にそれを取る（ふだんの遊びでは使わない）
+	for (int i = 0; i < Game::UPGRADE_CHOICE_COUNT; i++)
+	{
+		if (static_cast<int>(game.GetUpgradeOffer(i)) == m_forcedUpgrade)
+		{
+			wantedIndex = i;
+		}
+	}
 	return wantedIndex;
+}
+
+void BotPlayer::SetForcedUpgrade(int upgradeKind)
+{
+	m_forcedUpgrade = upgradeKind;
 }
 
 void BotPlayer::ChooseUpgrade(const Game& game, GameInput& input) const
