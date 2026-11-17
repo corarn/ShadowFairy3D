@@ -537,11 +537,19 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		intensity = pow(saturate(1.0f - height), 1.5f) * (0.30f + 1.3f * streaks * streaks) * sides;
 	}
 
-	// 舞台より大きい予告は、手すりの外を描かない
-	if (kind >= GLOW_SECTOR && kind <= GLOW_RECT)
+	// 敵の予告（円・扇・輪・直線）は、舞台の円（手すりの内側）の中だけに描く。外枠・塗り・帯・にじみを全部まとめて切る。
+	// 前は扇・輪・直線だけを切っていて、敵の小さい円（GLOW_AOE）は手すりの外まで出られた。床を暗くする処理（PSGlowShade）も、ここで 0 になった所は暗くしない
+	if (kind == GLOW_AOE || (kind >= GLOW_SECTOR && kind <= GLOW_RECT))
 	{
-		const float onStage = step(length(input.worldPosition.xz), ARENA_RADIUS);
-		intensity *= onStage;
+		const float fromCenter = length(input.worldPosition.xz);
+		// 切り口は、ふちの手前 STAGE_CLIP_SOFT_M（m）で、なめらかに 0 まで落とす（ぎざぎざにしない）
+		const float STAGE_CLIP_SOFT_M = 0.1f;
+		const float onStage = 1.0f - smoothstep(ARENA_RADIUS - STAGE_CLIP_SOFT_M, ARENA_RADIUS, fromCenter);
+		// 切り口に、円弧に沿った細い線を引く（「舞台の端までが範囲」と読める）。範囲の中（光が少しでもある所）で、攻撃の前（param が 0 以上）だけ
+		const float metersPerPixel = max(fwidth(fromCenter), 0.00001f);
+		const float cutPixels = abs(fromCenter - (ARENA_RADIUS - STAGE_CLIP_SOFT_M * 1.5f)) / metersPerPixel;
+		const float cutLine = (1.0f - smoothstep(1.0f, 2.2f, cutPixels)) * step(1.0e-4f, intensity) * step(0.0f, param);
+		intensity = intensity * onStage + cutLine * 1.2f;
 		white *= onStage;
 	}
 	return intensity + WhiteHot(white);
