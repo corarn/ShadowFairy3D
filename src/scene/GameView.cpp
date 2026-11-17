@@ -78,7 +78,8 @@ namespace
 	// 敵が出てくる印の色（月明かりのような、うすい青灰色。遊びで使う色 = 赤橙・紫・水色・金のどれにも見えない明るさと鮮やかさ）
 	// （前の (0.75, 0.80, 1.05) は、白い破線の円に見え、「白 = 当たった瞬間の芯」とまぎれた。(0.30, 0.32, 0.50) でもまだ白っぽかったので、
 	// 明るさを約 1/4 に下げ、青紫へ寄せる）
-	const XMFLOAT3 SPAWN_MARK_COLOR(0.15f, 0.16f, 0.28f);
+	// 7 回目：(0.15, 0.16, 0.28) は暗すぎて「薄くて小さい」と言われた。白に飛ばない所まで明るくし、大きさと動き（縮む輪・跳ねて着地）で読ませる
+	const XMFLOAT3 SPAWN_MARK_COLOR(0.24f, 0.27f, 0.44f);
 
 	// 合体した猫に付ける羽（上の組と下の組）。付け根の位置は、合体した猫の体のモデルの座標。
 	// tools/blender/make_fusion.py の FUSION_WINGS と同じ値（そこで、羽ばたきの全部の角度で頭・耳・冠・たてがみに刺さらないことを数字で確かめる）。
@@ -122,6 +123,10 @@ namespace
 	// よろいの敵（Tank）の背中のトゲは、ふだんは光らない骨色にし、範囲攻撃の予告の間だけ赤橙に光らせる（橙 = 敵の攻撃。色に意味を持たせる）。
 	// 弾を撃つ敵（Ranged）は、白猫の水色と近かった青 (0.08, 0.28, 0.90) を、暗めの藍色にする（黒猫の紫にも寄せない）。
 	// 置き物の敵（Turret）の石の台は、石畳・手すりに溶けないよう 1 段暗くする
+	// 7 回目：直すたびに別の「遊びの色」へ寄ったので、体は緑～黄緑・灰の仲間だけにし、種類は形と明るさで見分ける。
+	//  置き物の敵（Turret）：暗い青緑 (0.09, 0.23, 0.22) は白猫の水色に近かった → 彩度のある苔色の黄緑（スライムの緑より暗い）。
+	//  弾を撃つ敵（Ranged）：藍色 (0.09, 0.11, 0.46) は黒猫の紫・夜の舞台に溶けた → 暗い灰緑の体。水晶（口）は光らない暗い色にする
+	//  （「もうすぐ撃つ」が Game の公開の関数から分からないので、撃つ直前だけ光らせることはできない）。輪郭の光をこの敵だけ強めて、夜の床から浮かせる
 	const EnemyLook ENEMY_LOOKS[] =
 	{
 		{ L"/slime.sfm", L"/enemy_basic_face.sfm", nullptr, nullptr, 0.55f, 0.30f,
@@ -129,9 +134,9 @@ namespace
 		{ L"/enemy_tank_body.sfm", L"/enemy_tank_face.sfm", L"/enemy_tank_stone.sfm", L"/enemy_tank_crystal.sfm", 0.42f, 0.32f,
 			XMFLOAT3(0.30f, 0.11f, 0.07f), XMFLOAT3(0.85f, 0.78f, 0.62f), 0.35f, XMFLOAT3(0.95f, 0.16f, 0.05f), 1.0f },
 		{ L"/enemy_ranged_body.sfm", L"/enemy_ranged_face.sfm", nullptr, L"/enemy_ranged_crystal.sfm", 0.80f, 0.26f,
-			XMFLOAT3(0.09f, 0.11f, 0.46f), XMFLOAT3(0.12f, 0.15f, 0.62f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
+			XMFLOAT3(0.13f, 0.15f, 0.13f), XMFLOAT3(0.05f, 0.045f, 0.04f), 0.5f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
 		{ L"/enemy_turret_body.sfm", L"/enemy_turret_face.sfm", L"/enemy_turret_stone.sfm", nullptr, 1.00f, 0.28f,
-			XMFLOAT3(0.09f, 0.23f, 0.22f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 0.6f },
+			XMFLOAT3(0.13f, 0.28f, 0.04f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 0.6f },
 	};
 
 	// 敵の輪郭の光（月明かりの青白。紫・水色・赤・金にしない。猫の輪郭の光よりずっと弱く）。置き物の敵が石畳・手すりに溶けないように
@@ -433,6 +438,13 @@ void GameView::EmitDebris(const Vec2& center, float spread, const XMFLOAT3& colo
 		// ゼリーは空中ではじけて消える（短く）、石は地面に落ちて転がってから消える（長く）
 		piece.lifeSec = isJelly ? m_random.NextRange(JELLY_DEBRIS_MIN_LIFE_SEC, JELLY_DEBRIS_MAX_LIFE_SEC) : m_random.NextRange(STONE_DEBRIS_MIN_LIFE_SEC, STONE_DEBRIS_MAX_LIFE_SEC);
 		piece.color = color;
+		if (isJelly)
+		{
+			// ゼリーは体の色を灰色へ寄せて暗くする（敵そのもの・敵の弾とまぎれない、「ちぎれた残り」の色）
+			const float gray = (color.x + color.y + color.z) / 3.0f;
+			piece.color = Scale(XMFLOAT3(gray + (color.x - gray) * JELLY_DEBRIS_SATURATION, gray + (color.y - gray) * JELLY_DEBRIS_SATURATION,
+				gray + (color.z - gray) * JELLY_DEBRIS_SATURATION), JELLY_DEBRIS_SHADE);
+		}
 		piece.isJelly = isJelly;
 		m_debris.push_back(piece);
 	}
@@ -499,7 +511,8 @@ void GameView::PlayDelayedEffect(const DelayedEffect& effect)
 		// 芯：体の中ほどの高さ（0.5 m）に、直径 2.2 m の十字の光を一瞬
 		AddCore(effect.position, 0.5f, CORE_COLOR, 2.2f, CORE_LIFE_SEC);
 		// ゼリーのかたまり（光らない「物」。体の色そのまま）：体の半径の半分の所から、放物線に飛ばす。
-		// 遊ぶときの大きさでも読めるよう、数・大きさ・速さを上げた（10 個・0.13 m・5.5 m/秒 → 14 個・0.19 m・7.0 m/秒）
+		// 7 回目：大きく長く残ると、茶色い豆（弾）や増えたスライムに見えたので、小さく・少なく・短くした（14 個・0.19 m・7.0 m/秒 → 8 個・0.11 m・5.0 m/秒、寿命 0.25～0.35 秒）。
+		// 手ごたえは量ではなく、つぶれる → ふくらむ → はじける動きと、1 回だけ速く広がる輪・すじで出す
 		EmitDebris(effect.position, radius * 0.5f, effect.color, KILL_DEBRIS_COUNT, KILL_DEBRIS_SPEED, true);
 		// 落ちるしぶき 36 粒（かたまりより速く遠くへ）と、まっすぐ飛ぶ速い火花 24 粒（はじけた勢い）
 		// 光る部品（しぶき・火花・輪・すじ・床の光）は、種類によらず月明かりの青灰にする。体の色を光らせると、
@@ -1071,10 +1084,12 @@ void GameView::HandleEvents(const Game& game)
 			// 明るさは、金に見える所まで抑える（前は火花 0.9・0.8 倍、すじ 0.5 倍、床の光 1 倍で、白黄色の光が白猫をおおっていた）
 			// 粒は少なく・大きく・短く（数 20 → 10、大きさ 0.12 → 0.18 m、寿命 0.32 → 0.2 秒）。小さい粒が遅くなるまで残ると、尾の無い 2～3 ピクセルの点になり、
 			// 白く飽和した「白い四角のちらばり」に見えた。速いうちに消えれば、進む向きに尾を引いた金の火花として見える
-			m_particles.EmitBurst(ToWorld(event.position, 0.7f), Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), RING_HIT_SPARK_COUNT, 11.0f, 0.2f, 0.18f, m_random);
-			EmitArcBurst(event.position, 0.7f, Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), RING_HIT_ARC_COUNT, 6.0f, 0.3f, 0.16f);
-			AddBlast(event.position, 1.7f, Scale(RING_COLOR, RING_HIT_STREAK_BRIGHTNESS), 0.18f, BlastStyle::Streaks);
-			AddFlash(event.position, 0.8f, Scale(RING_COLOR, RING_HIT_FLASH_BRIGHTNESS), 3.0f, 0.12f);
+			m_particles.EmitBurst(ToWorld(event.position, RING_HIT_SPARK_HEIGHT), Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), RING_HIT_SPARK_COUNT,
+				RING_HIT_SPARK_SPEED, RING_HIT_SPARK_LIFE_SEC, RING_HIT_SPARK_SIZE, m_random);
+			EmitArcBurst(event.position, RING_HIT_SPARK_HEIGHT, Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), RING_HIT_ARC_COUNT,
+				RING_HIT_ARC_SPEED, RING_HIT_ARC_LIFE_SEC, RING_HIT_ARC_SIZE);
+			AddBlast(event.position, RING_HIT_STREAK_RADIUS, Scale(RING_COLOR, RING_HIT_STREAK_BRIGHTNESS), RING_HIT_STREAK_LIFE_SEC, BlastStyle::Streaks);
+			AddFlash(event.position, RING_HIT_FLASH_HEIGHT, Scale(RING_COLOR, RING_HIT_FLASH_BRIGHTNESS), RING_HIT_FLASH_RADIUS, RING_HIT_FLASH_LIFE_SEC);
 			break;
 		case GameEventKind::BulletHit:
 		{
@@ -1130,7 +1145,7 @@ void GameView::HandleEvents(const Game& game)
 			const float gray = (bodyColor.x + bodyColor.y + bodyColor.z) / 3.0f;
 			const XMFLOAT3 mutedBody(gray + (bodyColor.x - gray) * SPAWN_MOTE_SATURATION, gray + (bodyColor.y - gray) * SPAWN_MOTE_SATURATION,
 				gray + (bodyColor.z - gray) * SPAWN_MOTE_SATURATION);
-			AddBlast(event.position, event.radius * 2.6f, SPAWN_MARK_COLOR, SPAWN_MARK_LIFE_SEC, BlastStyle::SpawnMark);
+			AddBlast(event.position, event.radius * SPAWN_MARK_RADIUS_RATIO, SPAWN_MARK_COLOR, SPAWN_MARK_LIFE_SEC, BlastStyle::SpawnMark);
 			EmitRisingSparks(event.position, event.radius * 1.2f, Scale(mutedBody, 3.0f), 22);
 
 			// 初めて出てくる種類なら、カメラを寄せて紹介する（練習中は、説明の邪魔になるのでやらない）
@@ -1358,6 +1373,11 @@ void GameView::EmitAmbient(const Game& game)
 // リングが通った後に、ゆっくり落ちる光の粒を残す。リングの動きの速さと向きが、目で追いやすくなる
 void GameView::EmitRingTrail(const Game& game)
 {
+	// ゲームオーバーの間はリングを描かないので、尾の粒も出さない
+	if (game.GetState() == GameState::GameOver)
+	{
+		return;
+	}
 	const Vec2 ringPosition = game.GetRingPosition();
 	for (int i = 0; i < RING_TRAIL_COUNT; i++)
 	{
@@ -1396,7 +1416,7 @@ void GameView::EmitCatSparkles(const Game& game)
 		}
 		for (int k = 0; k < count; k++)
 		{
-			EmitSparkle(player.position, CAT_HOVER_HEIGHT + 0.25f, 0.45f, Scale(CAT_PALETTES[i].light, SPARKLE_BRIGHTNESS));
+			EmitSparkle(player.position, CAT_HOVER_HEIGHT + 0.25f, 0.45f, Scale(CAT_PALETTES[TitleLookIndex(i)].light, SPARKLE_BRIGHTNESS));
 		}
 	}
 }
@@ -1514,14 +1534,33 @@ void GameView::AddToWorld(const Game& game, RenderWorld& world, const Camera& ca
 	}
 	else
 	{
+		// ゲームオーバーの間は、2 体が重なって見えないよう、見た目だけ少し離して置き、力が抜けたように低く沈めて前へうなだれさせる
+		// （前は 2 体が重なり、その間のリングが顔を貫いて「事故」に見えた。リングは AddRing で消す）
+		const bool isFallen = (game.GetState() == GameState::GameOver);
+		PlayerState shown[Game::PLAYER_COUNT] = { game.GetPlayer(0), game.GetPlayer(1) };
+		if (isFallen)
+		{
+			const Vec2 apart = shown[1].position - shown[0].position;
+			const float apartLength = apart.Length();
+			if (apartLength < GAME_OVER_MIN_SEPARATION)
+			{
+				// 2 体が同じ場所にいるときは、画面の横の向きへ離す
+				const Vec2 direction = (apartLength > YAW_MIN_SEPARATION) ? apart * (1.0f / apartLength) : GetScreenRight();
+				const float push = (GAME_OVER_MIN_SEPARATION - apartLength) * 0.5f;
+				shown[0].position = shown[0].position - direction * push;
+				shown[1].position = shown[1].position + direction * push;
+			}
+		}
 		for (int i = 0; i < Game::PLAYER_COUNT; i++)
 		{
-			AddPlayer(game.GetPlayer(i), i, world);
+			// タイトルのカメラは猫の正面（奥）から見るので、1P が画面の右に映る。遊ぶときは 1P（黒猫）が左なので、
+			// タイトルでは見た目（色）を入れ替えて、黒猫が左・白猫が右に見えるようにする（カメラ・光・背景は変えない）
+			AddPlayer(shown[i], TitleLookIndex(i), isFallen, world);
 
 			// タイトル画面は眺めるだけなので、足元の目印は出さない
 			if (m_cameraMode != CameraMode::Title)
 			{
-				AddPlayerMarker(game.GetPlayer(i), i, world);
+				AddPlayerMarker(shown[i], i, world);
 			}
 		}
 	}
@@ -1540,12 +1579,19 @@ void GameView::AddToWorld(const Game& game, RenderWorld& world, const Camera& ca
 	m_impact.AddToWorld(world, &m_quad, camera);
 }
 
-void GameView::AddPlayer(const PlayerState& player, int index, RenderWorld& world) const
+int GameView::TitleLookIndex(int index) const
+{
+	return (m_cameraMode == CameraMode::Title) ? (Game::PLAYER_COUNT - 1 - index) : index;
+}
+
+void GameView::AddPlayer(const PlayerState& player, int index, bool isFallen, RenderWorld& world) const
 {
 	const float phase = static_cast<float>(index) * 2.1f;
 
-	// ふわふわ浮いて、進む向きへ少し前のめりになる
-	const float bob = std::sin(m_timeSec * 3.2f + phase) * 0.07f;
+	// ふわふわ浮いて、進む向きへ少し前のめりになる（倒れた後は、ゆれを小さく・低く沈めて・前へうなだれる）
+	const float bob = std::sin(m_timeSec * 3.2f + phase) * 0.07f * (isFallen ? GAME_OVER_BOB_RATIO : 1.0f);
+	const float fallenDrop = isFallen ? GAME_OVER_SINK_HEIGHT : 0.0f;
+	const float fallenLean = isFallen ? GAME_OVER_LEAN_RAD : 0.0f;
 	const float speedRatio = std::min(player.velocity.Length() / 5.0f, 1.0f);
 
 	// 攻撃を食らった直後：ぽんと跳ね上がって、のけぞりながら横に1回転して、元の姿勢に戻る。
@@ -1560,9 +1606,9 @@ void GameView::AddPlayer(const PlayerState& player, int index, RenderWorld& worl
 	const float wide = catScale * (1.0f + 0.14f * hurtArc);
 	const float tall = catScale * (1.0f - 0.20f * hurtArc);
 	const XMMATRIX body = XMMatrixScaling(wide, tall, wide)
-		* XMMatrixRotationX(speedRatio * 0.28f - HURT_LEAN_RAD * hurtArc)
+		* XMMatrixRotationX(speedRatio * 0.28f - HURT_LEAN_RAD * hurtArc + fallenLean)
 		* XMMatrixRotationY(YawFromDirection(player.facing) + hurtSpin)
-		* XMMatrixTranslation(player.position.x, CAT_HOVER_HEIGHT + bob + HURT_HOP_HEIGHT * hurtArc, player.position.y);
+		* XMMatrixTranslation(player.position.x, CAT_HOVER_HEIGHT - fallenDrop + bob + HURT_HOP_HEIGHT * hurtArc, player.position.y);
 
 	const CatPalette& palette = CAT_PALETTES[index];
 
@@ -1854,7 +1900,8 @@ void GameView::AddDebris(RenderWorld& world) const
 	{
 		// 寿命の終わりに小さくして消す
 		const float lifeFraction = piece.ageSec / piece.lifeSec;
-		const float shrink = 1.0f - std::clamp((lifeFraction - DEBRIS_SHRINK_FRACTION) / (1.0f - DEBRIS_SHRINK_FRACTION), 0.0f, 1.0f);
+		const float shrinkStart = piece.isJelly ? JELLY_DEBRIS_SHRINK_FRACTION : DEBRIS_SHRINK_FRACTION;
+		const float shrink = 1.0f - std::clamp((lifeFraction - shrinkStart) / (1.0f - shrinkStart), 0.0f, 1.0f);
 		const float size = piece.size * shrink;
 		if (size <= 0.0f)
 		{
@@ -1866,10 +1913,10 @@ void GameView::AddDebris(RenderWorld& world) const
 		material.baseColor = piece.color;
 		if (piece.isJelly)
 		{
-			// ゼリーのかたまり：少しつぶれた玉。夜でも敵の色が読めるよう、自分でも少し光らせる
-			material.roughness = 0.15f;
+			// ゼリーのかたまり：平たくちぎれた形（丸い玉は弾に見える）。つやを消し、光は弱く（敵の色がかすかに読める程度）
+			material.roughness = JELLY_DEBRIS_ROUGHNESS;
 			material.emissive = Scale(piece.color, JELLY_DEBRIS_GLOW);
-			world.AddMesh(&m_sphere, XMMatrixScaling(size, size * 0.7f, size) * placement, material, false);
+			world.AddMesh(&m_sphere, XMMatrixScaling(size * JELLY_DEBRIS_STRETCH_X, size * JELLY_DEBRIS_STRETCH_Y, size * JELLY_DEBRIS_STRETCH_Z) * placement, material, false);
 		}
 		else
 		{
@@ -1906,6 +1953,11 @@ void GameView::AddBolts(RenderWorld& world, const Camera& camera) const
 
 void GameView::AddRing(const Game& game, RenderWorld& world, const Camera& camera) const
 {
+	// ゲームオーバーの間は、リングと光の糸を消す（2 体の力が抜けて、つながりが切れたと見せる。重なった顔をリングが貫かないように）
+	if (game.GetState() == GameState::GameOver)
+	{
+		return;
+	}
 	const Vec2 position1 = game.GetPlayer(0).position;
 	const Vec2 position2 = game.GetPlayer(1).position;
 	const Vec2 line = position2 - position1;
@@ -1989,8 +2041,39 @@ void GameView::AddRing(const Game& game, RenderWorld& world, const Camera& camer
 
 void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 {
-	for (const Enemy& enemy : game.GetEnemies())
+	// 予告の間だけ光る水晶を持つ敵（よろいの敵）の、予告の進み具合。予告 1 つにつき、中心にいちばん近い 1 体だけを持ち主とみなす。
+	// （前は「半径が同じで、中心が近い敵」を全部光らせたので、くっついた 2 体の両方のトゲが光り、予告を出していない敵まで攻撃するように見えた）
+	const std::vector<Enemy>& enemies = game.GetEnemies();
+	std::vector<float> castProgressOf(enemies.size(), 0.0f);
+	for (const AoeWarning& warning : game.GetAoeWarnings())
 	{
+		size_t ownerIndex = enemies.size();
+		float ownerDistance = warning.radius;	// 予告の半径より遠い敵は、持ち主とみなさない
+		for (size_t i = 0; i < enemies.size(); i++)
+		{
+			const Enemy& candidate = enemies[i];
+			if (candidate.GetKind() == EnemyKind::Boss)
+			{
+				continue;
+			}
+			const XMFLOAT3& castColor = ENEMY_LOOKS[static_cast<int>(candidate.GetKind())].castColor;
+			const bool glowsOnlyWhenCasting = (castColor.x + castColor.y + castColor.z) > 0.0f;
+			const float distance = Vec2::Distance(warning.center, candidate.GetPosition());
+			if (glowsOnlyWhenCasting && warning.radius == candidate.GetSpec().castRadius && distance < ownerDistance)
+			{
+				ownerIndex = i;
+				ownerDistance = distance;
+			}
+		}
+		if (ownerIndex < enemies.size())
+		{
+			castProgressOf[ownerIndex] = std::max(castProgressOf[ownerIndex], std::min(warning.elapsedSec / game.GetAoeWarningSec(), 1.0f));
+		}
+	}
+
+	for (size_t enemyIndex = 0; enemyIndex < enemies.size(); enemyIndex++)
+	{
+		const Enemy& enemy = enemies[enemyIndex];
 		// ボスはスライムではないので、BossView が描く
 		if (enemy.GetKind() == EnemyKind::Boss)
 		{
@@ -1998,10 +2081,16 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		}
 		const float radius = enemy.GetSpec().radius;
 
-		// 出てくるときは、地面からふくらんで、少し行き過ぎてから元の大きさに戻る（ぽん、と出た感じになる）
+		// 出てくるときは、地面から縦に伸び上がり（前半）、小さく跳ねて、つぶれて着地する（後半）。見た目だけで、当たり判定・出る時刻は変えない。
+		// （前は、ふくらんで少し行き過ぎるだけで、「緑の平たい染みから出てくるだけ」に見えた）
 		const float spawn = enemy.GetSpawnProgress();
-		const float overshoot = 1.0f + std::sin(spawn * XM_PI) * 0.25f;
-		const float spawnScale = spawn * overshoot;
+		const float rise = std::min(spawn / SPAWN_RISE_FRACTION, 1.0f);
+		const float hopProgress = std::clamp((spawn - SPAWN_RISE_FRACTION) / (1.0f - SPAWN_RISE_FRACTION), 0.0f, 1.0f);
+		constexpr float HOP_AIR_FRACTION = 0.7f;	// 跳ねる部分のうち、宙にいる割合（残りで着地してつぶれる）
+		const float spawnScale = rise;
+		const float spawnHeight = SPAWN_HOP_HEIGHT * std::sin(std::min(hopProgress / HOP_AIR_FRACTION, 1.0f) * XM_PI);
+		const float landProgress = std::clamp((hopProgress - HOP_AIR_FRACTION) / (1.0f - HOP_AIR_FRACTION), 0.0f, 1.0f);
+		const float spawnTall = (1.0f + SPAWN_STRETCH * std::sin(rise * XM_PI)) * (1.0f - SPAWN_LAND_SQUASH * std::sin(landProgress * XM_PI));
 
 		// 倒されたら、まず 0.05 秒で縦 0.6 倍・横 1.4 倍までつぶれ（溜め）、そこで、はじけてすぐ消える（解放は EnemyBurst の破片と輪）
 		const float death = enemy.GetDeathProgress();
@@ -2049,7 +2138,7 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		part.animationPhase = enemy.GetAnimationPhase();
 		part.effectParam = hurtRemaining * hurtRemaining * hurtRemaining * HURT_FLASH_STRENGTH;
 		// 輪郭を、月明かりの青白で弱く光らせる（舞台の石畳・手すりから、形を浮かせる）
-		part.rimColor = ENEMY_RIM_COLOR;
+		part.rimColor = (enemy.GetKind() == EnemyKind::Ranged) ? Scale(ENEMY_RIM_COLOR, RANGED_RIM_BOOST) : ENEMY_RIM_COLOR;
 
 		// 当たった瞬間に、横へぷるんと広がって縦につぶれ、ゆり戻して元に戻る（やわらかい物をたたいた手ごたえ）
 		const float wobble = std::sin(enemy.GetHurtProgress() * XM_2PI) * hurtRemaining * HIT_WOBBLE;
@@ -2063,8 +2152,8 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		// モデルは足元の半径が 1 で、原点が接地面の中心、前が +Z。大きさを掛けて向きを変え、そのまま地面に置く。
 		// 部品は全部同じ座標で作ってあるので、同じ行列で重ねれば組み上がる
 		const float bodyRadius = size * SLIME_WIDTH_RATIO;
-		const XMMATRIX placement = XMMatrixScaling(bodyRadius * (1.0f + wobble), bodyRadius * squash * (1.0f - wobble), bodyRadius * (1.0f + wobble))
-			* XMMatrixRotationY(YawFromDirection(facing)) * XMMatrixTranslation(position.x, 0.0f, position.y);
+		const XMMATRIX placement = XMMatrixScaling(bodyRadius * (1.0f + wobble), bodyRadius * squash * spawnTall * (1.0f - wobble), bodyRadius * (1.0f + wobble))
+			* XMMatrixRotationY(YawFromDirection(facing)) * XMMatrixTranslation(position.x, spawnHeight, position.y);
 
 		// ゼリーの体。emissive には、光る核の場所と明るさを入れる（Mesh.hlsl の ShadeSlimeJelly が読む）
 		Material jelly = part;
@@ -2105,15 +2194,8 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 			const bool glowsOnlyWhenCasting = (enemyLook.castColor.x + enemyLook.castColor.y + enemyLook.castColor.z) > 0.0f;
 			if (glowsOnlyWhenCasting)
 			{
-				// ふだんは光らない。この敵が出した範囲攻撃の予告（中心がこの敵の近く・半径がこの敵の攻撃の半径）があれば、その進み具合だけ光らせる
-				float castProgress = 0.0f;
-				for (const AoeWarning& warning : game.GetAoeWarnings())
-				{
-					if (warning.radius == enemy.GetSpec().castRadius && Vec2::Distance(warning.center, position) < warning.radius)
-					{
-						castProgress = std::max(castProgress, std::min(warning.elapsedSec / game.GetAoeWarningSec(), 1.0f));
-					}
-				}
+				// ふだんは光らない。この敵が持ち主の予告（ループの前で決めた）があれば、その進み具合だけ光らせる
+				const float castProgress = castProgressOf[enemyIndex];
 				crystal.emissive = Scale(enemyLook.castColor, ENEMY_CRYSTAL_GLOW * (CAST_GLOW_MIN + (1.0f - CAST_GLOW_MIN) * castProgress) * ((castProgress > 0.0f) ? 1.0f : 0.0f));
 			}
 			else
