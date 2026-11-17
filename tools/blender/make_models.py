@@ -885,24 +885,31 @@ class CatShape:
             start = chest + radial * (self._trace_surface(chest, radial) - 0.020)
             self.body_puffs.append(self._make_puff(start, radial * 0.30 + vec(0.0, -0.50, -0.80), 0.030, 0.046, 0.034))
 
+        # しっぽの房は最後に足す（合体した猫は、この房だけを取り除いて自分のしっぽに置き換える）
+        tail_puffs = self.make_tail_puffs(self.tail_joints, self.tail_radii, rng)
+        self.tail_puff_count = len(tail_puffs)
+        self.body_puffs.extend(tail_puffs)
 
-        # しっぽ。芯のまわりに、先へ流れる房を、1つおきの節ごとに輪にして並べる（となりの輪とは半分ずらして、瓦のように重ねる）
-        joint_count = len(self.tail_joints)
+    def make_tail_puffs(self, joints, radii, rng):
+        """しっぽの毛の房。芯のまわりに、先へ流れる房を、1つおきの節ごとに輪にして並べる（となりの輪とは半分ずらして、瓦のように重ねる）。"""
+        puffs = []
+        joint_count = len(joints)
         for index in range(1, joint_count, 2):
-            tangent = normalized(self.tail_joints[min(index + 1, joint_count - 1)] - self.tail_joints[index - 1])
+            tangent = normalized(joints[min(index + 1, joint_count - 1)] - joints[index - 1])
             side = normalized(np.cross(tangent, (1.0, 0.0, 0.0)))
             other = np.cross(tangent, side)
-            radius = float(self.tail_radii[index])
+            radius = float(radii[index])
             for step in range(self.TAIL_PUFFS_PER_RING):
                 angle = 2.0 * math.pi * (step + 0.5 * ((index // 2) % 2)) / self.TAIL_PUFFS_PER_RING + rng.uniform(-0.12, 0.12)
                 radial = side * math.cos(angle) + other * math.sin(angle)
                 puff_radius = radius * rng.uniform(0.50, 0.55)
-                start = self.tail_joints[index] + radial * radius * 0.62
-                self.body_puffs.append(self._make_puff(start, radial * 0.25 + tangent * 0.97, radius * 0.95, puff_radius, puff_radius * 0.55))
+                start = joints[index] + radial * radius * 0.62
+                puffs.append(self._make_puff(start, radial * 0.25 + tangent * 0.97, radius * 0.95, puff_radius, puff_radius * 0.55))
         # しっぽの先は、短く太い房にして少しだけとがらせる（先は丸い）
-        tip_direction = normalized(self.tail_joints[-1] - self.tail_joints[-2])
-        tip_radius = float(self.tail_radii[-1])
-        self.body_puffs.append(self._make_puff(self.tail_joints[-1], tip_direction, 0.055, tip_radius * 0.95, 0.020))
+        tip_direction = normalized(joints[-1] - joints[-2])
+        tip_radius = float(radii[-1])
+        puffs.append(self._make_puff(joints[-1], tip_direction, 0.055, tip_radius * 0.95, 0.020))
+        return puffs
 
     @staticmethod
     def _make_puff(start, direction, puff_length, radius_start, radius_end):
@@ -1034,6 +1041,10 @@ class CatShape:
 
     def colors(self, positions, normals):
         """体の頂点色。毛の色はエンジンの材質で決めるので、白を基本に、くぼみだけ少し暗くする。"""
+        return np.repeat(self.fur_shade(positions, normals)[:, None], 3, axis=1)
+
+    def fur_shade(self, positions, normals):
+        """毛の明るさ（くぼみの暗さ × 房の付け根の暗さ）。合体した猫も、同じ明るさの付け方を使う。"""
         occlusion = compute_occlusion(self.body_distance, positions, normals, (0.012, 0.03, 0.06))
         # くぼみの暗さは控えめにする（強いと、白い猫で房のあいだが黒いしみに見える）
         shade = 0.80 + 0.20 * occlusion
@@ -1050,8 +1061,7 @@ class CatShape:
             closer = lump < best[near]
             tuft[near[closer]] = self.TUFT_ROOT_SHADE + (1.0 - self.TUFT_ROOT_SHADE) * along[closer]
             best[near[closer]] = lump[closer]
-        shade = shade * tuft
-        return np.repeat(shade[:, None], 3, axis=1)
+        return shade * tuft
 
     # ----- 目 -----
 
@@ -1468,46 +1478,54 @@ def wing_sample_points(side):
     return np.vstack(samples).astype(FLOAT)
 
 
-def wing_to_body(points, side, angle):
+def wing_to_body(points, side, angle, root=None, scale=1.0):
     """羽の座標の点を、体の座標へ運ぶ。GameView::AddPlayer の
     XMMatrixRotationZ(sign * angle) * XMMatrixTranslation(sign * WING_ROOT.x, WING_ROOT.y, WING_ROOT.z) と同じ計算。
+    root・scale を渡すと、合体した猫の羽（AddFusedPlayer の XMMatrixScaling(scale) を先に掛ける形）と同じ計算になる。
 
     エンジンの (x, y, z) は Blender の (x, z, y)。エンジンの Z 軸まわりの回転は、Blender では Y 軸まわりで、X を Z（上）へ倒す向き。
     DirectXMath は「横ベクトル × 行列」なので、x' = x cos a - y sin a、y' = x sin a + y cos a（エンジンの x, y）。
     """
+    root = ENGINE_WING_ROOT if root is None else root
     a = side * angle
-    x = points[:, 0]
-    z = points[:, 2]
+    x = points[:, 0] * scale
+    z = points[:, 2] * scale
     moved = np.empty_like(points)
-    moved[:, 0] = x * math.cos(a) - z * math.sin(a) + side * ENGINE_WING_ROOT[0]
-    moved[:, 1] = points[:, 1] + ENGINE_WING_ROOT[2]
-    moved[:, 2] = x * math.sin(a) + z * math.cos(a) + ENGINE_WING_ROOT[1]
+    moved[:, 0] = x * math.cos(a) - z * math.sin(a) + side * root[0]
+    moved[:, 1] = points[:, 1] * scale + root[2]
+    moved[:, 2] = x * math.sin(a) + z * math.cos(a) + root[1]
     return moved
 
 
-def report_wing_clearance(cat):
+def report_wing_clearance(cat, wings=None, label="wing clearance"):
     """羽ばたきの全部の角度で、羽の葉と、体（頭・耳・冠・首飾り・胸の葉・しっぽ・足）とのいちばん近い距離を出す。
 
+    wings は（付け根（エンジンの座標）, 大きさの倍率, 基本の角度）の並び。省くと、ふだんの猫の羽 1 組。
     距離は「葉の面のまん中」から「相手の表面」まで。葉の厚み（半分で約 0.005 m）と金のふち（0.005 m）より大きければ刺さっていない。
     """
+    if wings is None:
+        wings = ((ENGINE_WING_ROOT, 1.0, ENGINE_WING_REST_ANGLE),)
     parts = (("body", cat.distance), ("ruff", cat.ruff_distance), ("gold", cat.gold_distance))
     worst = (np.inf, 0.0, "", 0.0, None)
-    for side in (1.0, -1.0):
-        local = wing_sample_points(side)
-        far = length(local) > WING_CLEARANCE_ROOT_RADIUS
-        local = local[far]
-        for step in range(WING_CLEARANCE_STEPS):
-            angle = ENGINE_WING_REST_ANGLE + ENGINE_WING_FLAP_ANGLE * (2.0 * step / (WING_CLEARANCE_STEPS - 1) - 1.0)
-            moved = wing_to_body(local, side, angle)
-            for part_name, part_distance in parts:
-                distance = evaluate_in_chunks(part_distance, moved)
-                nearest = int(np.argmin(distance))
-                print(f"[wing clearance] side {side:+.0f} angle {angle:.3f} rad  {part_name:5s} min {float(distance[nearest]):+.4f} m "
-                      f"at body ({moved[nearest, 0]:+.3f}, {moved[nearest, 1]:+.3f}, {moved[nearest, 2]:+.3f})")
-                if distance[nearest] < worst[0]:
-                    worst = (float(distance[nearest]), angle, part_name, side, moved[nearest])
-    print(f"[wing clearance] min distance = {worst[0]:+.4f} m at angle {worst[1]:.3f} rad (side {worst[3]:+.0f}, {worst[2]}, "
-          f"body x,y,z = {worst[4][0]:+.3f}, {worst[4][1]:+.3f}, {worst[4][2]:+.3f}; root {WING_CLEARANCE_ROOT_RADIUS} m excluded)")
+    for wing_index, (root, scale, rest_angle) in enumerate(wings):
+        for side in (1.0, -1.0):
+            local = wing_sample_points(side)
+            # 除く範囲は羽のモデルの座標で測る（羽を大きくして付けるときは、除く範囲も同じ倍率で大きくなる）
+            far = length(local) > WING_CLEARANCE_ROOT_RADIUS
+            local = local[far]
+            for step in range(WING_CLEARANCE_STEPS):
+                angle = rest_angle + ENGINE_WING_FLAP_ANGLE * (2.0 * step / (WING_CLEARANCE_STEPS - 1) - 1.0)
+                moved = wing_to_body(local, side, angle, root, scale)
+                for part_name, part_distance in parts:
+                    distance = evaluate_in_chunks(part_distance, moved)
+                    nearest = int(np.argmin(distance))
+                    print(f"[{label}] wing {wing_index} side {side:+.0f} angle {angle:.3f} rad  {part_name:5s} min {float(distance[nearest]):+.4f} m "
+                          f"at body ({moved[nearest, 0]:+.3f}, {moved[nearest, 1]:+.3f}, {moved[nearest, 2]:+.3f})")
+                    if distance[nearest] < worst[0]:
+                        worst = (float(distance[nearest]), angle, f"wing {wing_index} {part_name}", side, moved[nearest])
+    print(f"[{label}] min distance = {worst[0]:+.4f} m at angle {worst[1]:.3f} rad (side {worst[3]:+.0f}, {worst[2]}, "
+          f"body x,y,z = {worst[4][0]:+.3f}, {worst[4][1]:+.3f}, {worst[4][2]:+.3f}; root {WING_CLEARANCE_ROOT_RADIUS} m x scale excluded)")
+    return worst[0]
 
 
 def build_wing(name, side, target_triangles):

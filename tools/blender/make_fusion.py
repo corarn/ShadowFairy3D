@@ -6,7 +6,7 @@
     blender -b -P tools/blender/make_fusion.py -- --only fusion_body,shard   … 一部だけ作り直す
 
 合体した猫は、ふだんの猫（make_models.py の CatShape）を土台にして、次の所を変えてある。
-    ・尻尾が2本（左右に開く）
+    ・尻尾が2本（付け根で寄り添い、先へ少しだけ離れて外へ反る。右が白猫、左が黒猫）
     ・厚い胸と、首のまわりに広がる二重のたてがみ、少し大きな耳
     ・額の冠に、上へ伸びる3本の金の飾りと宝石
     ・色を頂点の色に入れてある：体の左半分（X がマイナス）が黒猫、右半分（X がプラス）が白猫。
@@ -45,6 +45,10 @@ COLOR_PURPLE = (0.38, 0.11, 0.84)           # 黒猫の色（目・宝石・胸�
 COLOR_BLUE = (0.09, 0.46, 0.80)             # 白猫の色（目・宝石・胸の飾りの右側）
 COLOR_CENTER_GEM = (1.00, 0.85, 0.45)       # 真ん中の宝石（額と、のど元）。白っぽい金色
 
+# 羽の付け方（付け根（エンジンの座標 x, 高さ, 前後）, ふだんの羽の何倍の大きさか, 基本の角度）。上の組・下の組の順。
+# GameView.cpp の FUSION_WINGS と同じ値にすること（羽のすき間の検査に使う）
+FUSION_WINGS = (((0.055, 0.185, -0.090), 1.15, 0.45), ((0.060, 0.150, -0.185), 0.78, 0.12))
+
 # 顔の中心の位置（前後と高さ。Blender の座標）。色の境目を、ここで体の真ん中に通す
 FACE_Y = 0.44
 FACE_Z = 0.14
@@ -72,9 +76,8 @@ def side_weight(positions, noise, softness):
 class FusionShape(mm.CatShape):
     """合体した猫の形。顔の位置を保ちながら、胸・耳・尻尾・たてがみ・冠を大きくする。"""
 
-    # 2本の尻尾を、先へ行くほど左右へ開く幅（片側ぶん）
-    TAIL_SPLAY = 0.240
-    TAIL_THICKNESS = 1.18
+    # 2本の尻尾の太さ（ふだんの猫のしっぽの式に掛ける倍率。2本並ぶので、1本ぶんより少し細くする）
+    TAIL_THICKNESS = 0.95
     EAR_SCALE = 1.13
 
     # 冠を、ふだんの猫の何倍の大きさにするか
@@ -84,30 +87,20 @@ class FusionShape(mm.CatShape):
         super().__init__(seed)
         rng = np.random.default_rng([FUSION_SEED, 7])
 
-        # 親の尻尾の毛を取り除き、太く開いた2本の芯と、それに沿う毛束で置き換える
-        tail_puff_count = (len(self.tail_joints) - 1) * self.TAIL_PUFFS_PER_RING + 1
-        self.body_puffs = self.body_puffs[:-tail_puff_count]
-        # 根元から二股に開き、最後は外へ巻く。高さは元の範囲に収め、横から見ても先の向きが分かるようにする
+        # 親の尻尾の毛を取り除き、寄り添う2本の細めの尻尾（右 = 白猫、左 = 黒猫）と、それに沿う毛束で置き換える
+        self.body_puffs = self.body_puffs[:-self.tail_puff_count]
+        # ふだんの猫のしっぽと同じ考え: 付け根は細く、6 割の所でいちばん太く、先は丸い、ゆるい S 字。
+        # 2本は付け根で寄り添い、先へ行くほど少しだけ左右へ離れ、先は外へ反る（上から見ると、ハートの下半分のような形）。
+        # 前の尻尾は胴より太く高く上がっていたので、斜め上・後ろのカメラから体と頭を隠していた。だから低く、後ろへ流す
         right_joints = mm.spline_points([
-            (0.018, -0.225, 0.030), (0.110, -0.365, 0.065), (0.185, -0.505, 0.155),
-            (self.TAIL_SPLAY, -0.585, 0.280), (0.275, -0.615, 0.390), (0.335, -0.585, 0.420)], 16)
+            (0.022, -0.215, 0.020), (0.040, -0.330, 0.030), (0.062, -0.445, 0.080),
+            (0.088, -0.525, 0.165), (0.112, -0.560, 0.255), (0.150, -0.610, 0.320)], 16)
         left_joints = right_joints * vec(-1.0, 1.0, 1.0)
         self.tails = [right_joints, left_joints]
         along = np.linspace(0.0, 1.0, len(right_joints))
-        self.tail_radii = self.TAIL_THICKNESS * (0.050 + 0.046 * np.sin(along ** 0.75 * math.pi) ** 0.8 + 0.004 * along)
+        self.tail_radii = self.TAIL_THICKNESS * (0.026 + 0.040 * np.sin(along ** 1.35 * math.pi) ** 0.9 + 0.010 * along)
         for joints in self.tails:
-            for index in range(1, len(joints)):
-                tangent = normalized(joints[min(index + 1, len(joints) - 1)] - joints[index - 1])
-                across = normalized(np.cross(tangent, (1.0, 0.0, 0.0)))
-                other = np.cross(tangent, across)
-                radius = float(self.tail_radii[index])
-                for step in range(self.TAIL_PUFFS_PER_RING):
-                    angle = 2.0 * math.pi * (step + 0.5 * (index % 2)) / self.TAIL_PUFFS_PER_RING
-                    radial = across * math.cos(angle) + other * math.sin(angle)
-                    start = joints[index] + radial * radius * 0.78
-                    self.body_puffs.append(self._make_puff(start, radial * 0.35 + tangent, radius * 0.58,
-                                                           radius * 0.52, radius * 0.32))
-            self.body_puffs.append(self._make_puff(joints[-1], tangent, 0.058, radius * 0.85, 0.020))
+            self.body_puffs.extend(self.make_tail_puffs(joints, self.tail_radii, rng))
 
         # たてがみ。大きな房を二重に重ね、先を細くして輪郭にふさふさの切れ込みを残す
         # うなじは前寄りに置き、後ろの列は上を空ける。羽の付け根の上に毛をかぶせない
@@ -222,16 +215,16 @@ class FusionShape(mm.CatShape):
 
     def colors(self, positions, normals):
         """体の頂点色。左半分が黒猫、右半分が白猫。くぼみは少し暗くする。"""
-        occlusion = compute_occlusion(self.body_distance, positions, normals, (0.012, 0.03, 0.06))
-        shade = 0.74 + 0.26 * occlusion
+        # 明るさ（くぼみ・房の付け根）は、ふだんの猫と同じ付け方にそろえる
+        shade = self.fur_shade(positions, normals)
         rgb = np.tile(np.asarray(COLOR_BLACK_FUR, dtype=FLOAT), (len(positions), 1))
         weight = side_weight(positions, self.noise, 0.010)
         # 尻尾は遠目にも左右を区別できる単色を保つ。相手の色を入れる場所は前足の先に絞る
         tail = smoothstep(-0.25, -0.38, positions[:, 1])
         side = (positions[:, 0] > 0.0).astype(FLOAT)
         weight = weight * (1.0 - tail) + side * tail
-        # 前足の先に小さな差し色。肉球は別の部品のまま残す
-        toes = smoothstep(-0.172, -0.205, positions[:, 2]) * smoothstep(0.07, 0.12, positions[:, 1])
+        # 前足の先に小さな差し色。肉球は別の部品のまま残す（前足の先は、ふだんの猫の直しで少し下へ伸びた）
+        toes = smoothstep(-0.184, -0.217, positions[:, 2]) * smoothstep(0.07, 0.12, positions[:, 1])
         weight = weight * (1.0 - toes) + (1.0 - side) * toes
         rgb = mix(rgb, COLOR_WHITE_FUR, weight)
         return rgb * shade[:, None]
@@ -313,8 +306,8 @@ def build_fusion_ruff(seed):
     cat = fusion_shape(tuple(seed))
     obj = build_object("fusion_ruff", cat.ruff_distance, (-0.38, -0.20, -0.38), (0.38, 0.36, 0.36), 0.0024, 5000, sharp_angle_deg=50.0)
     set_colors(obj.data, cat.ruff_colors(get_positions(obj.data)))
-    root = cat.wing_root(1.0)
-    print(f"[fusion] wing root (engine x,y,z) = (+-{root[0]:.3f}, {root[2]:+.3f}, {root[1]:+.3f})")
+    # 4 枚の羽が、羽ばたきの全部の角度で、頭・耳・冠・たてがみ・しっぽに刺さっていないかを数字で確かめる（ログに出す）
+    mm.report_wing_clearance(cat, FUSION_WINGS, label="fusion wing clearance")
     return obj
 
 
