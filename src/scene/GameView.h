@@ -411,7 +411,7 @@ private:
 	// 吸い寄せられている玉の尾・結びの糸に沿って流れる粒
 	void EmitOrbTrails(const Game& game);
 	void EmitThreadMotes(const Game& game);
-	// 張りつめの強さ（0 = 近い・効いていない、1 = 9 m 以上離れている）。持っていなければ 0
+	// 張りつめの強さ（0 = 近い・効いていない、1 = TENSION_VIEW_FAR（7 m）以上離れている）。持っていなければ 0
 	float GetTensionAmount(const Game& game) const;
 
 	void UpdateCamera(const Game& game, float deltaSec);
@@ -677,8 +677,6 @@ private:
 	// 押しどきの輪の明るさ（足元の輪の色に掛ける。ふだん → 押せば決まる間）。リングは 0.4～1 秒ごとに着くので、うすく細く
 	static constexpr float CUE_BRIGHTNESS = 0.30f;
 	static constexpr float CUE_WINDOW_BRIGHTNESS = 0.75f;
-	// 押せば決まる間とみなす、着くまでの秒数（Game::TIMING_BEFORE_SEC と同じ）
-	static constexpr float CUE_WINDOW_SEC = 0.12f;
 	// リングの速さを測るとき、これより短い距離の変化は「止まっている」とみなす（m）
 	static constexpr float CUE_MIN_MOVE = 0.0005f;
 	// タイミング打ちで強くなったリングの、面の光・まわりの光・尾の粒の数の倍率

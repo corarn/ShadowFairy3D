@@ -2067,7 +2067,7 @@ void GameView::UpdateTimingCue(const Game& game, float deltaSec)
 }
 
 // 押しどきの手がかり：リングが猫に近づくにつれて、足元の輪の外から、その猫の色の細い輪が足元の輪へ縮む（音ゲームの判定の輪と同じ読み方）。
-// ふだんはうすく、押せば決まる間（着く 0.12 秒前から）だけ少し明るくする。決まったときの派手な演出は TimingHit で出す
+// タイミング打ちが使える間（Game::IsTimingReady）だけ出す。ふだんはうすく、押せば決まる間（Game::IsTimingWindowOpen）だけ少し明るくする。決まったときの派手な演出は TimingHit で出す
 void GameView::AddTimingCue(const Game& game, RenderWorld& world) const
 {
 	if (m_cameraMode == CameraMode::Title)
@@ -2078,16 +2078,20 @@ void GameView::AddTimingCue(const Game& game, RenderWorld& world) const
 	const float plateRadius = markerRingRadius * CUE_START_SCALE;
 	for (int i = 0; i < Game::PLAYER_COUNT; i++)
 	{
+		// 押せば決まる間は、ルールの窓（Game::IsTimingWindowOpen。ふたつ目の輪がその猫に着くときも見ている）で決める。
+		// 窓が開いているのに 1 本目のリングの見込みが外れている（2 本目が着く・着いた直後）ときは、足元の輪の大きさで明るく出す
+		const bool isWindowOpen = game.IsTimingWindowOpen(i);
 		const float arrivalSec = m_cueArrivalSec[i];
-		if (!IsTimingCueAllowed(game, i) || arrivalSec < 0.0f || arrivalSec > CUE_LEAD_SEC)
+		const bool isApproaching = (arrivalSec >= 0.0f && arrivalSec <= CUE_LEAD_SEC);
+		if (!IsTimingCueAllowed(game, i) || (!isApproaching && !isWindowOpen))
 		{
 			continue;
 		}
-		const float remaining = arrivalSec / CUE_LEAD_SEC;
+		const float remaining = isApproaching ? arrivalSec / CUE_LEAD_SEC : 0.0f;
 		const float radius = markerRingRadius + (plateRadius - markerRingRadius) * remaining;
 		// 出始めは、すっと現れる（いきなり大きな輪が出ないように）
 		const float fadeIn = std::clamp((1.0f - remaining) / 0.3f, 0.0f, 1.0f);
-		const float brightness = (arrivalSec <= CUE_WINDOW_SEC) ? CUE_WINDOW_BRIGHTNESS : CUE_BRIGHTNESS * fadeIn;
+		const float brightness = isWindowOpen ? CUE_WINDOW_BRIGHTNESS : CUE_BRIGHTNESS * fadeIn;
 		const XMFLOAT3 catColor = (i == 0) ? BLACK_CAT_MARKER_COLOR : CAT_PALETTES[i].light;
 		const Vec2 position = game.GetPlayer(i).position;
 		const float diameter = plateRadius * 2.0f;
@@ -2579,7 +2583,7 @@ void GameView::AddRingModel(const Game& game, int ringIndex, RenderWorld& world,
 	ringMaterial.metallic = 1.0f;
 	ringMaterial.roughness = 0.22f;
 	// 輪の面の光は、金に見える明るさに抑える（RING_COLOR のままだと、トーンマップで白く飛んで白い棒に見えた）
-	// タイミング打ちで強くなっている片道は、金を濃く（大きさはルールが 1.3 倍にしている）
+	// タイミング打ちで強くなっている片道は、金を濃く（大きさはルールが Game::TIMING_SIZE_SCALE = 1.4 倍にしている）
 	const bool isBoosted = game.IsRingBoosted();
 	ringMaterial.emissive = isBoosted ? Scale(RING_SURFACE_COLOR, BOOSTED_RING_SURFACE_SCALE) : RING_SURFACE_COLOR;
 

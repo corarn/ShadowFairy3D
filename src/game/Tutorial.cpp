@@ -49,6 +49,9 @@ void Tutorial::Update(Game& game, float deltaSec)
 	case TutorialStep::MovePlayer2:
 		isDone = UpdateMoveStep(game, 1);
 		break;
+	case TutorialStep::TimingHit:
+		isDone = UpdateTimingStep(game);
+		break;
 	case TutorialStep::CollectOrbs:
 		isDone = UpdateCollectStep(game);
 		break;
@@ -104,12 +107,25 @@ void Tutorial::BeginStep(Game& game)
 	case TutorialStep::DodgeAoe:
 		game.SpawnEnemyAt(EnemyKind::Basic, CHASER_POSITION, false);
 		break;
-	case TutorialStep::CollectOrbs:
-		// 動かない練習台（倒すと玉を落とす）と、最初から落ちている玉
-		m_collectedOrbCount = 0;
+	case TutorialStep::TimingHit:
+		// 動かない練習台を 1 体（リングの往復を見ながら、押す瞬間だけに集中できる）。
+		// 玉を拾う手順と同じ場所に置き、残っていれば、そのまま次の手順の練習台にする（2 体が重ならないように）
+		m_timingHitCount = 0;
 		game.SpawnEnemyAt(EnemyKind::Basic, ORB_DUMMY_POSITION, true);
+		break;
+	case TutorialStep::CollectOrbs:
+	{
+		// 動かない練習台（倒すと玉を落とす）と、最初から落ちている玉。
+		// 前の手順（タイミング打ち）の練習台が残っていれば、それを使う
+		m_collectedOrbCount = 0;
+		const std::vector<Enemy>& enemies = game.GetEnemies();
+		if (std::none_of(enemies.begin(), enemies.end(), [](const Enemy& enemy) { return !enemy.IsDying(); }))
+		{
+			game.SpawnEnemyAt(EnemyKind::Basic, ORB_DUMMY_POSITION, true);
+		}
 		PlaceTutorialOrbs(game, static_cast<int>(std::size(TUTORIAL_ORB_POSITIONS)));
 		break;
+	}
 	case TutorialStep::Finished:
 		break;
 	}
@@ -148,6 +164,20 @@ bool Tutorial::UpdateCollectStep(Game& game)
 		PlaceTutorialOrbs(game, REQUIRED_ORB_COUNT - m_collectedOrbCount);
 	}
 	return false;
+}
+
+bool Tutorial::UpdateTimingStep(const Game& game)
+{
+	// タイミング打ちが決まった回数を数える（どちらの猫で決めてもよい）
+	for (const GameEvent& event : game.GetEvents())
+	{
+		if (event.kind == GameEventKind::TimingHit)
+		{
+			m_timingHitCount++;
+		}
+	}
+	m_progress = std::min(static_cast<float>(m_timingHitCount) / static_cast<float>(REQUIRED_TIMING_HIT_COUNT), 1.0f);
+	return m_timingHitCount >= REQUIRED_TIMING_HIT_COUNT;
 }
 
 void Tutorial::PlaceTutorialOrbs(Game& game, int count) const
