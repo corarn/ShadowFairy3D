@@ -349,15 +349,32 @@ void BlastAim(float2 uv, float2 plateSize, float param, float time, out float in
 	intensity = (aimLine * lerp(0.7f, 1.6f, progress) + chevron * lerp(0.25f, 0.8f, progress)) * lengthFade;
 }
 
-// 「はさまれて撃てない」敵の足元の金の細い輪。param が 0～1 の間は、締まった輪の半径（板の半分を 1 とした割合）。
+// 「はさまれて撃てない」敵の足元の金の輪。param が 0～1 の間は、締まった輪の半径（板の半分を 1 とした割合）。
+// 締まっている間は、5 か所に切れ目のある輪（鎖・かんぬきの感じ）にして、切れ目をゆっくり回す。
+// （前は細い実線の輪で、猫の足元の輪・リングと同じ形のため「封じている」ではなく「狙っている的」に見えた）
 // param が 1 を超えたら「ほどける」途中（param - 1 = 0～1）：輪が少しゆるんで広がりながら、12 本の切れはしに分かれ、短くなって消える
-void BlastBind(float2 centered, float radius, float radiusPerPixel, float param, out float intensity)
+void BlastBind(float2 centered, float radius, float radiusPerPixel, float param, float time, out float intensity)
 {
+	// 先に 0 を入れておく（途中で return する道があるので、コンパイラーの「値が入っていないかも」の警告を出さない）
+	intensity = 0.0f;
 	const float halfWidth = radiusPerPixel * 1.1f;
 	if (param <= 1.0f)
 	{
+		const float LINK_COUNT = 5.0f;
+		// 切れ目の幅（1 つの鎖の何割か）と、回る速さ（1 秒に何周か）
+		const float GAP_FRACTION = 0.16f;
+		const float SPIN_TURNS_PER_SEC = 0.06f;
+		// 実線より少し太く（締まった輪の線を、猫の足元の細い線と見分ける）
+		const float linkHalfWidth = radiusPerPixel * 1.6f;
 		const float distanceToRing = abs(radius - param);
-		intensity = 1.0f - smoothstep(halfWidth, halfWidth * 2.0f, distanceToRing);
+		const float band = 1.0f - smoothstep(linkHalfWidth, linkHalfWidth * 1.8f, distanceToRing);
+		const float turn = SafeAtan2(centered.y, centered.x) / (2.0f * PI) + frac(time * SPIN_TURNS_PER_SEC);
+		const float linkPhase = frac(turn * LINK_COUNT);
+		// 切れ目は、鎖の端（0 と 1 の近く）。ふちは 1～2 ピクセルぶんぼかす
+		const float edgeSoft = 0.02f;
+		const float link = smoothstep(GAP_FRACTION * 0.5f, GAP_FRACTION * 0.5f + edgeSoft, linkPhase)
+			* (1.0f - smoothstep(1.0f - GAP_FRACTION * 0.5f - edgeSoft, 1.0f - GAP_FRACTION * 0.5f, linkPhase));
+		intensity = band * link;
 		return;
 	}
 	const float unravel = saturate(param - 1.0f);
@@ -549,7 +566,7 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		}
 		else if (style < 11.5f)
 		{
-			BlastBind(centered, radius, radiusPerPixel, param, intensity);
+			BlastBind(centered, radius, radiusPerPixel, param, time, intensity);
 		}
 		else if (style < 12.5f)
 		{
