@@ -746,7 +746,8 @@ private:
 	static constexpr float TIMING_ARC_READY_BRIGHTNESS = 0.07f;
 	static constexpr float TIMING_ARC_BOOSTED_BRIGHTNESS = 0.30f;
 	static constexpr float TIMING_ARC_BOOSTED_LAST_BRIGHTNESS = 0.18f;
-	static constexpr float TIMING_ARC_COOLDOWN_BRIGHTNESS = 0.10f;
+	// （待ちの間の弧は 0.10 では、寄ったチュートリアルのカメラでも、満ちていく途中がほとんど見えなかった）
+	static constexpr float TIMING_ARC_COOLDOWN_BRIGHTNESS = 0.16f;
 	static constexpr float TIMING_ARC_FLASH_BRIGHTNESS = 0.35f;
 	static constexpr float TIMING_ARC_FLASH_SEC = 0.25f;
 	// 待ちの長さ（秒）。ルールの Game::TIMING_COOLDOWN_SEC（2.0）は公開されていないので、同じ値をここに持つ（ルールが変わったら合わせること）
