@@ -72,6 +72,13 @@ private:
 	int GetMaxAlive() const;
 	float GetPhaseStartSec(int phase) const;
 
+	// 今の段階での、出す間隔の最短（難しさごとの基本の間隔 × 段階ごとの倍率）
+	float GetSpawnIntervalSec() const;
+
+	// 目標との差がこの数以上なら、1 回に BURST_COUNT 体まとめて出す
+	static constexpr int BURST_GAP = 2;
+	static constexpr int BURST_COUNT = 2;
+
 	// 混ぜられる種類（Tank・Ranged・Turret）が上限に達していないとき、Basic の代わりにそれを出す割合
 	static constexpr float SPECIAL_KIND_CHANCE = 0.5f;
 

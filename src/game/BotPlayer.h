@@ -45,6 +45,9 @@ public:
 	// 1フレームぶんの操作を作る。deltaSec は、ゲームを進める1回ぶんの秒数
 	GameInput MakeInput(const Game& game, float deltaSec);
 
+	// 「選択肢に出たら必ず取る」強化を決める（スキルの強さを比べる用。-1 なら決めない = ふだんの選び方）
+	void SetForcedUpgrade(int upgradeKind);
+
 	// 腕前の一覧（下手なほうから順）
 	static constexpr int SKILL_COUNT = 3;
 	static const BotSkill& GetSkill(int index);
@@ -92,6 +95,9 @@ private:
 	bool m_isChoosing = false;
 	int m_wantedUpgradeIndex = 0;
 
+	// 出たら必ず取る強化（UpgradeKind の番号）。-1 なら無し
+	int m_forcedUpgrade = -1;
+
 	// タイミング打ち：前のフレームで窓が開いていたかと、今の窓で押すと決めたか（猫ごと）
 	bool m_wasWindowOpen[Game::PLAYER_COUNT] = {};
 	bool m_willHitTiming[Game::PLAYER_COUNT] = {};
@@ -112,6 +118,12 @@ private:
 
 	// その場所へ行くと、どれだけ玉を拾えそうか（加点）
 	float ScoreOrbs(const Game& game, int cat, const Vec2& candidate, float speed) const;
+
+	// 2 体を結ぶ線の近くに（強くなったリングが当たる所に）、生きている敵がいるか
+	static bool HasEnemyNearLine(const Game& game);
+
+	// 結びの糸：その場所へ動くと、2 体を結ぶ線が何体の敵を横切るか（加点）
+	static float ScoreThreadSweep(const Game& game, int cat, const Vec2& candidate, const Vec2& other);
 
 	// ギミック（集合・散開・色あわせ）を、その場所でこなせるか。こなせないほど大きい減点を返す
 	float GetGimmickPenalty(const Game& game, int cat, const Vec2& candidate) const;
@@ -158,11 +170,12 @@ private:
 	static constexpr float STRAFE_SCORE = 12.0f;
 	static constexpr float STRAFE_FULL_DISTANCE = 1.5f;
 
-	// 弾を撃つ敵を狙うときは、この距離（m）だけ近いものとして扱う（先に片づける）
-	static constexpr float SHOOTER_PRIORITY_DISTANCE = 2.0f;
+	// 弾を撃つ敵を狙うときは、この距離（m）だけ近いものとして扱う（先にはさみに行く。はさんでいる間は撃てないので、はさむことが守りになる）。
+	// 「詰め寄ると撃てない」から「はさまれている間は撃てない」に変えたとき、2 → 4 m に上げた
+	static constexpr float SHOOTER_PRIORITY_DISTANCE = 4.0f;
 
-	// 弾を撃つ敵をはさむときに、敵から立つ距離（m）。詰め寄られている（4 m より近い）間は撃てないので、その内側に立つ。
-	// ただし近すぎると、詰め寄る前に撃たれた弾が、気づく前に届く
+	// 弾を撃つ敵をはさむときに、敵から立つ距離（m）。近いほうがリングがすぐ往復して早く倒せるが、
+	// 近すぎると、はさむ前に撃たれた弾が、気づく前に届く
 	static constexpr float SHOOTER_FLANK_DISTANCE = 3.4f;
 
 	// --- 玉 ---
@@ -174,6 +187,15 @@ private:
 	// この距離より遠い玉は、点数にしない（m）。吸い寄せられる距離の、この割合まで近づけば取れたとみなす
 	static constexpr float ORB_SEEK_DISTANCE = 5.0f;
 	static constexpr float ORB_REACH_RATIO = 0.8f;
+
+	// --- 結びの糸 ---
+	// 線で横切れる敵 1 体あたりの加点と、数える上限（敵をはさむ線の加点 100 より小さくして、「少しだけ」選ぶようにする）
+	static constexpr float THREAD_SWEEP_SCORE = 18.0f;
+	static constexpr int   THREAD_SWEEP_MAX_COUNT = 2;
+
+	// --- タイミング打ち ---
+	// 強くなったリングが届くとみなす幅（リングの半径に掛ける。タイミング打ちで大きくなる分と、少しの余白）
+	static constexpr float TIMING_RING_REACH_SCALE = 1.6f;
 
 	// --- ボタン ---
 	// 「押した瞬間」しか効かないボタンは、この周期で押す・離すをくり返す

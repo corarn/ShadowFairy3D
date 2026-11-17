@@ -28,8 +28,8 @@ enum class UpgradeKind
 	RingSize,			// リングが大きくなる
 	Shockwave,			// リングが猫に届くたびに、その猫のまわりへ衝撃波が出る（出る場所が、猫の立ち位置で決まる）
 	PincerLightning,	// はさみ雷：2 体の真ん中の近くに敵がいると、そこへ雷が落ちる（敵を 2 体ではさむと落ちる）
-	BindingThread,		// 結びの糸：2 体を結ぶ線に触れている敵は、遅くなり、少しずつダメージを受ける（線そのものが武器）
-	SecondRing,			// ふたつ目の輪：逆向きに走る 2 本目のリング（線の上に敵をそろえる価値が倍）
+	BindingThread,		// 結びの糸：2 体を結ぶ線が敵を横切ったら、切ってダメージ（線を振り回すこと自体が攻撃になる）
+	SecondRing,			// ふたつ目の輪：逆向きに走る 2 本目のリング（1 本ずつは弱くなる。線の上に敵をそろえる価値が倍）。レベル 4 から出る
 	Tension,			// 張りつめ：2 体が離れているほど、リングのダメージが増える（離れるほど強いが、守りにくく往復も遅い）
 
 	Count,				// 種類の数。配列の大きさを決めるための印で、選べる強化ではない
@@ -178,9 +178,19 @@ public:
 	static int GetUpgradeCap(UpgradeKind kind);
 
 	// --- タイミング打ち ---
-	// 今、猫 playerIndex のボタンを押せば、タイミング打ちが決まるか（リングがその猫に着く少し前～着いた直後。合体中は false）。
+	// 今、猫 playerIndex のボタンを押せば、タイミング打ちが決まるか（使える状態で、リングがその猫に着く少し前～着いた直後。
+	// ふたつ目の輪を持っていれば、2 本目がその猫に着くときも）。合体中は false。
 	// 画面に見えている「リングが猫に近づいている」と同じことなので、ボット・自動操縦が使ってよい
 	bool IsTimingWindowOpen(int playerIndex) const;
+
+	// タイミング打ちが使える状態か（2 体で共通）。決まってから、強くなった 1 往復が終わり、さらに TIMING_COOLDOWN_SEC たつまでは false。合体中も false
+	bool IsTimingReady() const;
+
+	// タイミング打ちで強くなっている片道の、残りの数（0～TIMING_BOOST_TRIPS。0 なら強くなっていない）
+	int GetBoostedTripsRemaining() const;
+
+	// 使ったあとの待ちの、残り秒数（強くなっている最中は 0。終わってから数え始める）
+	float GetTimingCooldownRemainingSec() const;
 
 	// 今走っているリングの片道が、タイミング打ちで強くなっているか
 	bool IsRingBoosted() const;
@@ -280,8 +290,14 @@ public:
 	// はさみ雷が落ちる円の半径（2 体の真ん中から）
 	static constexpr float PINCER_RADIUS = 1.8f;
 
-	// 弾の速さ（m/秒）。猫の弾も敵の弾も同じ
+	// 猫の弾（合体中の 3 方向の弾）の速さ（m/秒）
 	static constexpr float BULLET_SPEED = 11.5f;
+
+	// 敵の弾の速さ（m/秒）。猫の弾とは別にして遅くした（5.5 m 先から着くまで 約 0.69 秒。撃つ前の構えと合わせて、見てからよけられる）
+	static constexpr float ENEMY_BULLET_SPEED = 8.0f;
+
+	// その弾の速さ（m/秒）。敵の弾か猫の弾かで変わる
+	static float GetBulletSpeed(const Bullet& bullet);
 
 	// 合体に必要なかけらの数・合体していられる秒数・かけらが消えるまでの秒数
 	static constexpr int   FUSION_SHARD_COST = 5;
@@ -332,6 +348,9 @@ private:
 	std::vector<ExpOrb> m_orbs;
 	int m_pendingLevelUps = 0;
 
+	// 広場で倒したよろいの敵の数（回復の玉を「何体に 1 回」落とすかを数える）
+	int m_tankKillCount = 0;
+
 	// 強化を選んで戦いに戻った直後の、攻撃を食らわない残り時間（選ぶ画面から戻った瞬間に食らうのは理不尽なため）
 	float m_graceRemainingSec = 0.0f;
 	int m_score = 0;
@@ -372,9 +391,6 @@ private:
 	float m_lightningRemainingSec = 0.0f;
 	float m_shockwaveCooldownSec[PLAYER_COUNT] = {};
 
-	// 結びの糸の、次のダメージまでの秒数
-	float m_threadTickRemainingSec = 0.0f;
-
 	// --- タイミング打ち ---
 	// 前のフレームでボタンを押していたか（押した瞬間だけ数える。押しっぱなしは数えない）
 	bool m_wasFiring[PLAYER_COUNT] = {};
@@ -382,14 +398,15 @@ private:
 	// 外したあとの、成功しない残り秒数（連打で当たらないように）
 	float m_timingLockSec[PLAYER_COUNT] = {};
 
-	// リングがその猫に最後に着いてからの秒数
+	// リング（1 本目）がその猫に最後に着いてからの秒数
 	float m_sinceRingArrivedSec[PLAYER_COUNT] = { NEVER_ARRIVED_SEC, NEVER_ARRIVED_SEC };
 
-	// 着く前に決まったタイミング打ち：その猫に着いたら、折り返しの片道を強くする
-	bool m_isBoostQueued[PLAYER_COUNT] = {};
+	// 着く前に決まったタイミング打ち：次にリングが着いたら、折り返しから強くする
+	bool m_isBoostQueued = false;
 
-	// 今走っている片道が強くなっているか
-	bool m_isTripBoosted = false;
+	// 強くなっている片道の残りの数と、使ったあとの待ちの残り秒数（2 体で共通）
+	int m_boostedTripsRemaining = 0;
+	float m_timingCooldownSec = 0.0f;
 
 	// リングが 1P からどれだけ進んだ所にいるか（m）と、どちらへ向かっているか
 	float m_ringDistanceFromPlayer1 = 0.0f;
@@ -419,7 +436,7 @@ private:
 	Enemy* FindBossEnemy();
 	void UpdateAim();
 	void UpdateLightning(float deltaSec);
-	void UpdateBindingThread(float deltaSec);
+	void UpdateBindingThread();
 
 	// 今、リングが敵に当たったときのダメージ（合体・張りつめ・タイミング打ちで変わる）
 	int GetRingDamage() const;
@@ -430,8 +447,11 @@ private:
 	// タイミング打ち：ボタンを押した瞬間を見て、決まったか・外したかを決める
 	void UpdateTimingHits(const GameInput& input, float deltaSec);
 
-	// 敵が、2 体を結ぶ線（結びの糸）に触れているか。合体中・糸を持っていないときは false
-	bool IsOnThread(const Enemy& enemy) const;
+	// タイミング打ちの状態（強くなっている片道・待ち・窓の覚え）を、最初に戻す
+	void ResetTiming();
+
+	// その場所が、2 体を結ぶ線にはさまれているか（弾を撃つ敵は、はさまれている間は撃てない）。合体中は false
+	bool IsPinched(const Vec2& position) const;
 	void UpdateUpgradeChoice(const GameInput& input);
 
 	// 広場の進み（レベルが上がったら強化を選ばせる・ボス戦へ進む）と、ボス戦のクリア
@@ -492,6 +512,10 @@ private:
 	static constexpr float BULLET_SPAWN_OFFSET = 0.7f;
 
 	// --- 敵 ---
+	// 「はさまれている」とみなす範囲：線に下ろした点が、線の 10～90% の間（猫のすぐそばは数えない）で、線からの距離が 1.5 m 以内
+	static constexpr float PINCH_RATIO_MIN = 0.1f;
+	static constexpr float PINCH_RATIO_MAX = 0.9f;
+	static constexpr float PINCH_DISTANCE = 1.5f;
 	static constexpr int   AOE_DAMAGE = 1;
 	static constexpr int   SCORE_PER_KILL = 100;
 
@@ -499,8 +523,9 @@ private:
 	static constexpr int   DODGE_SCORE = 50;
 	static constexpr int   SCORE_PER_BOSS = 5000;
 
-	// ボスの HP（遊ぶとき）。ボットのふつうの腕前で、ボス戦が 90～120 秒になるように合わせた
-	static constexpr int   BOSS_MAX_HP = 19000;
+	// ボスの HP（遊ぶとき）。ボットのふつうの腕前で、ボス戦が 85～95 秒になるように合わせた
+	// （19000 では、ふたつ目の輪とタイミング打ちを弱くした後 約 141 秒。仕様の出発点 16000 でも 120 秒ほどになるため、12500 まで下げた）
+	static constexpr int   BOSS_MAX_HP = 12500;
 	static constexpr float MELEE_SPAWN_MIN_DISTANCE = 5.0f;
 	static constexpr float MELEE_SPAWN_MAX_DISTANCE = 8.0f;
 	static constexpr float RANGED_SPAWN_MIN_DISTANCE = 9.0f;
@@ -508,7 +533,8 @@ private:
 	static constexpr float ENEMY_SPAWN_WALL_MARGIN = 0.9f;
 
 	// --- 強化 ---
-	static constexpr int   UPGRADE_MAX_HP_AMOUNT = 3;
+	// 最大 HP の強化 1 回で増える量。3 → 2（スキルを 1 つ必ず取る比べで、最大 HP だけが飛び抜けて強かった: ふつう・初心者 86%・むずかしい・ふつう 76%。ほかは 34～57%）
+	static constexpr int   UPGRADE_MAX_HP_AMOUNT = 2;
 	static constexpr float UPGRADE_RING_SPEED_STEP = 0.25f;
 	static constexpr float UPGRADE_RING_SIZE_STEP = 0.35f;
 
@@ -543,8 +569,10 @@ private:
 	static constexpr float LIGHTNING_INTERVAL_SEC = 2.2f;
 	static constexpr float LIGHTNING_INTERVAL_STEP_SEC = 0.4f;
 
-	// 衝撃波：リングが猫に届いた瞬間に、その猫のまわりの敵へダメージ。段階が上がると広くなる
-	static constexpr int   SHOCKWAVE_DAMAGE = 15;
+	// 衝撃波：リングが猫に届いた瞬間に、その猫のまわりの敵へダメージ。段階が上がると広くなる。
+	// ダメージは 15 → 8。ふたつ目の輪とタイミング打ちを弱くした後、広場のリングの割合が 65% 前後に下がり（狙いは 70% 以上）、
+	// スキルを 1 つ必ず取る比べで衝撃波のダメージの割合が 22～25% といちばん大きかったため（10 ではリングの割合が 69% だった）
+	static constexpr int   SHOCKWAVE_DAMAGE = 8;
 	static constexpr float SHOCKWAVE_BASE_RADIUS = 2.4f;
 	static constexpr float SHOCKWAVE_RADIUS_STEP = 0.6f;
 
@@ -557,17 +585,24 @@ private:
 	// 強化ごとの、選べる回数の上限（並び順は UpgradeKind と同じ）
 	static constexpr int UPGRADE_CAPS[UPGRADE_KIND_COUNT] = { 3, 3, 3, 3, 3, 3, 1, 2 };
 
-	// 張りつめ：2 体の距離がこれ以下なら倍率 1、これ以上なら段階ごとの最大の倍率。その間はまっすぐ増える
+	// 張りつめ：2 体の距離がこれ以下なら倍率 1、これ以上なら段階ごとの最大の倍率。その間はまっすぐ増える。
+	// 前は 9 m で ×1.4 / ×1.8 だったが、離れるとリングの往復が遅くなる分で損になっていた（9 m で ×1.8 より、4 m で無しのほうが速く倒せた）。
+	// いちばん効く距離を 7 m に縮め、倍率を上げて、「遠くて重い」組み方が成り立つようにした
 	static constexpr float TENSION_NEAR_DISTANCE = 3.0f;
-	static constexpr float TENSION_FAR_DISTANCE = 9.0f;
-	static constexpr float TENSION_MAX_SCALES[2] = { 1.4f, 1.8f };
+	static constexpr float TENSION_FAR_DISTANCE = 7.0f;
+	static constexpr float TENSION_MAX_SCALES[2] = { 1.5f, 2.0f };
 
-	// 結びの糸：線の太さの半分（敵の体にこれを足した距離まで、線に触れているとみなす）・ダメージの間隔。
-	// 段階ごとの遅さ（動く速さを減らす割合）とダメージ。リングを当てる手助けにとどめるよう、弱くしてある
-	static constexpr float THREAD_HALF_WIDTH = 0.12f;
-	static constexpr float THREAD_TICK_SEC = 0.5f;
-	static constexpr float THREAD_SLOW_RATIOS[3] = { 0.40f, 0.50f, 0.60f };
-	static constexpr int   THREAD_DAMAGES[3] = { 3, 5, 7 };
+	// 結びの糸：2 体を結ぶ線が敵を横切ったら、1 回切る。段階ごとのダメージと、同じ敵を続けて切れない秒数。
+	// ダメージは仕様の出発点 40 / 60 / 80 だと、糸を必ず取るボットで広場のダメージの 25～28% になった（狙いは 8～15%）。
+	// 20 / 30 / 40 で 14～16%（狙いの上の端）だったので、もう少し下げた
+	static constexpr int   THREAD_DAMAGES[3] = { 15, 22, 30 };
+	static constexpr float THREAD_COOLDOWN_SEC = 1.0f;
+
+	// ふたつ目の輪：持っている間の、リング 1 本ずつのダメージ（2 本で 30 = ふだんの 約 1.2 倍。当たる回数は倍）。
+	// 25 のままだと、取るだけで全体が 約 1.7 倍になり、取らない理由が無かった。
+	// 選択肢に出すのは、このレベル（を選ぶとき）から（序盤から強い形が決まってしまわないように）
+	static constexpr int   SECOND_RING_DAMAGE = 15;
+	static constexpr int   SECOND_RING_MIN_LEVEL = 4;
 
 	// --- 進行 ---
 	// 処理落ちで時間が大きく飛んでも、物が壁や敵をすり抜けないようにする上限
@@ -582,11 +617,16 @@ private:
 
 	// --- タイミング打ち ---
 	// リングが猫に着く TIMING_BEFORE_SEC 前から、着いた TIMING_AFTER_SEC 後までに押せば成功。
-	// 成功すると、次の片道だけ、リングのダメージ × TIMING_DAMAGE_SCALE・大きさ × TIMING_SIZE_SCALE。外すと TIMING_LOCK_SEC の間は成功しない
+	// 成功すると、次の TIMING_BOOST_TRIPS 回の片道（1 往復）だけ、リングのダメージ × TIMING_DAMAGE_SCALE・大きさ × TIMING_SIZE_SCALE。
+	// 強い 1 往復が終わったら、TIMING_COOLDOWN_SEC の間は 2 体とも使えない。使える状態で窓の外を押すと、その猫は TIMING_LOCK_SEC の間は成功しない。
+	// 前は「決まれば次の片道 ×1.6・外しても罰 0.3 秒だけ」で、押さない理由が無く、上手なボットが 1 秒に 1.8 回押す作業になっていた。
+	// 回数を絞って 1 回を重くし、「線の上に敵が並んだ時に打つ」という考えどころにした
 	static constexpr float TIMING_BEFORE_SEC = 0.12f;
 	static constexpr float TIMING_AFTER_SEC = 0.06f;
-	static constexpr float TIMING_DAMAGE_SCALE = 1.6f;
-	static constexpr float TIMING_SIZE_SCALE = 1.3f;
+	static constexpr float TIMING_DAMAGE_SCALE = 1.8f;
+	static constexpr float TIMING_SIZE_SCALE = 1.4f;
+	static constexpr int   TIMING_BOOST_TRIPS = 2;
+	static constexpr float TIMING_COOLDOWN_SEC = 2.0f;
 	static constexpr float TIMING_LOCK_SEC = 0.3f;
 	static constexpr float NEVER_ARRIVED_SEC = 1000.0f;
 

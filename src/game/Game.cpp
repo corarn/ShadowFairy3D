@@ -20,12 +20,18 @@ namespace
 		// Reset のたびに、乱数を空回しする回数。前の作り（ステージ 1 の敵の順番を、乱数で混ぜていた）と同じ数だけ回す。
 		// ボス戦の撮影（game_boss）は、ボスの動きの検査に使っていて、ボスの乱数の並びが前と同じでないと、同じ時刻で同じ絵にならないため
 		int legacyResetDrawCount;
+
+		// よろいの敵（Tank）を何体倒すごとに、回復の玉を 1 個落とすか（1 = 毎回）
+		int tankHealEvery;
 	};
+	// 2 回目の合わせ直し: ふつうの予告 1.0 → 1.3 秒（回復の玉を減らし、レベルアップのボムを無くした後、初心者のクリア率が 12% まで下がった。
+	// 予告を長くすると、見てから動くのが遅い人ほど助かる）。むずかしいの予告 0.78 → 0.72 秒・ボスの予備動作の倍率 0.85 → 0.70
+	// （むずかしいの上手が 96% で、狙いの 70～90% より高かった。ふつうのボスは撮影 game_boss の検査に使っているので変えない）
 	const DifficultySpec DIFFICULTY_SPECS[static_cast<int>(Difficulty::Count)] =
 	{
-		{ 12, 1.35f, 1.25f, 3, 3 },	// Easy
-		{ 10, 1.00f, 1.00f, 4, 4 },	// Normal
-		{  8, 0.78f, 0.85f, 5, 5 },	// Hard
+		{ 12, 1.35f, 1.25f, 3, 3, 1 },	// Easy
+		{ 10, 1.30f, 1.00f, 4, 4, 2 },	// Normal
+		{  8, 0.72f, 0.70f, 5, 5, 3 },	// Hard
 	};
 
 	const DifficultySpec& GetSpec(Difficulty difficulty)
@@ -73,6 +79,7 @@ void Game::Reset()
 	m_progression.Reset();
 	m_orbs.clear();
 	m_pendingLevelUps = 0;
+	m_tankKillCount = 0;
 	m_graceRemainingSec = 0.0f;
 	m_score = 0;
 	m_ringSpeedMultiplier = 1.0f;
@@ -85,7 +92,6 @@ void Game::Reset()
 	}
 	m_upgradeCursor = 0;
 	m_lightningRemainingSec = 0.0f;
-	m_threadTickRemainingSec = THREAD_TICK_SEC;
 	m_shards.clear();
 	m_shardCount = 0;
 	m_fusionRemainingSec = 0.0f;
@@ -98,13 +104,7 @@ void Game::Reset()
 	m_isRingHeadingToPlayer2 = true;
 	m_stateElapsedSec = 0.0f;
 	m_elapsedSec = 0.0f;
-	for (int i = 0; i < PLAYER_COUNT; i++)
-	{
-		m_timingLockSec[i] = 0.0f;
-		m_sinceRingArrivedSec[i] = NEVER_ARRIVED_SEC;
-		m_isBoostQueued[i] = false;
-	}
-	m_isTripBoosted = false;
+	ResetTiming();
 
 	// 重なって出てくると2体を結ぶ線の向きが決まらないので、左右に離して置く
 	m_players[0] = PlayerState();
@@ -309,8 +309,8 @@ void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 	UpdateRing(deltaSec);
 	UpdateTimingHits(input, deltaSec);
 	UpdateSpawning(deltaSec);
-	UpdateBindingThread(deltaSec);
 	UpdateEnemies(deltaSec);
+	UpdateBindingThread();
 	UpdateBoss(deltaSec);
 	UpdateRingHits();
 	UpdateEnemyAttacks();
@@ -456,22 +456,48 @@ void Game::UpdateRing(float deltaSec)
 void Game::OnRingArrived(int playerIndex)
 {
 	EmitShockwave(playerIndex);
-
-	// 片道が終わった。着く前にタイミング打ちが決まっていれば、折り返しの片道を強くする（決まっていなければ、強さは元に戻る）
 	m_sinceRingArrivedSec[playerIndex] = 0.0f;
-	m_isTripBoosted = m_isBoostQueued[playerIndex];
-	m_isBoostQueued[playerIndex] = false;
+
+	// 片道が 1 つ終わった。強くなっている片道が残っていれば 1 つ減らし、使い切ったら、2 体とも TIMING_COOLDOWN_SEC の間は使えなくする
+	if (m_boostedTripsRemaining > 0)
+	{
+		m_boostedTripsRemaining--;
+		if (m_boostedTripsRemaining == 0)
+		{
+			m_timingCooldownSec = TIMING_COOLDOWN_SEC;
+		}
+	}
+
+	// 着く前にタイミング打ちが決まっていれば、折り返しから TIMING_BOOST_TRIPS 回の片道（1 往復）を強くする
+	if (m_isBoostQueued)
+	{
+		m_isBoostQueued = false;
+		m_boostedTripsRemaining = TIMING_BOOST_TRIPS;
+	}
+}
+
+void Game::ResetTiming()
+{
+	for (int i = 0; i < PLAYER_COUNT; i++)
+	{
+		m_timingLockSec[i] = 0.0f;
+		m_sinceRingArrivedSec[i] = NEVER_ARRIVED_SEC;
+	}
+	m_isBoostQueued = false;
+	m_boostedTripsRemaining = 0;
+	m_timingCooldownSec = 0.0f;
 }
 
 void Game::UpdateTimingHits(const GameInput& input, float deltaSec)
 {
+	m_timingCooldownSec = std::max(m_timingCooldownSec - deltaSec, 0.0f);
 	for (int i = 0; i < PLAYER_COUNT; i++)
 	{
 		m_timingLockSec[i] = std::max(m_timingLockSec[i] - deltaSec, 0.0f);
 
-		// 押した瞬間だけ数える（押しっぱなしは数えない）。合体中は使わない
+		// 押した瞬間だけ数える（押しっぱなしは数えない）。使えない間（合体中・強くなっている最中・使ったあとの待ち）は、押しても何も起きない
 		const bool isPressed = input.players[i].isFiring && !m_wasFiring[i];
-		if (!isPressed || IsFused() || m_timingLockSec[i] > 0.0f)
+		if (!isPressed || !IsTimingReady() || m_timingLockSec[i] > 0.0f)
 		{
 			continue;
 		}
@@ -482,49 +508,70 @@ void Game::UpdateTimingHits(const GameInput& input, float deltaSec)
 			continue;
 		}
 
-		// 決まった。もう着いた直後なら、今走り出した片道を強くする。着く前なら、着いたときに強くする
-		if (m_sinceRingArrivedSec[i] <= TIMING_AFTER_SEC)
+		// 決まった。もう着いた直後なら、今走り出した片道から強くする。着く前なら、着いたときから強くする
+		const bool hasJustArrived = (m_sinceRingArrivedSec[0] <= TIMING_AFTER_SEC) || (m_sinceRingArrivedSec[1] <= TIMING_AFTER_SEC);
+		if (hasJustArrived)
 		{
-			m_isTripBoosted = true;
+			m_boostedTripsRemaining = TIMING_BOOST_TRIPS;
 		}
 		else
 		{
-			m_isBoostQueued[i] = true;
+			m_isBoostQueued = true;
 		}
-		// 同じ窓の中で 2 回決まらないよう、窓の長さだけ受け付けない
-		m_timingLockSec[i] = TIMING_BEFORE_SEC + TIMING_AFTER_SEC;
 		AddEvent(GameEventKind::TimingHit, m_players[i].position, 0.0f, i);
 	}
 }
 
 bool Game::IsTimingWindowOpen(int playerIndex) const
 {
-	if (IsFused())
+	if (!IsTimingReady())
 	{
 		return false;
 	}
 
-	// 着いた直後
-	if (m_sinceRingArrivedSec[playerIndex] <= TIMING_AFTER_SEC)
-	{
-		return true;
-	}
-
-	// その猫へ向かっていて、着くまでの時間が短い
-	const bool isHeadingHere = (playerIndex == 1) ? m_isRingHeadingToPlayer2 : !m_isRingHeadingToPlayer2;
-	if (!isHeadingHere)
-	{
-		return false;
-	}
+	// ふたつ目の輪を持っていると、1 本目が片方の猫に着く瞬間に、2 本目が反対の猫に着く。
+	// どちらの猫にとっても「自分にリングが着く瞬間」なので、両方の窓を開ける（前は 1 本目だけで決めていて、2 本目に合わせて押すと外れ扱いになった）
+	const int lastCat = (GetRingCount() > 1) ? PLAYER_COUNT - 1 : playerIndex;
+	const int firstCat = (GetRingCount() > 1) ? 0 : playerIndex;
 	const float lineLength = Vec2::Distance(m_players[0].position, m_players[1].position);
-	const float remaining = (playerIndex == 1) ? lineLength - m_ringDistanceFromPlayer1 : m_ringDistanceFromPlayer1;
 	const float speed = RING_SPEED * m_ringSpeedMultiplier;
-	return std::max(remaining, 0.0f) / speed <= TIMING_BEFORE_SEC;
+	for (int cat = firstCat; cat <= lastCat; cat++)
+	{
+		// 1 本目が、その猫に着いた直後
+		if (m_sinceRingArrivedSec[cat] <= TIMING_AFTER_SEC)
+		{
+			return true;
+		}
+
+		// 1 本目が、その猫へ向かっていて、着くまでの時間が短い
+		const bool isHeadingHere = (cat == 1) ? m_isRingHeadingToPlayer2 : !m_isRingHeadingToPlayer2;
+		const float remaining = (cat == 1) ? lineLength - m_ringDistanceFromPlayer1 : m_ringDistanceFromPlayer1;
+		if (isHeadingHere && std::max(remaining, 0.0f) / speed <= TIMING_BEFORE_SEC)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool Game::IsTimingReady() const
+{
+	return !IsFused() && m_boostedTripsRemaining == 0 && !m_isBoostQueued && m_timingCooldownSec <= 0.0f;
+}
+
+int Game::GetBoostedTripsRemaining() const
+{
+	return IsFused() ? 0 : m_boostedTripsRemaining;
+}
+
+float Game::GetTimingCooldownRemainingSec() const
+{
+	return m_timingCooldownSec;
 }
 
 bool Game::IsRingBoosted() const
 {
-	return m_isTripBoosted && !IsFused();
+	return m_boostedTripsRemaining > 0 && !IsFused();
 }
 
 void Game::UpdateSpawning(float deltaSec)
@@ -564,6 +611,8 @@ void Game::UpdateEnemies(float deltaSec)
 {
 	for (Enemy& enemy : m_enemies)
 	{
+		// 2 体を結ぶ線にはさまれているかを教えてから動かす（弾を撃つ敵は、はさまれている間は撃てない）
+		enemy.SetPinched(IsPinched(enemy.GetPosition()));
 		enemy.Update(deltaSec, FindNearestPlayerPosition(enemy.GetPosition()), PLAYER_RADIUS);
 
 		// 距離を取る敵が、離れ続けて外まで逃げないようにする
@@ -597,9 +646,11 @@ void Game::UpdateRingHits()
 
 int Game::GetRingDamage() const
 {
+	// ふたつ目の輪を持っている間は、1 本ずつが弱い（2 本で当たる回数が倍になるため）
+	const int baseDamage = (GetRingCount() > 1) ? SECOND_RING_DAMAGE : RING_DAMAGE;
 	if (IsFused())
 	{
-		return RING_DAMAGE * FUSION_RING_DAMAGE_SCALE;
+		return baseDamage * FUSION_RING_DAMAGE_SCALE;
 	}
 
 	// 張りつめ：2 体が離れているほど強い（合体中は距離が無いので、効かない）
@@ -617,7 +668,7 @@ int Game::GetRingDamage() const
 	{
 		scale *= TIMING_DAMAGE_SCALE;
 	}
-	return static_cast<int>(std::lround(static_cast<float>(RING_DAMAGE) * scale));
+	return static_cast<int>(std::lround(static_cast<float>(baseDamage) * scale));
 }
 
 // 敵は自分では攻撃を出さない。「出したい」と言っている敵を見て、ここが代わりに出す
@@ -632,16 +683,11 @@ void Game::UpdateEnemyAttacks()
 		enemy.ResetCastTimer();
 
 		const EnemySpec& spec = enemy.GetSpec();
-		const Vec2 target = FindNearestPlayerPosition(enemy.GetPosition());
 		if (spec.attack == EnemyAttack::BulletAtNearestPlayer)
 		{
-			// 重なっていると撃つ向きが決まらない
-			const Vec2 direction = (target - enemy.GetPosition()).Normalized();
-			if (direction.LengthSquared() > 0.0f)
-			{
-				m_bullets.push_back({ enemy.GetPosition(), direction, true, ENEMY_BULLET_DAMAGE });
-				AddEvent(GameEventKind::EnemyShot, enemy.GetPosition());
-			}
+			// 構えに入った瞬間に決めた向きへ撃つ（構えを見てから、横へよけられるように）
+			m_bullets.push_back({ enemy.GetPosition(), enemy.GetAimDirection(), true, ENEMY_BULLET_DAMAGE });
+			AddEvent(GameEventKind::EnemyShot, enemy.GetPosition());
 			continue;
 		}
 
@@ -745,50 +791,65 @@ void Game::UpdateLightning(float deltaSec)
 	}
 }
 
-// 結びの糸：線に触れている敵を遅くし、THREAD_TICK_SEC ごとに少しずつダメージを与える
-void Game::UpdateBindingThread(float deltaSec)
+// 結びの糸：2 体を結ぶ線が敵を横切ったら（敵が線の片側から反対側へ移った瞬間）、1 回切る。
+// 前は「線に触れている敵を遅くし、少しずつダメージ」だったが、ダメージの 0.6% しか出ず、効く場所もリングとかぶっていた。
+// 線を振り回すこと（猫を動かして、線で敵を横切らせること）そのものが攻撃になるように作り直した
+void Game::UpdateBindingThread()
 {
 	const int level = m_upgradeLevels[static_cast<int>(UpgradeKind::BindingThread)];
-	if (level <= 0)
-	{
-		return;
-	}
-	m_threadTickRemainingSec -= deltaSec;
-	const bool isTick = (m_threadTickRemainingSec <= 0.0f);
-	if (isTick)
-	{
-		m_threadTickRemainingSec += THREAD_TICK_SEC;
-	}
+	const Vec2 line = m_players[1].position - m_players[0].position;
+	const float lengthSq = line.LengthSquared();
 
+	// 合体中・線が無いときは、どちら側かを忘れる（解けた直後に、置き直しで横切ったことにしないため）
+	const bool hasLine = (level > 0) && !IsFused() && (lengthSq > 0.0f);
 	for (Enemy& enemy : m_enemies)
 	{
-		const bool isOnThread = IsOnThread(enemy);
-
-		// ボスの動きは Boss が決めるので、遅くはしない（ダメージだけ入る）
-		const bool isSlowed = isOnThread && enemy.GetKind() != EnemyKind::Boss;
-		enemy.SetSpeedScale(isSlowed ? 1.0f - THREAD_SLOW_RATIOS[level - 1] : 1.0f);
-		if (isOnThread && isTick && IsTargetable(enemy))
+		if (!hasLine || !IsTargetable(enemy))
 		{
-			const int damage = THREAD_DAMAGES[level - 1];
-			enemy.TakeDamage(damage);
-			OnEnemyDamaged(enemy, GameEventKind::BulletHit, damage, DamageSource::THREAD);
+			enemy.NotifyLineSide(0);
+			continue;
 		}
+
+		// どちら側か：線の向きと、1P から敵への向きの外積の符号
+		const Vec2 toEnemy = enemy.GetPosition() - m_players[0].position;
+		const float cross = line.x * toEnemy.y - line.y * toEnemy.x;
+		const int side = (cross >= 0.0f) ? 1 : -1;
+		const bool hasCrossed = enemy.NotifyLineSide(side);
+
+		// 線の端より外（延長の上）で反対側へ移ったのは、線が横切ったのではないので数えない
+		const float ratio = toEnemy.Dot(line) / lengthSq;
+		if (!hasCrossed || ratio < 0.0f || ratio > 1.0f || m_elapsedSec < enemy.GetThreadReadySec())
+		{
+			continue;
+		}
+		const int damage = THREAD_DAMAGES[level - 1];
+		enemy.SetThreadReadySec(m_elapsedSec + THREAD_COOLDOWN_SEC);
+		enemy.TakeDamage(damage);
+		OnEnemyDamaged(enemy, GameEventKind::BulletHit, damage, DamageSource::THREAD);
 	}
 }
 
-bool Game::IsOnThread(const Enemy& enemy) const
+bool Game::IsPinched(const Vec2& position) const
 {
-	if (m_upgradeLevels[static_cast<int>(UpgradeKind::BindingThread)] <= 0 || IsFused())
+	// 合体中は線が無いので、はさめない
+	if (IsFused())
 	{
 		return false;
 	}
 
-	// 点から線分（1P～2P）までの距離。線分のいちばん近い点を、割合（0～1）で求める
+	// 線に下ろした点が、線の PINCH_RATIO_MIN～PINCH_RATIO_MAX の間にあり、線からの距離が PINCH_DISTANCE 以内
 	const Vec2 line = m_players[1].position - m_players[0].position;
 	const float lengthSq = line.LengthSquared();
-	const float ratio = (lengthSq > 0.0f) ? std::clamp((enemy.GetPosition() - m_players[0].position).Dot(line) / lengthSq, 0.0f, 1.0f) : 0.0f;
-	const float distance = Vec2::Distance(enemy.GetPosition(), m_players[0].position + line * ratio);
-	return distance <= enemy.GetSpec().radius + THREAD_HALF_WIDTH;
+	if (lengthSq <= 0.0f)
+	{
+		return false;
+	}
+	const float ratio = (position - m_players[0].position).Dot(line) / lengthSq;
+	if (ratio < PINCH_RATIO_MIN || ratio > PINCH_RATIO_MAX)
+	{
+		return false;
+	}
+	return Vec2::Distance(position, m_players[0].position + line * ratio) <= PINCH_DISTANCE;
 }
 
 Vec2 Game::GetPincerCenter() const
@@ -842,7 +903,7 @@ void Game::UpdateBullets(float deltaSec)
 	for (size_t i = 0; i < m_bullets.size(); )
 	{
 		Bullet& bullet = m_bullets[i];
-		bullet.position += bullet.direction * BULLET_SPEED * deltaSec;
+		bullet.position += bullet.direction * GetBulletSpeed(bullet) * deltaSec;
 		bullet.ageSec += deltaSec;
 		bool isSpent = IsOutsideArena(bullet.position);
 
@@ -1062,6 +1123,9 @@ void Game::StartFusion()
 	m_fusionElapsedSec = 0.0f;
 	m_fusionRingAngleRad = 0.0f;
 
+	// 合体中はタイミング打ちを使わないので、強くなっていた片道・待ちも消す
+	ResetTiming();
+
 	// 解けたときに元の並び（1P が左、2P が右）へ戻せるよう、今の並びの向きを覚えておく
 	const Vec2 line = m_players[1].position - m_players[0].position;
 	if (line.LengthSquared() > 0.0f)
@@ -1106,7 +1170,6 @@ void Game::BeginBossFight()
 	m_isBossIncoming = false;
 	m_isDismissingEnemies = false;
 	m_orbs.clear();
-	m_pendingLevelUps = 0;
 
 	// 長い戦いになるので、HP を満タンに戻してから始める
 	m_partyHp = m_partyMaxHp;
@@ -1116,6 +1179,7 @@ void Game::BeginBossFight()
 	m_players[1].position = Vec2(BOSS_START_OFFSET_X, BOSS_START_Y);
 	m_ringDistanceFromPlayer1 = 0.0f;
 	m_isRingHeadingToPlayer2 = true;
+	ResetTiming();
 
 	// 体（HP と当たり判定）は、ほかの敵と同じ仕組みに乗せる。動きと攻撃は Boss が決めるので、自分では何もさせない
 	m_boss.Start(ARENA_RADIUS, GetSpec(m_difficulty).bossCastScale, GetSpec(m_difficulty).bossBarrierHitCount);
@@ -1163,6 +1227,18 @@ void Game::UpdateFieldProgress(float deltaSec)
 		return;
 	}
 
+	// レベルが上がった分だけ、1 つずつ強化を選ばせる（選んだら、UpdateUpgradeChoice が 1 つ減らす）。
+	// ボスに入る直前（予告・残りの敵を消している間）でも、先に選ばせる（5:00 の保険でボスに入るとき、たまっていたレベルアップを消さない）。
+	// 選ぶ画面に入っても、敵の弾と予告は消さない（前は 8 回ぶんのボムになっていた）。戻った直後の UPGRADE_GRACE_SEC は食らわないので、それで足りる
+	if (m_pendingLevelUps > 0)
+	{
+		RollUpgradeOffers();
+		ChangeState(GameState::UpgradeChoice);
+		AddEvent(GameEventKind::LevelUp, Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f), 0.0f,
+			m_progression.GetLevel() - m_pendingLevelUps + 1);
+		return;
+	}
+
 	// 予告が終わって、残っている敵を消している最中：しぼみ終えて全部消えたら、ボス戦
 	if (m_isDismissingEnemies)
 	{
@@ -1170,19 +1246,6 @@ void Game::UpdateFieldProgress(float deltaSec)
 		{
 			BeginBossFight();
 		}
-		return;
-	}
-
-	// レベルが上がった分だけ、1 つずつ強化を選ばせる（選んだら、UpdateUpgradeChoice が 1 つ減らす）
-	if (m_pendingLevelUps > 0)
-	{
-		RollUpgradeOffers();
-		ChangeState(GameState::UpgradeChoice);
-		// 選ぶ画面に入る前の予告と弾は消す（止まっている間、画面に残ると、どれが当たるのか読みにくい。戻った瞬間に当たるのも理不尽）
-		m_aoeWarnings.clear();
-		m_bullets.clear();
-		AddEvent(GameEventKind::LevelUp, Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f), 0.0f,
-			m_progression.GetLevel() - m_pendingLevelUps + 1);
 		return;
 	}
 
@@ -1241,9 +1304,15 @@ void Game::DropOrbs(const Enemy& enemy)
 	}
 	AddOrb(enemy.GetPosition(), value, false);
 
-	// よろいの敵は、回復の玉も落とす（回復の手段を「倒すこと」につなげる）。経験値の玉と重ならないよう、少しずらす
+	// よろいの敵は、回復の玉も落とす（回復の手段を「倒すこと」につなげる）。経験値の玉と重ならないよう、少しずらす。
+	// 毎回落とすと多すぎた（ふつう・ふつうで、広場で減った HP 7.6 に対して回復が 約 +16.7）ので、難しさごとに「何体に 1 回」にした（1 体目は必ず落とす）
 	if (enemy.GetKind() == EnemyKind::Tank)
 	{
+		m_tankKillCount++;
+		if ((m_tankKillCount - 1) % GetSpec(m_difficulty).tankHealEvery != 0)
+		{
+			return;
+		}
 		const float angle = m_random.NextRange(0.0f, TWO_PI);
 		AddOrb(enemy.GetPosition() + Vec2(std::cos(angle), std::sin(angle)) * HEAL_ORB_OFFSET, HEAL_ORB_AMOUNT, true);
 	}
@@ -1366,11 +1435,18 @@ void Game::RollUpgradeOffers()
 	// まだ上限まで取っていない種類を並べて、前から順に「残りの中からでたらめに1つ」と入れ替えていく。
 	// 先頭の3つを使えば、同じものが2つ出ることのない3つが選べる。
 	// （8 回選んでも、上限に達する種類は多くて 3～4 つなので、ふつうは 3 つ以上残る。足りないときだけ、上限に達したものも混ぜる）
+	// ふたつ目の輪は、SECOND_RING_MIN_LEVEL を選ぶときから出す（今選ぶのは、何レベル目の強化か）
+	const int choosingLevel = m_progression.GetLevel() - m_pendingLevelUps + 1;
+	const auto isTooEarly = [&](int kind)
+	{
+		return static_cast<UpgradeKind>(kind) == UpgradeKind::SecondRing && choosingLevel < SECOND_RING_MIN_LEVEL;
+	};
+
 	UpgradeKind pool[UPGRADE_KIND_COUNT];
 	int poolCount = 0;
 	for (int i = 0; i < UPGRADE_KIND_COUNT; i++)
 	{
-		if (m_upgradeLevels[i] < UPGRADE_CAPS[i])
+		if (m_upgradeLevels[i] < UPGRADE_CAPS[i] && !isTooEarly(i))
 		{
 			pool[poolCount] = static_cast<UpgradeKind>(i);
 			poolCount++;
@@ -1378,7 +1454,7 @@ void Game::RollUpgradeOffers()
 	}
 	for (int i = 0; i < UPGRADE_KIND_COUNT && poolCount < UPGRADE_CHOICE_COUNT; i++)
 	{
-		if (m_upgradeLevels[i] >= UPGRADE_CAPS[i])
+		if (m_upgradeLevels[i] >= UPGRADE_CAPS[i] && !isTooEarly(i))
 		{
 			pool[poolCount] = static_cast<UpgradeKind>(i);
 			poolCount++;
@@ -1534,6 +1610,11 @@ Vec2 Game::ClampInsideArena(const Vec2& position, float margin)
 bool Game::IsOutsideArena(const Vec2& position)
 {
 	return position.LengthSquared() > ARENA_RADIUS * ARENA_RADIUS;
+}
+
+float Game::GetBulletSpeed(const Bullet& bullet)
+{
+	return bullet.isEnemyBullet ? ENEMY_BULLET_SPEED : BULLET_SPEED;
 }
 
 float Game::GetPlayerMoveSpeed() const

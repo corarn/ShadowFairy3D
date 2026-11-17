@@ -128,11 +128,13 @@ GameInput BotPlayer::MakeInput(const Game& game, float deltaSec)
 			input.players[i].move = toGoal.Normalized();
 		}
 
-		// タイミング打ち：窓が開いた瞬間に、腕前ごとの割合で「押せる」かを決め、押せるなら窓の間だけ押す。押せないなら押さない（外して待たされることもしない）
+		// タイミング打ち：使える状態で窓が開いた瞬間に、線の近くに敵がいれば（強くなった 1 往復が当たる見込みがあれば）、
+		// 腕前ごとの割合で「押せる」かを決め、押せるなら窓の間だけ押す。押せないなら押さない（外して待たされることもしない）。
+		// 1 回使うと 2 秒以上使えないので、敵が線に並んでいない時には使わない
 		const bool isWindowOpen = game.IsTimingWindowOpen(i);
 		if (isWindowOpen && !m_wasWindowOpen[i])
 		{
-			m_willHitTiming[i] = (m_random.NextFloat() < m_skill.timingSuccessRate);
+			m_willHitTiming[i] = HasEnemyNearLine(game) && (m_random.NextFloat() < m_skill.timingSuccessRate);
 		}
 		m_wasWindowOpen[i] = isWindowOpen;
 		input.players[i].isFiring = isWindowOpen && m_willHitTiming[i];
@@ -181,7 +183,21 @@ int BotPlayer::DecideUpgrade(const Game& game)
 			}
 		}
 	}
+
+	// 比べ方で「必ず取る」と決めた強化が出ていれば、何よりも先にそれを取る（ふだんの遊びでは使わない）
+	for (int i = 0; i < Game::UPGRADE_CHOICE_COUNT; i++)
+	{
+		if (static_cast<int>(game.GetUpgradeOffer(i)) == m_forcedUpgrade)
+		{
+			wantedIndex = i;
+		}
+	}
 	return wantedIndex;
+}
+
+void BotPlayer::SetForcedUpgrade(int upgradeKind)
+{
+	m_forcedUpgrade = upgradeKind;
 }
 
 void BotPlayer::ChooseUpgrade(const Game& game, GameInput& input) const
@@ -291,7 +307,29 @@ bool BotPlayer::WillBeHit(const Game& game, const Vec2& from, const Vec2& goal, 
 		}
 		for (float timeSec = 0.0f; timeSec <= BULLET_LOOKAHEAD_SEC; timeSec += BULLET_STEP_SEC)
 		{
-			const Vec2 bulletPosition = bullet.position + bullet.direction * (Game::BULLET_SPEED * timeSec);
+			const Vec2 bulletPosition = bullet.position + bullet.direction * (Game::GetBulletSpeed(bullet) * timeSec);
+			const Vec2 catPosition = (timeSec >= travelSec) ? goal : from + direction * (speed * timeSec);
+			if ((bulletPosition - catPosition).LengthSquared() < hitDistance * hitDistance)
+			{
+				return true;
+			}
+		}
+	}
+
+	// 構えている敵：構えに気づいたら（構えてから reactionSec たったら）、これから撃たれる弾も、決まった向きに飛ぶものとして予想する。
+	// 人も、構えを見てから、線の上をよける
+	const float enemyBulletSpeed = Game::ENEMY_BULLET_SPEED;
+	for (const Enemy& enemy : game.GetEnemies())
+	{
+		const float aimedSec = enemy.GetAimProgress() * Enemy::AIM_SEC;
+		if (enemy.GetAimProgress() <= 0.0f || aimedSec < m_skill.reactionSec)
+		{
+			continue;
+		}
+		const float fireInSec = Enemy::AIM_SEC - aimedSec;
+		for (float timeSec = fireInSec; timeSec <= fireInSec + BULLET_LOOKAHEAD_SEC; timeSec += BULLET_STEP_SEC)
+		{
+			const Vec2 bulletPosition = enemy.GetPosition() + enemy.GetAimDirection() * (enemyBulletSpeed * (timeSec - fireInSec));
 			const Vec2 catPosition = (timeSec >= travelSec) ? goal : from + direction * (speed * timeSec);
 			if ((bulletPosition - catPosition).LengthSquared() < hitDistance * hitDistance)
 			{
@@ -539,6 +577,12 @@ float BotPlayer::ScoreGoal(const Game& game, int cat, const Vec2& candidate, con
 		}
 	}
 
+	// 結びの糸を持っていたら、線で敵を横切る（今の線と、動いた後の線で、敵が反対側になる）行き先を、少しだけ好む
+	if (!isFused && game.GetUpgradeLevel(UpgradeKind::BindingThread) > 0)
+	{
+		score += ScoreThreadSweep(game, cat, candidate, other);
+	}
+
 	// 相手の猫に近づきすぎない（リングが往復する長さが要る。足元を狙う範囲攻撃に、2体まとめて入らない）
 	if (!isFused)
 	{
@@ -560,6 +604,60 @@ float BotPlayer::ScoreGoal(const Game& game, int cat, const Vec2& candidate, con
 		score += 6.0f;
 	}
 	return score;
+}
+
+bool BotPlayer::HasEnemyNearLine(const Game& game)
+{
+	const Vec2 a = game.GetPlayer(0).position;
+	const Vec2 b = game.GetPlayer(1).position;
+	for (const Enemy& enemy : game.GetEnemies())
+	{
+		if (enemy.IsDying())
+		{
+			continue;
+		}
+		float ratio = 0.0f;
+		const float distance = DistanceToSegment(enemy.GetPosition(), a, b, ratio);
+		if (distance <= game.GetRingRadius() * TIMING_RING_REACH_SCALE + enemy.GetSpec().radius && ratio > 0.0f && ratio < 1.0f)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+float BotPlayer::ScoreThreadSweep(const Game& game, int cat, const Vec2& candidate, const Vec2& other)
+{
+	// 外積の符号で、線のどちら側かを決める
+	const auto sideOf = [](const Vec2& a, const Vec2& b, const Vec2& point)
+	{
+		const Vec2 line = b - a;
+		const Vec2 toPoint = point - a;
+		return (line.x * toPoint.y - line.y * toPoint.x) >= 0.0f;
+	};
+	const Vec2 nowA = game.GetPlayer(cat).position;
+	const Vec2 nowB = game.GetPlayer(1 - cat).position;
+	int sweptCount = 0;
+	for (const Enemy& enemy : game.GetEnemies())
+	{
+		if (enemy.IsDying() || enemy.GetKind() == EnemyKind::Boss || sweptCount >= THREAD_SWEEP_MAX_COUNT)
+		{
+			continue;
+		}
+
+		// 動いた後の線の、端から端の間にいる敵だけ（線の延長で反対側になっても、切れない）
+		float ratio = 0.0f;
+		DistanceToSegment(enemy.GetPosition(), candidate, other, ratio);
+		if (ratio <= 0.0f || ratio >= 1.0f)
+		{
+			continue;
+		}
+		if (sideOf(nowA, nowB, enemy.GetPosition()) != sideOf(candidate, other, enemy.GetPosition()))
+		{
+			sweptCount++;
+		}
+	}
+	return THREAD_SWEEP_SCORE * static_cast<float>(sweptCount);
 }
 
 float BotPlayer::ScoreOrbs(const Game& game, int cat, const Vec2& candidate, float speed) const

@@ -11,7 +11,8 @@ namespace
 		{ 1.0f, 0.42f, 100, EnemyAttack::AoeAtSelf,              1.6f, 0.95f, 0.0f },	// Basic
 		{ 0.6f, 0.62f, 300, EnemyAttack::AoeAtSelf,              2.2f, 1.45f, 0.0f },	// Tank
 		{ 1.3f, 0.42f, 75,  EnemyAttack::BulletAtNearestPlayer,  1.8f, 0.0f,  5.5f },	// Ranged
-		{ 0.0f, 0.50f, 200, EnemyAttack::AoeAtPlayersMiddle,     2.0f, 1.10f, 0.0f },	// Turret
+		// Turret の範囲は 1.1 → 1.8 m（2 体の真ん中をねらう。1.1 だと 2 体が 3.2 m より近いときしか当たらず、ほぼ罰にならなかった。1.8 なら 4.6 m より近いと当たる）
+		{ 0.0f, 0.50f, 200, EnemyAttack::AoeAtPlayersMiddle,     2.0f, 1.80f, 0.0f },	// Turret
 
 		// ボス。攻撃は Boss クラスが出すので、ここの攻撃の欄は使わない（いつも SetPassive(true) にして使う）。
 		// HP は、リングと弾を当て続けて 2 分くらいで倒せる量
@@ -49,14 +50,38 @@ void Enemy::Update(float deltaSec, const Vec2& target, float targetRadius)
 	const Vec2 toTarget = target - m_position;
 	const float distance = toTarget.Length();
 
-	// 距離を保つ敵（Ranged）は、猫に詰め寄られている間（保ちたい距離より PRESSED_MARGIN 以上近い間）は、撃つ準備が止まり、撃てない。
-	// 片方の猫が詰め寄って撃たせず、もう片方が回り込んではさむ、という 2 体の動きが生きるように
-	// （ふだんの猫の弾を無くしたので、離れて撃ち続ける敵を止める手段が、ほかに無い）。
-	// 「ちょうどよい距離に落ち着いている間だけ撃つ」にすると、動き回るだけで撃たれなくなったので、「詰め寄られている間」だけにした
-	m_isPressed = (spec.preferredDistance > 0.0f) && (distance < spec.preferredDistance - PRESSED_MARGIN);
+	// 弾を撃つ敵（Ranged）は、2 体を結ぶ線にはさまれている間（Game が SetPinched で教える）は、撃つ準備が止まり、撃てない。
+	// 前は「どちらか 1 匹が詰め寄ったら撃てない」だったが、1 匹だけで成り立ち、2 体の位置関係を使っていなかった。
+	// はさむ動き（リングを当てる並び）が、そのまま守りになるように変えた
+	m_isPressed = (spec.attack == EnemyAttack::BulletAtNearestPlayer) && m_isPinched;
 	if (!m_isPressed)
 	{
 		m_castRemainingSec -= deltaSec;
+	}
+
+	// 弾を撃つ敵は、撃つ AIM_SEC 前から「構え」に入る：その間は動かず、構えに入った瞬間に向きを決める（その向きへ撃つ）。
+	// 予告が無いと、2 体を同時に見ている人には避けようがなかったため（倒れる原因の大半が、この弾だった）。
+	// 撃てない間（m_isPressed）になったら、構えをやめる。撃てるようになったら、構えを最初からやり直す
+	if (spec.attack == EnemyAttack::BulletAtNearestPlayer)
+	{
+		const bool wasAiming = m_isAiming;
+		if (m_isPressed)
+		{
+			m_isAiming = false;
+			m_castRemainingSec = std::max(m_castRemainingSec, AIM_SEC);
+		}
+		else
+		{
+			m_isAiming = (m_castRemainingSec <= AIM_SEC);
+		}
+		if (m_isAiming && !wasAiming && distance > 0.0f)
+		{
+			m_aimDirection = toTarget / distance;
+		}
+		if (m_isAiming)
+		{
+			return;
+		}
 	}
 
 	if (spec.moveSpeed <= 0.0f || distance <= 0.0f)
@@ -113,6 +138,28 @@ void Enemy::SetSpeedScale(float scale)
 	m_speedScale = scale;
 }
 
+void Enemy::SetPinched(bool isPinched)
+{
+	m_isPinched = isPinched;
+}
+
+bool Enemy::NotifyLineSide(int side)
+{
+	const bool hasCrossed = (side != 0) && (m_lineSide != 0) && (side != m_lineSide);
+	m_lineSide = side;
+	return hasCrossed;
+}
+
+float Enemy::GetThreadReadySec() const
+{
+	return m_threadReadySec;
+}
+
+void Enemy::SetThreadReadySec(float readySec)
+{
+	m_threadReadySec = readySec;
+}
+
 void Enemy::SetPassive(bool isPassive)
 {
 	m_isPassive = isPassive;
@@ -131,6 +178,21 @@ bool Enemy::IsPressed() const
 void Enemy::ResetCastTimer()
 {
 	m_castRemainingSec = GetSpec().castIntervalSec;
+	m_isAiming = false;
+}
+
+float Enemy::GetAimProgress() const
+{
+	if (!m_isAiming || m_isDying)
+	{
+		return 0.0f;
+	}
+	return std::clamp(1.0f - m_castRemainingSec / AIM_SEC, 0.0f, 1.0f);
+}
+
+const Vec2& Enemy::GetAimDirection() const
+{
+	return m_aimDirection;
 }
 
 EnemyKind Enemy::GetKind() const

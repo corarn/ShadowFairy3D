@@ -70,14 +70,32 @@ namespace
 	}
 }
 
-bool BotTest::Run(uint32_t gamesPerCell)
+bool BotTest::Run(uint32_t gamesPerCell, const std::string& mode)
 {
 	constexpr int DIFFICULTY_COUNT = static_cast<int>(Difficulty::Count);
 	constexpr int CELL_COUNT = DIFFICULTY_COUNT * BotPlayer::SKILL_COUNT;
 	const uint64_t startUs = FrameTimer::GetNowUs();
 
+	const bool isNoTiming = (mode == "no-timing");
+	if (mode == "force-upgrade")
+	{
+		RunForcedUpgrades(gamesPerCell);
+		const uint64_t forcedElapsedUs = FrameTimer::GetNowUs() - startUs;
+		std::cout << "[force] finished in " << forcedElapsedUs / 1000000 << " sec" << std::endl;
+		return true;
+	}
+	if (!mode.empty() && !isNoTiming)
+	{
+		std::cout << "[bot] unknown --bot-mode " << mode << " (use force-upgrade or no-timing)" << std::endl;
+		return false;
+	}
+
 	std::cout << "[bot] " << gamesPerCell << " games per cell (difficulty x skill), step 1/60 sec, time limit "
 		<< static_cast<int>(TIME_LIMIT_SEC) << " sec" << std::endl;
+	if (isNoTiming)
+	{
+		std::cout << "[bot] mode no-timing: every skill lands 0% of timing hits (never presses)" << std::endl;
+	}
 	for (int i = 0; i < BotPlayer::SKILL_COUNT; i++)
 	{
 		const BotSkill& skill = BotPlayer::GetSkill(i);
@@ -92,8 +110,12 @@ bool BotTest::Run(uint32_t gamesPerCell)
 	for (int cell = 0; cell < CELL_COUNT; cell++)
 	{
 		const Difficulty difficulty = static_cast<Difficulty>(cell / BotPlayer::SKILL_COUNT);
-		const BotSkill& skill = BotPlayer::GetSkill(cell % BotPlayer::SKILL_COUNT);
-		threads.emplace_back(PlayCell, difficulty, skill, gamesPerCell, &results[cell]);
+		BotSkill skill = BotPlayer::GetSkill(cell % BotPlayer::SKILL_COUNT);
+		if (isNoTiming)
+		{
+			skill.timingSuccessRate = 0.0f;
+		}
+		threads.emplace_back(PlayCell, difficulty, skill, -1, gamesPerCell, &results[cell]);
 	}
 	for (std::thread& thread : threads)
 	{
@@ -110,15 +132,86 @@ bool BotTest::Run(uint32_t gamesPerCell)
 	return true;
 }
 
-void BotTest::PlayCell(Difficulty difficulty, const BotSkill& skill, uint32_t gamesPerCell, CellResult* result)
+void BotTest::PlayCell(Difficulty difficulty, BotSkill skill, int forcedUpgrade, uint32_t gamesPerCell, CellResult* result)
 {
 	for (uint32_t i = 0; i < gamesPerCell; i++)
 	{
-		PlayOne(difficulty, skill, FIRST_SEED + i, *result);
+		PlayOne(difficulty, skill, forcedUpgrade, FIRST_SEED + i, *result);
 	}
 }
 
-void BotTest::PlayOne(Difficulty difficulty, const BotSkill& skill, uint32_t seed, CellResult& result)
+void BotTest::RunForcedUpgrades(uint32_t gamesPerCell)
+{
+	constexpr int DIFFICULTY_COUNT = static_cast<int>(Difficulty::Count);
+	constexpr int CELL_COUNT = DIFFICULTY_COUNT * BotPlayer::SKILL_COUNT * Game::UPGRADE_KIND_COUNT;
+	std::cout << "[force] " << gamesPerCell << " games per cell (difficulty x skill x forced upgrade). "
+		<< "The bot always takes the forced upgrade when offered; otherwise it picks as usual" << std::endl;
+
+	std::vector<CellResult> results(CELL_COUNT);
+	std::vector<std::thread> threads;
+	for (int cell = 0; cell < CELL_COUNT; cell++)
+	{
+		const int upgrade = cell % Game::UPGRADE_KIND_COUNT;
+		const int skillIndex = (cell / Game::UPGRADE_KIND_COUNT) % BotPlayer::SKILL_COUNT;
+		const Difficulty difficulty = static_cast<Difficulty>(cell / (Game::UPGRADE_KIND_COUNT * BotPlayer::SKILL_COUNT));
+		threads.emplace_back(PlayCell, difficulty, BotPlayer::GetSkill(skillIndex), upgrade, gamesPerCell, &results[cell]);
+	}
+	for (std::thread& thread : threads)
+	{
+		thread.join();
+	}
+
+	std::cout << std::fixed << std::setprecision(1);
+	for (int group = 0; group < DIFFICULTY_COUNT * BotPlayer::SKILL_COUNT; group++)
+	{
+		const char* difficultyName = DIFFICULTY_NAMES[group / BotPlayer::SKILL_COUNT];
+		const char* skillName = BotPlayer::GetSkill(group % BotPlayer::SKILL_COUNT).name;
+		float bestClear = 0.0f;
+		float worstClear = 100.0f;
+		for (int upgrade = 0; upgrade < Game::UPGRADE_KIND_COUNT; upgrade++)
+		{
+			const CellResult& result = results[group * Game::UPGRADE_KIND_COUNT + upgrade];
+			float fieldTotal = 0.0f;
+			for (float damage : result.damageBySource[PHASE_FIELD])
+			{
+				fieldTotal += damage;
+			}
+			const int source = GetUpgradeDamageSource(upgrade);
+			const float ownShare = (source >= 0) ? ToPercent(result.damageBySource[PHASE_FIELD][source], fieldTotal) : 0.0f;
+			const float clear = ToPercent(result.clearCount, result.gameCount);
+			bestClear = std::max(bestClear, clear);
+			worstClear = std::min(worstClear, clear);
+
+			std::cout << "[force] " << difficultyName << " / " << skillName << " / " << UPGRADE_NAMES[upgrade]
+				<< ": clear " << clear << "%"
+				<< ", boss at " << Average(result.bossStartSecSum, result.bossReachedCount) << " sec"
+				<< ", field hp lost " << Average(static_cast<float>(result.lostHp[PHASE_FIELD]), result.gameCount)
+				<< ", taken " << ToPercent(result.gamesWithUpgrade[upgrade], result.gameCount) << "%"
+				<< " (lv " << Average(static_cast<float>(result.chosenCount[upgrade]), result.gamesWithUpgrade[upgrade]) << ")"
+				<< ", field ring " << ToPercent(result.damageBySource[PHASE_FIELD][DamageSource::RING], fieldTotal) << "%";
+			if (source >= 0)
+			{
+				std::cout << ", own " << ownShare << "%";
+			}
+			std::cout << ", boss fight " << Average(result.bossFightSecSum, result.bossFightCount) << " sec" << std::endl;
+		}
+		std::cout << "[force] " << difficultyName << " / " << skillName << ": clear spread " << bestClear - worstClear
+			<< " points (best " << bestClear << "%, worst " << worstClear << "%)" << std::endl;
+	}
+}
+
+int BotTest::GetUpgradeDamageSource(int upgradeKind)
+{
+	switch (static_cast<UpgradeKind>(upgradeKind))
+	{
+	case UpgradeKind::Shockwave:		return DamageSource::SHOCKWAVE;
+	case UpgradeKind::PincerLightning:	return DamageSource::LIGHTNING;
+	case UpgradeKind::BindingThread:	return DamageSource::THREAD;
+	default:							return -1;
+	}
+}
+
+void BotTest::PlayOne(Difficulty difficulty, const BotSkill& skill, int forcedUpgrade, uint32_t seed, CellResult& result)
 {
 	// ボットの乱数は、ゲームの乱数とは別の並びにする（同じ種でも、違う数が出るように掛けてから足す）
 	constexpr uint32_t BOT_SEED_SCALE = 7919;
@@ -130,6 +223,7 @@ void BotTest::PlayOne(Difficulty difficulty, const BotSkill& skill, uint32_t see
 	game.SetRandomSeed(seed);
 	game.Reset();
 	BotPlayer bot(skill, seed * BOT_SEED_SCALE + BOT_SEED_OFFSET);
+	bot.SetForcedUpgrade(forcedUpgrade);
 
 	result.gameCount++;
 	bool isFinished = false;
@@ -188,6 +282,9 @@ void BotTest::PlayOne(Difficulty difficulty, const BotSkill& skill, uint32_t see
 			result.aliveEnemySum += static_cast<float>(living);
 			result.aliveSampleCount++;
 			result.aliveEnemyMax = std::max(result.aliveEnemyMax, living);
+			const int phaseIndex = std::clamp(game.GetPhase(), 1, SpawnDirector::PHASE_COUNT) - 1;
+			result.aliveByPhaseSum[phaseIndex] += static_cast<float>(living);
+			result.aliveByPhaseCount[phaseIndex]++;
 			if (living == 0 && game.GetElapsedSec() > EMPTY_IGNORE_SEC)
 			{
 				result.emptySec += playedSec;
@@ -334,6 +431,14 @@ void BotTest::PrintCell(Difficulty difficulty, const BotSkill& skill, const Cell
 		<< ", alive avg " << Average(result.aliveEnemySum, result.aliveSampleCount) << " max " << result.aliveEnemyMax
 		<< ", kills/min " << static_cast<float>(result.fieldKillCount) / std::max(result.fieldSec / SEC_PER_MINUTE, 0.001f)
 		<< ", cat distance " << separationMean << " +- " << std::sqrt(separationVar) << " m" << std::endl;
+
+	// 同時にいた敵の平均を、段階ごとに（その段階まで進めた遊びだけ）
+	std::cout << "[bot]   alive by phase:";
+	for (int i = 0; i < SpawnDirector::PHASE_COUNT; i++)
+	{
+		std::cout << " p" << (i + 1) << " " << Average(result.aliveByPhaseSum[i], result.aliveByPhaseCount[i]);
+	}
+	std::cout << std::endl;
 
 	// 玉：経験値の玉を拾った割合・消えた割合（残りは、ボス戦に入ったときや倒れたときに落ちていたもの）と、回復の玉を拾った割合
 	std::cout << "[bot]   orbs: exp collected " << ToPercent(result.expOrbCollected, result.expOrbDropped) << "%"

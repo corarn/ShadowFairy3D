@@ -18,6 +18,9 @@
 //   --difficulty <名前>  難しさ（easy / normal / hard）。タイトル画面でも左右で選べる
 //   --bot-test <回数>   ウィンドウも音も出さずに、ボットに最初から最後まで遊ばせて、難しさごとのクリア率などをログに出す。
 //                       回数は「難しさ × 腕前」の組み合わせ1つあたりの、遊ばせる回数
+//   --bot-mode <名前>   --bot-test の比べ方を変える（無ければ、ふだんの出力）。
+//                       force-upgrade = スキルを 1 つ決めて「選択肢に出たら必ず取る」ボットで、8 種類を比べる
+//                       no-timing     = タイミング打ちの成功を 0% にしたボットで、ふだんと同じ出力を出す
 //   --no-taa            時間方向のアンチエイリアス（TAA）・射影のずらし・ノイズのフレームごとの変化を、まとめて切る
 //                       （値を持たない。見比べ用と、問題が出たときの逃げ道）
 //   --flicker <回数>    --capture の動かない場面（arena_low など）で、カメラを少しずつ横へ振りながら指定の回数だけ描き、
@@ -43,6 +46,7 @@ public:
 	bool StartsAtBoss() const;
 	const std::string& GetDifficultyName() const;
 	uint32_t GetBotTestGames() const;
+	const std::string& GetBotTestMode() const;
 	const std::string& GetAudioDumpFolder() const;
 	bool IsTemporalEnabled() const;
 	uint32_t GetFlickerFrames() const;
@@ -64,6 +68,7 @@ private:
 	std::string m_startScene;
 	std::string m_difficultyName = "normal";
 	uint32_t m_botTestGames = 0;
+	std::string m_botTestMode;
 
 	static constexpr uint32_t DEFAULT_WIDTH = 1280;
 	static constexpr uint32_t DEFAULT_HEIGHT = 720;

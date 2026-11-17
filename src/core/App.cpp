@@ -76,7 +76,7 @@ int App::Run(const CommandLine& commandLine)
 	// ボットの通しプレイは、ルールだけを動かす。絵も音も使わないので、ここで済ませて終わる
 	if (commandLine.GetBotTestGames() > 0)
 	{
-		return BotTest::Run(commandLine.GetBotTestGames()) ? EXIT_OK : EXIT_INITIALIZE_FAILED;
+		return BotTest::Run(commandLine.GetBotTestGames(), commandLine.GetBotTestMode()) ? EXIT_OK : EXIT_INITIALIZE_FAILED;
 	}
 
 	if (!Initialize(commandLine))
