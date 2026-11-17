@@ -131,6 +131,10 @@ private:
 		Heart = 7,			// 回復の玉のハート（カメラを向けた板に描く。effectParam は明るさの倍率）
 		Charge = 8,			// はさみ雷のたまり具合の輪（地面。effectParam は、たまり具合 0～1）
 		Cue = 9,			// タイミング打ちの押しどきの細い輪（地面。effectParam は、輪の半径の割合）
+		Aim = 10,			// 弾を撃つ敵の構えの線（地面。effectParam は、構えの進み具合 0～1）
+		Bind = 11,			// はさまれて撃てない敵の足元の金の輪（地面。effectParam は、0～1 で輪の半径、1～2 でほどける途中）
+		TimingArc = 12,		// タイミング打ちの「使えるか」の金の弧（地面。effectParam は、満ちた割合 0～1）
+		Slash = 13,			// 結びの糸で切った瞬間の切り傷の光（カメラを向けた細長い板。effectParam は進み具合 0～1）
 	};
 
 	// 形の部品の板を 1 枚足す（ふだんの Blast とちがい、毎フレーム描き直すもの用。玉・はさみ雷の輪・押しどきの輪）。
@@ -371,6 +375,39 @@ private:
 	void AddTimingCue(const Game& game, RenderWorld& world) const;
 	// 猫 index の足元に、押しどきの輪を出してよいか。条件はここ 1 か所にまとめる（遊んでいる最中で、Game::IsTimingReady の間だけ）
 	static bool IsTimingCueAllowed(const Game& game, int index);
+	// --- 変わったルールを、画面から読めるようにする（8 回目の見た目の 2 回目） ---
+	// 「はさまれて撃てない」敵の足元の金の輪 1 つ。敵には番号が無いので、前のフレームの場所にいちばん近い敵を、同じ敵とみなして追いかける
+	struct BindMark
+	{
+		Vec2 position;
+		float boundSec;		// はさまれてからの秒数（ほどけている間は使わない）
+		float releaseSec;	// 外れてからの秒数。負なら、まだはさまれている
+	};
+	std::vector<BindMark> m_bindMarks;
+	// 敵ごとの「はさまれて撃てない」を見て、輪を作る・追いかける・ほどく
+	void UpdateBindMarks(const Game& game, float deltaSec);
+	// 足元の金の輪と、2 体を結ぶ線の、その敵に近い所の金の明るみ
+	void AddBindMarks(const Game& game, RenderWorld& world, const Camera& camera) const;
+	// 弾を撃つ敵の構えの線（地面）
+	void AddAimLines(const Game& game, RenderWorld& world) const;
+
+	// タイミング打ち：使える状態に戻った瞬間からの秒数（満ちた瞬間に小さく光らせる）。まだなら大きな値
+	float m_timingReadyFlashSec = NEVER_TIMING_SEC;
+	// 前のフレームに、待ちの 2 秒の途中だったか（待ちが終わって使えるようになった瞬間だけ光らせる。合体が解けた瞬間などは光らせない）
+	bool m_wasTimingCoolingDown = false;
+	// 猫の足元の輪の外の、タイミング打ちの「使えるか」の金の弧
+	void AddTimingArcs(const Game& game, RenderWorld& world) const;
+
+	// 結びの糸で切った瞬間の切り傷の光
+	struct Slash
+	{
+		Vec2 position;
+		Vec2 direction;	// 2 体を結ぶ線の向き（長さ 1）
+		float ageSec;
+	};
+	std::vector<Slash> m_slashes;
+	void AddSlashes(RenderWorld& world, const Camera& camera) const;
+
 	// 吸い寄せられている玉の尾・結びの糸に沿って流れる粒
 	void EmitOrbTrails(const Game& game);
 	void EmitThreadMotes(const Game& game);
@@ -672,6 +709,59 @@ private:
 	static constexpr float THREAD_MOTE_SPEED = 3.5f;
 	static constexpr float THREAD_MOTE_LIFE_SEC = 0.55f;
 	static constexpr float THREAD_MOTE_SIZE = 0.09f;
+
+	// --- 弾を撃つ敵の構え（赤～橙 = 敵の攻撃の色） ---
+	// 線の長さ（m）：弾が約 1 秒で飛ぶ距離（Game::ENEMY_BULLET_SPEED × 1 秒）。板の幅（m。線と「く」の字が入る幅）
+	static constexpr float AIM_LINE_LENGTH = Game::ENEMY_BULLET_SPEED * 1.0f;
+	static constexpr float AIM_LINE_WIDTH = 0.6f;
+	// 線の明るさ（構えの始め → 撃つ直前）。予告円の外枠より下にする（線は細いので、これでも読める）
+	static constexpr float AIM_LINE_BRIGHTNESS_MIN = 0.22f;
+	static constexpr float AIM_LINE_BRIGHTNESS_MAX = 0.55f;
+	// 線を置く高さ（m）。予告円（GROUND_DECAL_HEIGHT）と猫の足元の輪（MARKER_HEIGHT）の間
+	static constexpr float AIM_LINE_HEIGHT = 0.05f;
+	// 頭の結晶（発射口）を構えの間に光らせる強さ（ENEMY_CRYSTAL_GLOW に掛ける。撃つ直前がいちばん明るい）
+	static constexpr float AIM_CRYSTAL_GLOW = 0.6f;
+
+	// --- はさまれて撃てない（金 = 2 体の線が効いているしるし） ---
+	// 板の半径（敵の半径の何倍か）と、締まりきった輪の半径（板の半分を 1 とした割合。敵の体のすぐ外）
+	static constexpr float BIND_PLATE_RATIO = 2.4f;
+	static constexpr float BIND_TIGHT_RADIUS = 0.62f;
+	// 締まるのにかける秒数・ほどけて消えるのにかける秒数
+	static constexpr float BIND_TIGHTEN_SEC = 0.2f;
+	static constexpr float BIND_UNRAVEL_SEC = 0.3f;
+	// 輪の明るさ（RING_COLOR に掛ける）：締まった瞬間 → ふだん（ゆっくり脈打つ幅と速さ）
+	static constexpr float BIND_FLASH_BRIGHTNESS = 0.55f;
+	static constexpr float BIND_BRIGHTNESS = 0.26f;
+	static constexpr float BIND_PULSE_DEPTH = 0.25f;
+	static constexpr float BIND_PULSE_SPEED = 4.0f;
+	// 2 体を結ぶ線の、その敵に近い所の金の明るみ（大きさ m・明るさ）。やりすぎない
+	static constexpr float BIND_THREAD_GLOW_SIZE = 1.3f;
+	static constexpr float BIND_THREAD_GLOW_BRIGHTNESS = 0.10f;
+	// 前のフレームの輪と同じ敵とみなす距離（m。弾を撃つ敵の 1 フレームの移動より十分大きく、敵どうしの間より小さく）
+	static constexpr float BIND_TRACK_DISTANCE = 0.6f;
+
+	// --- タイミング打ちの「使えるか」の金の弧（猫の足元の輪の外） ---
+	// 弧の半径（m。足元の輪 約 0.62 m の少し外）。シェーダーの ARC_RADIUS（板の半分の 0.9）に合わせて板の大きさを決める
+	static constexpr float TIMING_ARC_RADIUS = 0.80f;
+	static constexpr float TIMING_ARC_PLATE_RATIO = 0.9f;
+	// 明るさ（RING_COLOR に掛ける）：使える間（うすく）・強くなっている間（残り 2 → 1）・待ちの間・満ちた瞬間の光（足す量と秒数）
+	static constexpr float TIMING_ARC_READY_BRIGHTNESS = 0.07f;
+	static constexpr float TIMING_ARC_BOOSTED_BRIGHTNESS = 0.30f;
+	static constexpr float TIMING_ARC_BOOSTED_LAST_BRIGHTNESS = 0.18f;
+	static constexpr float TIMING_ARC_COOLDOWN_BRIGHTNESS = 0.10f;
+	static constexpr float TIMING_ARC_FLASH_BRIGHTNESS = 0.35f;
+	static constexpr float TIMING_ARC_FLASH_SEC = 0.25f;
+	// 待ちの長さ（秒）。ルールの Game::TIMING_COOLDOWN_SEC（2.0）は公開されていないので、同じ値をここに持つ（ルールが変わったら合わせること）
+	static constexpr float TIMING_COOLDOWN_VIEW_SEC = 2.0f;
+
+	// --- 結びの糸で切った瞬間 ---
+	// 切り傷の板の長さ・幅（m）・出している秒数・明るさ（RING_COLOR に掛ける）
+	static constexpr float SLASH_LENGTH = 1.8f;
+	static constexpr float SLASH_WIDTH = 0.32f;
+	static constexpr float SLASH_LIFE_SEC = 0.15f;
+	static constexpr float SLASH_BRIGHTNESS = 0.32f;
+	// 金の火花の数
+	static constexpr int SLASH_SPARK_COUNT = 8;
 
 	// --- 猫が攻撃を食らったときの動き ---
 	// 跳ね上がって、のけぞりながら1回転するのにかける秒数

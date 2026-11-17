@@ -322,6 +322,84 @@ void BlastCue(float radius, float radiusPerPixel, float param, out float intensi
 	intensity = 1.0f - smoothstep(radiusPerPixel * 0.7f, radiusPerPixel * 1.7f, distanceToRing);
 }
 
+// 弾を撃つ敵の「構え」の線（地面）。板の uv.y = 1 が敵の足元、0 が線の先（撃つ向き）。param は構えの進み具合（0～1。1 で撃つ）。
+// 細い線 1 本と、先へ流れる小さな「く」の字（どちらへ飛ぶかを、止まった絵でも動きでも読ませる）。先はうすく消す。
+// 予告円（面・満ちる・太い外枠）と見分けがつくよう、面は塗らない。plateSize は板の大きさ（m。x = 幅、y = 長さ）
+void BlastAim(float2 uv, float2 plateSize, float param, float time, out float intensity)
+{
+	const float progress = saturate(param);
+	const float along = 1.0f - uv.y;
+	const float alongMeters = along * plateSize.y;
+	const float acrossMeters = (uv.x - 0.5f) * plateSize.x;
+	// 線の太さ（片側のピクセル数）：うすく細い（0.7）→ 少し太い（1.8）
+	const float acrossPixels = abs(uv.x - 0.5f) / max(fwidth(uv.x), 0.00001f);
+	const float halfWidthPixels = lerp(0.7f, 1.8f, progress);
+	const float aimLine = 1.0f - smoothstep(halfWidthPixels, halfWidthPixels + 1.0f, acrossPixels);
+	// 構えに入った瞬間は短く、すぐ（進み具合の 3 割で）いっぱいまで伸びる。先の 4 割で、うすく消す。根元は敵の体の下から出す
+	const float reach = lerp(0.35f, 1.0f, saturate(progress * 3.3f));
+	const float lengthFade = smoothstep(0.0f, 0.05f, along) * (1.0f - smoothstep(reach * 0.55f, reach, along));
+	// 先へ流れる「く」の字（頂点が撃つ向き）。間は 1.1 m、速さ 4 m/秒。腕の長さ（片側）は 0.18 m
+	const float CHEVRON_SPACING = 1.1f;
+	const float CHEVRON_SPEED = 4.0f;
+	const float CHEVRON_ARM = 0.18f;
+	const float chevronCoord = (alongMeters + abs(acrossMeters) - time * CHEVRON_SPEED) / CHEVRON_SPACING;
+	const float chevronBand = frac(chevronCoord);
+	const float chevronPixels = min(chevronBand, 1.0f - chevronBand) / max(fwidth(chevronCoord), 0.00001f);
+	const float chevron = (1.0f - smoothstep(0.8f, 1.8f, chevronPixels)) * (1.0f - smoothstep(CHEVRON_ARM * 0.8f, CHEVRON_ARM, abs(acrossMeters)));
+	intensity = (aimLine * lerp(0.7f, 1.6f, progress) + chevron * lerp(0.25f, 0.8f, progress)) * lengthFade;
+}
+
+// 「はさまれて撃てない」敵の足元の金の細い輪。param が 0～1 の間は、締まった輪の半径（板の半分を 1 とした割合）。
+// param が 1 を超えたら「ほどける」途中（param - 1 = 0～1）：輪が少しゆるんで広がりながら、12 本の切れはしに分かれ、短くなって消える
+void BlastBind(float2 centered, float radius, float radiusPerPixel, float param, out float intensity)
+{
+	const float halfWidth = radiusPerPixel * 1.1f;
+	if (param <= 1.0f)
+	{
+		const float distanceToRing = abs(radius - param);
+		intensity = 1.0f - smoothstep(halfWidth, halfWidth * 2.0f, distanceToRing);
+		return;
+	}
+	const float unravel = saturate(param - 1.0f);
+	const float SEGMENT_COUNT = 12.0f;
+	const float ringRadius = lerp(0.62f, 0.85f, unravel);
+	const float band = 1.0f - smoothstep(halfWidth, halfWidth * 2.0f, abs(radius - ringRadius));
+	// 切れはし：少し回りながら、残る割合が 1 → 0 へ短くなる
+	const float turn = SafeAtan2(centered.y, centered.x) / (2.0f * PI) + unravel * 0.08f;
+	const float segmentPhase = frac(turn * SEGMENT_COUNT);
+	const float keep = 1.0f - unravel;
+	const float segment = 1.0f - smoothstep(keep * 0.9f, keep * 0.9f + 0.06f, segmentPhase);
+	intensity = band * segment * (1.0f - unravel);
+}
+
+// タイミング打ちの「使えるか」の金の弧（猫の足元の輪の外）。param は満ちた割合（0～1）。12 時（板の奥 = -y）から時計回りに満ちる。
+// 細い線 1 本だけ。明るさ（使える・強くなっている・待ち・満ちた瞬間の光）は、色の明るさで GameView が決める
+void BlastTimingArc(float2 centered, float radius, float radiusPerPixel, float param, out float intensity)
+{
+	const float ARC_RADIUS = 0.9f;
+	const float band = 1.0f - smoothstep(radiusPerPixel * 0.8f, radiusPerPixel * 1.8f, abs(radius - ARC_RADIUS));
+	const float turn = frac(SafeAtan2(centered.x, -centered.y) / (2.0f * PI) + 1.0f);
+	const float filled = saturate(param);
+	// 満ちきっていれば 1 周つなげる（継ぎ目に 1 ピクセルの切れ目が出ないように）
+	const float arc = max(step(turn, filled) * step(0.001f, filled), step(0.999f, filled));
+	intensity = band * arc;
+}
+
+// 結びの糸で切った瞬間の、細長い切り傷の光。板の uv.x が線の向き（0 → 1 へ走る）、uv.y が幅。param は進み具合（0～1）。
+// 光の頭が端から端へ速く走り、後ろから消えていく。真ん中ほど太い、細い三日月形
+void BlastSlash(float2 uv, float param, out float intensity)
+{
+	const float progress = saturate(param);
+	const float head = saturate(progress * 2.5f);
+	const float tail = saturate(progress * 2.5f - 0.7f);
+	const float along = uv.x;
+	const float segment = smoothstep(tail, tail + 0.08f, along) * (1.0f - smoothstep(head - 0.02f, head, along));
+	const float halfWidth = 0.08f + 0.42f * sin(saturate(along) * PI);
+	const float across = abs(uv.y * 2.0f - 1.0f);
+	const float shape = 1.0f - smoothstep(halfWidth * 0.35f, halfWidth, across);
+	intensity = shape * segment * pow(saturate(1.0f - progress), 1.5f) * 1.8f;
+}
+
 // 板の、uv の 0～1 にあたる世界の長さ（m。x = uv.x の向き、y = uv.y の向き）を返す。
 // uv も世界の位置も板の上で一次の式なので、画面の 1 ピクセルの差どうしの比から、ちょうどの値が出る（カメラの向きに関係しない）
 float2 PlateSizeMeters(float2 uv, float2 worldXZ)
@@ -461,9 +539,25 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		{
 			BlastCharge(centered, radius, radiusPerPixel, param, time, intensity);
 		}
-		else
+		else if (style < 9.5f)
 		{
 			BlastCue(radius, radiusPerPixel, param, intensity);
+		}
+		else if (style < 10.5f)
+		{
+			BlastAim(input.uv, plateSize, param, time, intensity);
+		}
+		else if (style < 11.5f)
+		{
+			BlastBind(centered, radius, radiusPerPixel, param, intensity);
+		}
+		else if (style < 12.5f)
+		{
+			BlastTimingArc(centered, radius, radiusPerPixel, param, intensity);
+		}
+		else
+		{
+			BlastSlash(input.uv, param, intensity);
 		}
 	}
 	else if (kind == GLOW_BOLT)

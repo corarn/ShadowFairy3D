@@ -138,8 +138,9 @@ namespace
 	// 置き物の敵（Turret）の石の台は、石畳・手すりに溶けないよう 1 段暗くする
 	// 7 回目：直すたびに別の「遊びの色」へ寄ったので、体は緑～黄緑・灰の仲間だけにし、種類は形と明るさで見分ける。
 	//  置き物の敵（Turret）：暗い青緑 (0.09, 0.23, 0.22) は白猫の水色に近かった → 彩度のある苔色の黄緑（スライムの緑より暗い）。
-	//  弾を撃つ敵（Ranged）：藍色 (0.09, 0.11, 0.46) は黒猫の紫・夜の舞台に溶けた → 暗い灰緑の体。水晶（口）は光らない暗い色にする
-	//  （「もうすぐ撃つ」が Game の公開の関数から分からないので、撃つ直前だけ光らせることはできない）。輪郭の光をこの敵だけ強めて、夜の床から浮かせる
+	//  弾を撃つ敵（Ranged）：藍色 (0.09, 0.11, 0.46) は黒猫の紫・夜の舞台に溶けた → 暗い灰緑の体。水晶（口）は、ふだんは光らない暗い色にする。
+	//  8 回目：撃つ前の「構え」（Enemy::GetAimProgress）の間だけ赤 → 橙に光らせ、はさまれて撃てない間（Enemy::IsPressed）は光を消す（AddEnemies）。
+	//  輪郭の光をこの敵だけ強めて、夜の床から浮かせる
 	const EnemyLook ENEMY_LOOKS[] =
 	{
 		{ L"/slime.gmdl", L"/enemy_basic_face.gmdl", nullptr, nullptr, 0.55f, 0.30f,
@@ -239,6 +240,8 @@ void GameView::Update(const Game& game, float deltaSec)
 		m_cores.clear();
 		m_killSquashes.clear();
 		m_bulletTracks.clear();
+		m_bindMarks.clear();
+		m_slashes.clear();
 		m_secondsSinceBossBroken = NEVER_BROKEN_SEC;
 	}
 	m_lastGameElapsedSec = game.GetElapsedSec();
@@ -247,7 +250,23 @@ void GameView::Update(const Game& game, float deltaSec)
 	{
 		hopSec = std::min(hopSec + deltaSec, NEVER_TIMING_SEC);
 	}
+	// 待ちの 2 秒が終わって、タイミング打ちがまた使えるようになった瞬間（足元の金の弧を、満ちた瞬間に小さく光らせる）
+	m_timingReadyFlashSec = std::min(m_timingReadyFlashSec + deltaSec, NEVER_TIMING_SEC);
+	if (m_wasTimingCoolingDown && game.IsTimingReady())
+	{
+		m_timingReadyFlashSec = 0.0f;
+	}
+	m_wasTimingCoolingDown = (game.GetTimingCooldownRemainingSec() > 0.0f);
+
+	for (Slash& slash : m_slashes)
+	{
+		slash.ageSec += deltaSec;
+	}
+	m_slashes.erase(std::remove_if(m_slashes.begin(), m_slashes.end(),
+		[](const Slash& slash) { return slash.ageSec >= SLASH_LIFE_SEC; }), m_slashes.end());
+
 	HandleEvents(game);
+	UpdateBindMarks(game, deltaSec);
 	UpdateTimingCue(game, deltaSec);
 	UpdateBulletOwners(game, deltaSec);
 	UpdateDelayedEffects(deltaSec);
@@ -1130,6 +1149,17 @@ void GameView::HandleEvents(const Game& game)
 		}
 		case GameEventKind::BulletHit:
 		{
+			// 結びの糸で切った（2 体を結ぶ線が、敵を横切った）：線と同じ向きの、短い金の切り傷の光と、金の火花を少し。
+			// 弾は飛んでいないので、弾の撃ち手の色の火花は出さない（数字は ImpactEffects がいつもどおり出す）
+			if (event.detail == DamageSource::THREAD)
+			{
+				const Vec2 line = game.GetPlayer(1).position - game.GetPlayer(0).position;
+				const Vec2 direction = (line.LengthSquared() > 0.0f) ? line.Normalized() : GetScreenRight();
+				m_slashes.push_back({ event.position, direction, 0.0f });
+				m_particles.EmitBurst(ToWorld(event.position, RING_HEIGHT), Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), SLASH_SPARK_COUNT,
+					RING_HIT_SPARK_SPEED * 0.7f, RING_HIT_SPARK_LIFE_SEC, RING_HIT_SPARK_SIZE * 0.8f, m_random);
+				break;
+			}
 			// 当たった弾の撃ち手の色（前のフレームの弾のうち、いちばん近いもの）。分からなければ、近いほうの猫の色
 			int owner = -1;
 			float bestDistance = BULLET_HIT_MATCH_DISTANCE;
@@ -1642,15 +1672,19 @@ void GameView::AddToWorld(const Game& game, RenderWorld& world, const Camera& ca
 		}
 	}
 	AddTimingCue(game, world);
+	AddTimingArcs(game, world);
 	AddShards(game, world, camera);
 	AddExpOrbs(game, world, camera);
 	AddPincerMarker(game, world);
 	AddRing(game, world, camera);
+	AddBindMarks(game, world, camera);
+	AddAimLines(game, world);
 	AddEnemies(game, world);
 	AddBullets(game, world, camera);
 	AddAoeWarnings(game, world);
 	m_bossView.AddToWorld(game, world, camera);
 	AddBlasts(world);
+	AddSlashes(world, camera);
 	AddDebris(world);
 	AddCores(world, camera);
 	AddBolts(world, camera);
@@ -2067,6 +2101,211 @@ void GameView::AddShape(RenderWorld& world, const XMMATRIX& matrix, const XMFLOA
 	world.AddGlow(&m_quad, matrix, color, MaterialKind::GlowBlast, progress, static_cast<float>(style) * BLAST_STYLE_STRIDE);
 }
 
+// 猫の足元の輪の外に、細い金の弧（金 = リング・強化の色）。HUD には足さず、目が向いている足元だけで「今タイミング打ちが使えるか」を伝える。
+//   使える間：1 周つながった、うすい弧 / 強くなっている間：明るい弧（残りの片道 2 → 1 で少し暗く）/
+//   待ちの 2 秒：12 時から時計回りに満ちていく弧。満ちた瞬間に小さく光る
+void GameView::AddTimingArcs(const Game& game, RenderWorld& world) const
+{
+	if (m_cameraMode == CameraMode::Title || game.IsFused() || game.GetState() != GameState::Playing)
+	{
+		return;
+	}
+	float fill = 1.0f;
+	float brightness = TIMING_ARC_READY_BRIGHTNESS;
+	const int boostedTrips = game.GetBoostedTripsRemaining();
+	const float cooldownSec = game.GetTimingCooldownRemainingSec();
+	if (game.IsTimingReady())
+	{
+		const float flash = 1.0f - std::clamp(m_timingReadyFlashSec / TIMING_ARC_FLASH_SEC, 0.0f, 1.0f);
+		brightness += TIMING_ARC_FLASH_BRIGHTNESS * flash * flash;
+	}
+	else if (cooldownSec > 0.0f)
+	{
+		fill = 1.0f - std::clamp(cooldownSec / TIMING_COOLDOWN_VIEW_SEC, 0.0f, 1.0f);
+		brightness = TIMING_ARC_COOLDOWN_BRIGHTNESS;
+	}
+	else
+	{
+		// 強くなっている間（決まってからリングが着くまでの、強くなる直前も含む）
+		brightness = (boostedTrips == 1) ? TIMING_ARC_BOOSTED_LAST_BRIGHTNESS : TIMING_ARC_BOOSTED_BRIGHTNESS;
+	}
+	const float diameter = TIMING_ARC_RADIUS / TIMING_ARC_PLATE_RATIO * 2.0f;
+	for (int i = 0; i < Game::PLAYER_COUNT; i++)
+	{
+		const Vec2 position = game.GetPlayer(i).position;
+		AddShape(world, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(position.x, MARKER_HEIGHT + 0.003f, position.y),
+			Scale(RING_COLOR, brightness), BlastStyle::TimingArc, fill);
+	}
+}
+
+// 弾を撃つ敵の「構え」：敵の足元から撃つ向きへ、地面に細い赤～橙の線（敵の攻撃の色）。構えが進むほど濃く・少し太く、先はうすく消える。
+// 長さは弾が約 1 秒で飛ぶ距離。予告円（面・満ちる・太い外枠）と見分けがつくよう、円ではなく線にする。白は使わない
+void GameView::AddAimLines(const Game& game, RenderWorld& world) const
+{
+	if (game.GetState() == GameState::GameOver)
+	{
+		return;
+	}
+	for (const Enemy& enemy : game.GetEnemies())
+	{
+		const float progress = enemy.GetAimProgress();
+		if (progress <= 0.0f || enemy.GetKind() == EnemyKind::Boss)
+		{
+			continue;
+		}
+		const Vec2 direction = enemy.GetAimDirection();
+		// 線の根元は敵の体の下（体のふちの少し内側）から出す
+		const Vec2 start = enemy.GetPosition() + direction * (enemy.GetSpec().radius * 0.6f);
+		const Vec2 center = start + direction * (AIM_LINE_LENGTH * 0.5f);
+		const XMMATRIX matrix = XMMatrixScaling(AIM_LINE_WIDTH, 1.0f, AIM_LINE_LENGTH) * XMMatrixRotationY(YawFromDirection(direction))
+			* XMMatrixTranslation(center.x, AIM_LINE_HEIGHT, center.y);
+		const XMFLOAT3 color = LerpPoint(ENEMY_BULLET_COLOR, ENEMY_BULLET_HOT_COLOR, progress);
+		const float brightness = AIM_LINE_BRIGHTNESS_MIN + (AIM_LINE_BRIGHTNESS_MAX - AIM_LINE_BRIGHTNESS_MIN) * progress;
+		AddShape(world, matrix, Scale(color, brightness), BlastStyle::Aim, progress);
+	}
+}
+
+void GameView::UpdateBindMarks(const Game& game, float deltaSec)
+{
+	// 1 回目ははさまれている敵だけ、2 回目はそれ以外の敵で、前のフレームの輪を追いかける
+	// （はさまれていない敵が、すぐ横の「はさまれている敵の輪」を先に取ってしまわないように）
+	std::vector<bool> isMatched(m_bindMarks.size(), false);
+	for (int pass = 0; pass < 2; pass++)
+	{
+		for (const Enemy& enemy : game.GetEnemies())
+		{
+			const bool isBound = enemy.IsPressed() && !enemy.IsDying();
+			if (isBound != (pass == 0))
+			{
+				continue;
+			}
+			size_t nearest = m_bindMarks.size();
+			float nearestDistance = BIND_TRACK_DISTANCE;
+			for (size_t i = 0; i < m_bindMarks.size(); i++)
+			{
+				const float distance = Vec2::Distance(m_bindMarks[i].position, enemy.GetPosition());
+				if (!isMatched[i] && distance < nearestDistance)
+				{
+					nearest = i;
+					nearestDistance = distance;
+				}
+			}
+			if (nearest == m_bindMarks.size())
+			{
+				// 新しくはさまれた敵：外から締まる輪を作る
+				if (isBound)
+				{
+					m_bindMarks.push_back({ enemy.GetPosition(), 0.0f, -1.0f });
+					isMatched.push_back(true);
+				}
+				continue;
+			}
+			BindMark& mark = m_bindMarks[nearest];
+			isMatched[nearest] = true;
+			mark.position = enemy.GetPosition();
+			if (isBound)
+			{
+				// ほどけている途中で、またはさまれたら、締め直す
+				if (mark.releaseSec >= 0.0f)
+				{
+					mark.boundSec = 0.0f;
+					mark.releaseSec = -1.0f;
+				}
+				else
+				{
+					mark.boundSec += deltaSec;
+				}
+			}
+			else
+			{
+				mark.releaseSec = (mark.releaseSec < 0.0f) ? 0.0f : mark.releaseSec + deltaSec;
+			}
+		}
+	}
+	// 追いかける敵がいなくなった輪（倒された・消えた）も、その場でほどいて消す
+	for (size_t i = 0; i < m_bindMarks.size(); i++)
+	{
+		if (!isMatched[i])
+		{
+			m_bindMarks[i].releaseSec = (m_bindMarks[i].releaseSec < 0.0f) ? 0.0f : m_bindMarks[i].releaseSec + deltaSec;
+		}
+	}
+	m_bindMarks.erase(std::remove_if(m_bindMarks.begin(), m_bindMarks.end(),
+		[](const BindMark& mark) { return mark.releaseSec >= BIND_UNRAVEL_SEC; }), m_bindMarks.end());
+}
+
+// 「はさまれて撃てない」：敵の足元に金の細い輪（金 = 2 体の線が効いているしるし。赤橙・紫・水色は使わない）。
+// はさんだ瞬間に外から縮んで締まり（0.2 秒）、はさんでいる間はゆっくり脈打ち、外れたら切れはしにほどけて消える。
+// あわせて、2 体を結ぶ線の、その敵に近い所を少しだけ金に明るくする（線が効いていると分かるように）
+void GameView::AddBindMarks(const Game& game, RenderWorld& world, const Camera& camera) const
+{
+	if (game.GetState() == GameState::GameOver)
+	{
+		return;
+	}
+	const float plateRadius = Enemy::GetSpec(EnemyKind::Ranged).radius * BIND_PLATE_RATIO;
+	const float diameter = plateRadius * 2.0f;
+	const Vec2 position1 = game.GetPlayer(0).position;
+	const Vec2 line = game.GetPlayer(1).position - position1;
+	const float lineLengthSq = line.LengthSquared();
+	for (const BindMark& mark : m_bindMarks)
+	{
+		float param = 0.0f;
+		float brightness = BIND_BRIGHTNESS;
+		float threadGlow = 0.0f;
+		if (mark.releaseSec < 0.0f)
+		{
+			// 締まる：外（板のふち）から、締まりきった半径へ。速く縮んで、最後にゆっくり止まる
+			const float tighten = std::clamp(mark.boundSec / BIND_TIGHTEN_SEC, 0.0f, 1.0f);
+			const float eased = 1.0f - (1.0f - tighten) * (1.0f - tighten);
+			param = 1.0f + (BIND_TIGHT_RADIUS - 1.0f) * eased;
+			// 締まった瞬間がいちばん明るく、そこから 0.2 秒でふだんの明るさへ。ふだんはゆっくり脈打つ
+			const float flash = 1.0f - std::clamp((mark.boundSec - BIND_TIGHTEN_SEC) / BIND_TIGHTEN_SEC, 0.0f, 1.0f);
+			const float pulse = 1.0f + BIND_PULSE_DEPTH * std::sin(mark.boundSec * BIND_PULSE_SPEED);
+			brightness = BIND_BRIGHTNESS * pulse + (BIND_FLASH_BRIGHTNESS - BIND_BRIGHTNESS) * flash * tighten;
+			threadGlow = std::min(tighten * 2.0f, 1.0f);
+		}
+		else
+		{
+			param = 1.0f + std::clamp(mark.releaseSec / BIND_UNRAVEL_SEC, 0.0f, 1.0f);
+		}
+		AddShape(world, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(mark.position.x, MARKER_HEIGHT + 0.006f, mark.position.y),
+			Scale(RING_COLOR, brightness), BlastStyle::Bind, param);
+
+		// 線の上の、その敵にいちばん近い点に、小さな金の明るみ
+		if (threadGlow > 0.0f && lineLengthSq > 0.0f && !game.IsFused())
+		{
+			const float ratio = std::clamp((mark.position - position1).Dot(line) / lineLengthSq, 0.0f, 1.0f);
+			const XMFLOAT3 onLine = ToWorld(position1 + line * ratio, RING_HEIGHT);
+			world.AddGlow(&m_quad, MakeBillboard(onLine, BIND_THREAD_GLOW_SIZE, BIND_THREAD_GLOW_SIZE, camera),
+				Scale(RING_COLOR, BIND_THREAD_GLOW_BRIGHTNESS * threadGlow), MaterialKind::GlowSoft);
+		}
+	}
+}
+
+// 結びの糸で切った瞬間：2 体を結ぶ線と同じ向きの、短い金の切り傷の光（カメラを向けた細長い板 1 枚、0.15 秒）
+void GameView::AddSlashes(RenderWorld& world, const Camera& camera) const
+{
+	const XMFLOAT3 cameraPosition = camera.GetPosition();
+	for (const Slash& slash : m_slashes)
+	{
+		const XMFLOAT3 middle = ToWorld(slash.position, RING_HEIGHT);
+		const XMVECTOR along = XMVectorSet(slash.direction.x, 0.0f, slash.direction.y, 0.0f);
+		const XMVECTOR toCamera = XMVector3Normalize(XMLoadFloat3(&cameraPosition) - XMLoadFloat3(&middle));
+		const XMVECTOR acrossRaw = XMVector3Cross(along, toCamera);
+		if (XMVectorGetX(XMVector3LengthSq(acrossRaw)) < MIN_RING_CAMERA_SIDE_SQ)
+		{
+			continue;
+		}
+		XMMATRIX matrix;
+		matrix.r[0] = along * SLASH_LENGTH;
+		matrix.r[1] = XMVectorSetW(toCamera, 0.0f);
+		matrix.r[2] = XMVectorSetW(XMVector3Normalize(acrossRaw) * SLASH_WIDTH, 0.0f);
+		matrix.r[3] = XMVectorSet(middle.x, middle.y, middle.z, 1.0f);
+		AddShape(world, matrix, Scale(RING_COLOR, SLASH_BRIGHTNESS), BlastStyle::Slash, slash.ageSec / SLASH_LIFE_SEC);
+	}
+}
+
 // はさみ雷の落ちる所：2 体の真ん中の地面に、淡い金の細い輪。たまるほど、12 時から時計回りに太い弧が満ちる。
 // 満ちきったら輪全体が脈打ち、中がうすく光る（「敵をこの輪に入れれば落ちる」）。落ちる瞬間の雷は LightningStruck の演出
 // （前は、敵の予告と同じ GlowAoe の板を淡い金で塗っていて、明るさが変わるだけで「たまっている」が読めなかった）
@@ -2470,7 +2709,10 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		const Vec2 position = enemy.GetPosition();
 		const Vec2 toPlayer1 = game.GetPlayer(0).position - position;
 		const Vec2 toPlayer2 = game.GetPlayer(1).position - position;
-		const Vec2 facing = ((toPlayer1.LengthSquared() <= toPlayer2.LengthSquared()) ? toPlayer1 : toPlayer2).Normalized();
+		// 弾を撃つ敵が構えている間は、撃つ向き（構えに入った瞬間に決まり、もう変わらない）へ向ける。顔と発射口の向きが、足元の線と合うように
+		const float aimProgress = enemy.GetAimProgress();
+		const Vec2 facing = (aimProgress > 0.0f) ? enemy.GetAimDirection()
+			: ((toPlayer1.LengthSquared() <= toPlayer2.LengthSquared()) ? toPlayer1 : toPlayer2).Normalized();
 
 		// モデルは足元の半径が 1 で、原点が接地面の中心、前が +Z。大きさを掛けて向きを変え、そのまま地面に置く。
 		// 部品は全部同じ座標で作ってあるので、同じ行列で重ねれば組み上がる
@@ -2521,9 +2763,17 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 				const float castProgress = castProgressOf[enemyIndex];
 				crystal.emissive = Scale(enemyLook.castColor, ENEMY_CRYSTAL_GLOW * (CAST_GLOW_MIN + (1.0f - CAST_GLOW_MIN) * castProgress) * ((castProgress > 0.0f) ? 1.0f : 0.0f));
 			}
+			else if (enemy.IsPressed())
+			{
+				// 2 体の線にはさまれて撃てない間は、発射口の光を消して、さらに暗くする（足元の金の輪と合わせて「封じた」と読ませる）
+				crystal.baseColor = Scale(enemyLook.crystalColor, 0.5f);
+				crystal.emissive = XMFLOAT3(0.0f, 0.0f, 0.0f);
+			}
 			else
 			{
-				crystal.emissive = Scale(enemyLook.crystalColor, ENEMY_CRYSTAL_GLOW);
+				// 構えの間は、進み具合に合わせて赤 → 橙に光らせる（撃つ直前がいちばん明るい。白にはしない）
+				const XMFLOAT3 aimColor = LerpPoint(ENEMY_BULLET_COLOR, ENEMY_BULLET_HOT_COLOR, aimProgress);
+				crystal.emissive = LerpPoint(Scale(enemyLook.crystalColor, ENEMY_CRYSTAL_GLOW), Scale(aimColor, ENEMY_CRYSTAL_GLOW * AIM_CRYSTAL_GLOW), aimProgress);
 			}
 			world.AddMesh(&m_enemyCrystal[look], placement, crystal, false);
 		}
