@@ -575,6 +575,12 @@ float BotPlayer::ScoreGoal(const Game& game, int cat, const Vec2& candidate, con
 		}
 	}
 
+	// 結びの糸を持っていたら、線で敵を横切る（今の線と、動いた後の線で、敵が反対側になる）行き先を、少しだけ好む
+	if (!isFused && game.GetUpgradeLevel(UpgradeKind::BindingThread) > 0)
+	{
+		score += ScoreThreadSweep(game, cat, candidate, other);
+	}
+
 	// 相手の猫に近づきすぎない（リングが往復する長さが要る。足元を狙う範囲攻撃に、2体まとめて入らない）
 	if (!isFused)
 	{
@@ -596,6 +602,40 @@ float BotPlayer::ScoreGoal(const Game& game, int cat, const Vec2& candidate, con
 		score += 6.0f;
 	}
 	return score;
+}
+
+float BotPlayer::ScoreThreadSweep(const Game& game, int cat, const Vec2& candidate, const Vec2& other)
+{
+	// 外積の符号で、線のどちら側かを決める
+	const auto sideOf = [](const Vec2& a, const Vec2& b, const Vec2& point)
+	{
+		const Vec2 line = b - a;
+		const Vec2 toPoint = point - a;
+		return (line.x * toPoint.y - line.y * toPoint.x) >= 0.0f;
+	};
+	const Vec2 nowA = game.GetPlayer(cat).position;
+	const Vec2 nowB = game.GetPlayer(1 - cat).position;
+	int sweptCount = 0;
+	for (const Enemy& enemy : game.GetEnemies())
+	{
+		if (enemy.IsDying() || enemy.GetKind() == EnemyKind::Boss || sweptCount >= THREAD_SWEEP_MAX_COUNT)
+		{
+			continue;
+		}
+
+		// 動いた後の線の、端から端の間にいる敵だけ（線の延長で反対側になっても、切れない）
+		float ratio = 0.0f;
+		DistanceToSegment(enemy.GetPosition(), candidate, other, ratio);
+		if (ratio <= 0.0f || ratio >= 1.0f)
+		{
+			continue;
+		}
+		if (sideOf(nowA, nowB, enemy.GetPosition()) != sideOf(candidate, other, enemy.GetPosition()))
+		{
+			sweptCount++;
+		}
+	}
+	return THREAD_SWEEP_SCORE * static_cast<float>(sweptCount);
 }
 
 float BotPlayer::ScoreOrbs(const Game& game, int cat, const Vec2& candidate, float speed) const

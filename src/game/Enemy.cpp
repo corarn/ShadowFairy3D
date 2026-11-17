@@ -11,7 +11,8 @@ namespace
 		{ 1.0f, 0.42f, 100, EnemyAttack::AoeAtSelf,              1.6f, 0.95f, 0.0f },	// Basic
 		{ 0.6f, 0.62f, 300, EnemyAttack::AoeAtSelf,              2.2f, 1.45f, 0.0f },	// Tank
 		{ 1.3f, 0.42f, 75,  EnemyAttack::BulletAtNearestPlayer,  1.8f, 0.0f,  5.5f },	// Ranged
-		{ 0.0f, 0.50f, 200, EnemyAttack::AoeAtPlayersMiddle,     2.0f, 1.10f, 0.0f },	// Turret
+		// Turret の範囲は 1.1 → 1.8 m（2 体の真ん中をねらう。1.1 だと 2 体が 3.2 m より近いときしか当たらず、ほぼ罰にならなかった。1.8 なら 4.6 m より近いと当たる）
+		{ 0.0f, 0.50f, 200, EnemyAttack::AoeAtPlayersMiddle,     2.0f, 1.80f, 0.0f },	// Turret
 
 		// ボス。攻撃は Boss クラスが出すので、ここの攻撃の欄は使わない（いつも SetPassive(true) にして使う）。
 		// HP は、リングと弾を当て続けて 2 分くらいで倒せる量
@@ -140,6 +141,23 @@ void Enemy::SetSpeedScale(float scale)
 void Enemy::SetPinched(bool isPinched)
 {
 	m_isPinched = isPinched;
+}
+
+bool Enemy::NotifyLineSide(int side)
+{
+	const bool hasCrossed = (side != 0) && (m_lineSide != 0) && (side != m_lineSide);
+	m_lineSide = side;
+	return hasCrossed;
+}
+
+float Enemy::GetThreadReadySec() const
+{
+	return m_threadReadySec;
+}
+
+void Enemy::SetThreadReadySec(float readySec)
+{
+	m_threadReadySec = readySec;
 }
 
 void Enemy::SetPassive(bool isPassive)

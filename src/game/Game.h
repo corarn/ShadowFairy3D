@@ -28,8 +28,8 @@ enum class UpgradeKind
 	RingSize,			// リングが大きくなる
 	Shockwave,			// リングが猫に届くたびに、その猫のまわりへ衝撃波が出る（出る場所が、猫の立ち位置で決まる）
 	PincerLightning,	// はさみ雷：2 体の真ん中の近くに敵がいると、そこへ雷が落ちる（敵を 2 体ではさむと落ちる）
-	BindingThread,		// 結びの糸：2 体を結ぶ線に触れている敵は、遅くなり、少しずつダメージを受ける（線そのものが武器）
-	SecondRing,			// ふたつ目の輪：逆向きに走る 2 本目のリング（線の上に敵をそろえる価値が倍）
+	BindingThread,		// 結びの糸：2 体を結ぶ線が敵を横切ったら、切ってダメージ（線を振り回すこと自体が攻撃になる）
+	SecondRing,			// ふたつ目の輪：逆向きに走る 2 本目のリング（1 本ずつは弱くなる。線の上に敵をそろえる価値が倍）。レベル 4 から出る
 	Tension,			// 張りつめ：2 体が離れているほど、リングのダメージが増える（離れるほど強いが、守りにくく往復も遅い）
 
 	Count,				// 種類の数。配列の大きさを決めるための印で、選べる強化ではない
@@ -378,9 +378,6 @@ private:
 	float m_lightningRemainingSec = 0.0f;
 	float m_shockwaveCooldownSec[PLAYER_COUNT] = {};
 
-	// 結びの糸の、次のダメージまでの秒数
-	float m_threadTickRemainingSec = 0.0f;
-
 	// --- タイミング打ち ---
 	// 前のフレームでボタンを押していたか（押した瞬間だけ数える。押しっぱなしは数えない）
 	bool m_wasFiring[PLAYER_COUNT] = {};
@@ -425,7 +422,7 @@ private:
 	Enemy* FindBossEnemy();
 	void UpdateAim();
 	void UpdateLightning(float deltaSec);
-	void UpdateBindingThread(float deltaSec);
+	void UpdateBindingThread();
 
 	// 今、リングが敵に当たったときのダメージ（合体・張りつめ・タイミング打ちで変わる）
 	int GetRingDamage() const;
@@ -435,9 +432,6 @@ private:
 
 	// タイミング打ち：ボタンを押した瞬間を見て、決まったか・外したかを決める
 	void UpdateTimingHits(const GameInput& input, float deltaSec);
-
-	// 敵が、2 体を結ぶ線（結びの糸）に触れているか。合体中・糸を持っていないときは false
-	bool IsOnThread(const Enemy& enemy) const;
 
 	// その場所が、2 体を結ぶ線にはさまれているか（弾を撃つ敵は、はさまれている間は撃てない）。合体中は false
 	bool IsPinched(const Vec2& position) const;
@@ -570,17 +564,24 @@ private:
 	// 強化ごとの、選べる回数の上限（並び順は UpgradeKind と同じ）
 	static constexpr int UPGRADE_CAPS[UPGRADE_KIND_COUNT] = { 3, 3, 3, 3, 3, 3, 1, 2 };
 
-	// 張りつめ：2 体の距離がこれ以下なら倍率 1、これ以上なら段階ごとの最大の倍率。その間はまっすぐ増える
+	// 張りつめ：2 体の距離がこれ以下なら倍率 1、これ以上なら段階ごとの最大の倍率。その間はまっすぐ増える。
+	// 前は 9 m で ×1.4 / ×1.8 だったが、離れるとリングの往復が遅くなる分で損になっていた（9 m で ×1.8 より、4 m で無しのほうが速く倒せた）。
+	// いちばん効く距離を 7 m に縮め、倍率を上げて、「遠くて重い」組み方が成り立つようにした
 	static constexpr float TENSION_NEAR_DISTANCE = 3.0f;
-	static constexpr float TENSION_FAR_DISTANCE = 9.0f;
-	static constexpr float TENSION_MAX_SCALES[2] = { 1.4f, 1.8f };
+	static constexpr float TENSION_FAR_DISTANCE = 7.0f;
+	static constexpr float TENSION_MAX_SCALES[2] = { 1.5f, 2.0f };
 
-	// 結びの糸：線の太さの半分（敵の体にこれを足した距離まで、線に触れているとみなす）・ダメージの間隔。
-	// 段階ごとの遅さ（動く速さを減らす割合）とダメージ。リングを当てる手助けにとどめるよう、弱くしてある
-	static constexpr float THREAD_HALF_WIDTH = 0.12f;
-	static constexpr float THREAD_TICK_SEC = 0.5f;
-	static constexpr float THREAD_SLOW_RATIOS[3] = { 0.40f, 0.50f, 0.60f };
-	static constexpr int   THREAD_DAMAGES[3] = { 3, 5, 7 };
+	// 結びの糸：2 体を結ぶ線が敵を横切ったら、1 回切る。段階ごとのダメージと、同じ敵を続けて切れない秒数。
+	// ダメージは仕様の出発点 40 / 60 / 80 だと、糸を必ず取るボットで広場のダメージの 25～28% になった（狙いは 8～15%）。
+	// 20 / 30 / 40 で 14～16%（狙いの上の端）だったので、もう少し下げた
+	static constexpr int   THREAD_DAMAGES[3] = { 15, 22, 30 };
+	static constexpr float THREAD_COOLDOWN_SEC = 1.0f;
+
+	// ふたつ目の輪：持っている間の、リング 1 本ずつのダメージ（2 本で 30 = ふだんの 約 1.2 倍。当たる回数は倍）。
+	// 25 のままだと、取るだけで全体が 約 1.7 倍になり、取らない理由が無かった。
+	// 選択肢に出すのは、このレベル（を選ぶとき）から（序盤から強い形が決まってしまわないように）
+	static constexpr int   SECOND_RING_DAMAGE = 15;
+	static constexpr int   SECOND_RING_MIN_LEVEL = 4;
 
 	// --- 進行 ---
 	// 処理落ちで時間が大きく飛んでも、物が壁や敵をすり抜けないようにする上限

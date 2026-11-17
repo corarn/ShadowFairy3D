@@ -85,7 +85,6 @@ void Game::Reset()
 	}
 	m_upgradeCursor = 0;
 	m_lightningRemainingSec = 0.0f;
-	m_threadTickRemainingSec = THREAD_TICK_SEC;
 	m_shards.clear();
 	m_shardCount = 0;
 	m_fusionRemainingSec = 0.0f;
@@ -309,8 +308,8 @@ void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 	UpdateRing(deltaSec);
 	UpdateTimingHits(input, deltaSec);
 	UpdateSpawning(deltaSec);
-	UpdateBindingThread(deltaSec);
 	UpdateEnemies(deltaSec);
+	UpdateBindingThread();
 	UpdateBoss(deltaSec);
 	UpdateRingHits();
 	UpdateEnemyAttacks();
@@ -599,9 +598,11 @@ void Game::UpdateRingHits()
 
 int Game::GetRingDamage() const
 {
+	// ふたつ目の輪を持っている間は、1 本ずつが弱い（2 本で当たる回数が倍になるため）
+	const int baseDamage = (GetRingCount() > 1) ? SECOND_RING_DAMAGE : RING_DAMAGE;
 	if (IsFused())
 	{
-		return RING_DAMAGE * FUSION_RING_DAMAGE_SCALE;
+		return baseDamage * FUSION_RING_DAMAGE_SCALE;
 	}
 
 	// 張りつめ：2 体が離れているほど強い（合体中は距離が無いので、効かない）
@@ -619,7 +620,7 @@ int Game::GetRingDamage() const
 	{
 		scale *= TIMING_DAMAGE_SCALE;
 	}
-	return static_cast<int>(std::lround(static_cast<float>(RING_DAMAGE) * scale));
+	return static_cast<int>(std::lround(static_cast<float>(baseDamage) * scale));
 }
 
 // 敵は自分では攻撃を出さない。「出したい」と言っている敵を見て、ここが代わりに出す
@@ -742,50 +743,42 @@ void Game::UpdateLightning(float deltaSec)
 	}
 }
 
-// 結びの糸：線に触れている敵を遅くし、THREAD_TICK_SEC ごとに少しずつダメージを与える
-void Game::UpdateBindingThread(float deltaSec)
+// 結びの糸：2 体を結ぶ線が敵を横切ったら（敵が線の片側から反対側へ移った瞬間）、1 回切る。
+// 前は「線に触れている敵を遅くし、少しずつダメージ」だったが、ダメージの 0.6% しか出ず、効く場所もリングとかぶっていた。
+// 線を振り回すこと（猫を動かして、線で敵を横切らせること）そのものが攻撃になるように作り直した
+void Game::UpdateBindingThread()
 {
 	const int level = m_upgradeLevels[static_cast<int>(UpgradeKind::BindingThread)];
-	if (level <= 0)
-	{
-		return;
-	}
-	m_threadTickRemainingSec -= deltaSec;
-	const bool isTick = (m_threadTickRemainingSec <= 0.0f);
-	if (isTick)
-	{
-		m_threadTickRemainingSec += THREAD_TICK_SEC;
-	}
-
-	for (Enemy& enemy : m_enemies)
-	{
-		const bool isOnThread = IsOnThread(enemy);
-
-		// ボスの動きは Boss が決めるので、遅くはしない（ダメージだけ入る）
-		const bool isSlowed = isOnThread && enemy.GetKind() != EnemyKind::Boss;
-		enemy.SetSpeedScale(isSlowed ? 1.0f - THREAD_SLOW_RATIOS[level - 1] : 1.0f);
-		if (isOnThread && isTick && IsTargetable(enemy))
-		{
-			const int damage = THREAD_DAMAGES[level - 1];
-			enemy.TakeDamage(damage);
-			OnEnemyDamaged(enemy, GameEventKind::BulletHit, damage, DamageSource::THREAD);
-		}
-	}
-}
-
-bool Game::IsOnThread(const Enemy& enemy) const
-{
-	if (m_upgradeLevels[static_cast<int>(UpgradeKind::BindingThread)] <= 0 || IsFused())
-	{
-		return false;
-	}
-
-	// 点から線分（1P～2P）までの距離。線分のいちばん近い点を、割合（0～1）で求める
 	const Vec2 line = m_players[1].position - m_players[0].position;
 	const float lengthSq = line.LengthSquared();
-	const float ratio = (lengthSq > 0.0f) ? std::clamp((enemy.GetPosition() - m_players[0].position).Dot(line) / lengthSq, 0.0f, 1.0f) : 0.0f;
-	const float distance = Vec2::Distance(enemy.GetPosition(), m_players[0].position + line * ratio);
-	return distance <= enemy.GetSpec().radius + THREAD_HALF_WIDTH;
+
+	// 合体中・線が無いときは、どちら側かを忘れる（解けた直後に、置き直しで横切ったことにしないため）
+	const bool hasLine = (level > 0) && !IsFused() && (lengthSq > 0.0f);
+	for (Enemy& enemy : m_enemies)
+	{
+		if (!hasLine || !IsTargetable(enemy))
+		{
+			enemy.NotifyLineSide(0);
+			continue;
+		}
+
+		// どちら側か：線の向きと、1P から敵への向きの外積の符号
+		const Vec2 toEnemy = enemy.GetPosition() - m_players[0].position;
+		const float cross = line.x * toEnemy.y - line.y * toEnemy.x;
+		const int side = (cross >= 0.0f) ? 1 : -1;
+		const bool hasCrossed = enemy.NotifyLineSide(side);
+
+		// 線の端より外（延長の上）で反対側へ移ったのは、線が横切ったのではないので数えない
+		const float ratio = toEnemy.Dot(line) / lengthSq;
+		if (!hasCrossed || ratio < 0.0f || ratio > 1.0f || m_elapsedSec < enemy.GetThreadReadySec())
+		{
+			continue;
+		}
+		const int damage = THREAD_DAMAGES[level - 1];
+		enemy.SetThreadReadySec(m_elapsedSec + THREAD_COOLDOWN_SEC);
+		enemy.TakeDamage(damage);
+		OnEnemyDamaged(enemy, GameEventKind::BulletHit, damage, DamageSource::THREAD);
+	}
 }
 
 bool Game::IsPinched(const Vec2& position) const
@@ -1386,11 +1379,18 @@ void Game::RollUpgradeOffers()
 	// まだ上限まで取っていない種類を並べて、前から順に「残りの中からでたらめに1つ」と入れ替えていく。
 	// 先頭の3つを使えば、同じものが2つ出ることのない3つが選べる。
 	// （8 回選んでも、上限に達する種類は多くて 3～4 つなので、ふつうは 3 つ以上残る。足りないときだけ、上限に達したものも混ぜる）
+	// ふたつ目の輪は、SECOND_RING_MIN_LEVEL を選ぶときから出す（今選ぶのは、何レベル目の強化か）
+	const int choosingLevel = m_progression.GetLevel() - m_pendingLevelUps + 1;
+	const auto isTooEarly = [&](int kind)
+	{
+		return static_cast<UpgradeKind>(kind) == UpgradeKind::SecondRing && choosingLevel < SECOND_RING_MIN_LEVEL;
+	};
+
 	UpgradeKind pool[UPGRADE_KIND_COUNT];
 	int poolCount = 0;
 	for (int i = 0; i < UPGRADE_KIND_COUNT; i++)
 	{
-		if (m_upgradeLevels[i] < UPGRADE_CAPS[i])
+		if (m_upgradeLevels[i] < UPGRADE_CAPS[i] && !isTooEarly(i))
 		{
 			pool[poolCount] = static_cast<UpgradeKind>(i);
 			poolCount++;
@@ -1398,7 +1398,7 @@ void Game::RollUpgradeOffers()
 	}
 	for (int i = 0; i < UPGRADE_KIND_COUNT && poolCount < UPGRADE_CHOICE_COUNT; i++)
 	{
-		if (m_upgradeLevels[i] >= UPGRADE_CAPS[i])
+		if (m_upgradeLevels[i] >= UPGRADE_CAPS[i] && !isTooEarly(i))
 		{
 			pool[poolCount] = static_cast<UpgradeKind>(i);
 			poolCount++;

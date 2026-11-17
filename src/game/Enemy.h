@@ -63,6 +63,14 @@ public:
 	// 今、2 体を結ぶ線にはさまれているかを教える（Game が毎フレーム、Update の前に呼ぶ）。弾を撃つ敵だけが、これで撃てなくなる
 	void SetPinched(bool isPinched);
 
+	// --- 結びの糸（2 体を結ぶ線が、敵を横切ったら切る） ---
+	// 今、敵が 2 体を結ぶ線のどちら側にいるか（+1 / -1。0 = まだ分からない）を教える。前と反対側に移ったら true
+	bool NotifyLineSide(int side);
+
+	// 結びの糸で、次に切れるようになる時刻（Game の経過秒）。同じ敵を続けて切りすぎないため
+	float GetThreadReadySec() const;
+	void SetThreadReadySec(float readySec);
+
 	// 弾を撃つ敵の「構え」の進み具合（0～1。1 で撃つ）。構えていなければ 0。
 	// 撃つ AIM_SEC 前から構えに入り、その間は動かない（見た目の側で、撃つ前の予告を見せるのに使う）
 	float GetAimProgress() const;
@@ -120,6 +128,10 @@ private:
 	// 2 体を結ぶ線にはさまれている間 true（Game が教える）と、そのために撃てない間 true（弾を撃つ敵だけ）
 	bool m_isPinched = false;
 	bool m_isPressed = false;
+
+	// 結びの糸：前のフレームに、2 体を結ぶ線のどちら側にいたか（+1 / -1。0 = まだ分からない）と、次に切れる時刻
+	int m_lineSide = 0;
+	float m_threadReadySec = 0.0f;
 
 	// 弾を撃つ敵が、撃つ前の構えに入っている間 true と、構えに入った瞬間に決めた撃つ向き
 	bool m_isAiming = false;

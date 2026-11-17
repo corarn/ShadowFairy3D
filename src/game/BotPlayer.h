@@ -119,6 +119,9 @@ private:
 	// その場所へ行くと、どれだけ玉を拾えそうか（加点）
 	float ScoreOrbs(const Game& game, int cat, const Vec2& candidate, float speed) const;
 
+	// 結びの糸：その場所へ動くと、2 体を結ぶ線が何体の敵を横切るか（加点）
+	static float ScoreThreadSweep(const Game& game, int cat, const Vec2& candidate, const Vec2& other);
+
 	// ギミック（集合・散開・色あわせ）を、その場所でこなせるか。こなせないほど大きい減点を返す
 	float GetGimmickPenalty(const Game& game, int cat, const Vec2& candidate) const;
 
@@ -181,6 +184,11 @@ private:
 	// この距離より遠い玉は、点数にしない（m）。吸い寄せられる距離の、この割合まで近づけば取れたとみなす
 	static constexpr float ORB_SEEK_DISTANCE = 5.0f;
 	static constexpr float ORB_REACH_RATIO = 0.8f;
+
+	// --- 結びの糸 ---
+	// 線で横切れる敵 1 体あたりの加点と、数える上限（敵をはさむ線の加点 100 より小さくして、「少しだけ」選ぶようにする）
+	static constexpr float THREAD_SWEEP_SCORE = 18.0f;
+	static constexpr int   THREAD_SWEEP_MAX_COUNT = 2;
 
 	// --- ボタン ---
 	// 「押した瞬間」しか効かないボタンは、この周期で押す・離すをくり返す
