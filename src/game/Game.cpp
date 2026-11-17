@@ -97,13 +97,7 @@ void Game::Reset()
 	m_isRingHeadingToPlayer2 = true;
 	m_stateElapsedSec = 0.0f;
 	m_elapsedSec = 0.0f;
-	for (int i = 0; i < PLAYER_COUNT; i++)
-	{
-		m_timingLockSec[i] = 0.0f;
-		m_sinceRingArrivedSec[i] = NEVER_ARRIVED_SEC;
-		m_isBoostQueued[i] = false;
-	}
-	m_isTripBoosted = false;
+	ResetTiming();
 
 	// 重なって出てくると2体を結ぶ線の向きが決まらないので、左右に離して置く
 	m_players[0] = PlayerState();
@@ -455,22 +449,48 @@ void Game::UpdateRing(float deltaSec)
 void Game::OnRingArrived(int playerIndex)
 {
 	EmitShockwave(playerIndex);
-
-	// 片道が終わった。着く前にタイミング打ちが決まっていれば、折り返しの片道を強くする（決まっていなければ、強さは元に戻る）
 	m_sinceRingArrivedSec[playerIndex] = 0.0f;
-	m_isTripBoosted = m_isBoostQueued[playerIndex];
-	m_isBoostQueued[playerIndex] = false;
+
+	// 片道が 1 つ終わった。強くなっている片道が残っていれば 1 つ減らし、使い切ったら、2 体とも TIMING_COOLDOWN_SEC の間は使えなくする
+	if (m_boostedTripsRemaining > 0)
+	{
+		m_boostedTripsRemaining--;
+		if (m_boostedTripsRemaining == 0)
+		{
+			m_timingCooldownSec = TIMING_COOLDOWN_SEC;
+		}
+	}
+
+	// 着く前にタイミング打ちが決まっていれば、折り返しから TIMING_BOOST_TRIPS 回の片道（1 往復）を強くする
+	if (m_isBoostQueued)
+	{
+		m_isBoostQueued = false;
+		m_boostedTripsRemaining = TIMING_BOOST_TRIPS;
+	}
+}
+
+void Game::ResetTiming()
+{
+	for (int i = 0; i < PLAYER_COUNT; i++)
+	{
+		m_timingLockSec[i] = 0.0f;
+		m_sinceRingArrivedSec[i] = NEVER_ARRIVED_SEC;
+	}
+	m_isBoostQueued = false;
+	m_boostedTripsRemaining = 0;
+	m_timingCooldownSec = 0.0f;
 }
 
 void Game::UpdateTimingHits(const GameInput& input, float deltaSec)
 {
+	m_timingCooldownSec = std::max(m_timingCooldownSec - deltaSec, 0.0f);
 	for (int i = 0; i < PLAYER_COUNT; i++)
 	{
 		m_timingLockSec[i] = std::max(m_timingLockSec[i] - deltaSec, 0.0f);
 
-		// 押した瞬間だけ数える（押しっぱなしは数えない）。合体中は使わない
+		// 押した瞬間だけ数える（押しっぱなしは数えない）。使えない間（合体中・強くなっている最中・使ったあとの待ち）は、押しても何も起きない
 		const bool isPressed = input.players[i].isFiring && !m_wasFiring[i];
-		if (!isPressed || IsFused() || m_timingLockSec[i] > 0.0f)
+		if (!isPressed || !IsTimingReady() || m_timingLockSec[i] > 0.0f)
 		{
 			continue;
 		}
@@ -481,49 +501,70 @@ void Game::UpdateTimingHits(const GameInput& input, float deltaSec)
 			continue;
 		}
 
-		// 決まった。もう着いた直後なら、今走り出した片道を強くする。着く前なら、着いたときに強くする
-		if (m_sinceRingArrivedSec[i] <= TIMING_AFTER_SEC)
+		// 決まった。もう着いた直後なら、今走り出した片道から強くする。着く前なら、着いたときから強くする
+		const bool hasJustArrived = (m_sinceRingArrivedSec[0] <= TIMING_AFTER_SEC) || (m_sinceRingArrivedSec[1] <= TIMING_AFTER_SEC);
+		if (hasJustArrived)
 		{
-			m_isTripBoosted = true;
+			m_boostedTripsRemaining = TIMING_BOOST_TRIPS;
 		}
 		else
 		{
-			m_isBoostQueued[i] = true;
+			m_isBoostQueued = true;
 		}
-		// 同じ窓の中で 2 回決まらないよう、窓の長さだけ受け付けない
-		m_timingLockSec[i] = TIMING_BEFORE_SEC + TIMING_AFTER_SEC;
 		AddEvent(GameEventKind::TimingHit, m_players[i].position, 0.0f, i);
 	}
 }
 
 bool Game::IsTimingWindowOpen(int playerIndex) const
 {
-	if (IsFused())
+	if (!IsTimingReady())
 	{
 		return false;
 	}
 
-	// 着いた直後
-	if (m_sinceRingArrivedSec[playerIndex] <= TIMING_AFTER_SEC)
-	{
-		return true;
-	}
-
-	// その猫へ向かっていて、着くまでの時間が短い
-	const bool isHeadingHere = (playerIndex == 1) ? m_isRingHeadingToPlayer2 : !m_isRingHeadingToPlayer2;
-	if (!isHeadingHere)
-	{
-		return false;
-	}
+	// ふたつ目の輪を持っていると、1 本目が片方の猫に着く瞬間に、2 本目が反対の猫に着く。
+	// どちらの猫にとっても「自分にリングが着く瞬間」なので、両方の窓を開ける（前は 1 本目だけで決めていて、2 本目に合わせて押すと外れ扱いになった）
+	const int lastCat = (GetRingCount() > 1) ? PLAYER_COUNT - 1 : playerIndex;
+	const int firstCat = (GetRingCount() > 1) ? 0 : playerIndex;
 	const float lineLength = Vec2::Distance(m_players[0].position, m_players[1].position);
-	const float remaining = (playerIndex == 1) ? lineLength - m_ringDistanceFromPlayer1 : m_ringDistanceFromPlayer1;
 	const float speed = RING_SPEED * m_ringSpeedMultiplier;
-	return std::max(remaining, 0.0f) / speed <= TIMING_BEFORE_SEC;
+	for (int cat = firstCat; cat <= lastCat; cat++)
+	{
+		// 1 本目が、その猫に着いた直後
+		if (m_sinceRingArrivedSec[cat] <= TIMING_AFTER_SEC)
+		{
+			return true;
+		}
+
+		// 1 本目が、その猫へ向かっていて、着くまでの時間が短い
+		const bool isHeadingHere = (cat == 1) ? m_isRingHeadingToPlayer2 : !m_isRingHeadingToPlayer2;
+		const float remaining = (cat == 1) ? lineLength - m_ringDistanceFromPlayer1 : m_ringDistanceFromPlayer1;
+		if (isHeadingHere && std::max(remaining, 0.0f) / speed <= TIMING_BEFORE_SEC)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool Game::IsTimingReady() const
+{
+	return !IsFused() && m_boostedTripsRemaining == 0 && !m_isBoostQueued && m_timingCooldownSec <= 0.0f;
+}
+
+int Game::GetBoostedTripsRemaining() const
+{
+	return IsFused() ? 0 : m_boostedTripsRemaining;
+}
+
+float Game::GetTimingCooldownRemainingSec() const
+{
+	return m_timingCooldownSec;
 }
 
 bool Game::IsRingBoosted() const
 {
-	return m_isTripBoosted && !IsFused();
+	return m_boostedTripsRemaining > 0 && !IsFused();
 }
 
 void Game::UpdateSpawning(float deltaSec)
@@ -1075,6 +1116,9 @@ void Game::StartFusion()
 	m_fusionElapsedSec = 0.0f;
 	m_fusionRingAngleRad = 0.0f;
 
+	// 合体中はタイミング打ちを使わないので、強くなっていた片道・待ちも消す
+	ResetTiming();
+
 	// 解けたときに元の並び（1P が左、2P が右）へ戻せるよう、今の並びの向きを覚えておく
 	const Vec2 line = m_players[1].position - m_players[0].position;
 	if (line.LengthSquared() > 0.0f)
@@ -1129,6 +1173,7 @@ void Game::BeginBossFight()
 	m_players[1].position = Vec2(BOSS_START_OFFSET_X, BOSS_START_Y);
 	m_ringDistanceFromPlayer1 = 0.0f;
 	m_isRingHeadingToPlayer2 = true;
+	ResetTiming();
 
 	// 体（HP と当たり判定）は、ほかの敵と同じ仕組みに乗せる。動きと攻撃は Boss が決めるので、自分では何もさせない
 	m_boss.Start(ARENA_RADIUS, GetSpec(m_difficulty).bossCastScale, GetSpec(m_difficulty).bossBarrierHitCount);

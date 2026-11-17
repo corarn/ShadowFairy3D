@@ -128,11 +128,13 @@ GameInput BotPlayer::MakeInput(const Game& game, float deltaSec)
 			input.players[i].move = toGoal.Normalized();
 		}
 
-		// タイミング打ち：窓が開いた瞬間に、腕前ごとの割合で「押せる」かを決め、押せるなら窓の間だけ押す。押せないなら押さない（外して待たされることもしない）
+		// タイミング打ち：使える状態で窓が開いた瞬間に、線の近くに敵がいれば（強くなった 1 往復が当たる見込みがあれば）、
+		// 腕前ごとの割合で「押せる」かを決め、押せるなら窓の間だけ押す。押せないなら押さない（外して待たされることもしない）。
+		// 1 回使うと 2 秒以上使えないので、敵が線に並んでいない時には使わない
 		const bool isWindowOpen = game.IsTimingWindowOpen(i);
 		if (isWindowOpen && !m_wasWindowOpen[i])
 		{
-			m_willHitTiming[i] = (m_random.NextFloat() < m_skill.timingSuccessRate);
+			m_willHitTiming[i] = HasEnemyNearLine(game) && (m_random.NextFloat() < m_skill.timingSuccessRate);
 		}
 		m_wasWindowOpen[i] = isWindowOpen;
 		input.players[i].isFiring = isWindowOpen && m_willHitTiming[i];
@@ -602,6 +604,26 @@ float BotPlayer::ScoreGoal(const Game& game, int cat, const Vec2& candidate, con
 		score += 6.0f;
 	}
 	return score;
+}
+
+bool BotPlayer::HasEnemyNearLine(const Game& game)
+{
+	const Vec2 a = game.GetPlayer(0).position;
+	const Vec2 b = game.GetPlayer(1).position;
+	for (const Enemy& enemy : game.GetEnemies())
+	{
+		if (enemy.IsDying())
+		{
+			continue;
+		}
+		float ratio = 0.0f;
+		const float distance = DistanceToSegment(enemy.GetPosition(), a, b, ratio);
+		if (distance <= game.GetRingRadius() * TIMING_RING_REACH_SCALE + enemy.GetSpec().radius && ratio > 0.0f && ratio < 1.0f)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 float BotPlayer::ScoreThreadSweep(const Game& game, int cat, const Vec2& candidate, const Vec2& other)

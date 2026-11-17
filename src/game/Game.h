@@ -178,9 +178,19 @@ public:
 	static int GetUpgradeCap(UpgradeKind kind);
 
 	// --- タイミング打ち ---
-	// 今、猫 playerIndex のボタンを押せば、タイミング打ちが決まるか（リングがその猫に着く少し前～着いた直後。合体中は false）。
+	// 今、猫 playerIndex のボタンを押せば、タイミング打ちが決まるか（使える状態で、リングがその猫に着く少し前～着いた直後。
+	// ふたつ目の輪を持っていれば、2 本目がその猫に着くときも）。合体中は false。
 	// 画面に見えている「リングが猫に近づいている」と同じことなので、ボット・自動操縦が使ってよい
 	bool IsTimingWindowOpen(int playerIndex) const;
+
+	// タイミング打ちが使える状態か（2 体で共通）。決まってから、強くなった 1 往復が終わり、さらに TIMING_COOLDOWN_SEC たつまでは false。合体中も false
+	bool IsTimingReady() const;
+
+	// タイミング打ちで強くなっている片道の、残りの数（0～TIMING_BOOST_TRIPS。0 なら強くなっていない）
+	int GetBoostedTripsRemaining() const;
+
+	// 使ったあとの待ちの、残り秒数（強くなっている最中は 0。終わってから数え始める）
+	float GetTimingCooldownRemainingSec() const;
 
 	// 今走っているリングの片道が、タイミング打ちで強くなっているか
 	bool IsRingBoosted() const;
@@ -385,14 +395,15 @@ private:
 	// 外したあとの、成功しない残り秒数（連打で当たらないように）
 	float m_timingLockSec[PLAYER_COUNT] = {};
 
-	// リングがその猫に最後に着いてからの秒数
+	// リング（1 本目）がその猫に最後に着いてからの秒数
 	float m_sinceRingArrivedSec[PLAYER_COUNT] = { NEVER_ARRIVED_SEC, NEVER_ARRIVED_SEC };
 
-	// 着く前に決まったタイミング打ち：その猫に着いたら、折り返しの片道を強くする
-	bool m_isBoostQueued[PLAYER_COUNT] = {};
+	// 着く前に決まったタイミング打ち：次にリングが着いたら、折り返しから強くする
+	bool m_isBoostQueued = false;
 
-	// 今走っている片道が強くなっているか
-	bool m_isTripBoosted = false;
+	// 強くなっている片道の残りの数と、使ったあとの待ちの残り秒数（2 体で共通）
+	int m_boostedTripsRemaining = 0;
+	float m_timingCooldownSec = 0.0f;
 
 	// リングが 1P からどれだけ進んだ所にいるか（m）と、どちらへ向かっているか
 	float m_ringDistanceFromPlayer1 = 0.0f;
@@ -432,6 +443,9 @@ private:
 
 	// タイミング打ち：ボタンを押した瞬間を見て、決まったか・外したかを決める
 	void UpdateTimingHits(const GameInput& input, float deltaSec);
+
+	// タイミング打ちの状態（強くなっている片道・待ち・窓の覚え）を、最初に戻す
+	void ResetTiming();
 
 	// その場所が、2 体を結ぶ線にはさまれているか（弾を撃つ敵は、はさまれている間は撃てない）。合体中は false
 	bool IsPinched(const Vec2& position) const;
@@ -596,11 +610,16 @@ private:
 
 	// --- タイミング打ち ---
 	// リングが猫に着く TIMING_BEFORE_SEC 前から、着いた TIMING_AFTER_SEC 後までに押せば成功。
-	// 成功すると、次の片道だけ、リングのダメージ × TIMING_DAMAGE_SCALE・大きさ × TIMING_SIZE_SCALE。外すと TIMING_LOCK_SEC の間は成功しない
+	// 成功すると、次の TIMING_BOOST_TRIPS 回の片道（1 往復）だけ、リングのダメージ × TIMING_DAMAGE_SCALE・大きさ × TIMING_SIZE_SCALE。
+	// 強い 1 往復が終わったら、TIMING_COOLDOWN_SEC の間は 2 体とも使えない。使える状態で窓の外を押すと、その猫は TIMING_LOCK_SEC の間は成功しない。
+	// 前は「決まれば次の片道 ×1.6・外しても罰 0.3 秒だけ」で、押さない理由が無く、上手なボットが 1 秒に 1.8 回押す作業になっていた。
+	// 回数を絞って 1 回を重くし、「線の上に敵が並んだ時に打つ」という考えどころにした
 	static constexpr float TIMING_BEFORE_SEC = 0.12f;
 	static constexpr float TIMING_AFTER_SEC = 0.06f;
-	static constexpr float TIMING_DAMAGE_SCALE = 1.6f;
-	static constexpr float TIMING_SIZE_SCALE = 1.3f;
+	static constexpr float TIMING_DAMAGE_SCALE = 1.8f;
+	static constexpr float TIMING_SIZE_SCALE = 1.4f;
+	static constexpr int   TIMING_BOOST_TRIPS = 2;
+	static constexpr float TIMING_COOLDOWN_SEC = 2.0f;
 	static constexpr float TIMING_LOCK_SEC = 0.3f;
 	static constexpr float NEVER_ARRIVED_SEC = 1000.0f;
 
