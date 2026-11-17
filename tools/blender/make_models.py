@@ -753,7 +753,10 @@ class CatShape:
     FUR_DEPTH = 0.006
 
     # 毛のかたまり（もこもこ）どうしを、なめらかにつなぐ丸みの大きさ
-    PUFF_BLEND = 0.036
+    PUFF_BLEND = 0.050
+
+    # 足先のすじの太さ（半径）。浅く見せるため、足先の表面に少しかかるだけの細さにする
+    PAW_GROOVE_RADIUS = 0.0040
 
     # しっぽの芯のまわりに、1周で何個のかたまりを並べるか
     TAIL_PUFFS_PER_RING = 6
@@ -789,11 +792,12 @@ class CatShape:
         # 前足と後ろ足のあいだに腹が見えるすき間を空けると、横・後ろから「4本の足」と読める（前は、ひざとひじがくっついて1つの塊に見えた）
         self.legs = []
         for side, front_shift, hind_shift in ((1.0, 0.012, -0.008), (-1.0, -0.006, 0.010)):
-            front = [vec(side * 0.064, 0.105, -0.045), vec(side * 0.070, 0.118 + front_shift * 0.3, -0.118),
-                     vec(side * 0.068, 0.150 + front_shift, -0.162), vec(side * 0.068, 0.168 + front_shift, -0.196)]
+            # 前足は、横から「足」と分かるように少し長く・太くする（子猫の短い足のまま）
+            front = [vec(side * 0.064, 0.105, -0.045), vec(side * 0.070, 0.120 + front_shift * 0.3, -0.125),
+                     vec(side * 0.068, 0.150 + front_shift, -0.172), vec(side * 0.068, 0.166 + front_shift, -0.208)]
             hind = [vec(side * 0.074, -0.150, -0.045), vec(side * 0.086, -0.118 + hind_shift * 0.5, -0.122),
                     vec(side * 0.082, -0.190 + hind_shift, -0.158), vec(side * 0.082, -0.205 + hind_shift, -0.196)]
-            self.legs.append({"joints": front, "radii": [0.060, 0.042, 0.035, 0.033], "paw": front[3] + vec(0.0, 0.008, -0.010),
+            self.legs.append({"joints": front, "radii": [0.064, 0.048, 0.041, 0.037], "paw": front[3] + vec(0.0, 0.008, -0.010),
                               "paw_radii": (0.040, 0.046, 0.032), "paw_rotation": rotation(-60.0, 0.0, 0.0)})
             self.legs.append({"joints": hind, "radii": [0.088, 0.052, 0.036, 0.033], "paw": hind[3] + vec(0.0, 0.010, -0.010),
                               "paw_radii": (0.040, 0.048, 0.032), "paw_rotation": rotation(-50.0, 0.0, 0.0)})
@@ -867,7 +871,11 @@ class CatShape:
                 # 背中のてっぺんの、羽の付け根のまわりは空ける（房が台座を埋めないように）
                 if 1 <= ring <= 2 and radial[2] > 0.80:
                     continue
-                start = origin + radial * (self._trace_surface(origin, radial) - radius * 0.62)
+                # おなか側は房を付けない（胸 → おなか → 後ろ足が、なめらかな1本の線で読めるように）
+                if radial[2] < -0.55:
+                    continue
+                # 房は深くうずめて、出っぱりを低くする（房と房のあいだの谷が深いと、上から見て穴のように暗く見えた）
+                start = origin + radial * (self._trace_surface(origin, radial) - radius * 0.80)
                 self.body_puffs.append(self._make_puff(start, radial * 0.22 + backward * 0.97, puff_length, radius, radius * 0.55))
 
         # 胸の前。葉の飾りの下から、ふわっとした毛がのぞく
@@ -877,11 +885,6 @@ class CatShape:
             start = chest + radial * (self._trace_surface(chest, radial) - 0.020)
             self.body_puffs.append(self._make_puff(start, radial * 0.30 + vec(0.0, -0.50, -0.80), 0.030, 0.046, 0.034))
 
-        # ひじ・ひざの後ろ
-        for leg in self.legs:
-            joint = leg["joints"][1]
-            radius = leg["radii"][1] * 0.85
-            self.body_puffs.append(self._make_puff(joint + backward * 0.018, backward * 0.9 + vec(0.0, 0.0, -0.35), 0.022, radius, radius * 0.75))
 
         # しっぽ。芯のまわりに、先へ流れる房を、1つおきの節ごとに輪にして並べる（となりの輪とは半分ずらして、瓦のように重ねる）
         joint_count = len(self.tail_joints)
@@ -977,16 +980,18 @@ class CatShape:
         d = smooth_union(d, sd_round_cone(points, (0.0, 0.100, 0.040), (0.0, 0.240, 0.090), 0.105, 0.100), 0.04)
         # のどの毛。あごと胸のあいだの深いすき間を埋める（白い猫だと、ここが黒い溝に見えてしまう）
         d = smooth_union(d, sd_sphere(points, (0.0, 0.225, 0.000), 0.098), 0.05)
+        # おなか。胸の下からももの付け根まで、ゆるく下へふくらむ1本の線にする（横から見た胴の下の線をなめらかにつなぐ）
+        d = smooth_union(d, sd_round_cone(points * vec(1.0 / 0.85, 1.0, 1.0), (0.0, 0.110, -0.055), (0.0, -0.150, -0.050), 0.090, 0.098) * 0.85, 0.06)
 
         for leg in self.legs:
             limb = sd_chain(points, leg["joints"], leg["radii"], 0.022)
             paw_local = to_local(points, leg["paw"], leg["paw_rotation"])
             limb = smooth_union(limb, sd_ellipsoid(paw_local, leg["paw_radii"]), 0.016)
-            # 指のふくらみ（4本）
-            for toe in range(4):
-                toe_x = (toe - 1.5) * 0.018
-                toe_y = leg["paw_radii"][1] * 0.72 - abs(toe - 1.5) * 0.006
-                limb = smooth_union(limb, sd_sphere(paw_local, (toe_x, toe_y, -0.004), 0.0135), 0.006)
+            # 足先は丸いミトン形にして、先に浅いすじを2本だけ入れる（指の玉を4つ並べると、遠目に穴だらけのでこぼこに見えた）
+            for groove_x in (-0.0095, 0.0095):
+                groove = sd_round_cone(paw_local, (groove_x, leg["paw_radii"][1] * 0.45, 0.004), (groove_x, leg["paw_radii"][1] * 1.10, -0.002),
+                                       self.PAW_GROOVE_RADIUS, self.PAW_GROOVE_RADIUS)
+                limb = smooth_subtract(limb, groove, 0.004)
             # つなぎ目の丸みを小さめにして、足が胴から「生えている」ことを読ませる
             d = smooth_union(d, limb, 0.024)
 
