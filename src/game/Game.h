@@ -2,26 +2,18 @@
 #include <cstdint>
 #include <vector>
 #include "game/Boss.h"
+#include "game/Difficulty.h"
 #include "game/Enemy.h"
 #include "game/GameEvent.h"
 #include "game/GameInput.h"
 #include "game/Random.h"
+#include "game/SpawnDirector.h"
 #include "game/Vec2.h"
-
-// 難しさ。敵の HP は変えずに、「敵の数と混ざり方」「予告を見てから動ける時間」「受けられるダメージ」で変える
-enum class Difficulty
-{
-	Easy,
-	Normal,
-	Hard,
-
-	Count,	// 種類の数。配列の大きさを決めるための印
-};
 
 enum class GameState
 {
 	Playing,
-	UpgradeChoice,	// ステージの合間。強化を1つ選ぶまで時間を止める
+	UpgradeChoice,	// レベルが上がった。強化を1つ選ぶまで時間を止める
 	Cleared,
 	GameOver,
 };
@@ -93,8 +85,8 @@ struct AoeWarning
 	bool hadPlayerInside = false;
 };
 
-// ゲームのルール全部。2体でリングを往復させて、ステージごとに出てくる敵を全部倒す。
-// 5ステージ目を倒しきったらクリア、2体で共有する HP が尽きたらゲームオーバー。
+// ゲームのルール全部。2体でリングを往復させて、月の広場に続けて出てくる敵を倒す。
+// 倒して育ち（強化を選ぶ）、MAX_LEVEL 回育ったら（または FIELD_TIME_LIMIT_SEC たったら）ボス戦。ボスを倒したらクリア、2体で共有する HP が尽きたらゲームオーバー。
 // 描画・音・キーボードのことは一切知らない（操作は GameInput で受け取り、結果は状態と GameEvent で返す）。
 class Game
 {
@@ -176,10 +168,16 @@ public:
 	// ボスの頭脳（今の攻撃・予告・向き）と、ボスの体（HP・位置）。体は、ボス戦でなければ nullptr
 	const Boss& GetBoss() const;
 	const Enemy* GetBossEnemy() const;
+	// ボス戦の最中なら true（広場の戦いを終えた後）
 	bool IsBossStage() const;
 	int GetPartyHp() const;
 	int GetPartyMaxHp() const;
-	int GetStage() const;
+
+	// 今のレベル（0～MAX_LEVEL）。レベルが 1 上がるたびに、強化を 1 つ選ぶ
+	int GetLevel() const;
+
+	// 広場の、敵の出方の段階（1～SpawnDirector::PHASE_COUNT）
+	int GetPhase() const;
 	int GetScore() const;
 
 	// 今の状態（強化の選択・クリア・ゲームオーバー）になってからの秒数。画面の演出に使う
@@ -197,10 +195,12 @@ public:
 	// 強化の選択画面が出てから、この秒数は操作を受け付けない。
 	// 直前まで動かしていたスティックやボタンで、読む前に決まってしまうのを防ぐ
 	static constexpr float UPGRADE_ACCEPT_DELAY_SEC = 0.5f;
-	static constexpr int CLEAR_STAGE = 5;
 
-	// ふつうのステージを全部終えた後の、ボス戦のステージ番号
-	static constexpr int BOSS_STAGE = CLEAR_STAGE + 1;
+	// この回数レベルが上がったら、ボス戦へ進む
+	static constexpr int MAX_LEVEL = 8;
+
+	// 広場で、この秒数たったら、レベルが足りなくてもボス戦へ進む（進めなくなる人を出さない。完成させ切る）
+	static constexpr float FIELD_TIME_LIMIT_SEC = 300.0f;
 	static constexpr float PLAYER_RADIUS = 0.50f;
 	static constexpr float RING_RADIUS = 0.42f;
 	static constexpr float BULLET_RADIUS = 0.22f;
@@ -235,12 +235,24 @@ private:
 	std::vector<Bullet> m_bullets;
 	std::vector<AoeWarning> m_aoeWarnings;
 	std::vector<GameEvent> m_events;
-	std::vector<EnemyKind> m_spawnQueue;
 	Random m_random;
+
+	// 広場で敵を出す係と、その係が「出して」と言った敵（毎フレーム使い回す入れ物）
+	SpawnDirector m_spawnDirector;
+	std::vector<SpawnOrder> m_spawnOrders;
+
+	// ボス戦の最中なら true
+	bool m_isBossFight = false;
 
 	int m_partyHp = START_MAX_HP;
 	int m_partyMaxHp = START_MAX_HP;
-	int m_stage = FIRST_STAGE;
+	int m_level = 0;
+
+	// 【仮】次にレベルが上がる時刻（段階 3 の仮の作り。経験値の玉で置き換える）
+	float m_nextLevelSec = 0.0f;
+
+	// 強化を選んで戦いに戻った直後の、攻撃を食らわない残り時間（選ぶ画面から戻った瞬間に食らうのは理不尽なため）
+	float m_graceRemainingSec = 0.0f;
 	int m_score = 0;
 	float m_moveSpeedMultiplier = 1.0f;
 	float m_ringSpeedMultiplier = 1.0f;
@@ -284,7 +296,6 @@ private:
 	float m_ringDistanceFromPlayer1 = 0.0f;
 	bool m_isRingHeadingToPlayer2 = true;
 
-	float m_spawnRemainingSec = 0.0f;
 	float m_stateElapsedSec = 0.0f;
 	float m_elapsedSec = 0.0f;
 
@@ -310,10 +321,14 @@ private:
 	void UpdateAim();
 	void UpdateLightning(float deltaSec);
 	void UpdateUpgradeChoice(const GameInput& input);
-	void CheckStageClear();
 
-	void BuildSpawnQueue();
+	// 広場の進み（レベルが上がったら強化を選ばせる・ボス戦へ進む）と、ボス戦のクリア
+	void UpdateFieldProgress();
+	void CheckBossCleared();
 	void SpawnEnemy(EnemyKind kind);
+
+	// 決まった場所に敵を 1 体出す（出てきた出来事も出す）
+	void SpawnEnemyAtWithEvent(EnemyKind kind, const Vec2& position);
 	void RollUpgradeOffers();
 	void ApplyUpgrade(UpgradeKind kind);
 	void EmitShockwave(int playerIndex);
@@ -327,7 +342,6 @@ private:
 
 	// from にいちばん近い、生きている敵。maxDistance より遠い敵は数えない。いなければ nullptr
 	Enemy* FindNearestEnemy(const Vec2& from, float maxDistance);
-	int CountAliveEnemies() const;
 
 	// 攻撃を当てられる敵か。倒れかけの敵と、空中にいるボス（まだ落ちてきていない・跳んでいる）には当たらない
 	bool IsTargetable(const Enemy& enemy) const;
@@ -356,8 +370,6 @@ private:
 	static constexpr float BULLET_SPAWN_OFFSET = 0.7f;
 
 	// --- 敵 ---
-	static constexpr int   FIRST_STAGE = 1;
-	static constexpr int   ENEMY_MAX_ALIVE = 15;
 	static constexpr int   AOE_DAMAGE = 1;
 	static constexpr int   SCORE_PER_KILL = 100;
 
@@ -424,4 +436,10 @@ private:
 	// クリア・ゲームオーバーの直後は、世界をゆっくり動かして余韻を見せる
 	static constexpr float END_SLOW_TIME_SCALE = 0.25f;
 	static constexpr float RETRY_ACCEPT_DELAY_SEC = 1.5f;
+
+	// 強化を選んで戦いに戻った直後の、攻撃を食らわない秒数
+	static constexpr float UPGRADE_GRACE_SEC = 1.0f;
+
+	// 【仮】段階 3 の、レベルが上がる間隔（経験値の玉を入れたら消す）
+	static constexpr float TEMP_LEVEL_INTERVAL_SEC = 30.0f;
 };

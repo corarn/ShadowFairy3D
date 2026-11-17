@@ -63,8 +63,14 @@ private:
 	// 表示の大きさは、縦 720 ピクセルの画面を基準に決めてある。画面が大きければ同じ割合で大きくする
 	static constexpr float REFERENCE_HEIGHT = 720.0f;
 
-	// 画面の上に並べる「STAGE 2 / 5」「SCORE 300」の、文字の画像の高さ
+	// 画面の上に並べる「SCORE 300」の、文字の画像の高さ
 	static constexpr float STATUS_TEXT_HEIGHT = 44.0f;
+
+	// 画面の上の真ん中の「Lv 3 / 8」の板の幅（縦 720 のとき）
+	static constexpr float LEVEL_PLATE_WIDTH = 150.0f;
+
+	// 結果の板の、レベルの欄の幅（縦 720 のとき）
+	static constexpr float RESULT_LEVEL_WIDTH = 150.0f;
 
 	// HudImages::AddLine に渡す「この数は出さない」の印
 	static constexpr int NO_NUMBER = -1;

@@ -84,6 +84,9 @@
     <ClCompile Include="src\game\Random.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
+    <ClCompile Include="src\game\SpawnDirector.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
     <ClCompile Include="src\game\Tutorial.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
@@ -243,6 +246,9 @@
     <ClInclude Include="src\game\DemoPilot.h">
       <Filter>src\game</Filter>
     </ClInclude>
+    <ClInclude Include="src\game\Difficulty.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
     <ClInclude Include="src\game\Enemy.h">
       <Filter>src\game</Filter>
     </ClInclude>
@@ -259,6 +265,9 @@
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\Random.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\SpawnDirector.h">
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\Tutorial.h">

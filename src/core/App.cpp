@@ -964,7 +964,7 @@ int App::RunCapture(const CommandLine& commandLine)
 			stepWithHistory(HOLD_STEP_COUNT, stepIdle);
 			const Enemy* bossEnemy = m_game.GetBossEnemy();
 			std::cout << "[capture] after retry: playing " << ((m_game.GetState() == GameState::Playing) ? "yes" : "no")
-				<< ", stage " << m_game.GetStage() << ", party hp " << m_game.GetPartyHp() << " / " << m_game.GetPartyMaxHp()
+				<< ", boss fight " << (m_game.IsBossStage() ? "yes" : "no") << ", level " << m_game.GetLevel() << ", party hp " << m_game.GetPartyHp() << " / " << m_game.GetPartyMaxHp()
 				<< ", boss hp " << ((bossEnemy != nullptr) ? bossEnemy->GetHp() : -1) << std::endl;
 		}
 		RenderGameFrame();

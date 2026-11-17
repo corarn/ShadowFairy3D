@@ -232,6 +232,14 @@ namespace
 		return L"Lv " + std::to_wstring(level) + L" → " + std::to_wstring(level + 1);
 	}
 
+	// 猫たちのレベル（「Lv 3 / 8」）。8 回上がるとボス戦
+	std::wstring MakePlayerLevelText(int level)
+	{
+		return L"Lv " + std::to_wstring(level) + L" / " + std::to_wstring(Game::MAX_LEVEL);
+	}
+	constexpr float PLAYER_LEVEL_SIZE = 28.0f;
+	constexpr float RESULT_LEVEL_SIZE = 32.0f;
+
 	// 大きな知らせ（ボスの登場・ブレイク）：横に長い板に、両わきの飾りを付けて出す。
 	// appear（0～1）に合わせて、横に広がりながら出てくる
 	void AddBanner(HudRenderer& hud, const wchar_t* text, float centerX, float top, float scale, float appear, const XMFLOAT4& color)
@@ -526,10 +534,17 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 		hud.PrepareText(MakeBarrierText(remaining), ToPixels(BOSS_HINT_SIZE, scale));
 	}
 
-	// 「Lv 1 → 2」のような段階の表示。ステージは 5 までなので、選べる回数ぶんだけ用意すれば足りる
-	for (int level = 1; level < Game::CLEAR_STAGE; level++)
+	// 「Lv 1 → 2」のような段階の表示。強化を選べるのは MAX_LEVEL 回までなので、その数だけ用意すれば足りる
+	for (int level = 1; level < Game::MAX_LEVEL; level++)
 	{
 		hud.PrepareText(MakeLevelText(level), ToPixels(UPGRADE_LEVEL_SIZE, scale));
+	}
+
+	// 画面の上の「Lv 3 / 8」と、結果の板の「Lv 3 / 8」
+	for (int level = 0; level <= Game::MAX_LEVEL; level++)
+	{
+		hud.PrepareText(MakePlayerLevelText(level), ToPixels(PLAYER_LEVEL_SIZE, scale), TextStyle::Heading);
+		hud.PrepareText(MakePlayerLevelText(level), ToPixels(RESULT_LEVEL_SIZE, scale), TextStyle::Heading);
 	}
 }
 
@@ -801,13 +816,14 @@ void GameHud::AddStatus(const Game& game, const GameView& view, const HudImages&
 	const float platePadding = 14.0f * scale;
 	const float plateHeight = SCORE_PLATE_HEIGHT * scale;
 
-	// 真ん中上：ステージ。ボス戦では、同じ場所にボスの HP を出すので、こちらは出さない
+	// 真ん中上：レベル（「Lv 3 / 8」）。ボス戦では、同じ場所にボスの HP を出すので、こちらは出さない
+	// 【仮の表示】文字の画像（Cool Text）に「Lv」が無いので、パソコンの書体で出している。見た目の担当が磨く
 	if (!game.IsBossStage())
 	{
-		const int stage = std::min(game.GetStage(), Game::CLEAR_STAGE);
-		const float stageWidth = images.MeasureLine(&images.GetStage(), stage, Game::CLEAR_STAGE, statusHeight);
-		AddStyledPanel(hud, (width - stageWidth) / 2.0f - platePadding, margin, stageWidth + platePadding * 2.0f, plateHeight, scale, 1.0f);
-		images.AddLine(hud, &images.GetStage(), stage, Game::CLEAR_STAGE, width / 2.0f, statusTop, statusHeight, WHITE, TextAlign::Center);
+		const float levelPlateWidth = LEVEL_PLATE_WIDTH * scale;
+		AddStyledPanel(hud, (width - levelPlateWidth) / 2.0f, margin, levelPlateWidth, plateHeight, scale, 1.0f);
+		hud.AddText(MakePlayerLevelText(game.GetLevel()), width / 2.0f, margin + 4.0f * scale, ToPixels(PLAYER_LEVEL_SIZE, scale), WHITE,
+			TextAlign::Center, TextStyle::Heading);
 	}
 
 	// 右上：スコア。入った得点は、倒した場所から光が飛んできて着いた瞬間に足す（光と数字の増え方がつながって見えるように）。
@@ -1149,7 +1165,7 @@ void GameHud::AddControlsHint(const Game& game, HudRenderer& hud, float width, f
 {
 	// 最初のステージの始めだけ出して、だんだん消す
 	const float elapsedSec = game.GetElapsedSec();
-	if (game.GetStage() > 1 || elapsedSec >= CONTROLS_HINT_SEC)
+	if (game.GetLevel() > 0 || elapsedSec >= CONTROLS_HINT_SEC)
 	{
 		return;
 	}
@@ -1157,7 +1173,7 @@ void GameHud::AddControlsHint(const Game& game, HudRenderer& hud, float width, f
 
 	// 大きな板（幅 1010px）は、遊ぶ場所の下の 1 割を隠していた。板をやめて、影を付けた 1 行の文字にする。
 	// 影は、少しずらした暗い文字を先に重ねて作る（明るい床の上でも読めるように、上下左右にも薄く敷く）
-	const wchar_t* const text = L"1P（黒猫）：W A S D・弾は左 Shift　　2P（白猫）：矢印・弾は右 Shift　　リングを敵に当てて倒そう";
+	const wchar_t* const text = L"1P（黒猫）：W A S D　　2P（白猫）：矢印　　2体で敵をはさんで、リングを当てて倒そう";
 	const int fontPx = ToPixels(18.0f, scale);
 	const float top = height - 34.0f * scale - MARGIN * scale;
 	const float centerX = width / 2.0f;
@@ -1339,8 +1355,8 @@ void GameHud::AddResult(const Game& game, const HudImages& images, HudRenderer& 
 	const float resultAppear = EaseOut((elapsedSec - 0.4f) / 0.5f) * fade;
 	const float resultRise = (1.0f - resultAppear) * 16.0f * scale;
 	const float lineHeight = 46.0f * scale;
-	const int stage = std::min(game.GetStage(), Game::CLEAR_STAGE);
-	const float stageWidth = images.MeasureLine(&images.GetStage(), stage, Game::CLEAR_STAGE, lineHeight);
+	// 左の欄はレベル（「Lv 3 / 8」）。【仮の表示】文字の画像に「Lv」が無いので、パソコンの書体で出している
+	const float stageWidth = RESULT_LEVEL_WIDTH * scale;
 	const float scoreWidth = images.MeasureLine(&images.GetScore(), game.GetScore(), NO_NUMBER, lineHeight);
 	const float columnGap = 56.0f * scale;
 	const float padding = 34.0f * scale;
@@ -1354,7 +1370,8 @@ void GameHud::AddResult(const Game& game, const HudImages& images, HudRenderer& 
 	hud.AddDiamond(plateLeft, plateTop + plateHeight / 2.0f, 12.0f * scale, 18.0f * scale, WithAlpha(PANEL_BORDER_STRONG, resultAppear), noBorder, 0.0f);
 	hud.AddDiamond(plateLeft + plateWidth, plateTop + plateHeight / 2.0f, 12.0f * scale, 18.0f * scale, WithAlpha(PANEL_BORDER_STRONG, resultAppear), noBorder, 0.0f);
 	const float lineTop = plateTop + (plateHeight - lineHeight) / 2.0f + 2.0f * scale;
-	images.AddLine(hud, &images.GetStage(), stage, Game::CLEAR_STAGE, plateLeft + padding, lineTop, lineHeight, WithAlpha(WHITE, resultAppear * 0.8f), TextAlign::Left);
+	hud.AddText(MakePlayerLevelText(game.GetLevel()), plateLeft + padding + stageWidth / 2.0f, lineTop + 4.0f * scale, ToPixels(RESULT_LEVEL_SIZE, scale),
+		WithAlpha(WHITE, resultAppear * 0.8f), TextAlign::Center, TextStyle::Heading);
 	// 2 つの欄の間の、縦の区切り線
 	hud.AddRect(plateLeft + padding + stageWidth + columnGap / 2.0f, plateTop + 14.0f * scale, std::max(1.0f * scale, 1.0f), plateHeight - 28.0f * scale,
 		WithAlpha(PANEL_BORDER, resultAppear * 1.5f));

@@ -89,6 +89,7 @@
     <ClCompile Include="src\game\Game.cpp" />
     <ClCompile Include="src\game\Lobby.cpp" />
     <ClCompile Include="src\game\Random.cpp" />
+    <ClCompile Include="src\game\SpawnDirector.cpp" />
     <ClCompile Include="src\game\Tutorial.cpp" />
     <ClCompile Include="src\game\Vec2.cpp" />
     <ClCompile Include="src\Main.cpp" />
@@ -142,12 +143,14 @@
     <ClInclude Include="src\game\Boss.h" />
     <ClInclude Include="src\game\BotPlayer.h" />
     <ClInclude Include="src\game\DemoPilot.h" />
+    <ClInclude Include="src\game\Difficulty.h" />
     <ClInclude Include="src\game\Enemy.h" />
     <ClInclude Include="src\game\Game.h" />
     <ClInclude Include="src\game\GameEvent.h" />
     <ClInclude Include="src\game\GameInput.h" />
     <ClInclude Include="src\game\Lobby.h" />
     <ClInclude Include="src\game\Random.h" />
+    <ClInclude Include="src\game\SpawnDirector.h" />
     <ClInclude Include="src\game\Tutorial.h" />
     <ClInclude Include="src\game\Vec2.h" />
     <ClInclude Include="src\model\ModelBinary.h" />

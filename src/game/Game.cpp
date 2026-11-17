@@ -9,23 +9,23 @@ namespace
 
 	// 難しさごとの数値。並び順は Difficulty と同じにすること。
 	// 敵の HP は変えない。変えるのは「何体・どう混ざって出るか」「予告を見てから動ける時間」「受けられるダメージ」
+	// 敵の出し方（何体・どう混ざって出るか・出す間隔）は、SpawnDirector が持つ
 	struct DifficultySpec
 	{
 		int startMaxHp;				// 最初の最大 HP
-		int stageEnemyCount;		// ステージ 1～4 で出す、主役の敵の数
-		int extraEnemyCount;		// ステージ 2～4 で、主役に混ぜる「1つ前のステージの敵」の数
-		int mixedBasicCount;		// ステージ 5 の Basic の数
-		int mixedOtherCount;		// ステージ 5 の、ほかの3種類それぞれの数
-		float spawnIntervalSec;		// 敵が出てくる間隔
 		float aoeWarningSec;		// 範囲攻撃の予告の長さ
 		float bossCastScale;		// ボスの予備動作の長さの倍率
 		int bossBarrierHitCount;	// ボスの「ため咆哮」を止めるのに必要な、リングを当てる回数
+
+		// Reset のたびに、乱数を空回しする回数。前の作り（ステージ 1 の敵の順番を、乱数で混ぜていた）と同じ数だけ回す。
+		// ボス戦の撮影（game_boss）は、ボスの動きの検査に使っていて、ボスの乱数の並びが前と同じでないと、同じ時刻で同じ絵にならないため
+		int legacyResetDrawCount;
 	};
 	const DifficultySpec DIFFICULTY_SPECS[static_cast<int>(Difficulty::Count)] =
 	{
-		{ 12, 4, 0, 3, 1, 1.9f, 1.35f, 1.25f, 3 },	// Easy
-		{ 10, 5, 0, 4, 2, 1.5f, 1.00f, 1.00f, 4 },	// Normal
-		{  8, 6, 2, 5, 3, 1.1f, 0.78f, 0.85f, 5 },	// Hard
+		{ 12, 1.35f, 1.25f, 3, 3 },	// Easy
+		{ 10, 1.00f, 1.00f, 4, 4 },	// Normal
+		{  8, 0.78f, 0.85f, 5, 5 },	// Hard
 	};
 
 	const DifficultySpec& GetSpec(Difficulty difficulty)
@@ -66,7 +66,10 @@ void Game::Reset()
 
 	m_partyMaxHp = GetSpec(m_difficulty).startMaxHp;
 	m_partyHp = m_partyMaxHp;
-	m_stage = FIRST_STAGE;
+	m_isBossFight = false;
+	m_level = 0;
+	m_nextLevelSec = TEMP_LEVEL_INTERVAL_SEC;
+	m_graceRemainingSec = 0.0f;
 	m_score = 0;
 	m_moveSpeedMultiplier = 1.0f;
 	m_ringSpeedMultiplier = 1.0f;
@@ -89,7 +92,6 @@ void Game::Reset()
 	}
 	m_ringDistanceFromPlayer1 = 0.0f;
 	m_isRingHeadingToPlayer2 = true;
-	m_spawnRemainingSec = 0.0f;
 	m_stateElapsedSec = 0.0f;
 	m_elapsedSec = 0.0f;
 
@@ -99,16 +101,18 @@ void Game::Reset()
 	m_players[0].position = Vec2(-PLAYER_SPAWN_OFFSET_X, 0.0f);
 	m_players[1].position = Vec2(PLAYER_SPAWN_OFFSET_X, 0.0f);
 
-	BuildSpawnQueue();
+	m_spawnDirector.Reset(m_difficulty);
+	for (int i = 0; i < GetSpec(m_difficulty).legacyResetDrawCount; i++)
+	{
+		m_random.NextIndex(1);
+	}
 }
 
 void Game::StartTutorial()
 {
+	// 敵は Tutorial が1体ずつ出す（広場の敵を出す係は、練習中は動かさない）
 	Reset();
 	m_isTutorial = true;
-
-	// 敵は Tutorial が1体ずつ出すので、ステージ用の出現の予定は空にしておく
-	m_spawnQueue.clear();
 }
 
 bool Game::IsTutorial() const
@@ -170,8 +174,7 @@ void Game::StartBossFight(bool isInvincible)
 {
 	Reset();
 	m_isInvincible = isInvincible;
-	m_stage = BOSS_STAGE;
-	BuildSpawnQueue();
+	BeginBossFight();
 	m_isBossAppearancePending = true;
 }
 
@@ -214,8 +217,8 @@ void Game::Update(const GameInput& input, uint64_t deltaUs)
 		UpdateBullets(slowDeltaSec);
 		if (input.isRetryPressed && m_stateElapsedSec >= RETRY_ACCEPT_DELAY_SEC)
 		{
-			// ボス戦で倒れたときは、ステージ 1 まで戻さずに、ボス戦の最初からやり直す（強化もそのまま）。
-			// 何度も挑んで攻撃を覚える戦いなので、毎回 5 ステージをやり直させない
+			// ボス戦で倒れたときは、広場まで戻さずに、ボス戦の最初からやり直す（強化もそのまま）。
+			// 何度も挑んで攻撃を覚える戦いなので、毎回 広場の 4 分をやり直させない
 			if (m_state == GameState::GameOver && IsBossStage())
 			{
 				ChangeState(GameState::Playing);
@@ -262,8 +265,8 @@ void Game::UpdateUpgradeChoice(const GameInput& input)
 	{
 		const UpgradeKind chosen = m_upgradeOffers[m_upgradeCursor];
 		ApplyUpgrade(chosen);
-		BuildSpawnQueue();
 		ChangeState(GameState::Playing);
+		m_graceRemainingSec = UPGRADE_GRACE_SEC;
 		AddEvent(GameEventKind::UpgradeChosen, Vec2(), 0.0f, static_cast<int>(chosen));
 	}
 }
@@ -272,6 +275,7 @@ void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 {
 	m_elapsedSec += deltaSec;
 	m_invincibleRemainingSec = std::max(m_invincibleRemainingSec - deltaSec, 0.0f);
+	m_graceRemainingSec = std::max(m_graceRemainingSec - deltaSec, 0.0f);
 	UpdateFusion(input, deltaSec);
 	UpdatePlayers(input, deltaSec);
 	UpdateShards(deltaSec);
@@ -292,13 +296,20 @@ void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 	m_enemies.erase(std::remove_if(m_enemies.begin(), m_enemies.end(),
 		[](const Enemy& enemy) { return enemy.IsGone(); }), m_enemies.end());
 
-	// 練習中は、ステージクリアもゲームオーバーも起こさない
+	// 練習中は、レベルもクリアもゲームオーバーも起こさない
 	if (m_isTutorial)
 	{
 		return;
 	}
 
-	CheckStageClear();
+	if (m_isBossFight)
+	{
+		CheckBossCleared();
+	}
+	else
+	{
+		UpdateFieldProgress();
+	}
 
 	if (m_partyHp <= 0 && m_state == GameState::Playing)
 	{
@@ -401,25 +412,35 @@ void Game::UpdateRing(float deltaSec)
 
 void Game::UpdateSpawning(float deltaSec)
 {
-	if (m_spawnQueue.empty())
+	// 練習中（敵は Tutorial が出す）と、ボス戦では、広場の敵を出さない
+	if (m_isTutorial || m_isBossFight)
 	{
 		return;
 	}
 
-	m_spawnRemainingSec -= deltaSec;
-	if (m_spawnRemainingSec > 0.0f)
+	// 今いる敵の数を、種類ごとに数えて、出す係に渡す
+	int livingByKind[SpawnDirector::FIELD_KIND_COUNT] = {};
+	for (const Enemy& enemy : m_enemies)
 	{
-		return;
+		const int kind = static_cast<int>(enemy.GetKind());
+		if (!enemy.IsDying() && kind < SpawnDirector::FIELD_KIND_COUNT)
+		{
+			livingByKind[kind]++;
+		}
 	}
-	m_spawnRemainingSec = GetSpec(m_difficulty).spawnIntervalSec;
-
-	// 多すぎると画面が埋まるので、上限に達していたら今回は見送る
-	if (CountAliveEnemies() >= ENEMY_MAX_ALIVE)
+	m_spawnOrders.clear();
+	m_spawnDirector.Update(deltaSec, m_elapsedSec, livingByKind, m_players[0].position, m_players[1].position, m_random, m_spawnOrders);
+	for (const SpawnOrder& order : m_spawnOrders)
 	{
-		return;
+		if (order.hasPosition)
+		{
+			SpawnEnemyAtWithEvent(order.kind, order.position);
+		}
+		else
+		{
+			SpawnEnemy(order.kind);
+		}
 	}
-	SpawnEnemy(m_spawnQueue.back());
-	m_spawnQueue.pop_back();
 }
 
 void Game::UpdateEnemies(float deltaSec)
@@ -886,10 +907,10 @@ void Game::BeginBossFight()
 	m_enemies.clear();
 	m_bullets.clear();
 	m_aoeWarnings.clear();
-	m_spawnQueue.clear();
 	m_shards.clear();
 	m_shardCount = 0;
 	m_fusionRemainingSec = 0.0f;
+	m_isBossFight = true;
 
 	// 長い戦いになるので、HP を満タンに戻してから始める
 	m_partyHp = m_partyMaxHp;
@@ -919,71 +940,41 @@ Enemy* Game::FindBossEnemy()
 	return nullptr;
 }
 
-void Game::CheckStageClear()
+void Game::CheckBossCleared()
 {
-	// しぼんでいる最中の敵も数える。消えきるまで次へ進まない
-	if (!m_spawnQueue.empty() || !m_enemies.empty())
+	// ボスが倒れきったら（倒れる演出が終わって消えたら）クリア
+	if (!m_enemies.empty())
 	{
 		return;
 	}
-
 	const Vec2 center = Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f);
-	// 最後はボス戦。ボスが倒れきったら（倒れる演出が終わって消えたら）クリア
-	if (m_stage >= BOSS_STAGE)
-	{
-		ChangeState(GameState::Cleared);
-		AddEvent(GameEventKind::GameCleared, center);
-		return;
-	}
-
-	// 次のステージの前に、強化を1つ選ばせる
-	m_stage++;
-	m_aoeWarnings.clear();
-	m_bullets.clear();
-	RollUpgradeOffers();
-	ChangeState(GameState::UpgradeChoice);
-	AddEvent(GameEventKind::StageCleared, center);
+	ChangeState(GameState::Cleared);
+	AddEvent(GameEventKind::GameCleared, center);
 }
 
-void Game::BuildSpawnQueue()
+void Game::UpdateFieldProgress()
 {
-	m_spawnQueue.clear();
+	if (m_state != GameState::Playing)
+	{
+		return;
+	}
 
-	// ふつうのステージを全部終えたら、ボス戦
-	if (m_stage >= BOSS_STAGE)
+	// 育ちきったか、時間切れなら、ボス戦へ
+	if (m_level >= MAX_LEVEL || m_elapsedSec >= FIELD_TIME_LIMIT_SEC)
 	{
 		BeginBossFight();
 		return;
 	}
 
-	// ステージ1～4は、その敵の倒し方を覚えてもらうためのステージなので、主役の1種類を出す（順に Basic・Tank・Ranged・Turret）。
-	// 「むずかしい」では、そこへ1つ前のステージの敵を少し混ぜる（覚えたはずの相手を、新しい相手と同時にさばかせる）。
-	// 5 は、今まで出てきた全種類を混ぜる
-	const DifficultySpec& spec = GetSpec(m_difficulty);
-	const EnemyKind stageKinds[] = { EnemyKind::Basic, EnemyKind::Tank, EnemyKind::Ranged, EnemyKind::Turret };
-	constexpr int SINGLE_KIND_STAGE_COUNT = 4;
-	if (m_stage <= SINGLE_KIND_STAGE_COUNT)
+	// 【仮】決まった間隔でレベルを上げて、強化を選ばせる（段階 4 で、経験値の玉に置き換える）
+	if (m_elapsedSec >= m_nextLevelSec)
 	{
-		m_spawnQueue.assign(static_cast<size_t>(spec.stageEnemyCount), stageKinds[m_stage - 1]);
-		if (m_stage >= 2)
-		{
-			m_spawnQueue.insert(m_spawnQueue.end(), static_cast<size_t>(spec.extraEnemyCount), stageKinds[m_stage - 2]);
-		}
+		m_nextLevelSec += TEMP_LEVEL_INTERVAL_SEC;
+		m_level++;
+		RollUpgradeOffers();
+		ChangeState(GameState::UpgradeChoice);
+		AddEvent(GameEventKind::StageCleared, Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f));
 	}
-	else
-	{
-		m_spawnQueue.insert(m_spawnQueue.end(), static_cast<size_t>(spec.mixedBasicCount), EnemyKind::Basic);
-		m_spawnQueue.insert(m_spawnQueue.end(), static_cast<size_t>(spec.mixedOtherCount), EnemyKind::Tank);
-		m_spawnQueue.insert(m_spawnQueue.end(), static_cast<size_t>(spec.mixedOtherCount), EnemyKind::Ranged);
-		m_spawnQueue.insert(m_spawnQueue.end(), static_cast<size_t>(spec.mixedOtherCount), EnemyKind::Turret);
-	}
-
-	// 同じ種類が固まって出てこないよう、順番を混ぜる（後ろから順に、でたらめに選んだ相手と入れ替える）
-	for (size_t i = m_spawnQueue.size(); i > 1; i--)
-	{
-		std::swap(m_spawnQueue[i - 1], m_spawnQueue[m_random.NextIndex(static_cast<uint32_t>(i))]);
-	}
-	m_spawnRemainingSec = spec.spawnIntervalSec * 0.5f;
 }
 
 void Game::SpawnEnemy(EnemyKind kind)
@@ -997,9 +988,13 @@ void Game::SpawnEnemy(EnemyKind kind)
 	const float distance = m_random.NextRange(minDistance, maxDistance);
 	const Vec2 center = Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f);
 	const Vec2 offset(std::cos(angle) * distance, std::sin(angle) * distance);
+	SpawnEnemyAtWithEvent(kind, center + offset);
+}
 
-	// 壁ぎわに埋まると弾が届かなくなるので、少し内側に出す
-	m_enemies.emplace_back(kind, ClampInsideArena(center + offset, ENEMY_SPAWN_WALL_MARGIN));
+void Game::SpawnEnemyAtWithEvent(EnemyKind kind, const Vec2& position)
+{
+	// 壁ぎわに埋まると、リングの線が届きにくくなるので、少し内側に出す
+	m_enemies.emplace_back(kind, ClampInsideArena(position, ENEMY_SPAWN_WALL_MARGIN));
 	const Enemy& spawned = m_enemies.back();
 	AddEvent(GameEventKind::EnemySpawned, spawned.GetPosition(), spawned.GetSpec().radius, static_cast<int>(kind));
 }
@@ -1051,7 +1046,8 @@ void Game::DamageParty(int amount, const Vec2& position, int hurtDetail)
 {
 	// 合体している間と、食らった直後は、食らわない。
 	// （食らった直後：同じ瞬間に重なった攻撃（チーズが2つ落ちてきた、など）で何度も減るのを防ぐ）
-	if (IsFused() || m_invincibleRemainingSec > 0.0f)
+	// （強化を選んで戻った直後：選ぶ画面から戻った瞬間に食らうのは理不尽なため）
+	if (IsFused() || m_invincibleRemainingSec > 0.0f || m_graceRemainingSec > 0.0f)
 	{
 		return;
 	}
@@ -1146,11 +1142,6 @@ bool Game::IsTargetable(const Enemy& enemy) const
 {
 	const bool isAirborneBoss = (enemy.GetKind() == EnemyKind::Boss && m_boss.IsAirborne());
 	return !enemy.IsDying() && !isAirborneBoss;
-}
-
-int Game::CountAliveEnemies() const
-{
-	return static_cast<int>(m_enemies.size());
 }
 
 Vec2 Game::ClampInsideArena(const Vec2& position, float margin)
@@ -1289,7 +1280,7 @@ const Enemy* Game::GetBossEnemy() const
 
 bool Game::IsBossStage() const
 {
-	return m_stage >= BOSS_STAGE;
+	return m_isBossFight;
 }
 
 int Game::GetPartyHp() const
@@ -1302,9 +1293,14 @@ int Game::GetPartyMaxHp() const
 	return m_partyMaxHp;
 }
 
-int Game::GetStage() const
+int Game::GetLevel() const
 {
-	return m_stage;
+	return m_level;
+}
+
+int Game::GetPhase() const
+{
+	return m_spawnDirector.GetPhase();
 }
 
 int Game::GetScore() const
