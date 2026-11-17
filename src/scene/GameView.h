@@ -688,8 +688,10 @@ private:
 	static constexpr float BOOSTED_HIT_SCALE = 1.7f;
 
 	// --- 2 体の位置関係で効くスキルの見た目 ---
-	// はさみ雷のたまり具合の輪の明るさ（LIGHTNING_COLOR に掛ける）
-	static constexpr float PINCER_MARK_BRIGHTNESS = 0.45f;
+	// はさみ雷の「たまりきった」輪の明るさ（LIGHTNING_COLOR に掛ける）。赤い予告より目立たない所まで落とす（0.45 では予告の外枠と同じ強さだった）
+	static constexpr float PINCER_MARK_BRIGHTNESS = 0.22f;
+	// たまりきったとみなす値（GetPincerCharge が 1 で「真ん中に敵が来たら落ちる」。小数の誤差で 1 にわずかに届かない場合も含める）
+	static constexpr float PINCER_FULL_CHARGE = 0.999f;
 	// 張りつめがいちばん効いたときに、光の糸を太くする割合・明るくする割合・リングのまわりの光を明るくする割合
 	// （明るさ 1.6 倍では、糸の芯が白く飛んだ。白は「当たった瞬間の芯」だけなので、金に見える所までにする）
 	static constexpr float TENSION_BEAM_WIDEN = 0.8f;
@@ -738,8 +740,8 @@ private:
 	// 弧の半径（m。足元の輪 約 0.62 m の少し外）。シェーダーの ARC_RADIUS（板の半分の 0.9）に合わせて板の大きさを決める
 	static constexpr float TIMING_ARC_RADIUS = 0.80f;
 	static constexpr float TIMING_ARC_PLATE_RATIO = 0.9f;
-	// 明るさ（RING_COLOR に掛ける）：使える間（うすく）・強くなっている間（残り 2 → 1）・待ちの間・満ちた瞬間の光（足す量と秒数）
-	static constexpr float TIMING_ARC_READY_BRIGHTNESS = 0.07f;
+	// 明るさ（RING_COLOR に掛ける）：強くなっている間（残り 2 → 1）・待ちの間・満ちた瞬間の光（明るさと秒数）。
+	// 使える間は弧を出さない（1 周の弧と満ちる途中の弧が、この大きさでは見分けられなかった）
 	static constexpr float TIMING_ARC_BOOSTED_BRIGHTNESS = 0.30f;
 	static constexpr float TIMING_ARC_BOOSTED_LAST_BRIGHTNESS = 0.18f;
 	// （待ちの間の弧は 0.10 では、寄ったチュートリアルのカメラでも、満ちていく途中がほとんど見えなかった）
@@ -823,6 +825,8 @@ private:
 	static constexpr int FUSED_OWNER = 2;
 
 	// 敵の範囲攻撃の予告の明るさ（AOE_COLOR に掛ける。出た瞬間 → 攻撃の瞬間で、この値 → この値 + GAIN）
+	// 雑魚の敵の予告だと、シェーダーに伝える印（GlowAoe の animationPhase に入れる）。満ちる帯の先頭の線を弱めて、外枠 1 本を主役にする（ボスの予告は 0 のまま）
+	static constexpr float MINOR_AOE_PHASE = 1.0f;
 	static constexpr float AOE_WARNING_BRIGHTNESS = 0.35f;
 	static constexpr float AOE_WARNING_BRIGHTNESS_GAIN = 0.3f;
 	// 範囲攻撃の火の粉（予告のふち・爆発）の明るさ（AOE_COLOR に掛ける。前は 0.9～1.3 倍で、白っぽいサーモン色に飛んだ）

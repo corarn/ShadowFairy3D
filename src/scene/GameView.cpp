@@ -141,6 +141,7 @@ namespace
 	//  弾を撃つ敵（Ranged）：藍色 (0.09, 0.11, 0.46) は黒猫の紫・夜の舞台に溶けた → 暗い灰緑の体。水晶（口）は、ふだんは光らない暗い色にする。
 	//  8 回目：撃つ前の「構え」（Enemy::GetAimProgress）の間だけ赤 → 橙に光らせ、はさまれて撃てない間（Enemy::IsPressed）は光を消す（AddEnemies）。
 	//  輪郭の光をこの敵だけ強めて、夜の床から浮かせる
+	//  8 回目の 3：弾を撃つ敵の体 (0.13, 0.15, 0.13) が暗い床に沈んで黒に見えたので、色味（灰緑）はそのままで明るさだけ約 1.5 倍にする
 	const EnemyLook ENEMY_LOOKS[] =
 	{
 		{ L"/slime.gmdl", L"/enemy_basic_face.gmdl", nullptr, nullptr, 0.55f, 0.30f,
@@ -148,7 +149,7 @@ namespace
 		{ L"/enemy_tank_body.gmdl", L"/enemy_tank_face.gmdl", L"/enemy_tank_stone.gmdl", L"/enemy_tank_crystal.gmdl", 0.42f, 0.32f,
 			XMFLOAT3(0.30f, 0.11f, 0.07f), XMFLOAT3(0.85f, 0.78f, 0.62f), 0.35f, XMFLOAT3(0.95f, 0.16f, 0.05f), 1.0f },
 		{ L"/enemy_ranged_body.gmdl", L"/enemy_ranged_face.gmdl", nullptr, L"/enemy_ranged_crystal.gmdl", 0.80f, 0.26f,
-			XMFLOAT3(0.13f, 0.15f, 0.13f), XMFLOAT3(0.05f, 0.045f, 0.04f), 0.5f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
+			XMFLOAT3(0.20f, 0.23f, 0.20f), XMFLOAT3(0.05f, 0.045f, 0.04f), 0.5f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
 		{ L"/enemy_turret_body.gmdl", L"/enemy_turret_face.gmdl", L"/enemy_turret_stone.gmdl", nullptr, 1.00f, 0.28f,
 			XMFLOAT3(0.13f, 0.28f, 0.04f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 0.6f },
 	};
@@ -2106,8 +2107,8 @@ void GameView::AddShape(RenderWorld& world, const XMMATRIX& matrix, const XMFLOA
 }
 
 // 猫の足元の輪の外に、細い金の弧（金 = リング・強化の色）。HUD には足さず、目が向いている足元だけで「今タイミング打ちが使えるか」を伝える。
-//   使える間：1 周つながった、うすい弧 / 強くなっている間：明るい弧（残りの片道 2 → 1 で少し暗く）/
-//   待ちの 2 秒：12 時から時計回りに満ちていく弧。満ちた瞬間に小さく光る
+//   使える間：出さない（満ちた瞬間の小さな光だけ）/ 強くなっている間：明るい弧（残りの片道 2 → 1 で少し暗く）/
+//   待ちの 2 秒：12 時から時計回りに満ちていく弧
 void GameView::AddTimingArcs(const Game& game, RenderWorld& world) const
 {
 	if (m_cameraMode == CameraMode::Title || game.IsFused() || game.GetState() != GameState::Playing)
@@ -2115,13 +2116,19 @@ void GameView::AddTimingArcs(const Game& game, RenderWorld& world) const
 		return;
 	}
 	float fill = 1.0f;
-	float brightness = TIMING_ARC_READY_BRIGHTNESS;
+	float brightness = 0.0f;
 	const int boostedTrips = game.GetBoostedTripsRemaining();
 	const float cooldownSec = game.GetTimingCooldownRemainingSec();
 	if (game.IsTimingReady())
 	{
+		// 使える間は弧を出さない（弧が有る = 今は使えない、弧が無い = 使える、の 2 つに絞る）。
+		// 待ちが明けた瞬間の小さな光だけ残す（光って消える = 使えるようになった）
 		const float flash = 1.0f - std::clamp(m_timingReadyFlashSec / TIMING_ARC_FLASH_SEC, 0.0f, 1.0f);
-		brightness += TIMING_ARC_FLASH_BRIGHTNESS * flash * flash;
+		brightness = TIMING_ARC_FLASH_BRIGHTNESS * flash * flash;
+		if (brightness <= 0.0f)
+		{
+			return;
+		}
 	}
 	else if (cooldownSec > 0.0f)
 	{
@@ -2310,8 +2317,8 @@ void GameView::AddSlashes(RenderWorld& world, const Camera& camera) const
 	}
 }
 
-// はさみ雷の落ちる所：2 体の真ん中の地面に、淡い金の細い輪。たまるほど、12 時から時計回りに太い弧が満ちる。
-// 満ちきったら輪全体が脈打ち、中がうすく光る（「敵をこの輪に入れれば落ちる」）。落ちる瞬間の雷は LightningStruck の演出
+// はさみ雷の落ちる所：たまりきった間だけ、2 体の真ん中の地面に淡い金の輪を出し、脈打たせる（「敵をこの輪に入れれば落ちる」）。
+// たまっている途中は出さない。落ちる瞬間の雷は LightningStruck の演出
 // （前は、敵の予告と同じ GlowAoe の板を淡い金で塗っていて、明るさが変わるだけで「たまっている」が読めなかった）
 void GameView::AddPincerMarker(const Game& game, RenderWorld& world) const
 {
@@ -2319,7 +2326,13 @@ void GameView::AddPincerMarker(const Game& game, RenderWorld& world) const
 	{
 		return;
 	}
+	// たまっている途中は出さない（2 体の真ん中 = はさんだ敵の赤い予告と同じ所に、金の輪が重なって「赤 = 危ない」が崩れていた）。
+	// たまりきって「真ん中に敵が来たら落ちる」間だけ、脈打つ輪を出す
 	const float charge = std::clamp(game.GetPincerCharge(), 0.0f, 1.0f);
+	if (charge < PINCER_FULL_CHARGE)
+	{
+		return;
+	}
 	const Vec2 center = game.GetPincerCenter();
 	const float diameter = Game::PINCER_RADIUS * 2.0f;
 	AddShape(world, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(center.x, GROUND_DECAL_HEIGHT, center.y),
@@ -2858,7 +2871,7 @@ void GameView::AddAoeWarnings(const Game& game, RenderWorld& world) const
 		// 明るさは控えめに（0.6～1.2 倍だと、小さな円では太い外枠の光が中までにじんで、桃色に塗った円盤に見えた）。
 		// 外枠が時間とともに太く・明るくなるのは、シェーダー（ZoneGlow）がやる
 		world.AddGlow(&m_quad, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(warning.center.x, GROUND_DECAL_HEIGHT, warning.center.y),
-			Scale(AOE_COLOR, AOE_WARNING_BRIGHTNESS + progress * AOE_WARNING_BRIGHTNESS_GAIN), MaterialKind::GlowAoe, progress);
+			Scale(AOE_COLOR, AOE_WARNING_BRIGHTNESS + progress * AOE_WARNING_BRIGHTNESS_GAIN), MaterialKind::GlowAoe, progress, MINOR_AOE_PHASE);
 	}
 }
 

@@ -103,6 +103,16 @@ namespace
 
 	// 強化の選択画面の文字と大きさ。起動時に先に作っておく（Prewarm）ので、出す所と同じものを使えるよう、ここにまとめてある
 	const wchar_t* const UPGRADE_TITLE_TEXT = L"強化を1つ選ぼう";
+	// 小見出しの後ろに「あと何回でボスか」を付ける（「Lv 3 / 8」の 8 がボスまでの回数だと読めなかった）。
+	// remaining はこの強化の後、ボスまでに残っている強化の回数（0 なら「このあとボス」）。8 通りを Prewarm で先に作る
+	std::wstring MakeUpgradeTitleText(int remaining)
+	{
+		if (remaining <= 0)
+		{
+			return std::wstring(UPGRADE_TITLE_TEXT) + L" ― このあとボス";
+		}
+		return std::wstring(UPGRADE_TITLE_TEXT) + L" ― あと " + std::to_wstring(remaining) + L" 回でボス";
+	}
 	const wchar_t* const LEVEL_UP_TEXT = L"レベルアップ！";
 	constexpr float LEVEL_UP_SIZE = 64.0f;
 	const wchar_t* const UPGRADE_HINT_TEXT = L"← →（A / D ・十字キー・スティック）：えらぶ　　　Enter / ×：決定";
@@ -359,7 +369,7 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 	switch (game.GetState())
 	{
 	case GameState::UpgradeChoice:
-		AddUpgradeChoice(game, hud, width, height, scale);
+		AddUpgradeChoice(game, view, hud, width, height, scale);
 		break;
 	case GameState::Cleared:
 		AddResult(game, images, hud, width, height, scale, true);
@@ -527,7 +537,11 @@ void GameHud::AddHurtFlash(const GameView& view, HudRenderer& hud, float width, 
 void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 {
 	const float scale = static_cast<float>(screenHeight) / REFERENCE_HEIGHT;
-	hud.PrepareText(UPGRADE_TITLE_TEXT, ToPixels(UPGRADE_TITLE_SIZE, scale), TextStyle::Heading);
+	// 「強化を1つ選ぼう ― あと n 回でボス」（n = 0～MAX_LEVEL - 1 の 8 通り）
+	for (int remaining = 0; remaining < Game::MAX_LEVEL; remaining++)
+	{
+		hud.PrepareText(MakeUpgradeTitleText(remaining), ToPixels(UPGRADE_TITLE_SIZE, scale), TextStyle::Heading);
+	}
 	hud.PrepareText(LEVEL_UP_TEXT, ToPixels(LEVEL_UP_SIZE, scale), TextStyle::Heading);
 	hud.PrepareText(UPGRADE_HINT_TEXT, ToPixels(UPGRADE_HINT_SIZE, scale));
 	hud.PrepareText(UPGRADE_NEW_TEXT, ToPixels(UPGRADE_LEVEL_SIZE, scale));
@@ -816,12 +830,15 @@ void GameHud::AddTutorial(const Tutorial& tutorial, const HudImages& images, Hud
 void GameHud::AddStatus(const Game& game, const GameView& view, const HudImages& images, HudRenderer& hud, float width, float scale, float hurtFlash)
 {
 	const float margin = MARGIN * scale;
-	const float segmentWidth = HP_SEGMENT_WIDTH * scale;
-	const float segmentHeight = HP_SEGMENT_HEIGHT * scale;
-	const float segmentGap = HP_SEGMENT_GAP * scale;
-
 	// 左上：HP。1マスが 1 ぶん。残りが少なくなると赤くする
 	const int maxHp = game.GetPartyMaxHp();
+	// マスが上限より多いとき（やさしい 12・最大 HP のスキル）は、幅と間を同じ割合で縮めて、板の長さを上限に収める
+	// （伸びた板が、ボス戦の体力の板の左端の飾りにかかっていた）
+	const float fitScale = (maxHp > HP_SEGMENT_FIT_COUNT) ? static_cast<float>(HP_SEGMENT_FIT_COUNT) / static_cast<float>(maxHp) : 1.0f;
+	const float segmentWidth = HP_SEGMENT_WIDTH * scale * fitScale;
+	const float segmentHeight = HP_SEGMENT_HEIGHT * scale;
+	const float segmentGap = HP_SEGMENT_GAP * scale * fitScale;
+
 	const int hp = game.GetPartyHp();
 	const float labelWidth = 52.0f * scale;
 	const float panelWidth = labelWidth + static_cast<float>(maxHp) * (segmentWidth + segmentGap) + 20.0f * scale;
@@ -1346,9 +1363,10 @@ void GameHud::AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer
 
 void GameHud::AddControlsHint(const Game& game, HudRenderer& hud, float width, float height, float scale)
 {
-	// 最初のステージの始めだけ出して、だんだん消す
+	// 最初のステージの始めだけ出して、だんだん消す。
+	// ボス戦の間は出さない（ボス戦から直接始めたとき、「おおネズミ王があらわれた！」の帯や「合体」の板に重なって読めなかった）
 	const float elapsedSec = game.GetElapsedSec();
-	if (game.GetLevel() > 0 || elapsedSec >= CONTROLS_HINT_SEC)
+	if (game.IsBossStage() || game.GetLevel() > 0 || elapsedSec >= CONTROLS_HINT_SEC)
 	{
 		return;
 	}
@@ -1379,7 +1397,7 @@ void GameHud::AddControlsHint(const Game& game, HudRenderer& hud, float width, f
 	}
 }
 
-void GameHud::AddUpgradeChoice(const Game& game, HudRenderer& hud, float width, float height, float scale)
+void GameHud::AddUpgradeChoice(const Game& game, const GameView& view, HudRenderer& hud, float width, float height, float scale)
 {
 	// 幕がすっと下りるように、少しずつ暗くする
 	const float fade = std::min(game.GetStateElapsedSec() / 0.3f, 1.0f);
@@ -1389,8 +1407,14 @@ void GameHud::AddUpgradeChoice(const Game& game, HudRenderer& hud, float width, 
 	// 見出し「レベルアップ！」（大・金・明朝）と、その下の「強化を1つ選ぼう」（小・白）を 1 つのまとまりにする。
 	// 前は 2 つの間が広く（0.17 と 0.32）、別々の 2 つの見出しに見えたので、大見出しを下げて間を詰めた
 	hud.AddText(LEVEL_UP_TEXT, width / 2.0f, height * 0.20f, ToPixels(LEVEL_UP_SIZE, scale), WithAlpha(GOLD, fade), TextAlign::Center, TextStyle::Heading);
-	AddHeadingOrnament(hud, width / 2.0f, height * 0.32f + 16.0f * scale, 130.0f * scale, 80.0f * scale, scale, WithAlpha(GOLD, fade));
-	hud.AddText(UPGRADE_TITLE_TEXT, width / 2.0f, height * 0.32f, ToPixels(UPGRADE_TITLE_SIZE, scale), WithAlpha(WHITE, fade), TextAlign::Center, TextStyle::Heading);
+	// 両わきの飾りの内側の間（縦 720 のとき）。小見出しに「― あと n 回でボス」が付いて長くなったので、130 → 215 に広げた（文字に線がかからないように）
+	constexpr float UPGRADE_TITLE_ORNAMENT_GAP = 215.0f;
+	AddHeadingOrnament(hud, width / 2.0f, height * 0.32f + 16.0f * scale, UPGRADE_TITLE_ORNAMENT_GAP * scale, 80.0f * scale, scale, WithAlpha(GOLD, fade));
+	// 今選んでいるのが何レベル目の強化か（LevelUp の知らせの value）。知らせをまだ受けていなければ、今のレベルで代わりにする
+	const int reportedLevel = view.GetImpact().GetChoosingUpgradeLevel();
+	const int choosingLevel = (reportedLevel > 0) ? reportedLevel : game.GetLevel();
+	const int remainingToBoss = std::clamp(Game::MAX_LEVEL - choosingLevel, 0, Game::MAX_LEVEL - 1);
+	hud.AddText(MakeUpgradeTitleText(remainingToBoss), width / 2.0f, height * 0.32f, ToPixels(UPGRADE_TITLE_SIZE, scale), WithAlpha(WHITE, fade), TextAlign::Center, TextStyle::Heading);
 
 	const float cardWidth = 300.0f * scale;
 	const float cardHeight = 216.0f * scale;

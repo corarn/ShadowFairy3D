@@ -54,7 +54,7 @@ private:
 	static void AddBossStatus(const Game& game, const GameView& view, HudRenderer& hud, float width, float height, float scale);
 	static void AddFusionGauge(const Game& game, HudRenderer& hud, float width, float height, float scale);
 	static void AddControlsHint(const Game& game, HudRenderer& hud, float width, float height, float scale);
-	static void AddUpgradeChoice(const Game& game, HudRenderer& hud, float width, float height, float scale);
+	static void AddUpgradeChoice(const Game& game, const GameView& view, HudRenderer& hud, float width, float height, float scale);
 	static void AddResult(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale, bool isCleared);
 
 	// 3D 空間の点が、画面のどこ（ピクセル）に映るか。カメラの後ろなら false
@@ -96,6 +96,9 @@ private:
 	static constexpr float HP_SEGMENT_WIDTH = 22.0f;
 	static constexpr float HP_SEGMENT_HEIGHT = 16.0f;
 	static constexpr float HP_SEGMENT_GAP = 4.0f;
+	// HP のマスを並べる長さの上限（マス何個ぶんか）。これより多いときは、マスの幅と間を同じ割合で縮める。
+	// ふつうの最初の 10 マスぶん（12 マスでも、ボス戦の体力の板の左端の飾りにかかった）
+	static constexpr int HP_SEGMENT_FIT_COUNT = 10;
 	// 回復の玉の光が飛んでいく先（HP の板の左のふちからの横の位置。HP のマスの左寄り）
 	static constexpr float HP_HEAL_TARGET_X = 110.0f;
 	// 残り HP が少ないときに、板とマスが脈打つ速さ（ラジアン／秒。だいたい 1 秒に 1.5 回）
