@@ -308,7 +308,8 @@ private:
 	static bool IsCharacterShadowCaster(const DrawItem& item);
 	// キャラクターだけの、月から見た影の地図を描き、真下の丸い影と合わせて、光の計算に渡す値を送る
 	void RenderCharacterShadowMaps(const RenderWorld& world);
-	// キャラクターの真下の丸い影を、包む球から作る（重なる球を 1 体ぶんにまとめる）。作った数を返す
+	// キャラクターの真下の丸い影を、包む球から作る。猫は体 1 つずつ（ほかの物とまとめない・先に枠へ入れる）、
+	// 敵・ボスは体の部品の重なる球を 1 体ぶんにまとめる。描かれない高さの物は作らない。作った数を返す
 	uint32_t BuildGroundBlobs(const RenderWorld& world, DirectX::XMFLOAT4* blobs);
 	// カメラの視錐台の外にある物は描かない。奥行きだけを近い順に先に描いてから、色を足した順に描く
 	void RenderGBuffer(const RenderWorld& world, const Camera& camera);

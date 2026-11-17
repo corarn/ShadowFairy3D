@@ -21,6 +21,41 @@ namespace
 	constexpr float SLIME_BOUNDS_SCALE = 1.15f;
 	constexpr float SLIME_BOUNDS_MARGIN = 0.05f;
 
+	// 猫とボスはどちらも毛の材質で、textureScale で描き方を分けている（猫 = 1、ボス = 2。BossView の BOSS_FUR_STYLE）。
+	// これより小さければ猫の体とみなす
+	constexpr float CAT_FUR_STYLE_LIMIT = 1.5f;
+
+	// 真下の丸い影の元にする物か。生き物の体（毛・スライム）だけにする。
+	// リング・合体のかけら・チーズ・金の飾り・羽は元にしない（丸い影は「キャラクターの真下はここ」を示すためのもので、
+	// リングが猫へ戻るたびに猫の影とまとまって、中心と大きさが跳んでいた）
+	bool IsGroundBlobSource(const DrawItem& item)
+	{
+		return item.material.kind == MaterialKind::Fur || item.material.kind == MaterialKind::Slime;
+	}
+
+	// 猫（合体した猫も含む）の体か。猫の体の包む球は、頭・しっぽ・羽まで全部を包んでいる
+	bool IsCatBody(const DrawItem& item)
+	{
+		return item.material.kind == MaterialKind::Fur && item.material.textureScale < CAT_FUR_STYLE_LIMIT;
+	}
+
+	// 丸い影を描く高さか（床に座っている物・高すぎる物は、光の計算で描かれないので作らない）
+	bool IsGroundBlobHeight(float bottomY)
+	{
+		const float heightAboveFloor = bottomY - LightingSettings::GROUND_BLOB_FLOOR_HEIGHT;
+		return heightAboveFloor >= -LightingSettings::GROUND_BLOB_BELOW_FLOOR_LIMIT
+			&& heightAboveFloor <= LightingSettings::GROUND_BLOB_ABOVE_FLOOR_LIMIT;
+	}
+
+	// 真上から見た範囲（xz の最小・最大）と体のいちばん下から、丸い影 1 つ（x, z = 中心, y = いちばん下, w = 半径）を作る
+	XMFLOAT4 MakeGroundBlob(float minX, float maxX, float minZ, float maxZ, float bottomY)
+	{
+		const float halfSize = std::max(maxX - minX, maxZ - minZ) * 0.5f;
+		const float radius = std::clamp(halfSize * LightingSettings::GROUND_BLOB_RADIUS_SCALE,
+			LightingSettings::GROUND_BLOB_MIN_RADIUS, LightingSettings::GROUND_BLOB_MAX_RADIUS);
+		return XMFLOAT4((minX + maxX) * 0.5f, bottomY, (minZ + maxZ) * 0.5f, radius);
+	}
+
 	// 物の包む球を、置いた場所（ワールド）の座標へ直す。拡大縮小があれば、いちばん大きい拡大率を半径に掛ける
 	BoundingSphere GetWorldBounds(const DrawItem& item)
 	{
@@ -891,11 +926,38 @@ bool SceneRenderer::IsCharacterShadowCaster(const DrawItem& item)
 
 uint32_t SceneRenderer::BuildGroundBlobs(const RenderWorld& world, XMFLOAT4* blobs)
 {
-	// キャラクターの部品（体・頭・羽など）の包む球を集める
-	m_characterSpheres.clear();
-	for (const DrawItem& item : world.GetDrawItems())
+	// 1. 猫の丸い影を先に入れる（枠が足りなくても、位置を読みたい猫の影は消さない）。
+	// 猫の体の包む球 1 つだけから作り、ほかの物（敵・ボス・リング）とはまとめない（近くの物とまとまると、中心と大きさが跳び、
+	// 床に座っている敵・ボスとまとまると、いちばん下が床より下になって影ごと消えていた）。
+	// 猫 2 体が重なったときは、丸い影が 2 つ重なるが、光の計算は重なった所で濃いほうを使うので、2 重には暗くならない
+	uint32_t blobCount = 0;
+	const std::vector<DrawItem>& items = world.GetDrawItems();
+	for (const DrawItem& item : items)
 	{
-		if (IsCharacterShadowCaster(item))
+		if (blobCount >= MAX_GROUND_BLOBS)
+		{
+			break;
+		}
+		if (!IsCharacterShadowCaster(item) || !IsCatBody(item))
+		{
+			continue;
+		}
+		const BoundingSphere sphere = GetWorldBounds(item);
+		const float bottomY = sphere.Center.y - sphere.Radius;
+		if (!IsGroundBlobHeight(bottomY))
+		{
+			continue;
+		}
+		blobs[blobCount] = MakeGroundBlob(sphere.Center.x - sphere.Radius, sphere.Center.x + sphere.Radius,
+			sphere.Center.z - sphere.Radius, sphere.Center.z + sphere.Radius, bottomY);
+		blobCount++;
+	}
+
+	// 2. 猫でない生き物（敵・ボス）の体の包む球を集める
+	m_characterSpheres.clear();
+	for (const DrawItem& item : items)
+	{
+		if (IsCharacterShadowCaster(item) && IsGroundBlobSource(item) && !IsCatBody(item))
 		{
 			m_characterSpheres.push_back(GetWorldBounds(item));
 		}
@@ -932,8 +994,8 @@ uint32_t SceneRenderer::BuildGroundBlobs(const RenderWorld& world, XMFLOAT4* blo
 		}
 	}
 
-	// 1 体ぶんごとに、真上から見た広さの真ん中を中心、体のいちばん下を高さ、中心から最も遠い球のふちまでを広さにする
-	uint32_t blobCount = 0;
+	// 1 体ぶんごとに、真上から見た広さの真ん中を中心、体のいちばん下を高さ、中心から最も遠い球のふちまでを広さにする。
+	// 床に座っている物（いちばん下が床より下）は作らない（キャラクターの影の地図の影と、足元の細い影がすでにあり、描かれもしない）
 	for (uint32_t root = 0; root < sphereCount && blobCount < MAX_GROUND_BLOBS; root++)
 	{
 		if (findRoot(root) != root)
@@ -958,12 +1020,11 @@ uint32_t SceneRenderer::BuildGroundBlobs(const RenderWorld& world, XMFLOAT4* blo
 			maxZ = std::max(maxZ, sphere.Center.z + sphere.Radius);
 			bottomY = std::min(bottomY, sphere.Center.y - sphere.Radius);
 		}
-		const float centerX = (minX + maxX) * 0.5f;
-		const float centerZ = (minZ + maxZ) * 0.5f;
-		const float halfSize = std::max(maxX - minX, maxZ - minZ) * 0.5f;
-		const float radius = std::clamp(halfSize * LightingSettings::GROUND_BLOB_RADIUS_SCALE,
-			LightingSettings::GROUND_BLOB_MIN_RADIUS, LightingSettings::GROUND_BLOB_MAX_RADIUS);
-		blobs[blobCount] = XMFLOAT4(centerX, bottomY, centerZ, radius);
+		if (!IsGroundBlobHeight(bottomY))
+		{
+			continue;
+		}
+		blobs[blobCount] = MakeGroundBlob(minX, maxX, minZ, maxZ, bottomY);
 		blobCount++;
 	}
 	return blobCount;
