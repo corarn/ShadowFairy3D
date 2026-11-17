@@ -3,6 +3,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <d3d11.h>
 #include <Windows.h>
@@ -39,7 +40,8 @@ public:
 	void Initialize(ID3D11Device* device);
 
 	// 作れなかったら nullptr
-	const TextImage* GetText(const std::wstring& text, int fontHeightPx, TextStyle style = TextStyle::Body);
+	// 文字列は見るだけ（覚えておくのは、作った画像と、鍵にする写しだけ）
+	const TextImage* GetText(std::wstring_view text, int fontHeightPx, TextStyle style = TextStyle::Body);
 
 	// 1 フレームの終わりに呼ぶ（HudRenderer::Render が呼ぶ）。古い画像を見分ける時計と、作った数の記録を進める
 	void EndFrame();
@@ -60,9 +62,11 @@ private:
 		uint64_t lastUsedFrame = 0;
 	};
 	using CacheKey = std::tuple<std::wstring, int, TextStyle>;
+	// 探すときに使う、文字列を写さない鍵
+	using CacheKeyView = std::tuple<std::wstring_view, int, TextStyle>;
 
 	ID3D11Device* m_device = nullptr;
-	// 比べ方を std::less<> にしておくと、鍵そのもの（文字列の写し）を作らずに、参照の組で探せる
+	// 比べ方を std::less<> にしておくと、鍵そのもの（文字列の写し）を作らずに、CacheKeyView で探せる
 	std::map<CacheKey, CacheEntry, std::less<>> m_cache;
 	uint64_t m_frame = 0;
 
@@ -80,7 +84,7 @@ private:
 	bool m_hasHeadingFont = false;
 
 	HFONT GetFont(int fontHeightPx, TextStyle style);
-	bool CreateImage(const std::wstring& text, int fontHeightPx, TextStyle style, TextImage& image);
+	bool CreateImage(std::wstring_view text, int fontHeightPx, TextStyle style, TextImage& image);
 
 	// このフレームで使っていない、いちばん長く使われていない画像を 1 つ捨てる（使っている画像は、描くまで捨てられない）
 	void EvictOldest();

@@ -68,7 +68,7 @@ void HudRenderer::AddRect(float x, float y, float width, float height, const XMF
 		XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f), XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f) });
 }
 
-void HudRenderer::PrepareText(const std::wstring& text, int fontHeightPx, TextStyle style)
+void HudRenderer::PrepareText(std::wstring_view text, int fontHeightPx, TextStyle style)
 {
 	m_textRenderer.GetText(text, fontHeightPx, style);
 }
@@ -88,7 +88,7 @@ void HudRenderer::ResetTextStats()
 	m_textRenderer.ResetStats();
 }
 
-void HudRenderer::AddText(const std::wstring& text, float x, float y, int fontHeightPx, const XMFLOAT4& color, TextAlign align, TextStyle style)
+void HudRenderer::AddText(std::wstring_view text, float x, float y, int fontHeightPx, const XMFLOAT4& color, TextAlign align, TextStyle style)
 {
 	const TextImage* image = m_textRenderer.GetText(text, fontHeightPx, style);
 	if (image == nullptr)
