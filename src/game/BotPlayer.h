@@ -164,11 +164,12 @@ private:
 	static constexpr float STRAFE_SCORE = 12.0f;
 	static constexpr float STRAFE_FULL_DISTANCE = 1.5f;
 
-	// 弾を撃つ敵を狙うときは、この距離（m）だけ近いものとして扱う（先に片づける）
-	static constexpr float SHOOTER_PRIORITY_DISTANCE = 2.0f;
+	// 弾を撃つ敵を狙うときは、この距離（m）だけ近いものとして扱う（先にはさみに行く。はさんでいる間は撃てないので、はさむことが守りになる）。
+	// 「詰め寄ると撃てない」から「はさまれている間は撃てない」に変えたとき、2 → 4 m に上げた
+	static constexpr float SHOOTER_PRIORITY_DISTANCE = 4.0f;
 
-	// 弾を撃つ敵をはさむときに、敵から立つ距離（m）。詰め寄られている（4 m より近い）間は撃てないので、その内側に立つ。
-	// ただし近すぎると、詰め寄る前に撃たれた弾が、気づく前に届く
+	// 弾を撃つ敵をはさむときに、敵から立つ距離（m）。近いほうがリングがすぐ往復して早く倒せるが、
+	// 近すぎると、はさむ前に撃たれた弾が、気づく前に届く
 	static constexpr float SHOOTER_FLANK_DISTANCE = 3.4f;
 
 	// --- 玉 ---

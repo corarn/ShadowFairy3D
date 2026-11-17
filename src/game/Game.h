@@ -438,6 +438,9 @@ private:
 
 	// 敵が、2 体を結ぶ線（結びの糸）に触れているか。合体中・糸を持っていないときは false
 	bool IsOnThread(const Enemy& enemy) const;
+
+	// その場所が、2 体を結ぶ線にはさまれているか（弾を撃つ敵は、はさまれている間は撃てない）。合体中は false
+	bool IsPinched(const Vec2& position) const;
 	void UpdateUpgradeChoice(const GameInput& input);
 
 	// 広場の進み（レベルが上がったら強化を選ばせる・ボス戦へ進む）と、ボス戦のクリア
@@ -498,6 +501,10 @@ private:
 	static constexpr float BULLET_SPAWN_OFFSET = 0.7f;
 
 	// --- 敵 ---
+	// 「はさまれている」とみなす範囲：線に下ろした点が、線の 10～90% の間（猫のすぐそばは数えない）で、線からの距離が 1.5 m 以内
+	static constexpr float PINCH_RATIO_MIN = 0.1f;
+	static constexpr float PINCH_RATIO_MAX = 0.9f;
+	static constexpr float PINCH_DISTANCE = 1.5f;
 	static constexpr int   AOE_DAMAGE = 1;
 	static constexpr int   SCORE_PER_KILL = 100;
 

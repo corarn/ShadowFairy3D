@@ -564,6 +564,8 @@ void Game::UpdateEnemies(float deltaSec)
 {
 	for (Enemy& enemy : m_enemies)
 	{
+		// 2 体を結ぶ線にはさまれているかを教えてから動かす（弾を撃つ敵は、はさまれている間は撃てない）
+		enemy.SetPinched(IsPinched(enemy.GetPosition()));
 		enemy.Update(deltaSec, FindNearestPlayerPosition(enemy.GetPosition()), PLAYER_RADIUS);
 
 		// 距離を取る敵が、離れ続けて外まで逃げないようにする
@@ -784,6 +786,29 @@ bool Game::IsOnThread(const Enemy& enemy) const
 	const float ratio = (lengthSq > 0.0f) ? std::clamp((enemy.GetPosition() - m_players[0].position).Dot(line) / lengthSq, 0.0f, 1.0f) : 0.0f;
 	const float distance = Vec2::Distance(enemy.GetPosition(), m_players[0].position + line * ratio);
 	return distance <= enemy.GetSpec().radius + THREAD_HALF_WIDTH;
+}
+
+bool Game::IsPinched(const Vec2& position) const
+{
+	// 合体中は線が無いので、はさめない
+	if (IsFused())
+	{
+		return false;
+	}
+
+	// 線に下ろした点が、線の PINCH_RATIO_MIN～PINCH_RATIO_MAX の間にあり、線からの距離が PINCH_DISTANCE 以内
+	const Vec2 line = m_players[1].position - m_players[0].position;
+	const float lengthSq = line.LengthSquared();
+	if (lengthSq <= 0.0f)
+	{
+		return false;
+	}
+	const float ratio = (position - m_players[0].position).Dot(line) / lengthSq;
+	if (ratio < PINCH_RATIO_MIN || ratio > PINCH_RATIO_MAX)
+	{
+		return false;
+	}
+	return Vec2::Distance(position, m_players[0].position + line * ratio) <= PINCH_DISTANCE;
 }
 
 Vec2 Game::GetPincerCenter() const

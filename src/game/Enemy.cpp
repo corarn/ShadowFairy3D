@@ -49,11 +49,10 @@ void Enemy::Update(float deltaSec, const Vec2& target, float targetRadius)
 	const Vec2 toTarget = target - m_position;
 	const float distance = toTarget.Length();
 
-	// 距離を保つ敵（Ranged）は、猫に詰め寄られている間（保ちたい距離より PRESSED_MARGIN 以上近い間）は、撃つ準備が止まり、撃てない。
-	// 片方の猫が詰め寄って撃たせず、もう片方が回り込んではさむ、という 2 体の動きが生きるように
-	// （ふだんの猫の弾を無くしたので、離れて撃ち続ける敵を止める手段が、ほかに無い）。
-	// 「ちょうどよい距離に落ち着いている間だけ撃つ」にすると、動き回るだけで撃たれなくなったので、「詰め寄られている間」だけにした
-	m_isPressed = (spec.preferredDistance > 0.0f) && (distance < spec.preferredDistance - PRESSED_MARGIN);
+	// 弾を撃つ敵（Ranged）は、2 体を結ぶ線にはさまれている間（Game が SetPinched で教える）は、撃つ準備が止まり、撃てない。
+	// 前は「どちらか 1 匹が詰め寄ったら撃てない」だったが、1 匹だけで成り立ち、2 体の位置関係を使っていなかった。
+	// はさむ動き（リングを当てる並び）が、そのまま守りになるように変えた
+	m_isPressed = (spec.attack == EnemyAttack::BulletAtNearestPlayer) && m_isPinched;
 	if (!m_isPressed)
 	{
 		m_castRemainingSec -= deltaSec;
@@ -136,6 +135,11 @@ void Enemy::TakeDamage(int damage)
 void Enemy::SetSpeedScale(float scale)
 {
 	m_speedScale = scale;
+}
+
+void Enemy::SetPinched(bool isPinched)
+{
+	m_isPinched = isPinched;
 }
 
 void Enemy::SetPassive(bool isPassive)

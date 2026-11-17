@@ -56,8 +56,12 @@ public:
 	bool WantsToCast() const;
 	void ResetCastTimer();
 
-	// 撃つ敵が、今、猫に詰め寄られていて撃てないなら true（見た目の側で、撃てないことを見せるのに使える）
+	// 弾を撃つ敵が、今、2 体を結ぶ線にはさまれていて撃てないなら true（見た目の側で、撃てないことを見せるのに使える）。
+	// 名前は前のまま（前は「1 匹に詰め寄られて撃てない」だった。見た目の側が使っているので、名前は変えずに意味だけ変えた）
 	bool IsPressed() const;
+
+	// 今、2 体を結ぶ線にはさまれているかを教える（Game が毎フレーム、Update の前に呼ぶ）。弾を撃つ敵だけが、これで撃てなくなる
+	void SetPinched(bool isPinched);
 
 	// 弾を撃つ敵の「構え」の進み具合（0～1。1 で撃つ）。構えていなければ 0。
 	// 撃つ AIM_SEC 前から構えに入り、その間は動かない（見た目の側で、撃つ前の予告を見せるのに使う）
@@ -113,7 +117,8 @@ private:
 	float m_ageSec = 0.0f;
 	bool m_isPassive = false;
 
-	// 距離を保つ敵が、猫に詰め寄られている間 true（この間は撃たない）
+	// 2 体を結ぶ線にはさまれている間 true（Game が教える）と、そのために撃てない間 true（弾を撃つ敵だけ）
+	bool m_isPinched = false;
 	bool m_isPressed = false;
 
 	// 弾を撃つ敵が、撃つ前の構えに入っている間 true と、構えに入った瞬間に決めた撃つ向き
@@ -130,7 +135,4 @@ private:
 	static constexpr float BOSS_DEATH_DURATION_SEC = 3.0f;
 	static constexpr float SPAWN_DURATION_SEC = 0.45f;
 	static constexpr float DISTANCE_TOLERANCE = 0.35f;
-
-	// 距離を保つ敵が「詰め寄られている」とみなす近さ：保ちたい距離から、これだけ近い（m）。Ranged なら 5.5 − 1.5 = 4 m より近い
-	static constexpr float PRESSED_MARGIN = 1.5f;
 };
