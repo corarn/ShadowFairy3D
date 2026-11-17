@@ -816,12 +816,15 @@ void GameHud::AddTutorial(const Tutorial& tutorial, const HudImages& images, Hud
 void GameHud::AddStatus(const Game& game, const GameView& view, const HudImages& images, HudRenderer& hud, float width, float scale, float hurtFlash)
 {
 	const float margin = MARGIN * scale;
-	const float segmentWidth = HP_SEGMENT_WIDTH * scale;
-	const float segmentHeight = HP_SEGMENT_HEIGHT * scale;
-	const float segmentGap = HP_SEGMENT_GAP * scale;
-
 	// 左上：HP。1マスが 1 ぶん。残りが少なくなると赤くする
 	const int maxHp = game.GetPartyMaxHp();
+	// マスが上限より多いとき（やさしい 12・最大 HP のスキル）は、幅と間を同じ割合で縮めて、板の長さを上限に収める
+	// （伸びた板が、ボス戦の体力の板の左端の飾りにかかっていた）
+	const float fitScale = (maxHp > HP_SEGMENT_FIT_COUNT) ? static_cast<float>(HP_SEGMENT_FIT_COUNT) / static_cast<float>(maxHp) : 1.0f;
+	const float segmentWidth = HP_SEGMENT_WIDTH * scale * fitScale;
+	const float segmentHeight = HP_SEGMENT_HEIGHT * scale;
+	const float segmentGap = HP_SEGMENT_GAP * scale * fitScale;
+
 	const int hp = game.GetPartyHp();
 	const float labelWidth = 52.0f * scale;
 	const float panelWidth = labelWidth + static_cast<float>(maxHp) * (segmentWidth + segmentGap) + 20.0f * scale;
