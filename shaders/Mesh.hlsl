@@ -799,14 +799,17 @@ void ShadeBossFur(VSOutput input, inout float3 albedo, inout float3 normal, inou
 {
 	// 毛のかたまり（房）と毛すじの細かさ（1m あたりの数）。猫と同じ「やわらかい毛のかたまり」に見せるため、
 	// 房は丸に近く（縦横の差を小さく）、毛すじは細かく短くする。差を大きくすると、引き伸ばした筆のあとの縞に見えた
-	static const float CLUMP_ACROSS = 7.5f;
-	static const float CLUMP_ALONG = 4.0f;
+	// （7 回目の講評：房 7.5 / 4.0・毛すじ 95 / 30 では、細かいまだらが「カビたぬいぐるみ・汚れ」に見えた。
+	//   房の大きさを約 3.5 倍（2.2 / 1.2）にし、毛すじの深さと明暗を半分にした。房の明暗は 3 段に分けて、絵本ふうの塗りにする）
+	static const float CLUMP_ACROSS = 2.2f;
+	static const float CLUMP_ALONG = 1.2f;
 	static const float STRAND_ACROSS = 95.0f;
 	static const float STRAND_ALONG = 30.0f;
 	// 房のすき間の深さと、毛すじの深さ（m）。面の向きを傾けて、光の当たり方に凹凸を出す。
 	// （0.012 / 0.002 まで浅くすると、陰が無くなって粘土に見えた。縞に見えた原因は深さではなく、すじの細長さと明暗の幅だった）
-	static const float CLUMP_DEPTH = 0.035f;
-	static const float STRAND_DEPTH = 0.006f;
+	// （房を大きくすると傾きがゆるくなるので、房の深さは 0.035 → 0.05 に。毛すじは 0.006 → 0.003）
+	static const float CLUMP_DEPTH = 0.05f;
+	static const float STRAND_DEPTH = 0.003f;
 	// 肌・布・毛皮のつやの上限（ざらつきの下限）。ピンクの手足がつるつる光らないように
 	static const float MATTE_ROUGHNESS = 0.78f;
 	// 夜の舞台で黒いかたまりにならないための、絵本ふうの補助の光（カメラ側の斜め上から当たる）。色に掛ける明るさ
@@ -839,9 +842,12 @@ void ShadeBossFur(VSOutput input, inout float3 albedo, inout float3 normal, inou
 	// すき間は暗く、房の上と毛先は少し明るく
 	// （明暗の幅は狭く。広いと、汚れた半分写実の毛に見えて、猫のぬいぐるみの質感とそろわなかった）
 	// （房の暗さを強くすると、ひょうのような斑点に見えた）
-	const float furShade = lerp(0.93f, 1.03f, tuft) * lerp(0.93f, 1.05f, strand);
+	// 房の明るさは、なめらかな境目の 3 段（すき間・中・房の上）に分ける。毛すじの明暗は半分（0.93 ～ 1.05 → 0.97 ～ 1.03）
+	const float clumpEdge = fwidth(clump) + 0.03f;
+	const float tuftBand = 0.5f * (smoothstep(0.38f - clumpEdge, 0.38f + clumpEdge, clump) + smoothstep(0.62f - clumpEdge, 0.62f + clumpEdge, clump));
+	const float furShade = lerp(0.92f, 1.04f, tuftBand) * lerp(0.97f, 1.03f, strand);
 	albedo *= lerp(1.0f, furShade, furAmount);
-	occlusion *= lerp(1.0f, lerp(0.93f, 1.0f, tuft), furAmount);
+	occlusion *= lerp(1.0f, lerp(0.95f, 1.0f, tuftBand), furAmount);
 	// 肌・布（毛のない所）もつやを消す。つるつるにすると、マントは風船のように、手足はゴムのように光ってしまう
 	roughness = lerp(max(roughness, MATTE_ROUGHNESS), lerp(0.82f, 0.95f, strand), furAmount);
 
