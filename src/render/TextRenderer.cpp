@@ -76,15 +76,16 @@ HFONT TextRenderer::GetFont(int fontHeightPx, TextStyle style)
 	return font;
 }
 
-const TextImage* TextRenderer::GetText(const std::wstring& text, int fontHeightPx, TextStyle style)
+const TextImage* TextRenderer::GetText(std::wstring_view text, int fontHeightPx, TextStyle style)
 {
 	if (text.empty())
 	{
 		return nullptr;
 	}
 
-	const CacheKey key(text, fontHeightPx, style);
-	auto found = m_cache.find(key);
+	// 探すだけのときは、文字列を写さない。
+	// 鍵を作ってから探すと、長い文字列（7 文字を超えるもの）では、文字を描くたびにメモリを確保していた（画面の文字は毎フレーム 20〜40 個ある）
+	auto found = m_cache.find(CacheKeyView(text, fontHeightPx, style));
 	if (found != m_cache.end())
 	{
 		found->second.lastUsedFrame = m_frame;
@@ -104,7 +105,8 @@ const TextImage* TextRenderer::GetText(const std::wstring& text, int fontHeightP
 	entry.lastUsedFrame = m_frame;
 	m_createdThisFrame++;
 	m_createdTotal++;
-	return &m_cache.emplace(key, entry).first->second.image;
+	// 新しく作ったときだけ、文字列を写して鍵にする
+	return &m_cache.emplace(CacheKey(std::wstring(text), fontHeightPx, style), entry).first->second.image;
 }
 
 void TextRenderer::EvictOldest()
@@ -153,7 +155,7 @@ void TextRenderer::ResetStats()
 	m_maxCreatedPerFrame = 0;
 }
 
-bool TextRenderer::CreateImage(const std::wstring& text, int fontHeightPx, TextStyle style, TextImage& image)
+bool TextRenderer::CreateImage(std::wstring_view text, int fontHeightPx, TextStyle style, TextImage& image)
 {
 	const HDC deviceContext = m_deviceContext;
 	const HFONT font = GetFont(fontHeightPx, style);
@@ -164,7 +166,8 @@ bool TextRenderer::CreateImage(const std::wstring& text, int fontHeightPx, TextS
 	const HGDIOBJ previousFont = SelectObject(deviceContext, font);
 
 	SIZE textSize{};
-	GetTextExtentPoint32W(deviceContext, text.c_str(), static_cast<int>(text.size()), &textSize);
+	// 文字数を渡すので、終わりの 0 は要らない（std::wstring_view は 0 で終わっているとは限らない）
+	GetTextExtentPoint32W(deviceContext, text.data(), static_cast<int>(text.size()), &textSize);
 	const int width = textSize.cx + PADDING_PX * 2;
 	const int height = textSize.cy + PADDING_PX * 2;
 
@@ -187,7 +190,7 @@ bool TextRenderer::CreateImage(const std::wstring& text, int fontHeightPx, TextS
 		// 黒い地に白い文字で描く。白さが、そのまま「どれだけ塗るか」になる
 		SetBkMode(deviceContext, TRANSPARENT);
 		SetTextColor(deviceContext, RGB(255, 255, 255));
-		TextOutW(deviceContext, PADDING_PX, PADDING_PX, text.c_str(), static_cast<int>(text.size()));
+		TextOutW(deviceContext, PADDING_PX, PADDING_PX, text.data(), static_cast<int>(text.size()));
 		GdiFlush();
 
 		// 1ピクセル 4バイト（青・緑・赤・空き）から、緑だけを取り出して 1バイトにする
