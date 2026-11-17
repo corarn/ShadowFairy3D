@@ -305,7 +305,29 @@ bool BotPlayer::WillBeHit(const Game& game, const Vec2& from, const Vec2& goal, 
 		}
 		for (float timeSec = 0.0f; timeSec <= BULLET_LOOKAHEAD_SEC; timeSec += BULLET_STEP_SEC)
 		{
-			const Vec2 bulletPosition = bullet.position + bullet.direction * (Game::BULLET_SPEED * timeSec);
+			const Vec2 bulletPosition = bullet.position + bullet.direction * (Game::GetBulletSpeed(bullet) * timeSec);
+			const Vec2 catPosition = (timeSec >= travelSec) ? goal : from + direction * (speed * timeSec);
+			if ((bulletPosition - catPosition).LengthSquared() < hitDistance * hitDistance)
+			{
+				return true;
+			}
+		}
+	}
+
+	// 構えている敵：構えに気づいたら（構えてから reactionSec たったら）、これから撃たれる弾も、決まった向きに飛ぶものとして予想する。
+	// 人も、構えを見てから、線の上をよける
+	const float enemyBulletSpeed = Game::ENEMY_BULLET_SPEED;
+	for (const Enemy& enemy : game.GetEnemies())
+	{
+		const float aimedSec = enemy.GetAimProgress() * Enemy::AIM_SEC;
+		if (enemy.GetAimProgress() <= 0.0f || aimedSec < m_skill.reactionSec)
+		{
+			continue;
+		}
+		const float fireInSec = Enemy::AIM_SEC - aimedSec;
+		for (float timeSec = fireInSec; timeSec <= fireInSec + BULLET_LOOKAHEAD_SEC; timeSec += BULLET_STEP_SEC)
+		{
+			const Vec2 bulletPosition = enemy.GetPosition() + enemy.GetAimDirection() * (enemyBulletSpeed * (timeSec - fireInSec));
 			const Vec2 catPosition = (timeSec >= travelSec) ? goal : from + direction * (speed * timeSec);
 			if ((bulletPosition - catPosition).LengthSquared() < hitDistance * hitDistance)
 			{

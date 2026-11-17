@@ -632,16 +632,11 @@ void Game::UpdateEnemyAttacks()
 		enemy.ResetCastTimer();
 
 		const EnemySpec& spec = enemy.GetSpec();
-		const Vec2 target = FindNearestPlayerPosition(enemy.GetPosition());
 		if (spec.attack == EnemyAttack::BulletAtNearestPlayer)
 		{
-			// 重なっていると撃つ向きが決まらない
-			const Vec2 direction = (target - enemy.GetPosition()).Normalized();
-			if (direction.LengthSquared() > 0.0f)
-			{
-				m_bullets.push_back({ enemy.GetPosition(), direction, true, ENEMY_BULLET_DAMAGE });
-				AddEvent(GameEventKind::EnemyShot, enemy.GetPosition());
-			}
+			// 構えに入った瞬間に決めた向きへ撃つ（構えを見てから、横へよけられるように）
+			m_bullets.push_back({ enemy.GetPosition(), enemy.GetAimDirection(), true, ENEMY_BULLET_DAMAGE });
+			AddEvent(GameEventKind::EnemyShot, enemy.GetPosition());
 			continue;
 		}
 
@@ -842,7 +837,7 @@ void Game::UpdateBullets(float deltaSec)
 	for (size_t i = 0; i < m_bullets.size(); )
 	{
 		Bullet& bullet = m_bullets[i];
-		bullet.position += bullet.direction * BULLET_SPEED * deltaSec;
+		bullet.position += bullet.direction * GetBulletSpeed(bullet) * deltaSec;
 		bullet.ageSec += deltaSec;
 		bool isSpent = IsOutsideArena(bullet.position);
 
@@ -1534,6 +1529,11 @@ Vec2 Game::ClampInsideArena(const Vec2& position, float margin)
 bool Game::IsOutsideArena(const Vec2& position)
 {
 	return position.LengthSquared() > ARENA_RADIUS * ARENA_RADIUS;
+}
+
+float Game::GetBulletSpeed(const Bullet& bullet)
+{
+	return bullet.isEnemyBullet ? ENEMY_BULLET_SPEED : BULLET_SPEED;
 }
 
 float Game::GetPlayerMoveSpeed() const

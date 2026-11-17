@@ -280,8 +280,14 @@ public:
 	// はさみ雷が落ちる円の半径（2 体の真ん中から）
 	static constexpr float PINCER_RADIUS = 1.8f;
 
-	// 弾の速さ（m/秒）。猫の弾も敵の弾も同じ
+	// 猫の弾（合体中の 3 方向の弾）の速さ（m/秒）
 	static constexpr float BULLET_SPEED = 11.5f;
+
+	// 敵の弾の速さ（m/秒）。猫の弾とは別にして遅くした（5.5 m 先から着くまで 約 0.69 秒。撃つ前の構えと合わせて、見てからよけられる）
+	static constexpr float ENEMY_BULLET_SPEED = 8.0f;
+
+	// その弾の速さ（m/秒）。敵の弾か猫の弾かで変わる
+	static float GetBulletSpeed(const Bullet& bullet);
 
 	// 合体に必要なかけらの数・合体していられる秒数・かけらが消えるまでの秒数
 	static constexpr int   FUSION_SHARD_COST = 5;

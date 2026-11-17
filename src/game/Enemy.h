@@ -59,6 +59,16 @@ public:
 	// 撃つ敵が、今、猫に詰め寄られていて撃てないなら true（見た目の側で、撃てないことを見せるのに使える）
 	bool IsPressed() const;
 
+	// 弾を撃つ敵の「構え」の進み具合（0～1。1 で撃つ）。構えていなければ 0。
+	// 撃つ AIM_SEC 前から構えに入り、その間は動かない（見た目の側で、撃つ前の予告を見せるのに使う）
+	float GetAimProgress() const;
+
+	// 構えに入った瞬間に決めた、撃つ向き（長さ 1）。構えの間はこの向きのまま変わらない
+	const Vec2& GetAimDirection() const;
+
+	// 弾を撃つ敵が、撃つ前に構える秒数
+	static constexpr float AIM_SEC = 0.5f;
+
 	EnemyKind GetKind() const;
 	const EnemySpec& GetSpec() const;
 	const Vec2& GetPosition() const;
@@ -105,6 +115,10 @@ private:
 
 	// 距離を保つ敵が、猫に詰め寄られている間 true（この間は撃たない）
 	bool m_isPressed = false;
+
+	// 弾を撃つ敵が、撃つ前の構えに入っている間 true と、構えに入った瞬間に決めた撃つ向き
+	bool m_isAiming = false;
+	Vec2 m_aimDirection = Vec2(0.0f, 1.0f);
 
 	float GetDeathDurationSec() const;
 

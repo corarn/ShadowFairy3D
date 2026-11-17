@@ -59,6 +59,31 @@ void Enemy::Update(float deltaSec, const Vec2& target, float targetRadius)
 		m_castRemainingSec -= deltaSec;
 	}
 
+	// 弾を撃つ敵は、撃つ AIM_SEC 前から「構え」に入る：その間は動かず、構えに入った瞬間に向きを決める（その向きへ撃つ）。
+	// 予告が無いと、2 体を同時に見ている人には避けようがなかったため（倒れる原因の大半が、この弾だった）。
+	// 撃てない間（m_isPressed）になったら、構えをやめる。撃てるようになったら、構えを最初からやり直す
+	if (spec.attack == EnemyAttack::BulletAtNearestPlayer)
+	{
+		const bool wasAiming = m_isAiming;
+		if (m_isPressed)
+		{
+			m_isAiming = false;
+			m_castRemainingSec = std::max(m_castRemainingSec, AIM_SEC);
+		}
+		else
+		{
+			m_isAiming = (m_castRemainingSec <= AIM_SEC);
+		}
+		if (m_isAiming && !wasAiming && distance > 0.0f)
+		{
+			m_aimDirection = toTarget / distance;
+		}
+		if (m_isAiming)
+		{
+			return;
+		}
+	}
+
 	if (spec.moveSpeed <= 0.0f || distance <= 0.0f)
 	{
 		return;
@@ -131,6 +156,21 @@ bool Enemy::IsPressed() const
 void Enemy::ResetCastTimer()
 {
 	m_castRemainingSec = GetSpec().castIntervalSec;
+	m_isAiming = false;
+}
+
+float Enemy::GetAimProgress() const
+{
+	if (!m_isAiming || m_isDying)
+	{
+		return 0.0f;
+	}
+	return std::clamp(1.0f - m_castRemainingSec / AIM_SEC, 0.0f, 1.0f);
+}
+
+const Vec2& Enemy::GetAimDirection() const
+{
+	return m_aimDirection;
 }
 
 EnemyKind Enemy::GetKind() const
