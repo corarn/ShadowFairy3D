@@ -28,7 +28,7 @@ enum class GameEventKind
 	OrbCollected,		// 玉を拾った（value に経験値。detail が 1 なら回復の玉）
 	OrbExpired,			// 玉を拾わないうちに消えた（value に経験値。detail が 1 なら回復の玉）
 	LevelUp,			// レベルが上がった（value に、新しいレベル）。この後、強化を選ぶ画面になる
-	BossIncoming,		// ボスが来る予告が始まった（この後 Game::BOSS_INCOMING_SEC 秒で、残っている敵が消えて、ボス戦になる）
+	BossIncoming,		// ボスが来る予告が始まった（残っている敵はこの瞬間に退く。この後 Game::BOSS_INCOMING_SEC 秒で、ボス戦になる）
 	TimingHit,			// タイミング打ちが決まった（リングが猫に着く瞬間に、その猫のボタンを押した）。value に猫の番号。次の片道のリングが強くなる
 
 	// --- 合体 ---

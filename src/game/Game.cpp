@@ -1284,13 +1284,15 @@ void Game::UpdateFieldProgress(float deltaSec)
 		return;
 	}
 
-	// 「ボスが来る」の予告の最中：時間が来たら、残っている敵を消す
+	// 「ボスが来る」の予告の最中：時間が来たら、ボス戦へ進む（残っていた敵は、予告が出た瞬間に退かせてある。
+	// まだしぼんでいる途中の敵がいたら、消えるのを待つ）
 	if (m_isBossIncoming)
 	{
 		m_bossIncomingRemainingSec -= deltaSec;
 		if (m_bossIncomingRemainingSec <= 0.0f)
 		{
-			DismissEnemies();
+			m_isBossIncoming = false;
+			m_isDismissingEnemies = true;
 		}
 		return;
 	}
@@ -1308,6 +1310,11 @@ void Game::StartBossIncoming()
 	m_bossIncomingRemainingSec = BOSS_INCOMING_SEC;
 	m_spawnDirector.Stop();
 	AddEvent(GameEventKind::BossIncoming, Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f));
+
+	// 予告が出た瞬間に、残っている敵を退かせ、予告円と弾も消す。
+	// 前は、予告の間じゅう敵がふつうに攻撃してきて、「残った敵は退いていく」という画面の文と食い違っていた。
+	// 予告の間は、玉を集めて、ボスに向けて息を整える時間にする
+	DismissEnemies();
 }
 
 void Game::DismissEnemies()
@@ -1323,8 +1330,6 @@ void Game::DismissEnemies()
 	}
 	m_aoeWarnings.clear();
 	m_bullets.clear();
-	m_isBossIncoming = false;
-	m_isDismissingEnemies = true;
 }
 
 void Game::DropOrbs(const Enemy& enemy)

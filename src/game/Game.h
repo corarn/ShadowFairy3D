@@ -290,8 +290,10 @@ public:
 	// 広場で、この秒数たったら、レベルが足りなくてもボス戦へ進む（進めなくなる人を出さない。完成させ切る）
 	static constexpr float FIELD_TIME_LIMIT_SEC = 300.0f;
 
-	// 「ボスが来る」の予告の秒数。この間、新しい敵は出ず、落ちている玉は全部近いほうの猫へ吸い寄せられる
-	static constexpr float BOSS_INCOMING_SEC = 5.0f;
+	// 「ボスが来る」の予告の秒数。予告が出た瞬間に、残っている敵は退き、予告円と弾も消える。
+	// この間、新しい敵は出ず、落ちている玉は全部近いほうの猫へ吸い寄せられる。
+	// 5.0 → 3.5 秒（敵を先に退かせるようにしたので、何も起きない時間が長すぎないように）
+	static constexpr float BOSS_INCOMING_SEC = 3.5f;
 	static constexpr float PLAYER_RADIUS = 0.50f;
 	static constexpr float RING_RADIUS = 0.42f;
 	static constexpr float BULLET_RADIUS = 0.22f;
@@ -344,7 +346,7 @@ private:
 	// ボス戦の最中なら true
 	bool m_isBossFight = false;
 
-	// 「ボスが来る」の予告：始まっていれば true と、残り秒数。予告が終わって、残っている敵を消している間は m_isDismissingEnemies
+	// 「ボスが来る」の予告：始まっていれば true と、残り秒数。予告の時間が終わって、しぼんでいる途中の敵が消えるのを待っている間は m_isDismissingEnemies
 	bool m_isBossIncoming = false;
 	float m_bossIncomingRemainingSec = 0.0f;
 	bool m_isDismissingEnemies = false;
