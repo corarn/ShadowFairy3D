@@ -417,6 +417,7 @@ void App::PlayEventSounds()
 		case GameEventKind::OrbCollected:	m_audio.Play(SoundId::ShardCollected, ORB_VOLUME); break;
 		case GameEventKind::OrbExpired:		break;
 		case GameEventKind::LevelUp:		m_audio.Play(SoundId::StageCleared); break;
+		case GameEventKind::BossIncoming:	m_audio.Play(SoundId::BossRoar); break;
 		}
 	}
 }
@@ -538,6 +539,8 @@ void App::LogShortLivedEvents(float timeSec) const
 		if (event.kind == GameEventKind::EnemySpawned) { name = "enemy spawned"; }
 		if (event.kind == GameEventKind::PlayerHurt) { name = "player hurt"; }
 		if (event.kind == GameEventKind::Dodged) { name = "dodged"; }
+		if (event.kind == GameEventKind::LevelUp) { name = "level up"; }
+		if (event.kind == GameEventKind::BossIncoming) { name = "boss incoming"; }
 		if (event.kind == GameEventKind::ShardsDropped) { name = "shards dropped"; }
 		if (event.kind == GameEventKind::ShardCollected) { name = "shard collected"; }
 		if (event.kind == GameEventKind::FusionStarted) { name = "fusion started"; }
@@ -1095,6 +1098,10 @@ int App::RunCapture(const CommandLine& commandLine)
 		m_usesOverviewCamera = (scene == "game_wide");
 		m_gameView.SetCameraMode(isCloseUp ? CameraMode::CloseUp : CameraMode::Follow);
 
+		// 自動操縦は攻撃をよけないので、広場が 4 分続くようになってから、2 分もたずに倒れていた。
+		// HP が減らない設定にして、広場の後半（-Time 120 / 200）とボスが来る所まで撮れるようにする（ボス戦の撮影と同じ設定）
+		m_game.SetInvincible(true);
+
 		// 合体した姿の確認用。かけらを持たせておくと、自動操縦がすぐに合体のボタンを押す
 		if (scene == "game_fusion" || scene == "game_fusion_close")
 		{
@@ -1195,6 +1202,12 @@ int App::RunBenchmark(const CommandLine& commandLine)
 	{
 		m_game.StartBossFight(true);
 		m_gameView.SnapCamera();
+	}
+
+	// 自動操縦が途中で倒れると、ゲームオーバーの画面を測ってしまうので、HP が減らない設定にする（広場が 4 分続くようになったため）
+	if (commandLine.GetCaptureScene() != "lobby")
+	{
+		m_game.SetInvincible(true);
 	}
 
 	// ゲームを少し進めて、敵や弾が出そろった重い場面から測り始める

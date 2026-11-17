@@ -110,6 +110,9 @@ private:
 	float GetGimmickPenalty(const Game& game, int cat, const Vec2& candidate) const;
 
 	static const Enemy* FindTarget(const Game& game);
+
+	// 狙った敵から、どれだけ離れて立つか（m）
+	static float GetFlankDistance(const Enemy& target);
 	static float GetMoveSpeed(const Game& game);
 	static float DistanceToSegment(const Vec2& point, const Vec2& a, const Vec2& b, float& outRatio);
 
@@ -147,6 +150,13 @@ private:
 	// 弾を撃つ敵に狙われているとき、横へ動く行き先に付ける加点（1m あたり）と、加点が頭打ちになる距離
 	static constexpr float STRAFE_SCORE = 12.0f;
 	static constexpr float STRAFE_FULL_DISTANCE = 1.5f;
+
+	// 弾を撃つ敵を狙うときは、この距離（m）だけ近いものとして扱う（先に片づける）
+	static constexpr float SHOOTER_PRIORITY_DISTANCE = 2.0f;
+
+	// 弾を撃つ敵をはさむときに、敵から立つ距離（m）。詰め寄られている（4 m より近い）間は撃てないので、その内側に立つ。
+	// ただし近すぎると、詰め寄る前に撃たれた弾が、気づく前に届く
+	static constexpr float SHOOTER_FLANK_DISTANCE = 3.4f;
 
 	// --- 玉 ---
 	// 経験値 1 あたりの加点・回復の玉の加点（HP が減っているとき）・合計の上限（敵をはさむ線の加点 100 より小さくする）

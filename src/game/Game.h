@@ -128,6 +128,9 @@ public:
 	// isInvincible が true なら HP が減らない（撮影モードで、自動操縦が倒されずに最後まで撮れるように）
 	void StartBossFight(bool isInvincible);
 
+	// true にすると HP が減らない（撮影モード・計測モードで、自動操縦が倒されずに広場の最後まで撮れるように）。Reset で false に戻る
+	void SetInvincible(bool isInvincible);
+
 	// 難しさを選ぶ。次に Reset・StartTutorial・StartBossFight したときから効く
 	void SetDifficulty(Difficulty difficulty);
 	Difficulty GetDifficulty() const;
@@ -201,6 +204,10 @@ public:
 	const Enemy* GetBossEnemy() const;
 	// ボス戦の最中なら true（広場の戦いを終えた後）
 	bool IsBossStage() const;
+
+	// 「ボスが来る」の予告の最中なら true と、ボス戦になるまでの残り秒数（残っている敵が消える間も含む）
+	bool IsBossIncoming() const;
+	float GetBossIncomingRemainingSec() const;
 	int GetPartyHp() const;
 	int GetPartyMaxHp() const;
 
@@ -255,6 +262,9 @@ public:
 
 	// 広場で、この秒数たったら、レベルが足りなくてもボス戦へ進む（進めなくなる人を出さない。完成させ切る）
 	static constexpr float FIELD_TIME_LIMIT_SEC = 300.0f;
+
+	// 「ボスが来る」の予告の秒数。この間、新しい敵は出ず、落ちている玉は全部近いほうの猫へ吸い寄せられる
+	static constexpr float BOSS_INCOMING_SEC = 5.0f;
 	static constexpr float PLAYER_RADIUS = 0.50f;
 	static constexpr float RING_RADIUS = 0.42f;
 	static constexpr float BULLET_RADIUS = 0.22f;
@@ -300,6 +310,11 @@ private:
 
 	// ボス戦の最中なら true
 	bool m_isBossFight = false;
+
+	// 「ボスが来る」の予告：始まっていれば true と、残り秒数。予告が終わって、残っている敵を消している間は m_isDismissingEnemies
+	bool m_isBossIncoming = false;
+	float m_bossIncomingRemainingSec = 0.0f;
+	bool m_isDismissingEnemies = false;
 
 	int m_partyHp = START_MAX_HP;
 	int m_partyMaxHp = START_MAX_HP;
@@ -390,7 +405,11 @@ private:
 	void UpdateUpgradeChoice(const GameInput& input);
 
 	// 広場の進み（レベルが上がったら強化を選ばせる・ボス戦へ進む）と、ボス戦のクリア
-	void UpdateFieldProgress();
+	void UpdateFieldProgress(float deltaSec);
+
+	// 「ボスが来る」の予告を始める・予告が終わったら残っている敵を消す
+	void StartBossIncoming();
+	void DismissEnemies();
 	void CheckBossCleared();
 	void SpawnEnemy(EnemyKind kind);
 
@@ -449,6 +468,9 @@ private:
 	// 予告の中から、攻撃が出る前に逃げきったときの得点
 	static constexpr int   DODGE_SCORE = 50;
 	static constexpr int   SCORE_PER_BOSS = 5000;
+
+	// ボスの HP（遊ぶとき）。ボットのふつうの腕前で、ボス戦が 90～120 秒になるように合わせた
+	static constexpr int   BOSS_MAX_HP = 17000;
 	static constexpr float MELEE_SPAWN_MIN_DISTANCE = 5.0f;
 	static constexpr float MELEE_SPAWN_MAX_DISTANCE = 8.0f;
 	static constexpr float RANGED_SPAWN_MIN_DISTANCE = 9.0f;

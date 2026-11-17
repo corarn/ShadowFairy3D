@@ -378,9 +378,19 @@ Vec2 BotPlayer::PlanGoal(const Game& game, int cat, float speed) const
 		{
 			away = Vec2(1.0f, 0.0f);
 		}
-		consider(target->GetPosition() + away * (target->GetSpec().radius + Game::PLAYER_RADIUS + FLANK_GAP));
+		consider(target->GetPosition() + away * GetFlankDistance(*target));
 	}
 	return best;
+}
+
+float BotPlayer::GetFlankDistance(const Enemy& target)
+{
+	// 弾を撃つ敵は、離れてはさむ（近いと、撃たれた弾が気づく前に届く。離れていれば、弾が届くまでに横へよけられる）
+	if (target.GetSpec().attack == EnemyAttack::BulletAtNearestPlayer)
+	{
+		return SHOOTER_FLANK_DISTANCE;
+	}
+	return target.GetSpec().radius + Game::PLAYER_RADIUS + FLANK_GAP;
 }
 
 float BotPlayer::ScoreGoal(const Game& game, int cat, const Vec2& candidate, const Enemy* target, float speed) const
@@ -453,7 +463,7 @@ float BotPlayer::ScoreGoal(const Game& game, int cat, const Vec2& candidate, con
 			score += line;
 
 			// 敵から離れすぎると、リングの往復に時間がかかる。近すぎると、敵の足元の範囲攻撃に入る
-			score -= 8.0f * std::abs(distanceToTarget - (targetRadius + Game::PLAYER_RADIUS + FLANK_GAP));
+			score -= 8.0f * std::abs(distanceToTarget - GetFlankDistance(*target));
 
 			// ほかの敵も同じ線の上にいれば、まとめて当たる
 			constexpr int MAX_EXTRA_COUNT = 3;
@@ -623,20 +633,22 @@ float BotPlayer::GetGimmickPenalty(const Game& game, int cat, const Vec2& candid
 
 const Enemy* BotPlayer::FindTarget(const Game& game)
 {
-	// 2体の真ん中にいちばん近い、生きている敵を狙う
+	// 2体の真ん中にいちばん近い、生きている敵を狙う。
+	// ただし弾を撃つ敵は、少し遠くても先に狙う（離れたまま撃ち続けるので、放っておくと弾が増え続ける。人も先に片づける）
 	const Vec2 middle = Vec2::Lerp(game.GetPlayer(0).position, game.GetPlayer(1).position, 0.5f);
 	const Enemy* target = nullptr;
-	float nearestDistanceSq = 0.0f;
+	float bestDistance = 0.0f;
 	for (const Enemy& enemy : game.GetEnemies())
 	{
 		if (enemy.IsDying())
 		{
 			continue;
 		}
-		const float distanceSq = (enemy.GetPosition() - middle).LengthSquared();
-		if (target == nullptr || distanceSq < nearestDistanceSq)
+		const bool isShooter = (enemy.GetSpec().attack == EnemyAttack::BulletAtNearestPlayer);
+		const float distance = Vec2::Distance(enemy.GetPosition(), middle) - (isShooter ? SHOOTER_PRIORITY_DISTANCE : 0.0f);
+		if (target == nullptr || distance < bestDistance)
 		{
-			nearestDistanceSq = distanceSq;
+			bestDistance = distance;
 			target = &enemy;
 		}
 	}

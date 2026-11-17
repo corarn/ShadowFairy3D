@@ -166,6 +166,7 @@ namespace
 	const wchar_t* const BOSS_NAME_TEXT = L"おおネズミ王";
 	const wchar_t* const BOSS_INTRO_TEXT = L"おおネズミ王が あらわれた！";
 	const wchar_t* const BOSS_BREAK_TEXT = L"ブレイク！　今がチャンス";
+	const wchar_t* const BOSS_INCOMING_TEXT = L"おおネズミ王が 来る！";
 	constexpr float BOSS_NAME_SIZE = 20.0f;
 	// ボスの HP の棒の色（深い紅。攻撃の赤橙とは色みを変える）
 	const XMFLOAT4 BOSS_HP_COLOR(0.66f, 0.05f, 0.17f, 1.0f);
@@ -207,7 +208,7 @@ namespace
 		{ L"2P（白猫）を動かそう", L"矢印キー ／ 右スティック", L"こんどは右手だけ。カメラは、黒猫が左・白猫が右に見えるように回り込む", -5.0f },
 		{ L"2体で敵をはさんで、リングを当てよう", nullptr, L"リングは、2体の間をいつも往復している。4回当てると倒せる", 0.0f },
 		{ L"赤い円は攻撃の予告。埋まる前に外へ逃げよう", nullptr, L"逃げながら、リングを当てて倒そう（練習中は HP が減らない）", 0.0f },
-		{ L"遠い敵には弾を撃とう", L"1P 左 Shift / L1 ・ 2P 右 Shift / R1", L"弾は、いちばん近い敵へ自動で飛ぶ（足元の三角が狙っている向き）。リングでも倒せる", -84.0f },
+		{ L"玉を拾おう", nullptr, L"倒した敵は玉を落とす。猫が近づくと吸い寄せられる。たまるとレベルアップ（緑の玉は HP 回復）", 0.0f },
 		{ L"準備完了！", nullptr, L"Enter ／ ×：本番をはじめる　　　Esc ／ OPTIONS：タイトルへもどる", 0.0f },
 	};
 	constexpr float RESULT_KEY_SIZE = 17.0f;
@@ -318,6 +319,13 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 	{
 		AddBossStatus(game, view, hud, width, height, scale);
 		AddFusionGauge(game, hud, width, height, scale);
+
+		// 【仮の表示】「ボスが来る」の予告の帯（今ある帯の部品を使い回している。見た目の担当が磨く）。出た瞬間に横へ広がる
+		if (game.IsBossIncoming())
+		{
+			const float sinceSec = Game::BOSS_INCOMING_SEC - game.GetBossIncomingRemainingSec();
+			AddBanner(hud, BOSS_INCOMING_TEXT, width / 2.0f, height * BOSS_INCOMING_BANNER_Y_RATIO, scale, EaseOut(sinceSec / BANNER_APPEAR_SEC), GOLD);
+		}
 	}
 
 	switch (game.GetState())
@@ -530,6 +538,7 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 	hud.PrepareText(BOSS_NAME_TEXT, ToPixels(BOSS_NAME_SIZE, scale), TextStyle::Heading);
 	hud.PrepareText(BOSS_INTRO_TEXT, ToPixels(BOSS_INTRO_SIZE, scale), TextStyle::Heading);
 	hud.PrepareText(BOSS_BREAK_TEXT, ToPixels(BOSS_BANNER_SIZE, scale), TextStyle::Heading);
+	hud.PrepareText(BOSS_INCOMING_TEXT, ToPixels(BOSS_BANNER_SIZE, scale), TextStyle::Heading);
 	// ゲームオーバー・クリアの札の文字
 	for (const wchar_t* const text : { RESULT_RETRY_TEXT, RESULT_BOSS_RETRY_TEXT, RESULT_TITLE_TEXT })
 	{

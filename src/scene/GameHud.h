@@ -100,6 +100,8 @@ private:
 	static constexpr float BOSS_BANNER_Y_RATIO = 0.72f;
 	// ブレイクの帯を出す高さ。0.72 だと、手前の金の円（かけら）とボスの尾に重なったので、合体ゲージ（下端から 70px）のすぐ上へ
 	static constexpr float BOSS_BREAK_BANNER_Y_RATIO = 0.815f;
+	// 「ボスが来る」の予告の帯を出す高さ（画面の高さに対する割合）。上の HUD と猫の間
+	static constexpr float BOSS_INCOMING_BANNER_Y_RATIO = 0.20f;
 	// 知らせの帯が広がって出てくるまでの秒数
 	static constexpr float BANNER_APPEAR_SEC = 0.15f;
 	// 左右の列の数字の、内側の端を、真ん中からどれだけ離すか（ピクセル。縦 720 のとき）。

@@ -67,6 +67,9 @@ void Game::Reset()
 	m_partyMaxHp = GetSpec(m_difficulty).startMaxHp;
 	m_partyHp = m_partyMaxHp;
 	m_isBossFight = false;
+	m_isBossIncoming = false;
+	m_bossIncomingRemainingSec = 0.0f;
+	m_isDismissingEnemies = false;
 	m_progression.Reset();
 	m_orbs.clear();
 	m_pendingLevelUps = 0;
@@ -102,7 +105,7 @@ void Game::Reset()
 	m_players[0].position = Vec2(-PLAYER_SPAWN_OFFSET_X, 0.0f);
 	m_players[1].position = Vec2(PLAYER_SPAWN_OFFSET_X, 0.0f);
 
-	m_spawnDirector.Reset(m_difficulty);
+	m_spawnDirector.Reset(m_difficulty, ARENA_RADIUS);
 	for (int i = 0; i < GetSpec(m_difficulty).legacyResetDrawCount; i++)
 	{
 		m_random.NextIndex(1);
@@ -135,6 +138,11 @@ void Game::SetRandomSeed(uint32_t seed)
 void Game::GrantUpgrade(UpgradeKind kind)
 {
 	ApplyUpgrade(kind);
+}
+
+void Game::SetInvincible(bool isInvincible)
+{
+	m_isInvincible = isInvincible;
 }
 
 void Game::SetDifficulty(Difficulty difficulty)
@@ -317,7 +325,7 @@ void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 	}
 	else
 	{
-		UpdateFieldProgress();
+		UpdateFieldProgress(deltaSec);
 	}
 
 	if (m_partyHp <= 0 && m_state == GameState::Playing)
@@ -541,7 +549,9 @@ void Game::UpdateEnemyAttacks()
 			continue;
 		}
 
-		const Vec2 center = (spec.attack == EnemyAttack::AoeAtSelf) ? enemy.GetPosition() : target;
+		// 置き物の敵（Turret）は、2 体の真ん中をねらう（合体中は 2 体が同じ場所にいるので、猫の場所になる）
+		const Vec2 center = (spec.attack == EnemyAttack::AoeAtSelf) ? enemy.GetPosition()
+			: Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f);
 		m_aoeWarnings.push_back({ center, spec.castRadius, 0.0f });
 		AddEvent(GameEventKind::AoeStarted, center);
 	}
@@ -997,6 +1007,8 @@ void Game::BeginBossFight()
 	m_shardCount = 0;
 	m_fusionRemainingSec = 0.0f;
 	m_isBossFight = true;
+	m_isBossIncoming = false;
+	m_isDismissingEnemies = false;
 	m_orbs.clear();
 	m_pendingLevelUps = 0;
 
@@ -1013,6 +1025,14 @@ void Game::BeginBossFight()
 	m_boss.Start(ARENA_RADIUS, GetSpec(m_difficulty).bossCastScale, GetSpec(m_difficulty).bossBarrierHitCount);
 	m_enemies.emplace_back(EnemyKind::Boss, m_boss.GetPosition());
 	m_enemies.back().SetPassive(true);
+
+	// ボスの HP は、ふだんの猫の弾が無くなった分を合わせ直した値にする。
+	// ただし撮影モード（HP が減らない設定）は、前の HP（種類の表の値）のまま：ボスの攻撃の順番は HP の割合で変わるので、
+	// HP を変えると、ボスの動きの検査に使っている撮影（game_boss）の時刻と絵が、前と変わってしまうため
+	if (!m_isInvincible)
+	{
+		m_enemies.back().SetMaxHp(BOSS_MAX_HP);
+	}
 	AddEvent(GameEventKind::BossAppeared, m_boss.GetPosition());
 }
 
@@ -1040,10 +1060,20 @@ void Game::CheckBossCleared()
 	AddEvent(GameEventKind::GameCleared, center);
 }
 
-void Game::UpdateFieldProgress()
+void Game::UpdateFieldProgress(float deltaSec)
 {
 	if (m_state != GameState::Playing)
 	{
+		return;
+	}
+
+	// 予告が終わって、残っている敵を消している最中：しぼみ終えて全部消えたら、ボス戦
+	if (m_isDismissingEnemies)
+	{
+		if (m_enemies.empty())
+		{
+			BeginBossFight();
+		}
 		return;
 	}
 
@@ -1060,11 +1090,47 @@ void Game::UpdateFieldProgress()
 		return;
 	}
 
-	// 育ちきって全部選び終えたか、時間切れなら、ボス戦へ
+	// 「ボスが来る」の予告の最中：時間が来たら、残っている敵を消す
+	if (m_isBossIncoming)
+	{
+		m_bossIncomingRemainingSec -= deltaSec;
+		if (m_bossIncomingRemainingSec <= 0.0f)
+		{
+			DismissEnemies();
+		}
+		return;
+	}
+
+	// 育ちきって全部選び終えたか、時間切れなら、ボスが来る予告を始める
 	if (m_progression.IsMaxLevel() || m_elapsedSec >= FIELD_TIME_LIMIT_SEC)
 	{
-		BeginBossFight();
+		StartBossIncoming();
 	}
+}
+
+void Game::StartBossIncoming()
+{
+	m_isBossIncoming = true;
+	m_bossIncomingRemainingSec = BOSS_INCOMING_SEC;
+	m_spawnDirector.Stop();
+	AddEvent(GameEventKind::BossIncoming, Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f));
+}
+
+void Game::DismissEnemies()
+{
+	// 残っている敵を、倒したときと同じ演出で消す（経験値と得点は入らない。倒したのではないので）
+	for (Enemy& enemy : m_enemies)
+	{
+		if (!enemy.IsDying())
+		{
+			enemy.TakeDamage(enemy.GetHp());
+			AddEvent(GameEventKind::EnemyKilled, enemy.GetPosition(), enemy.GetSpec().radius, 0);
+		}
+	}
+	m_aoeWarnings.clear();
+	m_bullets.clear();
+	m_isBossIncoming = false;
+	m_isDismissingEnemies = true;
 }
 
 void Game::DropOrbs(const Enemy& enemy)
@@ -1112,11 +1178,12 @@ void Game::UpdateOrbs(float deltaSec)
 		ExpOrb& orb = m_orbs[i];
 		orb.ageSec += deltaSec;
 
-		// まだ吸い寄せられていなければ、近い猫を探す（合体中は 2 体が同じ場所にいるので、1P だけ見ればよい）
+		// まだ吸い寄せられていなければ、近い猫を探す（合体中は 2 体が同じ場所にいるので、1P だけ見ればよい）。
+		// ボスが来る予告の間は、距離に関係なく、全部を近いほうの猫へ吸い寄せる（ボス戦の前に、取りこぼしを無くす）
 		if (orb.attractedPlayer < 0)
 		{
 			const int playerCount = IsFused() ? 1 : PLAYER_COUNT;
-			float nearestDistance = ORB_ATTRACT_RADIUS;
+			float nearestDistance = m_isBossIncoming ? ARENA_RADIUS * 2.0f : ORB_ATTRACT_RADIUS;
 			for (int player = 0; player < playerCount; player++)
 			{
 				const float distance = Vec2::Distance(orb.position, m_players[player].position);
@@ -1513,6 +1580,16 @@ const Enemy* Game::GetBossEnemy() const
 bool Game::IsBossStage() const
 {
 	return m_isBossFight;
+}
+
+bool Game::IsBossIncoming() const
+{
+	return m_isBossIncoming || m_isDismissingEnemies;
+}
+
+float Game::GetBossIncomingRemainingSec() const
+{
+	return m_isBossIncoming ? m_bossIncomingRemainingSec : 0.0f;
 }
 
 int Game::GetPartyHp() const

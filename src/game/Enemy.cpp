@@ -11,7 +11,7 @@ namespace
 		{ 1.0f, 0.42f, 100, EnemyAttack::AoeAtSelf,              1.6f, 0.95f, 0.0f },	// Basic
 		{ 0.6f, 0.62f, 300, EnemyAttack::AoeAtSelf,              2.2f, 1.45f, 0.0f },	// Tank
 		{ 1.3f, 0.42f, 75,  EnemyAttack::BulletAtNearestPlayer,  1.8f, 0.0f,  5.5f },	// Ranged
-		{ 0.0f, 0.50f, 200, EnemyAttack::AoeAtNearestPlayer,     2.0f, 1.10f, 0.0f },	// Turret
+		{ 0.0f, 0.50f, 200, EnemyAttack::AoeAtPlayersMiddle,     2.0f, 1.10f, 0.0f },	// Turret
 
 		// ボス。攻撃は Boss クラスが出すので、ここの攻撃の欄は使わない（いつも SetPassive(true) にして使う）。
 		// HP は、リングと弾を当て続けて 2 分くらいで倒せる量
@@ -23,7 +23,8 @@ Enemy::Enemy(EnemyKind kind, const Vec2& position)
 	: m_kind(kind)
 	, m_position(position)
 {
-	m_hp = GetSpec().maxHp;
+	m_maxHp = GetSpec().maxHp;
+	m_hp = m_maxHp;
 	m_castRemainingSec = GetSpec().castIntervalSec;
 
 	// 出てきた場所から決める。乱数を持たなくても、個体ごとにばらける
@@ -43,11 +44,21 @@ void Enemy::Update(float deltaSec, const Vec2& target, float targetRadius)
 	{
 		return;
 	}
-	m_castRemainingSec -= deltaSec;
 
 	const EnemySpec& spec = GetSpec();
 	const Vec2 toTarget = target - m_position;
 	const float distance = toTarget.Length();
+
+	// 距離を保つ敵（Ranged）は、猫に詰め寄られている間（保ちたい距離より PRESSED_MARGIN 以上近い間）は、撃つ準備が止まり、撃てない。
+	// 片方の猫が詰め寄って撃たせず、もう片方が回り込んではさむ、という 2 体の動きが生きるように
+	// （ふだんの猫の弾を無くしたので、離れて撃ち続ける敵を止める手段が、ほかに無い）。
+	// 「ちょうどよい距離に落ち着いている間だけ撃つ」にすると、動き回るだけで撃たれなくなったので、「詰め寄られている間」だけにした
+	m_isPressed = (spec.preferredDistance > 0.0f) && (distance < spec.preferredDistance - PRESSED_MARGIN);
+	if (!m_isPressed)
+	{
+		m_castRemainingSec -= deltaSec;
+	}
+
 	if (spec.moveSpeed <= 0.0f || distance <= 0.0f)
 	{
 		return;
@@ -109,7 +120,12 @@ void Enemy::SetPassive(bool isPassive)
 
 bool Enemy::WantsToCast() const
 {
-	return !m_isDying && !m_isPassive && m_castRemainingSec <= 0.0f;
+	return !m_isDying && !m_isPassive && !m_isPressed && m_castRemainingSec <= 0.0f;
+}
+
+bool Enemy::IsPressed() const
+{
+	return m_isPressed;
 }
 
 void Enemy::ResetCastTimer()
@@ -169,7 +185,13 @@ float Enemy::GetSpawnProgress() const
 
 int Enemy::GetMaxHp() const
 {
-	return GetSpec().maxHp;
+	return m_maxHp;
+}
+
+void Enemy::SetMaxHp(int maxHp)
+{
+	m_maxHp = maxHp;
+	m_hp = maxHp;
 }
 
 float Enemy::GetDeathDurationSec() const
