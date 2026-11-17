@@ -825,6 +825,8 @@ private:
 	static constexpr int FUSED_OWNER = 2;
 
 	// 敵の範囲攻撃の予告の明るさ（AOE_COLOR に掛ける。出た瞬間 → 攻撃の瞬間で、この値 → この値 + GAIN）
+	// 雑魚の敵の予告だと、シェーダーに伝える印（GlowAoe の animationPhase に入れる）。満ちる帯の先頭の線を弱めて、外枠 1 本を主役にする（ボスの予告は 0 のまま）
+	static constexpr float MINOR_AOE_PHASE = 1.0f;
 	static constexpr float AOE_WARNING_BRIGHTNESS = 0.35f;
 	static constexpr float AOE_WARNING_BRIGHTNESS_GAIN = 0.3f;
 	// 範囲攻撃の火の粉（予告のふち・爆発）の明るさ（AOE_COLOR に掛ける。前は 0.9～1.3 倍で、白っぽいサーモン色に飛んだ）

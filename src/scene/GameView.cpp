@@ -2871,7 +2871,7 @@ void GameView::AddAoeWarnings(const Game& game, RenderWorld& world) const
 		// 明るさは控えめに（0.6～1.2 倍だと、小さな円では太い外枠の光が中までにじんで、桃色に塗った円盤に見えた）。
 		// 外枠が時間とともに太く・明るくなるのは、シェーダー（ZoneGlow）がやる
 		world.AddGlow(&m_quad, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(warning.center.x, GROUND_DECAL_HEIGHT, warning.center.y),
-			Scale(AOE_COLOR, AOE_WARNING_BRIGHTNESS + progress * AOE_WARNING_BRIGHTNESS_GAIN), MaterialKind::GlowAoe, progress);
+			Scale(AOE_COLOR, AOE_WARNING_BRIGHTNESS + progress * AOE_WARNING_BRIGHTNESS_GAIN), MaterialKind::GlowAoe, progress, MINOR_AOE_PHASE);
 	}
 }
 
