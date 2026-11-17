@@ -56,8 +56,8 @@ namespace
 	constexpr float HOLD_INFLATE = 0.035f;
 	constexpr float HOLD_SHAKE = 0.018f;
 	// 頂点で止まっている間に、ためが進むほど足す量：縦に沈める割合・横へふくらむ割合・ふるえ（m）
-	constexpr float HOLD_CHARGE_CROUCH = 0.06f;
-	constexpr float HOLD_CHARGE_WIDEN = 0.06f;
+	constexpr float HOLD_CHARGE_CROUCH = 0.08f;
+	constexpr float HOLD_CHARGE_WIDEN = 0.10f;
 	constexpr float HOLD_CHARGE_SHAKE = 0.02f;
 	// 構えの時間ぜんたいで、上から見て輪郭が変わる量：体を縦に縮める割合・肩を張る角度・頭を下げる角度
 	constexpr float CAST_CROUCH = 0.08f;
@@ -234,7 +234,8 @@ namespace
 	{
 		// 頂点の間も、少しずつ深く構え続ける（止まった絵の並びに見えないように）
 		// （0.85 だと、頂点で止まっている間の変化が、上からのカメラでは「同じポーズのまま」に見えた）
-		constexpr float BUILD_SHARE = 0.75f;
+		// （0.75 でも、上からのカメラでは止まっている間の変化が読めなかった）
+		constexpr float BUILD_SHARE = 0.6f;
 		const float build = Ease(progress / WINDUP_END_RATIO) * BUILD_SHARE;
 		const float creep = std::clamp((progress - WINDUP_END_RATIO) / (HOLD_END_RATIO - WINDUP_END_RATIO), 0.0f, 1.0f) * (1.0f - BUILD_SHARE);
 		const float pull = Ease((progress - HOLD_END_RATIO) / (1.0f - HOLD_END_RATIO));
