@@ -744,7 +744,7 @@ class CatShape:
     NOSE_RADII = (0.010, 0.006, 0.007)
 
     # 耳の厚みの半分（頭を基準にした長さ）。厚めにしておくと、遠くから小さく映っても耳が消えない
-    EAR_HALF_THICKNESS = 0.009
+    EAR_HALF_THICKNESS = 0.011
 
     # ひげ1本を何個の節に分けるか（多いほど、しなりがなめらか）
     WHISKER_SEGMENT_COUNT = 8
@@ -816,9 +816,9 @@ class CatShape:
         self.head_puffs = []
         for side in (1.0, -1.0):
             for start, end, radius_start, radius_end in (
-                    ((0.092, 0.018, 0.004), (0.120, 0.000, 0.012), 0.032, 0.017),
-                    ((0.096, 0.018, -0.024), (0.130, 0.000, -0.030), 0.034, 0.016),
-                    ((0.086, 0.022, -0.050), (0.114, 0.006, -0.068), 0.032, 0.016)):
+                    ((0.092, 0.018, 0.004), (0.128, -0.002, 0.012), 0.035, 0.019),
+                    ((0.096, 0.018, -0.024), (0.140, -0.002, -0.032), 0.037, 0.018),
+                    ((0.086, 0.022, -0.050), (0.122, 0.004, -0.072), 0.035, 0.018)):
                 self.head_puffs.append((vec(side * start[0], start[1], start[2]), vec(side * end[0], end[1], end[2]), radius_start, radius_end))
         # 頭の後ろ半分は、丸いかたまりを放射状に並べる（輪郭が雲のようにでこぼこする）。首飾りに当たる下側は空ける
         for ring_y, angles in ((-0.035, (-30.0, 0.0, 30.0, 90.0, 150.0, 180.0, 210.0)), (-0.072, (20.0, 55.0, 90.0, 125.0, 160.0))):
@@ -831,7 +831,7 @@ class CatShape:
                 self.head_puffs.append((start, start + normalized(radial * 0.60 + vec(0.0, -0.80, 0.0)) * 0.012, radius, radius * 0.85))
         # 耳の付け根の外側と後ろにも、毛のふくらみを付ける（耳が頭から生えている感じになり、遠目にも耳の塊が大きく見える）
         for ear in self.ears:
-            for across_shift, back_shift, up_shift, radius in ((0.042, 0.014, 0.004, 0.024), (-0.042, 0.014, 0.004, 0.022), (0.0, 0.022, 0.014, 0.026)):
+            for across_shift, back_shift, up_shift, radius in ((0.042, 0.014, 0.004, 0.028), (-0.042, 0.014, 0.004, 0.025), (0.0, 0.022, 0.014, 0.030)):
                 start = ear["base"] + ear["across"] * across_shift - ear["facing"] * back_shift + ear["up"] * up_shift
                 self.head_puffs.append((start, start + ear["up"] * 0.012, radius, radius * 0.8))
 
