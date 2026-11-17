@@ -66,11 +66,15 @@ namespace
 	const XMFLOAT3 SHARD_COLOR(1.0f, 0.86f, 0.42f);
 	const XMFLOAT3 SHARD_GLOW(2.4f, 1.7f, 0.5f);
 
-	// 【仮の表示】経験値の玉（金 = 得点・強化の役割）と、回復の玉（遊びで使うほかの色と混ざらない、うすい緑）。見た目の担当が磨く
+	// 経験値の玉：金（得点・強化の役割）の小さな結晶。リング（金の輪）・敵の弾（赤い丸い玉）と、形で見分ける。
+	// 結晶の面の色・自分で光る色・まわりの光の色・きらめき（十字の光）の色
 	const XMFLOAT3 EXP_ORB_COLOR(1.0f, 0.80f, 0.32f);
-	const XMFLOAT3 EXP_ORB_GLOW(2.2f, 1.4f, 0.35f);
-	const XMFLOAT3 HEAL_ORB_COLOR(0.45f, 1.0f, 0.55f);
-	const XMFLOAT3 HEAL_ORB_GLOW(0.6f, 2.0f, 0.8f);
+	const XMFLOAT3 EXP_ORB_GLOW(2.4f, 1.45f, 0.30f);
+	const XMFLOAT3 EXP_ORB_HALO_COLOR(2.2f, 1.3f, 0.30f);
+	const XMFLOAT3 EXP_ORB_TWINKLE_COLOR(4.5f, 2.9f, 0.8f);
+	// 回復の玉：桃色がかった白のハート。スライムの緑・置き物の敵の黄緑・攻撃の赤橙・猫の紫と水色・金のどれとも別の色と形にする
+	// （前は大きな黄緑の玉で、スライムの敵と紛れた）
+	const XMFLOAT3 HEAL_ORB_COLOR(2.3f, 1.25f, 1.45f);
 
 
 	// 形の部品の色。土煙（足し算で光るので、暗く・黄土色に寄せる）・土煙の粒・石のかけら（光らない、暗い石の色）・芯の白
@@ -1306,6 +1310,21 @@ void GameView::HandleEvents(const Game& game)
 			EmitGroundRing(event.position, 0.8f, event.radius * 2.6f, DUST_PARTICLE_COLOR, 30, 0.55f, 0.16f);
 			break;
 		}
+		case GameEventKind::OrbCollected:
+			// 拾った瞬間：その場に小さなきらめき（十字の光と、少しの粒）。光は画面の上の経験値の棒へ飛ぶ（ImpactEffects・GameHud）。
+			// 玉はたくさん拾うので、小さく短く
+			if (event.detail != 0)
+			{
+				// 回復の玉：桃白の粒が、ふわっと上へ昇る
+				EmitRisingSparks(event.position, 0.4f, Scale(HEAL_ORB_COLOR, 0.9f), 10, 0.10f);
+				AddCore(event.position, ORB_HEIGHT + 0.2f, Scale(HEAL_ORB_COLOR, 1.4f), 1.0f, 0.12f);
+			}
+			else
+			{
+				m_particles.EmitBurst(ToWorld(event.position, ORB_HEIGHT), Scale(EXP_ORB_HALO_COLOR, 0.9f), 6, 3.0f, 0.25f, 0.08f, m_random);
+				AddCore(event.position, ORB_HEIGHT, EXP_ORB_TWINKLE_COLOR, 0.8f, 0.10f);
+			}
+			break;
 		case GameEventKind::Dodged:
 		{
 			// よけた！ よけた猫の色の細い輪と粒を広げて「今のはうまかった」と伝える。足元は塗らない（猫が光に沈まないように）
@@ -1377,6 +1396,23 @@ void GameView::EmitAmbient(const Game& game)
 	EmitCatSparkles(game);
 	EmitBulletTrails(game);
 	EmitAoeEmbers(game);
+	EmitOrbTrails(game);
+}
+
+// 吸い寄せられている玉は、通った所に小さな粒を残す（止めた粒を並べると、猫へ向かう光の尾になる）
+void GameView::EmitOrbTrails(const Game& game)
+{
+	for (const ExpOrb& orb : game.GetExpOrbs())
+	{
+		if (orb.attractedPlayer < 0 || m_random.NextFloat() > ORB_TRAIL_CHANCE)
+		{
+			continue;
+		}
+		const XMFLOAT3 color = orb.isHeal ? Scale(HEAL_ORB_COLOR, 0.8f) : Scale(EXP_ORB_HALO_COLOR, 0.8f);
+		const XMFLOAT3 position(orb.position.x + m_random.NextRange(-0.04f, 0.04f), ORB_HEIGHT + m_random.NextRange(-0.04f, 0.04f),
+			orb.position.y + m_random.NextRange(-0.04f, 0.04f));
+		m_particles.EmitOne(position, XMFLOAT3(0.0f, 0.2f, 0.0f), color, ORB_TRAIL_LIFE_SEC, ORB_TRAIL_SIZE, 0.0f);
+	}
 }
 
 // リングが通った後に、ゆっくり落ちる光の粒を残す。リングの動きの速さと向きが、目で追いやすくなる
@@ -1855,43 +1891,85 @@ void GameView::AddShards(const Game& game, RenderWorld& world, const Camera& cam
 	}
 }
 
-// 【仮の表示】経験値の玉・回復の玉。浮いて上下に揺れる小さな玉と、まわりの光。消える前の ORB_BLINK_SEC は点滅する。
-// 見た目の担当が磨く（今ある部品 = 球のモデルと光の板だけで、「何が落ちているか」が分かる所まで）
+// 経験値の玉・回復の玉。
+//   経験値の玉 … 金の小さな結晶（かけらのモデルを小さく）。ゆっくり回って、ときどき十字にきらめく。経験値の量（1 / 2 / 3）で少し大きくなる
+//   回復の玉   … 桃色がかった白のハート（カメラを向けた板）。ゆっくり左右に揺れる
+// 落ちた瞬間は小さく 2 回はねる。消える前の ORB_BLINK_SEC は、だんだん速く点滅しながら小さくなる（赤くはしない。色の役割を壊さない）。
+// 吸い寄せられている間は点滅せず、尾（EmitOrbTrails）を引いて猫へ飛ぶ
 void GameView::AddExpOrbs(const Game& game, RenderWorld& world, const Camera& camera) const
 {
-	constexpr float BLINK_PERIOD_SEC = 0.25f;
-	constexpr float APPEAR_SEC = 0.2f;
-	constexpr float ORB_HEIGHT = 0.45f;
-	constexpr float BOB_HEIGHT = 0.08f;
-	constexpr float BOB_SPEED = 4.0f;
-	constexpr float HEAL_SIZE_SCALE = 1.35f;
-	constexpr float GLOW_SIZE_RATIO = 5.0f;	// まわりの光の大きさ（玉の半径に対する倍率）
-	constexpr float GLOW_BRIGHTNESS = 0.35f;
-
 	for (const ExpOrb& orb : game.GetExpOrbs())
 	{
 		const float remainingSec = Game::GetOrbRemainingSec(orb);
-		if (remainingSec < Game::ORB_BLINK_SEC && orb.attractedPlayer < 0 && std::fmod(remainingSec, BLINK_PERIOD_SEC) < BLINK_PERIOD_SEC / 2.0f)
+		const float phase = orb.position.x * 1.3f + orb.position.y * 0.7f + static_cast<float>(orb.value) * 0.9f;
+
+		// 消える前の点滅：残りが減るほど速く（周期 ORB_BLINK_SLOW_SEC → ORB_BLINK_FAST_SEC）。消えている半分は、小さく暗く残す（場所は見失わない）
+		bool isBlinkOff = false;
+		float fadeScale = 1.0f;
+		if (remainingSec < Game::ORB_BLINK_SEC && orb.attractedPlayer < 0)
 		{
+			const float urgency = 1.0f - std::max(remainingSec, 0.0f) / Game::ORB_BLINK_SEC;
+			const float period = ORB_BLINK_SLOW_SEC + (ORB_BLINK_FAST_SEC - ORB_BLINK_SLOW_SEC) * urgency;
+			isBlinkOff = std::fmod(remainingSec, period) < period * 0.5f;
+			fadeScale = 1.0f - ORB_BLINK_SHRINK * urgency;
+		}
+
+		// 出てきた瞬間：小さい所からふくらみ、2 回はねて着く（はねる高さは 1 回ごとに半分）
+		const float appear = std::min(orb.ageSec / ORB_APPEAR_SEC, 1.0f);
+		const float bounceProgress = orb.ageSec / ORB_BOUNCE_SEC;
+		float bounce = 0.0f;
+		if (bounceProgress < 1.0f)
+		{
+			const float hop = bounceProgress * 2.0f;
+			const float hopIndex = std::floor(hop);
+			bounce = ORB_BOUNCE_HEIGHT * std::pow(0.45f, hopIndex) * std::sin((hop - hopIndex) * XM_PI);
+		}
+		const float bob = std::sin(m_timeSec * ORB_BOB_SPEED + phase) * ORB_BOB_HEIGHT;
+		const float height = ORB_HEIGHT + bob + bounce;
+		const XMFLOAT3 position(orb.position.x, height, orb.position.y);
+		const float dim = isBlinkOff ? ORB_BLINK_DIM : 1.0f;
+
+		if (orb.isHeal)
+		{
+			// ハートは、カメラを向けた板。ゆっくり左右に傾いて揺れる（止まった絵でも「物」に見える）
+			const float heartSize = ORB_HEART_SIZE * appear * fadeScale;
+			const XMMATRIX tilt = XMMatrixRotationY(std::sin(m_timeSec * 2.2f + phase) * 0.25f);
+			AddShape(world, tilt * MakeBillboard(position, heartSize, heartSize, camera), HEAL_ORB_COLOR, BlastStyle::Heart, dim);
 			continue;
 		}
 
-		// 経験値が多い玉（Tank・Turret）は少し大きく。出てきた瞬間は小さい所からふくらむ
-		const float valueScale = 1.0f + 0.15f * static_cast<float>(orb.value - 1);
-		const float size = Game::ORB_RADIUS * (orb.isHeal ? HEAL_SIZE_SCALE : valueScale) * std::min(orb.ageSec / APPEAR_SEC, 1.0f);
-		const float phase = orb.position.x * 1.3f + orb.position.y * 0.7f;
-		const XMFLOAT3 position(orb.position.x, ORB_HEIGHT + std::sin(m_timeSec * BOB_SPEED + phase) * BOB_HEIGHT, orb.position.y);
-
-		Material material;
-		material.baseColor = orb.isHeal ? HEAL_ORB_COLOR : EXP_ORB_COLOR;
-		material.metallic = 0.2f;
-		material.roughness = 0.3f;
-		material.emissive = orb.isHeal ? HEAL_ORB_GLOW : EXP_ORB_GLOW;
-		world.AddMesh(&m_sphere, XMMatrixScaling(size, size, size) * XMMatrixTranslation(position.x, position.y, position.z), material, false);
-		const float glowSize = size * GLOW_SIZE_RATIO;
-		world.AddGlow(&m_quad, MakeBillboard(position, glowSize, glowSize, camera),
-			Scale(orb.isHeal ? HEAL_ORB_GLOW : EXP_ORB_GLOW, GLOW_BRIGHTNESS), MaterialKind::GlowSoft);
+		// 経験値の玉：金の結晶。量が多いほど少し大きい
+		const float valueScale = 1.0f + ORB_VALUE_SIZE_STEP * static_cast<float>(std::clamp(orb.value, 1, 3) - 1);
+		const float crystalScale = ORB_CRYSTAL_SCALE * valueScale * appear * fadeScale;
+		Material crystal;
+		crystal.baseColor = EXP_ORB_COLOR;
+		crystal.metallic = 0.7f;
+		crystal.roughness = 0.2f;
+		crystal.emissive = Scale(EXP_ORB_GLOW, dim);
+		world.AddMesh(&m_shard, XMMatrixScaling(crystalScale, crystalScale, crystalScale) * XMMatrixRotationX(0.35f)
+			* XMMatrixRotationY(m_timeSec * ORB_SPIN_SPEED + phase) * XMMatrixTranslation(position.x, position.y, position.z), crystal, false);
+		if (isBlinkOff)
+		{
+			continue;
+		}
+		// まわりの小さな光（大きな光の玉にしない。結晶の形を見せる）
+		const float haloSize = ORB_HALO_SIZE * valueScale * appear;
+		world.AddGlow(&m_quad, MakeBillboard(position, haloSize, haloSize, camera), Scale(EXP_ORB_HALO_COLOR, ORB_HALO_BRIGHTNESS), MaterialKind::GlowSoft);
+		// ときどき十字にきらめく（玉ごとに時刻をずらす）。きらめいていない間は板を足さない（重くしない）
+		const float twinkleWave = std::sin(m_timeSec * ORB_TWINKLE_SPEED + phase * 2.3f);
+		if (twinkleWave > ORB_TWINKLE_THRESHOLD)
+		{
+			const float twinkle = (twinkleWave - ORB_TWINKLE_THRESHOLD) / (1.0f - ORB_TWINKLE_THRESHOLD);
+			const float starSize = ORB_TWINKLE_SIZE * valueScale * (0.6f + 0.4f * twinkle);
+			world.AddGlow(&m_quad, XMMatrixRotationY(phase) * MakeBillboard(XMFLOAT3(position.x, position.y + 0.05f, position.z), starSize, starSize, camera),
+				EXP_ORB_TWINKLE_COLOR, MaterialKind::GlowStar, twinkle * twinkle);
+		}
 	}
+}
+
+void GameView::AddShape(RenderWorld& world, const XMMATRIX& matrix, const XMFLOAT3& color, BlastStyle style, float progress) const
+{
+	world.AddGlow(&m_quad, matrix, color, MaterialKind::GlowBlast, progress, static_cast<float>(style) * BLAST_STYLE_STRIDE);
 }
 
 // 【仮の表示】はさみ雷の落ちる所：2 体の真ん中の地面に、金の輪。たまるほど明るくなる（敵をこの輪に入れると雷が落ちる）。

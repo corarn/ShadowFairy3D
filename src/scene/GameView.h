@@ -128,7 +128,14 @@ private:
 		Streaks = 4,		// ③ 放射状のすじ
 		Tail = 5,			// 弾の尾（地面ではなく、弾の後ろに立てる）
 		SpawnMark = 6,		// 敵が出てくる印（細い破線の輪が 2 本、回りながら縮む。面は塗らない）
+		Heart = 7,			// 回復の玉のハート（カメラを向けた板に描く。effectParam は明るさの倍率）
+		Charge = 8,			// はさみ雷のたまり具合の輪（地面。effectParam は、たまり具合 0～1）
+		Cue = 9,			// タイミング打ちの押しどきの細い輪（地面。effectParam は、輪の半径の割合）
 	};
+
+	// 形の部品の板を 1 枚足す（ふだんの Blast とちがい、毎フレーム描き直すもの用。玉・はさみ雷の輪・押しどきの輪）。
+	// matrix は 1×1 の板を置く行列。progress は effectParam にそのまま入る
+	void AddShape(RenderWorld& world, const DirectX::XMMATRIX& matrix, const DirectX::XMFLOAT3& color, BlastStyle style, float progress) const;
 
 	// ① 白い芯。カメラを向いた十字の光を、ほんの一瞬だけ出す
 	struct Core
@@ -346,6 +353,25 @@ private:
 	// 出しっぱなしの粒を出すための、たまった時間（フレームの速さで量が変わらないようにする）
 	float m_emitCarrySec = 0.0f;
 
+	// タイミング打ちが決まってからの秒数（猫ごと。小さくはねる動きに使う）。まだなら大きな値
+	float m_timingHopSec[Game::PLAYER_COUNT] = { NEVER_TIMING_SEC, NEVER_TIMING_SEC };
+	static constexpr float NEVER_TIMING_SEC = 1000.0f;
+
+	// 押しどきの輪：リングがその猫に着くまでの見込みの秒数（猫ごと）。リングが向かっていなければ負
+	float m_cueArrivalSec[Game::PLAYER_COUNT] = { -1.0f, -1.0f };
+	// 前のフレームの、1 本目のリングから猫までの距離（近づく速さを測るため）
+	float m_lastRingDistance[Game::PLAYER_COUNT] = { 0.0f, 0.0f };
+
+	// 押しどきの輪を進める（リングが近づく速さから、着くまでの秒数を見込む）
+	void UpdateTimingCue(const Game& game, float deltaSec);
+	// 押しどきの輪と、決まった瞬間の足元の輪を描く
+	void AddTimingCue(const Game& game, RenderWorld& world) const;
+	// 吸い寄せられている玉の尾・結びの糸に沿って流れる粒
+	void EmitOrbTrails(const Game& game);
+	void EmitThreadMotes(const Game& game);
+	// 張りつめの強さ（0 = 近い・効いていない、1 = 9 m 以上離れている）。持っていなければ 0
+	float GetTensionAmount(const Game& game) const;
+
 	void UpdateCamera(const Game& game, float deltaSec);
 	void UpdateCameraYaw(const Vec2& fromPlayer1ToPlayer2, float deltaSec);
 
@@ -558,6 +584,38 @@ private:
 	static constexpr float SHARD_SCALE = 1.2f;
 	static constexpr float SHARD_HEIGHT = 0.8f;
 	static constexpr float SHARD_WARN_SEC = 3.0f;
+
+	// --- 経験値の玉・回復の玉 ---
+	// 浮かせる高さ（m）・上下の揺れの幅（m）と速さ・回る速さ（ラジアン/秒）
+	static constexpr float ORB_HEIGHT = 0.42f;
+	static constexpr float ORB_BOB_HEIGHT = 0.06f;
+	static constexpr float ORB_BOB_SPEED = 4.0f;
+	static constexpr float ORB_SPIN_SPEED = 2.4f;
+	// 結晶の大きさ（かけらのモデルに掛ける。かけら 1.2 の約 2/3。0.42 では遊ぶときの大きさで 5 ピクセルの点になった）と、経験値 1 増えるごとに大きくする割合
+	static constexpr float ORB_CRYSTAL_SCALE = 0.78f;
+	static constexpr float ORB_VALUE_SIZE_STEP = 0.22f;
+	// 出てきた瞬間にふくらむ秒数・はねる秒数（2 回ぶん）・最初にはねる高さ（m）
+	static constexpr float ORB_APPEAR_SEC = 0.15f;
+	static constexpr float ORB_BOUNCE_SEC = 0.55f;
+	static constexpr float ORB_BOUNCE_HEIGHT = 0.45f;
+	// 結晶のまわりの光の大きさ（m）と明るさ（EXP_ORB_HALO_COLOR に掛ける）
+	static constexpr float ORB_HALO_SIZE = 1.25f;
+	static constexpr float ORB_HALO_BRIGHTNESS = 0.30f;
+	// きらめき：波の速さ・きらめく所（波の値がこれを超えた間だけ光る）・十字の光の大きさ（m）
+	static constexpr float ORB_TWINKLE_SPEED = 2.6f;
+	static constexpr float ORB_TWINKLE_THRESHOLD = 0.82f;
+	static constexpr float ORB_TWINKLE_SIZE = 1.3f;
+	// 回復の玉のハートの板の大きさ（m）
+	static constexpr float ORB_HEART_SIZE = 0.95f;
+	// 消える前の点滅：周期（秒。始め → 消える直前）・消えている半分の明るさ・最後に小さくなる割合
+	static constexpr float ORB_BLINK_SLOW_SEC = 0.40f;
+	static constexpr float ORB_BLINK_FAST_SEC = 0.10f;
+	static constexpr float ORB_BLINK_DIM = 0.25f;
+	static constexpr float ORB_BLINK_SHRINK = 0.35f;
+	// 吸い寄せられている玉の尾の粒（1 回に出す確率・寿命 秒・大きさ m）
+	static constexpr float ORB_TRAIL_CHANCE = 0.8f;
+	static constexpr float ORB_TRAIL_LIFE_SEC = 0.22f;
+	static constexpr float ORB_TRAIL_SIZE = 0.09f;
 
 	// --- 猫が攻撃を食らったときの動き ---
 	// 跳ね上がって、のけぞりながら1回転するのにかける秒数
