@@ -54,6 +54,9 @@ namespace
 
 	// 最初の敵は、この割合だけ早く出す（始まってすぐ何もいない時間を短くする）
 	constexpr float FIRST_SPAWN_DELAY_RATIO = 0.5f;
+
+	// 出す間隔に、段階ごとに掛ける倍率（段階が進むほど、速く出す）
+	constexpr float PHASE_INTERVAL_SCALES[SpawnDirector::PHASE_COUNT] = { 1.0f, 0.9f, 0.8f, 0.7f, 0.6f };
 }
 
 void SpawnDirector::Reset(Difficulty difficulty, float arenaRadius)
@@ -103,23 +106,42 @@ void SpawnDirector::Update(float deltaSec, float elapsedSec, const int livingByK
 			SpawnFormation(GetMaxAlive() - livingCount, livingByKind, player1, player2, random, orders);
 			if (orders.size() > before)
 			{
-				m_spawnCooldownSec = GetSpec(m_difficulty).spawnIntervalSec;
+				m_spawnCooldownSec = GetSpawnIntervalSec();
 				return;
 			}
 		}
 	}
 
-	// 目標を下回っていて、前に出してから間隔が空いていれば、1 体出す
+	// 目標を下回っていて、前に出してから間隔が空いていれば、出す。
+	// 目標との差が BURST_GAP 体以上なら、BURST_COUNT 体まとめて出す（倒すのが速い人ほど、敵が多く来る。
+	// 1 体ずつだと、1 分に倒す数が「60 ÷ 出す間隔」で頭打ちになり、上手なほど同時にいる敵が減って、後半がだれたため）
 	m_spawnCooldownSec = std::max(m_spawnCooldownSec - deltaSec, 0.0f);
 	const int target = std::min(GetTargetCount(), GetMaxAlive());
 	if (livingCount >= target || m_spawnCooldownSec > 0.0f)
 	{
 		return;
 	}
-	SpawnOrder order;
-	order.kind = ChooseKind(livingByKind, random);
-	orders.push_back(order);
-	m_spawnCooldownSec = GetSpec(m_difficulty).spawnIntervalSec;
+	const int count = (target - livingCount >= BURST_GAP) ? BURST_COUNT : 1;
+
+	// 同じ回に出す敵も、種類ごとの上限を守るよう、出すと決めた分を数えに足しながら選ぶ
+	int counted[FIELD_KIND_COUNT] = {};
+	for (int i = 0; i < FIELD_KIND_COUNT; i++)
+	{
+		counted[i] = livingByKind[i];
+	}
+	for (int i = 0; i < count; i++)
+	{
+		SpawnOrder order;
+		order.kind = ChooseKind(counted, random);
+		counted[static_cast<int>(order.kind)]++;
+		orders.push_back(order);
+	}
+	m_spawnCooldownSec = GetSpawnIntervalSec();
+}
+
+float SpawnDirector::GetSpawnIntervalSec() const
+{
+	return GetSpec(m_difficulty).spawnIntervalSec * PHASE_INTERVAL_SCALES[m_phase - 1];
 }
 
 EnemyKind SpawnDirector::ChooseKind(const int livingByKind[], Random& random) const

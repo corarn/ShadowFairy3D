@@ -5,7 +5,7 @@ namespace
 	// 次のレベルまでに要る経験値（Basic・Ranged = 1、Turret = 2、Tank = 3）。
 	// 仕様の出発点は 5, 7, 9, 11, 13, 15, 17, 19（合計 96）だったが、ボット（ふつう/ふつう）でボスが 2:23 に出た（狙いは 3:30～4:30）。
 	// 最初のレベルアップ（15 秒前後）は合っていたので最初の 5 は残し、後ろほど大きく増やした（敵が増え、スキルがそろうほど、倒す速さが上がるため）
-	const int EXP_TABLE[Progression::MAX_LEVEL] = { 5, 9, 13, 17, 21, 25, 31, 37 };
+	const int EXP_TABLE[Progression::MAX_LEVEL] = { 5, 9, 14, 19, 25, 31, 38, 46 };
 }
 
 void Progression::Reset()
