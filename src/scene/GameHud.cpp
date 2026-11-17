@@ -89,12 +89,13 @@ namespace
 	};
 	const UpgradeLabel UPGRADE_LABELS[Game::UPGRADE_KIND_COUNT] =
 	{
-		{ L"最大HP +3", L"受けられるダメージが増える", L"最大HP", 0 },
+		// 数字はルールの Game::UPGRADE_MAX_HP_AMOUNT（2）・UPGRADE_RING_SPEED_STEP（25%）・UPGRADE_RING_SIZE_STEP（35%）と合わせること
+		{ L"最大HP +2", L"受けられるダメージが増える", L"最大HP", 0 },
 		{ L"リング速度 +25%", L"リングが速く往復する", L"リング速度", 1 },
 		{ L"リング拡大 +35%", L"リングが大きくなり、当てやすい", L"リング拡大", 2 },
 		{ L"衝撃波", L"リングが猫に届くたび、まわりの敵を攻撃", L"衝撃波", 3 },
 		{ L"はさみ雷", L"2体の真ん中に、雷が落ちる。敵をはさもう", L"はさみ雷", 4 },
-		{ L"結びの糸", L"2体を結ぶ線にふれた敵は、遅くなる", L"結びの糸", 5 },
+		{ L"結びの糸", L"2体を結ぶ線で敵を横切ると、切りつける", L"結びの糸", 5 },
 		{ L"ふたつ目の輪", L"逆向きに走るリングが、もう1本ふえる", L"ふたつ目の輪", 6 },
 		{ L"張りつめ", L"2体がはなれているほど、リングが強い", L"張りつめ", 7 },
 	};
@@ -168,7 +169,7 @@ namespace
 
 	// 遊び始めの操作の案内（2 行）
 	const wchar_t* const CONTROLS_MOVE_TEXT = L"1P：W A S D　2P：矢印 で動かし、敵を 2 体ではさんで リングを当てよう";
-	const wchar_t* const CONTROLS_TIMING_TEXT = L"リングが猫に着く瞬間に 左Shift ・ L1（黒猫）／ 右Shift ・ R1（白猫）で、リングが強くなる";
+	const wchar_t* const CONTROLS_TIMING_TEXT = L"リングが猫に着く瞬間に Shift / L1・R1 で、1 往復だけリングが強くなる";
 	constexpr float CONTROLS_HINT_SIZE = 18.0f;
 	constexpr float CONTROLS_LINE_HEIGHT = 26.0f;
 	constexpr float BOSS_NAME_SIZE = 20.0f;
@@ -212,6 +213,7 @@ namespace
 		{ L"2P（白猫）を動かそう", L"矢印キー ／ 右スティック", L"こんどは右手だけ。カメラは、黒猫が左・白猫が右に見えるように回り込む", -5.0f },
 		{ L"2体で敵をはさんで、リングを当てよう", nullptr, L"リングは、2体の間をいつも往復している。4回当てると倒せる", 0.0f },
 		{ L"赤い円は攻撃の予告。埋まる前に外へ逃げよう", nullptr, L"逃げながら、リングを当てて倒そう（練習中は HP が減らない）", 0.0f },
+		{ L"リングが猫に着く瞬間に押そう", L"Shift ／ L1・R1", L"決まると 1 往復だけリングが強い。足元の金の弧が満ちるまで（2 秒）は使えない", 0.0f },
 		{ L"玉を拾おう", nullptr, L"倒した敵は玉を落とす。猫が近づくと吸い寄せられる。たまるとレベルアップ（ハートは HP 回復）", 0.0f },
 		{ L"準備完了！", nullptr, L"Enter ／ ×：本番をはじめる　　　Esc ／ OPTIONS：タイトルへもどる", 0.0f },
 	};

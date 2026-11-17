@@ -192,6 +192,10 @@ public:
 	// 使ったあとの待ちの、残り秒数（強くなっている最中は 0。終わってから数え始める）
 	float GetTimingCooldownRemainingSec() const;
 
+	// 使ったあとの待ちの、進み具合（0 = 待ち始めた、1 = 待ち終わった。待っていなければ 1）。
+	// 見た目の側が、待ちの長さの数字を写して持たなくて済むように公開している
+	float GetTimingCooldownProgress() const;
+
 	// 今走っているリングの片道が、タイミング打ちで強くなっているか
 	bool IsRingBoosted() const;
 

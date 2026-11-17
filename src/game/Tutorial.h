@@ -9,12 +9,13 @@ enum class TutorialStep
 	MovePlayer2,	// 2P だけを動かしてみる
 	RingHit,		// 動かない敵をはさんで、リングを当てる
 	DodgeAoe,		// 予告円を避けながら倒す
+	TimingHit,		// リングが猫に着く瞬間にボタンを押す（タイミング打ち）を 2 回決める
 	CollectOrbs,	// 倒した敵が落とす玉を、猫を近づけて拾う
 	Finished,		// 全部終わった。本番へ進むのを待つ
 };
 
-// チュートリアルの進行役。「1つのことだけを、できるまで練習する」を5つ順番に並べる。
-// いきなり全部を同時にやると難しいので、移動 → リング → 避ける → 玉を拾う と、1つずつ足していく。
+// チュートリアルの進行役。「1つのことだけを、できるまで練習する」を6つ順番に並べる。
+// いきなり全部を同時にやると難しいので、移動 → リング → 避ける → タイミング打ち → 玉を拾う と、1つずつ足していく。
 // 敵を出す・手順を進めるといった決まりだけを持ち、説明の文や見た目は知らない（文は GameHud が出す）。
 class Tutorial
 {
@@ -35,7 +36,7 @@ public:
 	bool IsFinished() const;
 
 	// 練習する手順の数（Finished は数えない）
-	static constexpr int STEP_COUNT = 5;
+	static constexpr int STEP_COUNT = 6;
 
 private:
 	TutorialStep m_step = TutorialStep::MovePlayer1;
@@ -51,7 +52,11 @@ private:
 	// 玉を拾う手順で、拾った数
 	int m_collectedOrbCount = 0;
 
+	// タイミング打ちの手順で、決めた回数
+	int m_timingHitCount = 0;
+
 	void BeginStep(Game& game);
+	bool UpdateTimingStep(const Game& game);
 	bool UpdateMoveStep(const Game& game, int playerIndex);
 	bool UpdateEnemyStep(const Game& game);
 	bool UpdateCollectStep(Game& game);
@@ -64,5 +69,8 @@ private:
 
 	// 玉を拾う手順で、これだけ拾ったら「できた」とする（最初に置く玉 + 練習台を倒して落ちる玉）
 	static constexpr int REQUIRED_ORB_COUNT = 3;
+
+	// タイミング打ちの手順で、これだけ決めたら「できた」とする
+	static constexpr int REQUIRED_TIMING_HIT_COUNT = 2;
 	static constexpr float CLEARED_SHOW_SEC = 1.3f;
 };

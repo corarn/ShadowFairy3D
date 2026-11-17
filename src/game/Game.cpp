@@ -583,6 +583,11 @@ float Game::GetTimingCooldownRemainingSec() const
 	return m_timingCooldownSec;
 }
 
+float Game::GetTimingCooldownProgress() const
+{
+	return 1.0f - std::clamp(m_timingCooldownSec / TIMING_COOLDOWN_SEC, 0.0f, 1.0f);
+}
+
 bool Game::IsRingBoosted() const
 {
 	return m_boostedTripsRemaining > 0 && !IsFused();
