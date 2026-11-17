@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <tuple>
@@ -61,7 +62,8 @@ private:
 	using CacheKey = std::tuple<std::wstring, int, TextStyle>;
 
 	ID3D11Device* m_device = nullptr;
-	std::map<CacheKey, CacheEntry> m_cache;
+	// 比べ方を std::less<> にしておくと、鍵そのもの（文字列の写し）を作らずに、参照の組で探せる
+	std::map<CacheKey, CacheEntry, std::less<>> m_cache;
 	uint64_t m_frame = 0;
 
 	// 計測用の数

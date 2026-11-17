@@ -83,8 +83,9 @@ const TextImage* TextRenderer::GetText(const std::wstring& text, int fontHeightP
 		return nullptr;
 	}
 
-	const CacheKey key(text, fontHeightPx, style);
-	auto found = m_cache.find(key);
+	// 探すだけのときは、文字列を写さない（std::tie は参照の組）。
+	// 鍵を作ってから探すと、長い文字列では、文字を描くたびにメモリを確保していた（画面の文字は毎フレーム 20〜40 個ある）
+	auto found = m_cache.find(std::tie(text, fontHeightPx, style));
 	if (found != m_cache.end())
 	{
 		found->second.lastUsedFrame = m_frame;
@@ -104,7 +105,8 @@ const TextImage* TextRenderer::GetText(const std::wstring& text, int fontHeightP
 	entry.lastUsedFrame = m_frame;
 	m_createdThisFrame++;
 	m_createdTotal++;
-	return &m_cache.emplace(key, entry).first->second.image;
+	// 新しく作ったときだけ、文字列を写して鍵にする
+	return &m_cache.emplace(CacheKey(text, fontHeightPx, style), entry).first->second.image;
 }
 
 void TextRenderer::EvictOldest()
