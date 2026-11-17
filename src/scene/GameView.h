@@ -573,7 +573,7 @@ private:
 	static constexpr float ENEMY_BULLET_HOT_SIZE = 0.15f;
 	static constexpr float ENEMY_BULLET_RIM_SIZE = 0.40f;
 	// 殻の光の強さ（ENEMY_BULLET_COLOR に掛ける）と、床を照らす点光源の強さ
-	static constexpr float ENEMY_BULLET_SHELL_GLOW = 0.8f;
+	static constexpr float ENEMY_BULLET_SHELL_GLOW = 0.5f;
 	static constexpr float ENEMY_BULLET_LIGHT_SCALE = 2.0f;
 	// 弾の真下の床に落とす光の点の直径（m）
 	static constexpr float ENEMY_BULLET_GROUND_SIZE = 1.0f;
@@ -603,6 +603,8 @@ private:
 	// 敵の範囲攻撃の予告の明るさ（AOE_COLOR に掛ける。出た瞬間 → 攻撃の瞬間で、この値 → この値 + GAIN）
 	static constexpr float AOE_WARNING_BRIGHTNESS = 0.35f;
 	static constexpr float AOE_WARNING_BRIGHTNESS_GAIN = 0.3f;
+	// 範囲攻撃の火の粉（予告のふち・爆発）の明るさ（AOE_COLOR に掛ける。前は 0.9～1.3 倍で、白っぽいサーモン色に飛んだ）
+	static constexpr float AOE_SPARK_BRIGHTNESS = 0.6f;
 	// 合体の色（明るさ約 9）を、猫の光の色（明るさ約 5）とそろえる割合
 	static constexpr float FUSION_LIGHT_RATIO = 0.5f;
 	// 自分の弾の光（猫の光の色に掛ける）と、弾が当たった火花の明るさ
@@ -718,7 +720,8 @@ private:
 	static constexpr float STONE_DEBRIS_MAX_LIFE_SEC = 1.4f;
 	static constexpr float JELLY_DEBRIS_SIZE = 0.13f;
 	// ゼリーのかたまりを自分で光らせる強さ（夜でも敵の色が読めるように。石の色は GameView.cpp の STONE_DEBRIS_COLOR）
-	static constexpr float JELLY_DEBRIS_GLOW = 1.4f;
+	// （1.4 だと、焦げ茶の敵のかたまりが「くすんだサーモン色の玉」に見え、敵の弾とまぎれた）
+	static constexpr float JELLY_DEBRIS_GLOW = 0.6f;
 
 	// 撃破：最後の 1 発のあと、敵をつぶす割合（死ぬ動きの 0～1 のうち、この所まで）と、つぶれたあと消えきるまで
 	// （死ぬ動きは 0.6 秒なので、0.083 で 0.05 秒、0.2 で 0.12 秒）

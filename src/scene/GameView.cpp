@@ -48,7 +48,7 @@ namespace
 	// （前の (10.0, 1.4, 0.8) は、芯の玉が白っぽいサーモン色に見えた）
 	const XMFLOAT3 ENEMY_BULLET_COLOR(4.0f, 0.30f, 0.10f);
 	// 敵の弾の芯（明るい黄橙。白にはしない）と、弾の真下の床に落とす赤橙の光の点
-	const XMFLOAT3 ENEMY_BULLET_HOT_COLOR(3.0f, 1.25f, 0.12f);
+	const XMFLOAT3 ENEMY_BULLET_HOT_COLOR(2.6f, 0.95f, 0.06f);
 	const XMFLOAT3 ENEMY_BULLET_GROUND_COLOR(1.3f, 0.22f, 0.05f);
 	const XMFLOAT3 AOE_COLOR(7.0f, 0.7f, 0.35f);
 	// 雷は強化（金の役割）なので、淡い金にする（前は青白の (5.0, 7.5, 12.0) で、白い柱が長く残って見えた）。
@@ -1143,8 +1143,9 @@ void GameView::HandleEvents(const Game& game)
 			// 「円の中ぜんぶが攻撃された」を見せる（敵の攻撃なので、赤・橙のまま）
 			AddBlast(event.position, event.radius * 1.05f, Scale(AOE_COLOR, 1.1f), 0.3f, BlastStyle::Ring);
 			AddBlast(event.position, event.radius, Scale(AOE_COLOR, 0.6f), 0.25f, BlastStyle::Streaks);
-			m_particles.EmitBurst(ToWorld(event.position, 0.2f), Scale(AOE_COLOR, 1.2f), 40, 8.0f, 0.45f, 0.15f, m_random);
-			EmitRisingSparks(event.position, event.radius, Scale(AOE_COLOR, 1.3f), 50);
+			// 粒は、白っぽいサーモン色に飛ばない明るさにする（1.2・1.3 倍だと、くすんだサーモン色の玉が漂って見え、敵の弾とまぎれた）
+			m_particles.EmitBurst(ToWorld(event.position, 0.2f), Scale(AOE_COLOR, AOE_SPARK_BRIGHTNESS), 40, 8.0f, 0.45f, 0.15f, m_random);
+			EmitRisingSparks(event.position, event.radius, Scale(AOE_COLOR, AOE_SPARK_BRIGHTNESS), 50);
 			AddFlash(event.position, 0.9f, Scale(AOE_COLOR, 2.0f), event.radius * 2.5f, 0.25f);
 			break;
 		case GameEventKind::LightningStruck:
@@ -1415,7 +1416,7 @@ void GameView::EmitAoeEmbers(const Game& game)
 			const float angle = m_random.NextRange(0.0f, XM_2PI);
 			const XMFLOAT3 position(warning.center.x + std::cos(angle) * warning.radius, 0.08f, warning.center.y + std::sin(angle) * warning.radius);
 			const XMFLOAT3 velocity(m_random.NextRange(-0.3f, 0.3f), m_random.NextRange(1.2f, 2.6f + progress * 2.0f), m_random.NextRange(-0.3f, 0.3f));
-			m_particles.EmitOne(position, velocity, Scale(AOE_COLOR, 0.9f), m_random.NextRange(0.35f, 0.7f), 0.13f, 0.1f);
+			m_particles.EmitOne(position, velocity, Scale(AOE_COLOR, AOE_SPARK_BRIGHTNESS), m_random.NextRange(0.35f, 0.7f), 0.13f, 0.1f);
 		}
 	}
 }
@@ -1908,8 +1909,14 @@ void GameView::AddRing(const Game& game, RenderWorld& world, const Camera& camer
 	// カメラはいつも 2 体を結ぶ線を画面の横向きに見るので、進む向きに穴を向けて立てただけでは、輪がいつも真横から見えて「光る縦の棒」になった。
 	// カメラへ倒しておけば、どの向きに進んでいても、どのカメラ（遊ぶとき・タイトル）でも、楕円の穴が見える。少しだけ揺らして、回っている感じを出す
 	const XMFLOAT3 cameraPosition = camera.GetPosition();
-	const XMVECTOR travelDirection = XMVectorSet(travel.x, 0.0f, travel.y, 0.0f);
 	const XMVECTOR toCameraRaw = XMLoadFloat3(&cameraPosition) - XMLoadFloat3(&ringWorld);
+	// 輪は表裏の区別がないので、進む向きがカメラから遠ざかる側なら、逆向きとして扱う（カメラへ倒した軸が、進む向きの成分で打ち消されて、
+	// 穴が細くつぶれて見えるのを防ぐ。合体中に、猫のまわりを奥へ回っていくときに起きた）
+	XMVECTOR travelDirection = XMVectorSet(travel.x, 0.0f, travel.y, 0.0f);
+	if (XMVectorGetX(XMVector3Dot(travelDirection, toCameraRaw)) < 0.0f)
+	{
+		travelDirection = -travelDirection;
+	}
 	// カメラへの向きから、進む向きの成分を除く（進む向きと直角な「カメラ側」の向き）。カメラが進む向きの真上・真後ろにいて決まらないときは、真上を使う
 	XMVECTOR cameraSide = toCameraRaw - travelDirection * XMVector3Dot(toCameraRaw, travelDirection);
 	cameraSide = (XMVectorGetX(XMVector3LengthSq(cameraSide)) > MIN_RING_CAMERA_SIDE_SQ) ? XMVector3Normalize(cameraSide) : XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
