@@ -2106,8 +2106,8 @@ void GameView::AddShape(RenderWorld& world, const XMMATRIX& matrix, const XMFLOA
 }
 
 // 猫の足元の輪の外に、細い金の弧（金 = リング・強化の色）。HUD には足さず、目が向いている足元だけで「今タイミング打ちが使えるか」を伝える。
-//   使える間：1 周つながった、うすい弧 / 強くなっている間：明るい弧（残りの片道 2 → 1 で少し暗く）/
-//   待ちの 2 秒：12 時から時計回りに満ちていく弧。満ちた瞬間に小さく光る
+//   使える間：出さない（満ちた瞬間の小さな光だけ）/ 強くなっている間：明るい弧（残りの片道 2 → 1 で少し暗く）/
+//   待ちの 2 秒：12 時から時計回りに満ちていく弧
 void GameView::AddTimingArcs(const Game& game, RenderWorld& world) const
 {
 	if (m_cameraMode == CameraMode::Title || game.IsFused() || game.GetState() != GameState::Playing)
@@ -2115,13 +2115,19 @@ void GameView::AddTimingArcs(const Game& game, RenderWorld& world) const
 		return;
 	}
 	float fill = 1.0f;
-	float brightness = TIMING_ARC_READY_BRIGHTNESS;
+	float brightness = 0.0f;
 	const int boostedTrips = game.GetBoostedTripsRemaining();
 	const float cooldownSec = game.GetTimingCooldownRemainingSec();
 	if (game.IsTimingReady())
 	{
+		// 使える間は弧を出さない（弧が有る = 今は使えない、弧が無い = 使える、の 2 つに絞る）。
+		// 待ちが明けた瞬間の小さな光だけ残す（光って消える = 使えるようになった）
 		const float flash = 1.0f - std::clamp(m_timingReadyFlashSec / TIMING_ARC_FLASH_SEC, 0.0f, 1.0f);
-		brightness += TIMING_ARC_FLASH_BRIGHTNESS * flash * flash;
+		brightness = TIMING_ARC_FLASH_BRIGHTNESS * flash * flash;
+		if (brightness <= 0.0f)
+		{
+			return;
+		}
 	}
 	else if (cooldownSec > 0.0f)
 	{

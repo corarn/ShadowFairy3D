@@ -740,8 +740,8 @@ private:
 	// 弧の半径（m。足元の輪 約 0.62 m の少し外）。シェーダーの ARC_RADIUS（板の半分の 0.9）に合わせて板の大きさを決める
 	static constexpr float TIMING_ARC_RADIUS = 0.80f;
 	static constexpr float TIMING_ARC_PLATE_RATIO = 0.9f;
-	// 明るさ（RING_COLOR に掛ける）：使える間（うすく）・強くなっている間（残り 2 → 1）・待ちの間・満ちた瞬間の光（足す量と秒数）
-	static constexpr float TIMING_ARC_READY_BRIGHTNESS = 0.07f;
+	// 明るさ（RING_COLOR に掛ける）：強くなっている間（残り 2 → 1）・待ちの間・満ちた瞬間の光（明るさと秒数）。
+	// 使える間は弧を出さない（1 周の弧と満ちる途中の弧が、この大きさでは見分けられなかった）
 	static constexpr float TIMING_ARC_BOOSTED_BRIGHTNESS = 0.30f;
 	static constexpr float TIMING_ARC_BOOSTED_LAST_BRIGHTNESS = 0.18f;
 	// （待ちの間の弧は 0.10 では、寄ったチュートリアルのカメラでも、満ちていく途中がほとんど見えなかった）
