@@ -1346,9 +1346,10 @@ void GameHud::AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer
 
 void GameHud::AddControlsHint(const Game& game, HudRenderer& hud, float width, float height, float scale)
 {
-	// 最初のステージの始めだけ出して、だんだん消す
+	// 最初のステージの始めだけ出して、だんだん消す。
+	// ボス戦の間は出さない（ボス戦から直接始めたとき、「おおネズミ王があらわれた！」の帯や「合体」の板に重なって読めなかった）
 	const float elapsedSec = game.GetElapsedSec();
-	if (game.GetLevel() > 0 || elapsedSec >= CONTROLS_HINT_SEC)
+	if (game.IsBossStage() || game.GetLevel() > 0 || elapsedSec >= CONTROLS_HINT_SEC)
 	{
 		return;
 	}
