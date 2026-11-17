@@ -98,6 +98,11 @@ private:
 	float m_fadeRemainingSec = 0.0f;
 	float m_screenElapsedSec = 0.0f;
 
+	// 経験値の玉を続けて拾ったときに、音を 1 段ずつ高くするためのもの。
+	// 今、何段目まで上がっているか（0 = いちばん低い音）と、「続けて拾った」とみなす残り時間
+	int m_orbChainStep = 0;
+	float m_orbChainRemainingSec = 0.0f;
+
 	// 選んでいる難しさ。タイトル画面で、左右で選ぶ（--difficulty でも決められる）
 	Difficulty m_difficulty = Difficulty::Normal;
 
@@ -134,8 +139,9 @@ private:
 	// ゲームを1回進める（ルール → 演出の順）
 	void StepGame(const GameInput& input, uint64_t deltaUs);
 
-	// このフレームに起きた出来事に合わせて、効果音を鳴らす（音を用意していないときは何もしない）
-	void PlayEventSounds();
+	// このフレームに起きた出来事に合わせて、効果音を鳴らす（音を用意していないときは何もしない）。
+	// deltaSec は、玉を「続けて拾った」かどうかの時間を数えるために使う
+	void PlayEventSounds(float deltaSec);
 
 	// 今のゲームの状態から、描くものの一覧を作る
 	void BuildGameFrame();

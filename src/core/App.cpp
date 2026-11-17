@@ -357,22 +357,31 @@ void App::StepGame(const GameInput& input, uint64_t deltaUs)
 	// 命中の瞬間のヒットストップと、新しい敵を見せている間は、ルールの時間を進めない（0 を渡すと Game は何もしない）。
 	// 演出のほうは、その間も本当の時間で進める
 	m_game.Update(input, m_gameView.IsFreezingGame() ? 0 : deltaUs);
-	PlayEventSounds();
+	PlayEventSounds(deltaSec);
 	m_gameView.Update(m_game, deltaSec);
 	m_arenaScene.Update(deltaSec);
 	m_lobbyScene.Update(deltaSec);
 }
 
-void App::PlayEventSounds()
+void App::PlayEventSounds(float deltaSec)
 {
 	// 予告円は敵の数だけ次々に出るので、ほかの音より控えめに鳴らす
 	constexpr float AOE_VOLUME = 0.6f;
 
-	// 経験値の玉は、1 分に何十個も拾うので、かけらの音を小さく鳴らす
-	constexpr float ORB_VOLUME = 0.45f;
+	// 経験値の玉は、1 分に何十個も拾うので、小さく鳴らす
+	constexpr float ORB_VOLUME = 0.55f;
 
-	// タイミング打ちは、往復のたびに鳴りうるので、ギミック成功の音を小さめに鳴らす
-	constexpr float TIMING_VOLUME = 0.5f;
+	// この秒数以内に次の玉を拾ったら「続けて拾った」とみなし、音を 1 段高くする（間があいたら、いちばん低い音に戻す）
+	constexpr float ORB_CHAIN_SEC = 0.6f;
+
+	// 玉を拾う音。続けて拾うほど後ろの音（高い音）になり、最後の音で止まる
+	constexpr SoundId ORB_SOUNDS[] = { SoundId::OrbCollected, SoundId::OrbCollectedStep1, SoundId::OrbCollectedStep2, SoundId::OrbCollectedStep3 };
+	constexpr int ORB_SOUND_COUNT = static_cast<int>(sizeof(ORB_SOUNDS) / sizeof(ORB_SOUNDS[0]));
+
+	// タイミング打ちは、数秒に 1 回鳴りうるので、少し小さめに鳴らす
+	constexpr float TIMING_VOLUME = 0.7f;
+
+	m_orbChainRemainingSec = (m_orbChainRemainingSec > deltaSec) ? (m_orbChainRemainingSec - deltaSec) : 0.0f;
 
 	// ボスの攻撃のうち、この半径以上のものは重い音で鳴らす
 	constexpr float BOSS_HEAVY_SOUND_RADIUS = 4.0f;
@@ -415,13 +424,17 @@ void App::PlayEventSounds()
 		case GameEventKind::BossDefeated:	m_audio.Play(SoundId::BossRoar); break;
 		case GameEventKind::GameOver:		m_audio.Play(SoundId::GameOver); break;
 		case GameEventKind::GameCleared:	m_audio.Play(SoundId::GameCleared); break;
-		// 玉とレベル：新しい音は作らず、今ある音を割り当てる（玉は何度も拾うので、かけらの音を小さめに）
 		case GameEventKind::OrbDropped:		break;
-		case GameEventKind::OrbCollected:	m_audio.Play(SoundId::ShardCollected, ORB_VOLUME); break;
+		case GameEventKind::OrbCollected:
+			// 続けて拾ったら 1 段高い音にする（「まとめて拾うと気持ちいい」を音で伝える）。間があいていたら、いちばん低い音から
+			m_orbChainStep = (m_orbChainRemainingSec > 0.0f) ? std::min(m_orbChainStep + 1, ORB_SOUND_COUNT - 1) : 0;
+			m_orbChainRemainingSec = ORB_CHAIN_SEC;
+			m_audio.Play(ORB_SOUNDS[m_orbChainStep], ORB_VOLUME);
+			break;
 		case GameEventKind::OrbExpired:		break;
-		case GameEventKind::LevelUp:		m_audio.Play(SoundId::StageCleared); break;
+		case GameEventKind::LevelUp:		m_audio.Play(SoundId::LevelUp); break;
 		case GameEventKind::BossIncoming:	m_audio.Play(SoundId::BossRoar); break;
-		case GameEventKind::TimingHit:		m_audio.Play(SoundId::GimmickCleared, TIMING_VOLUME); break;
+		case GameEventKind::TimingHit:		m_audio.Play(SoundId::TimingHit, TIMING_VOLUME); break;
 		}
 	}
 }
@@ -1039,6 +1052,43 @@ int App::RunCapture(const CommandLine& commandLine)
 		std::cout << "[capture] enemy bullets in flight: " << enemyBulletCount << std::endl;
 		RenderGameFrame();
 	}
+	else if (scene == "game_pinch")
+	{
+		// 「はさむと撃てない」と、撃つ前の「構え」の見た目の確認用。練習用の状態（HP が減らない・敵は勝手に出ない）で、猫は動かさない。
+		// 弾を撃つ敵を、2 体を結ぶ線のすぐ横（はさまれて撃てない）に 2 体、線から離れた所（構えて撃つ）に 3 体置く。
+		// 線のすぐ横の 2 体は、リングが届かない所（リングの半径 + 敵の半径 より外）に置くので、倒されずに残る
+		constexpr float CAT_HALF_GAP = 5.5f;			// 2 体の間の半分。敵が保ちたい距離（5.5 m）と同じにして、真ん中の敵がその場に居続けるようにする
+		constexpr float PINCHED_OFFSET = 1.2f;			// 線からの距離。はさまれる範囲（1.5 m）の中で、リングが当たらない（0.84 m より外）所
+		constexpr float FREE_OFFSET = 6.0f;				// 線から離れた敵を置く距離
+		m_game.StartTutorial();
+		m_game.PlacePlayers(Vec2(-CAT_HALF_GAP, 0.0f), Vec2(CAT_HALF_GAP, 0.0f));
+		m_gameView.SetCameraMode(CameraMode::Follow);
+		m_gameView.SnapCamera();
+		m_renderer.ResetTemporalHistory();
+		m_game.SpawnEnemyAt(EnemyKind::Ranged, Vec2(0.0f, PINCHED_OFFSET), false);
+		m_game.SpawnEnemyAt(EnemyKind::Ranged, Vec2(0.0f, -PINCHED_OFFSET), false);
+		m_game.SpawnEnemyAt(EnemyKind::Ranged, Vec2(-3.0f, FREE_OFFSET), false);
+		m_game.SpawnEnemyAt(EnemyKind::Ranged, Vec2(3.0f, FREE_OFFSET), false);
+		m_game.SpawnEnemyAt(EnemyKind::Ranged, Vec2(0.0f, -FREE_OFFSET), false);
+
+		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
+		stepWithHistory(stepCount + 1, [&](uint64_t step)
+		{
+			StepGame(GameInput(), FIXED_STEP_US);
+			LogShortLivedEvents(static_cast<float>(step * FIXED_STEP_US) / US_PER_SEC);
+		});
+
+		// 撮った瞬間に、撃てない敵・構えている敵が何体いるか
+		int pinchedCount = 0;
+		int aimingCount = 0;
+		for (const Enemy& enemy : m_game.GetEnemies())
+		{
+			pinchedCount += enemy.IsPressed() ? 1 : 0;
+			aimingCount += (enemy.GetAimProgress() > 0.0f) ? 1 : 0;
+		}
+		std::cout << "[capture] pinched enemies: " << pinchedCount << ", aiming enemies: " << aimingCount << std::endl;
+		RenderGameFrame();
+	}
 	else if (scene == "game_orbs")
 	{
 		// 経験値の玉・回復の玉の見た目の確認用。練習用の状態（HP が減らない・敵は勝手に出ない）で、猫のまわりに玉を並べ、猫は動かさない。
@@ -1568,5 +1618,5 @@ bool App::IsGameScene(const std::string& sceneName)
 		|| sceneName == "game_powers" || sceneName == "game_boss" || sceneName == "game_boss_over" || sceneName == "game_boss_retry"
 		|| sceneName == "game_fusion" || sceneName == "game_fusion_close" || sceneName == "game_fusion_front"
 		|| sceneName == "lobby" || sceneName == "lobby_wide" || sceneName == "lobby_portal" || sceneName == "game_wide"
-		|| sceneName == "title" || sceneName == "tutorial" || sceneName == "game_bullets" || sceneName == "game_orbs";
+		|| sceneName == "title" || sceneName == "tutorial" || sceneName == "game_bullets" || sceneName == "game_orbs" || sceneName == "game_pinch";
 }

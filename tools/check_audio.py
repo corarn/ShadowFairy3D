@@ -71,6 +71,12 @@ LENGTH_RANGE_MS = {
     "fusion_started": (800, 3500),
     "fusion_ended": (300, 1800),
     "dodged": (150, 1200),
+    "orb_collected": (60, 500),          # 1 分に何十回も鳴るので、短く
+    "orb_collected_step1": (60, 500),
+    "orb_collected_step2": (60, 500),
+    "orb_collected_step3": (60, 500),
+    "level_up": (600, 3000),
+    "timing_hit": (100, 700),
     MUSIC_NAME: (16000, 32000),
 }
 
