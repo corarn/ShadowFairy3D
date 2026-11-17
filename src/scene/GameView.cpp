@@ -141,6 +141,7 @@ namespace
 	//  弾を撃つ敵（Ranged）：藍色 (0.09, 0.11, 0.46) は黒猫の紫・夜の舞台に溶けた → 暗い灰緑の体。水晶（口）は、ふだんは光らない暗い色にする。
 	//  8 回目：撃つ前の「構え」（Enemy::GetAimProgress）の間だけ赤 → 橙に光らせ、はさまれて撃てない間（Enemy::IsPressed）は光を消す（AddEnemies）。
 	//  輪郭の光をこの敵だけ強めて、夜の床から浮かせる
+	//  8 回目の 3：弾を撃つ敵の体 (0.13, 0.15, 0.13) が暗い床に沈んで黒に見えたので、色味（灰緑）はそのままで明るさだけ約 1.5 倍にする
 	const EnemyLook ENEMY_LOOKS[] =
 	{
 		{ L"/slime.gmdl", L"/enemy_basic_face.gmdl", nullptr, nullptr, 0.55f, 0.30f,
@@ -148,7 +149,7 @@ namespace
 		{ L"/enemy_tank_body.gmdl", L"/enemy_tank_face.gmdl", L"/enemy_tank_stone.gmdl", L"/enemy_tank_crystal.gmdl", 0.42f, 0.32f,
 			XMFLOAT3(0.30f, 0.11f, 0.07f), XMFLOAT3(0.85f, 0.78f, 0.62f), 0.35f, XMFLOAT3(0.95f, 0.16f, 0.05f), 1.0f },
 		{ L"/enemy_ranged_body.gmdl", L"/enemy_ranged_face.gmdl", nullptr, L"/enemy_ranged_crystal.gmdl", 0.80f, 0.26f,
-			XMFLOAT3(0.13f, 0.15f, 0.13f), XMFLOAT3(0.05f, 0.045f, 0.04f), 0.5f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
+			XMFLOAT3(0.20f, 0.23f, 0.20f), XMFLOAT3(0.05f, 0.045f, 0.04f), 0.5f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
 		{ L"/enemy_turret_body.gmdl", L"/enemy_turret_face.gmdl", L"/enemy_turret_stone.gmdl", nullptr, 1.00f, 0.28f,
 			XMFLOAT3(0.13f, 0.28f, 0.04f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 0.6f },
 	};
