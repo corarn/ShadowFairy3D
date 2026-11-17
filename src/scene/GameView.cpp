@@ -243,7 +243,12 @@ void GameView::Update(const Game& game, float deltaSec)
 	}
 	m_lastGameElapsedSec = game.GetElapsedSec();
 
+	for (float& hopSec : m_timingHopSec)
+	{
+		hopSec = std::min(hopSec + deltaSec, NEVER_TIMING_SEC);
+	}
 	HandleEvents(game);
+	UpdateTimingCue(game, deltaSec);
 	UpdateBulletOwners(game, deltaSec);
 	UpdateDelayedEffects(deltaSec);
 	m_impact.Update(game, deltaSec, m_random);
@@ -1092,18 +1097,37 @@ void GameView::HandleEvents(const Game& game)
 		switch (event.kind)
 		{
 		case GameEventKind::RingHit:
+		{
 			// いちばん気持ちよくしたい瞬間。十字の光（芯）は ImpactEffects が出す。ここでは、尾を引いて外へ飛ぶ金の火花と、短いすじだけ。
 			// 地面には何も塗らない（リングは何度も当たるので、塗ると画面が金色の水たまりになる）
 			// 明るさは、金に見える所まで抑える（前は火花 0.9・0.8 倍、すじ 0.5 倍、床の光 1 倍で、白黄色の光が白猫をおおっていた）
 			// 粒は少なく・大きく・短く（数 20 → 10、大きさ 0.12 → 0.18 m、寿命 0.32 → 0.2 秒）。小さい粒が遅くなるまで残ると、尾の無い 2～3 ピクセルの点になり、
 			// 白く飽和した「白い四角のちらばり」に見えた。速いうちに消えれば、進む向きに尾を引いた金の火花として見える
-			m_particles.EmitBurst(ToWorld(event.position, RING_HIT_SPARK_HEIGHT), Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), RING_HIT_SPARK_COUNT,
-				RING_HIT_SPARK_SPEED, RING_HIT_SPARK_LIFE_SEC, RING_HIT_SPARK_SIZE, m_random);
-			EmitArcBurst(event.position, RING_HIT_SPARK_HEIGHT, Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), RING_HIT_ARC_COUNT,
+			// タイミング打ちで強くなった片道の命中は、火花の数・すじ・床の光を大きくする（強くなったのが手ごたえで分かるように）
+			const float hitScale = game.IsRingBoosted() ? BOOSTED_HIT_SCALE : 1.0f;
+			m_particles.EmitBurst(ToWorld(event.position, RING_HIT_SPARK_HEIGHT), Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS),
+				static_cast<int>(static_cast<float>(RING_HIT_SPARK_COUNT) * hitScale), RING_HIT_SPARK_SPEED * std::sqrt(hitScale), RING_HIT_SPARK_LIFE_SEC, RING_HIT_SPARK_SIZE, m_random);
+			EmitArcBurst(event.position, RING_HIT_SPARK_HEIGHT, Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), static_cast<int>(static_cast<float>(RING_HIT_ARC_COUNT) * hitScale),
 				RING_HIT_ARC_SPEED, RING_HIT_ARC_LIFE_SEC, RING_HIT_ARC_SIZE);
-			AddBlast(event.position, RING_HIT_STREAK_RADIUS, Scale(RING_COLOR, RING_HIT_STREAK_BRIGHTNESS), RING_HIT_STREAK_LIFE_SEC, BlastStyle::Streaks);
-			AddFlash(event.position, RING_HIT_FLASH_HEIGHT, Scale(RING_COLOR, RING_HIT_FLASH_BRIGHTNESS), RING_HIT_FLASH_RADIUS, RING_HIT_FLASH_LIFE_SEC);
+			AddBlast(event.position, RING_HIT_STREAK_RADIUS * hitScale, Scale(RING_COLOR, RING_HIT_STREAK_BRIGHTNESS), RING_HIT_STREAK_LIFE_SEC, BlastStyle::Streaks);
+			AddFlash(event.position, RING_HIT_FLASH_HEIGHT, Scale(RING_COLOR, RING_HIT_FLASH_BRIGHTNESS), RING_HIT_FLASH_RADIUS * hitScale, RING_HIT_FLASH_LIFE_SEC);
 			break;
+		}
+		case GameEventKind::TimingHit:
+		{
+			// タイミング打ちが決まった：その猫の足元から、その猫の色の短い輪と、金の火花（強くなったリングの色）。猫は小さくはねる。
+			// 外したとき・押さなかったときは何も出さない（罰の演出はしない）
+			const int cat = std::clamp(event.value, 0, Game::PLAYER_COUNT - 1);
+			const XMFLOAT3 catColor = (cat == 0) ? BLACK_CAT_MARKER_COLOR : CAT_PALETTES[cat].light;
+			const Vec2 catPosition = game.GetPlayer(cat).position;
+			AddBlast(catPosition, TIMING_RING_RADIUS, Scale(catColor, TIMING_RING_BRIGHTNESS), TIMING_RING_LIFE_SEC, BlastStyle::Ring);
+			m_particles.EmitBurst(ToWorld(catPosition, CAT_HOVER_HEIGHT), Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), TIMING_SPARK_COUNT,
+				TIMING_SPARK_SPEED, TIMING_SPARK_LIFE_SEC, TIMING_SPARK_SIZE, m_random);
+			EmitGroundRing(catPosition, 0.5f, TIMING_RING_RADIUS * 3.0f, Scale(catColor, 0.45f), 18, 0.3f, 0.10f);
+			AddFlash(catPosition, 1.0f, Scale(RING_COLOR, 0.4f), 3.0f, 0.15f);
+			m_timingHopSec[cat] = 0.0f;
+			break;
+		}
 		case GameEventKind::BulletHit:
 		{
 			// 当たった弾の撃ち手の色（前のフレームの弾のうち、いちばん近いもの）。分からなければ、近いほうの猫の色
@@ -1423,15 +1447,22 @@ void GameView::EmitRingTrail(const Game& game)
 	{
 		return;
 	}
-	const Vec2 ringPosition = game.GetRingPosition();
-	for (int i = 0; i < RING_TRAIL_COUNT; i++)
+	// リングごと（「ふたつ目の輪」の 2 本目にも、同じ尾を付ける）。タイミング打ちで強くなっている片道は、粒を増やして大きく広く散らす
+	const bool isBoosted = game.IsRingBoosted();
+	const int trailCount = RING_TRAIL_COUNT + (isBoosted ? BOOSTED_RING_TRAIL_EXTRA : 0);
+	const float spread = 0.3f * (game.GetRingRadius() / Game::RING_RADIUS);
+	for (int ringIndex = 0; ringIndex < game.GetRingCount(); ringIndex++)
 	{
-		const XMFLOAT3 position(
-			ringPosition.x + m_random.NextRange(-0.3f, 0.3f),
-			RING_HEIGHT + m_random.NextRange(-0.35f, 0.35f),
-			ringPosition.y + m_random.NextRange(-0.3f, 0.3f));
-		const XMFLOAT3 velocity(m_random.NextRange(-0.5f, 0.5f), m_random.NextRange(0.0f, 0.7f), m_random.NextRange(-0.5f, 0.5f));
-		m_particles.EmitOne(position, velocity, Scale(RING_COLOR, 0.55f), m_random.NextRange(0.35f, 0.7f), m_random.NextRange(0.08f, 0.14f), 0.25f);
+		const Vec2 ringPosition = game.GetRingPosition(ringIndex);
+		for (int i = 0; i < trailCount; i++)
+		{
+			const XMFLOAT3 position(
+				ringPosition.x + m_random.NextRange(-spread, spread),
+				RING_HEIGHT + m_random.NextRange(-0.35f, 0.35f),
+				ringPosition.y + m_random.NextRange(-spread, spread));
+			const XMFLOAT3 velocity(m_random.NextRange(-0.5f, 0.5f), m_random.NextRange(0.0f, 0.7f), m_random.NextRange(-0.5f, 0.5f));
+			m_particles.EmitOne(position, velocity, Scale(RING_COLOR, 0.55f), m_random.NextRange(0.35f, 0.7f), m_random.NextRange(0.08f, 0.14f), 0.25f);
+		}
 	}
 }
 
@@ -1609,6 +1640,7 @@ void GameView::AddToWorld(const Game& game, RenderWorld& world, const Camera& ca
 			}
 		}
 	}
+	AddTimingCue(game, world);
 	AddShards(game, world, camera);
 	AddExpOrbs(game, world, camera);
 	AddPincerMarker(game, world);
@@ -1652,10 +1684,13 @@ void GameView::AddPlayer(const PlayerState& player, int index, bool isFallen, Re
 	const float catScale = (m_cameraMode == CameraMode::Title) ? TITLE_CAT_SCALE : CAT_SCALE;
 	const float wide = catScale * (1.0f + 0.14f * hurtArc);
 	const float tall = catScale * (1.0f - 0.20f * hurtArc);
+	// タイミング打ちが決まった直後は、小さくはねる（山なり 1 回）
+	const float timingHopProgress = std::min(m_timingHopSec[index] / TIMING_HOP_SEC, 1.0f);
+	const float timingHop = TIMING_HOP_HEIGHT * std::sin(timingHopProgress * XM_PI);
 	const XMMATRIX body = XMMatrixScaling(wide, tall, wide)
 		* XMMatrixRotationX(speedRatio * 0.28f - HURT_LEAN_RAD * hurtArc + fallenLean)
 		* XMMatrixRotationY(YawFromDirection(player.facing) + hurtSpin)
-		* XMMatrixTranslation(player.position.x, CAT_HOVER_HEIGHT - fallenDrop + bob + HURT_HOP_HEIGHT * hurtArc, player.position.y);
+		* XMMatrixTranslation(player.position.x, CAT_HOVER_HEIGHT - fallenDrop + bob + HURT_HOP_HEIGHT * hurtArc + timingHop, player.position.y);
 
 	const CatPalette& palette = CAT_PALETTES[index];
 
@@ -1967,6 +2002,64 @@ void GameView::AddExpOrbs(const Game& game, RenderWorld& world, const Camera& ca
 	}
 }
 
+bool GameView::IsTimingCueAllowed(const Game& game, int index)
+{
+	// 今は「遊んでいる最中で、合体していない」だけ。index は、ルールの側に猫ごとの「使えるか」が足されたときに使う
+	(void)index;
+	return game.GetState() == GameState::Playing && !game.IsFused();
+}
+
+void GameView::UpdateTimingCue(const Game& game, float deltaSec)
+{
+	for (int i = 0; i < Game::PLAYER_COUNT; i++)
+	{
+		// 1 本目のリング（タイミング打ちが効くリング）から猫までの距離。前のフレームより縮んでいれば、こちらへ向かっている
+		const float distance = Vec2::Distance(game.GetRingPosition(0), game.GetPlayer(i).position);
+		const float moved = m_lastRingDistance[i] - distance;
+		if (std::abs(moved) > CUE_MIN_MOVE && deltaSec > 0.0f)
+		{
+			m_isRingApproaching[i] = (moved > 0.0f);
+			// 着いて折り返した瞬間は距離の変化が大きく跳ぶので、速さは近づいている間だけ測る
+			if (moved > 0.0f)
+			{
+				m_ringSpeedEstimate = moved / deltaSec;
+			}
+		}
+		m_lastRingDistance[i] = distance;
+		m_cueArrivalSec[i] = (m_isRingApproaching[i] && m_ringSpeedEstimate > 0.0f) ? distance / m_ringSpeedEstimate : -1.0f;
+	}
+}
+
+// 押しどきの手がかり：リングが猫に近づくにつれて、足元の輪の外から、その猫の色の細い輪が足元の輪へ縮む（音ゲームの判定の輪と同じ読み方）。
+// ふだんはうすく、押せば決まる間（着く 0.12 秒前から）だけ少し明るくする。決まったときの派手な演出は TimingHit で出す
+void GameView::AddTimingCue(const Game& game, RenderWorld& world) const
+{
+	if (m_cameraMode == CameraMode::Title)
+	{
+		return;
+	}
+	const float markerRingRadius = MARKER_SIZE * 0.5f * MARKER_RING_RATIO;
+	const float plateRadius = markerRingRadius * CUE_START_SCALE;
+	for (int i = 0; i < Game::PLAYER_COUNT; i++)
+	{
+		const float arrivalSec = m_cueArrivalSec[i];
+		if (!IsTimingCueAllowed(game, i) || arrivalSec < 0.0f || arrivalSec > CUE_LEAD_SEC)
+		{
+			continue;
+		}
+		const float remaining = arrivalSec / CUE_LEAD_SEC;
+		const float radius = markerRingRadius + (plateRadius - markerRingRadius) * remaining;
+		// 出始めは、すっと現れる（いきなり大きな輪が出ないように）
+		const float fadeIn = std::clamp((1.0f - remaining) / 0.3f, 0.0f, 1.0f);
+		const float brightness = (arrivalSec <= CUE_WINDOW_SEC) ? CUE_WINDOW_BRIGHTNESS : CUE_BRIGHTNESS * fadeIn;
+		const XMFLOAT3 catColor = (i == 0) ? BLACK_CAT_MARKER_COLOR : CAT_PALETTES[i].light;
+		const Vec2 position = game.GetPlayer(i).position;
+		const float diameter = plateRadius * 2.0f;
+		AddShape(world, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(position.x, MARKER_HEIGHT + 0.005f, position.y),
+			Scale(catColor, brightness), BlastStyle::Cue, radius / plateRadius);
+	}
+}
+
 void GameView::AddShape(RenderWorld& world, const XMMATRIX& matrix, const XMFLOAT3& color, BlastStyle style, float progress) const
 {
 	world.AddGlow(&m_quad, matrix, color, MaterialKind::GlowBlast, progress, static_cast<float>(style) * BLAST_STYLE_STRIDE);
@@ -2190,7 +2283,9 @@ void GameView::AddRingModel(const Game& game, int ringIndex, RenderWorld& world,
 	ringMaterial.metallic = 1.0f;
 	ringMaterial.roughness = 0.22f;
 	// 輪の面の光は、金に見える明るさに抑える（RING_COLOR のままだと、トーンマップで白く飛んで白い棒に見えた）
-	ringMaterial.emissive = RING_SURFACE_COLOR;
+	// タイミング打ちで強くなっている片道は、金を濃く（大きさはルールが 1.3 倍にしている）
+	const bool isBoosted = game.IsRingBoosted();
+	ringMaterial.emissive = isBoosted ? Scale(RING_SURFACE_COLOR, BOOSTED_RING_SURFACE_SCALE) : RING_SURFACE_COLOR;
 
 	// 強化で当たり判定が大きくなったら、見た目も同じ割合で大きくする（モデルは元の大きさで作ってある）
 	const float sizeRatio = game.GetRingRadius() / Game::RING_RADIUS;
@@ -2204,7 +2299,8 @@ void GameView::AddRingModel(const Game& game, int ringIndex, RenderWorld& world,
 	// 輪のまわりのぼんやりした光と、地面を照らす光
 	const float pulse = 0.9f + 0.1f * std::sin(m_timeSec * 11.0f);
 	const float glowSize = 2.6f * sizeRatio;
-	world.AddGlow(&m_quad, MakeBillboard(ringWorld, glowSize, glowSize, camera), Scale(RING_COLOR, RING_HALO_BRIGHTNESS * pulse), MaterialKind::GlowSoft);
+	const float haloScale = isBoosted ? BOOSTED_RING_HALO_SCALE : 1.0f;
+	world.AddGlow(&m_quad, MakeBillboard(ringWorld, glowSize, glowSize, camera), Scale(RING_COLOR, RING_HALO_BRIGHTNESS * pulse * haloScale), MaterialKind::GlowSoft);
 	world.AddPointLight(ringWorld, 5.5f, Scale(RING_COLOR, RING_LIGHT_BRIGHTNESS * pulse));
 }
 

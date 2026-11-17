@@ -185,6 +185,8 @@ private:
 	// 大きさ = 重要度：リング（いちばん大事な手ごたえ）がいちばん大きく、雷・衝撃波がその次、弾は 0.6 倍の小さく目立たない数字
 	static constexpr int BIG_HIT_MIN_DAMAGE = 15;
 	static constexpr float RING_POPUP_SCALE = 1.15f;
+	// タイミング打ちで強くなったリングの数字に、さらに掛ける大きさ
+	static constexpr float BOOSTED_RING_POPUP_SCALE = 1.3f;
 	// 弾の数字は、リングの金の数字を主役にするため、さらに小さく（0.6 → 0.48）
 	static constexpr float BULLET_POPUP_SCALE = 0.48f;
 	static constexpr float SHOCKWAVE_POPUP_SCALE = 0.85f;

@@ -359,13 +359,19 @@ private:
 
 	// 押しどきの輪：リングがその猫に着くまでの見込みの秒数（猫ごと）。リングが向かっていなければ負
 	float m_cueArrivalSec[Game::PLAYER_COUNT] = { -1.0f, -1.0f };
-	// 前のフレームの、1 本目のリングから猫までの距離（近づく速さを測るため）
+	// 前のフレームの、1 本目のリングから猫までの距離と、リングが近づいているか（近づく向きと速さを測るため）
 	float m_lastRingDistance[Game::PLAYER_COUNT] = { 0.0f, 0.0f };
+	bool m_isRingApproaching[Game::PLAYER_COUNT] = { false, false };
+	// 測ったリングの速さ（m/秒）。ヒットストップでリングが止まっている間は、前の値を使う
+	float m_ringSpeedEstimate = 0.0f;
 
 	// 押しどきの輪を進める（リングが近づく速さから、着くまでの秒数を見込む）
 	void UpdateTimingCue(const Game& game, float deltaSec);
-	// 押しどきの輪と、決まった瞬間の足元の輪を描く
+	// 押しどきの輪を描く
 	void AddTimingCue(const Game& game, RenderWorld& world) const;
+	// 猫 index の足元に、押しどきの輪を出してよいか。条件はここ 1 か所にまとめる
+	// （ルールの側に「今タイミング打ちが使えるか」の関数が足されたら、ここだけを差し替える）
+	static bool IsTimingCueAllowed(const Game& game, int index);
 	// 吸い寄せられている玉の尾・結びの糸に沿って流れる粒
 	void EmitOrbTrails(const Game& game);
 	void EmitThreadMotes(const Game& game);
@@ -617,6 +623,35 @@ private:
 	static constexpr float ORB_TRAIL_LIFE_SEC = 0.22f;
 	static constexpr float ORB_TRAIL_SIZE = 0.09f;
 
+	// --- タイミング打ち ---
+	// 決まった瞬間に、猫が小さくはねる秒数と高さ（m）
+	static constexpr float TIMING_HOP_SEC = 0.28f;
+	static constexpr float TIMING_HOP_HEIGHT = 0.30f;
+	// 決まった瞬間の、その猫の色の輪（半径 m・寿命 秒・明るさ）と、金の火花の数・速さ・寿命・大きさ
+	static constexpr float TIMING_RING_RADIUS = 1.7f;
+	static constexpr float TIMING_RING_LIFE_SEC = 0.30f;
+	static constexpr float TIMING_RING_BRIGHTNESS = 1.0f;
+	static constexpr int   TIMING_SPARK_COUNT = 16;
+	static constexpr float TIMING_SPARK_SPEED = 7.0f;
+	static constexpr float TIMING_SPARK_LIFE_SEC = 0.28f;
+	static constexpr float TIMING_SPARK_SIZE = 0.13f;
+	// 押しどきの輪：リングが着くこの秒数前から出す。輪は足元の輪の CUE_START_SCALE 倍の半径から、足元の輪まで縮む
+	static constexpr float CUE_LEAD_SEC = 0.45f;
+	static constexpr float CUE_START_SCALE = 2.3f;
+	// 押しどきの輪の明るさ（足元の輪の色に掛ける。ふだん → 押せば決まる間）。リングは 0.4～1 秒ごとに着くので、うすく細く
+	static constexpr float CUE_BRIGHTNESS = 0.30f;
+	static constexpr float CUE_WINDOW_BRIGHTNESS = 0.75f;
+	// 押せば決まる間とみなす、着くまでの秒数（Game::TIMING_BEFORE_SEC と同じ）
+	static constexpr float CUE_WINDOW_SEC = 0.12f;
+	// リングの速さを測るとき、これより短い距離の変化は「止まっている」とみなす（m）
+	static constexpr float CUE_MIN_MOVE = 0.0005f;
+	// タイミング打ちで強くなったリングの、面の光・まわりの光・尾の粒の数の倍率
+	static constexpr float BOOSTED_RING_SURFACE_SCALE = 1.6f;
+	static constexpr float BOOSTED_RING_HALO_SCALE = 2.0f;
+	static constexpr int   BOOSTED_RING_TRAIL_EXTRA = 4;
+	// 強くなったリングが当たったときの、火花の数と光の大きさの倍率
+	static constexpr float BOOSTED_HIT_SCALE = 1.7f;
+
 	// --- 猫が攻撃を食らったときの動き ---
 	// 跳ね上がって、のけぞりながら1回転するのにかける秒数
 	static constexpr float HURT_MOTION_SEC = 0.5f;
@@ -797,6 +832,8 @@ private:
 	// 猫は浮いていて、影は太陽の向きへずれて落ちる。真下の地面に輪を出して「当たり判定のある場所」を示す。
 	// 板の大きさ（m）。輪はこの 0.56 倍の半径（＝当たり判定の円より少し大きい）で描かれ、残りは三角を出す余白
 	static constexpr float MARKER_SIZE = 2.2f;
+	// 足元の輪の半径の、板の半分に対する割合（GlowShapes.hlsli の GLOW_MARKER の ringRadius と同じ値）
+	static constexpr float MARKER_RING_RATIO = 0.56f;
 
 	// 予告円と重なったときにちらつかないよう、予告円よりほんの少し上に置く
 	static constexpr float MARKER_HEIGHT = 0.06f;

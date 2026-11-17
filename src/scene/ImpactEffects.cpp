@@ -84,7 +84,9 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 			Shake(SHAKE_RING);
 			// 十字の芯は「小さく・鋭く・一瞬」（直径 3.6 → 2.2 m、寿命 0.2 → 0.1 秒、白黄色 → 金）。大きく白い十字が、白猫をおおっていた
 			AddSpark(event.position, HIT_HEIGHT, RING_HIT_CORE_COLOR, RING_HIT_CORE_SIZE, random, RING_HIT_CORE_LIFE_SEC);
-			AddMergedPopup(event.position, event.value, RING_POPUP_TINT, RING_POPUP_SCALE, true, MERGE_GROUP_RING, RING_POPUP_LIFE_SEC, random);
+			// タイミング打ちで強くなった片道の命中は、数字も大きくする（強くなったのが数字でも分かるように）
+			AddMergedPopup(event.position, event.value, RING_POPUP_TINT, RING_POPUP_SCALE * (game.IsRingBoosted() ? BOOSTED_RING_POPUP_SCALE : 1.0f),
+				true, MERGE_GROUP_RING, RING_POPUP_LIFE_SEC, random);
 			break;
 
 		case GameEventKind::BulletHit:
