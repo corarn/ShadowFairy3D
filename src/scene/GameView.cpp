@@ -1421,6 +1421,7 @@ void GameView::EmitAmbient(const Game& game)
 	EmitBulletTrails(game);
 	EmitAoeEmbers(game);
 	EmitOrbTrails(game);
+	EmitThreadMotes(game);
 }
 
 // 吸い寄せられている玉は、通った所に小さな粒を残す（止めた粒を並べると、猫へ向かう光の尾になる）
@@ -2065,22 +2066,30 @@ void GameView::AddShape(RenderWorld& world, const XMMATRIX& matrix, const XMFLOA
 	world.AddGlow(&m_quad, matrix, color, MaterialKind::GlowBlast, progress, static_cast<float>(style) * BLAST_STYLE_STRIDE);
 }
 
-// 【仮の表示】はさみ雷の落ちる所：2 体の真ん中の地面に、金の輪。たまるほど明るくなる（敵をこの輪に入れると雷が落ちる）。
-// 見た目の担当が磨く（かけらの地面の輪と同じ部品を使い回している）
+// はさみ雷の落ちる所：2 体の真ん中の地面に、淡い金の細い輪。たまるほど、12 時から時計回りに太い弧が満ちる。
+// 満ちきったら輪全体が脈打ち、中がうすく光る（「敵をこの輪に入れれば落ちる」）。落ちる瞬間の雷は LightningStruck の演出
+// （前は、敵の予告と同じ GlowAoe の板を淡い金で塗っていて、明るさが変わるだけで「たまっている」が読めなかった）
 void GameView::AddPincerMarker(const Game& game, RenderWorld& world) const
 {
 	if (game.GetUpgradeLevel(UpgradeKind::PincerLightning) <= 0 || game.GetState() == GameState::GameOver)
 	{
 		return;
 	}
-	constexpr float IDLE_BRIGHTNESS = 0.12f;
-	constexpr float CHARGED_BRIGHTNESS = 0.40f;
-	const float charge = game.GetPincerCharge();
-	const float brightness = IDLE_BRIGHTNESS + (CHARGED_BRIGHTNESS - IDLE_BRIGHTNESS) * charge * charge;
+	const float charge = std::clamp(game.GetPincerCharge(), 0.0f, 1.0f);
 	const Vec2 center = game.GetPincerCenter();
 	const float diameter = Game::PINCER_RADIUS * 2.0f;
-	world.AddGlow(&m_quad, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(center.x, GROUND_DECAL_HEIGHT, center.y),
-		Scale(LIGHTNING_COLOR, brightness), MaterialKind::GlowAoe, 0.0f);
+	AddShape(world, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(center.x, GROUND_DECAL_HEIGHT, center.y),
+		Scale(LIGHTNING_COLOR, PINCER_MARK_BRIGHTNESS), BlastStyle::Charge, charge);
+}
+
+float GameView::GetTensionAmount(const Game& game) const
+{
+	if (game.GetUpgradeLevel(UpgradeKind::Tension) <= 0 || game.IsFused())
+	{
+		return 0.0f;
+	}
+	const float distance = Vec2::Distance(game.GetPlayer(0).position, game.GetPlayer(1).position);
+	return std::clamp((distance - TENSION_VIEW_NEAR) / (TENSION_VIEW_FAR - TENSION_VIEW_NEAR), 0.0f, 1.0f);
 }
 
 // 猫の真下の地面に出す目印。輪が「体のある場所」、三角が「弾の飛ぶ向き」を示す。
@@ -2222,18 +2231,65 @@ void GameView::AddRing(const Game& game, RenderWorld& world, const Camera& camer
 		// 糸の幅の向きは、糸にもカメラへの向きにも垂直に取る（どこから見ても、糸の面がこちらを向く）
 		const XMVECTOR across = XMVector3Normalize(XMVector3Cross(along, toCamera));
 		constexpr float BEAM_WIDTH = 0.22f;
-		// 【仮の表示】結びの糸（線に触れた敵が遅くなるスキル）を持っていたら、糸を太く・明るくして「線そのものが武器」と見せる。見た目の担当が磨く
-		constexpr float THREAD_WIDTH_STEP = 0.10f;
-		constexpr float THREAD_BRIGHTNESS_STEP = 0.15f;
-		const float threadLevel = static_cast<float>(game.GetUpgradeLevel(UpgradeKind::BindingThread));
-		const float beamWidth = BEAM_WIDTH + THREAD_WIDTH_STEP * threadLevel;
+		// 張りつめ：離れるほど、糸を明るく・少し太くする（「離れると強い」を絵で見せる）
+		const float tension = GetTensionAmount(game);
 		XMMATRIX beam;
 		beam.r[0] = along;
 		beam.r[1] = XMVectorSetW(toCamera, 0.0f);
-		beam.r[2] = XMVectorSetW(across * beamWidth, 0.0f);
+		beam.r[2] = XMVectorSetW(across * (BEAM_WIDTH * (1.0f + TENSION_BEAM_WIDEN * tension)), 0.0f);
 		beam.r[3] = XMVectorSet(middle.x, middle.y, middle.z, 1.0f);
-		world.AddGlow(&m_quad, beam, Scale(RING_COLOR, 0.35f + THREAD_BRIGHTNESS_STEP * threadLevel), MaterialKind::GlowBeam, 0.0f, lineLength);
+		world.AddGlow(&m_quad, beam, Scale(RING_COLOR, 0.35f * (1.0f + TENSION_BEAM_BRIGHTEN * tension)), MaterialKind::GlowBeam, 0.0f, lineLength);
+
+		// 結びの糸：ふだんの光の糸のまわりに、両はしの猫の色から真ん中の金へ移る、太めのうすい 2 本の帯（半分ずつ）を重ねる。
+		// 糸に沿って流れる粒（EmitThreadMotes）と合わせて、「ふだんの糸」と見分ける。赤にはしない
+		if (game.GetUpgradeLevel(UpgradeKind::BindingThread) > 0 && !game.IsFused())
+		{
+			for (int half = 0; half < Game::PLAYER_COUNT; half++)
+			{
+				const Vec2 from = (half == 0) ? position1 : position2;
+				const XMFLOAT3 halfMiddle = ToWorld(Vec2::Lerp(from, Vec2::Lerp(position1, position2, 0.5f), 0.5f), RING_HEIGHT);
+				const XMVECTOR halfAlong = along * 0.5f;
+				XMMATRIX band;
+				band.r[0] = halfAlong;
+				band.r[1] = XMVectorSetW(toCamera, 0.0f);
+				band.r[2] = XMVectorSetW(across * THREAD_BAND_WIDTH, 0.0f);
+				band.r[3] = XMVectorSet(halfMiddle.x, halfMiddle.y, halfMiddle.z, 1.0f);
+				const XMFLOAT3 catColor = (half == 0) ? BLACK_CAT_MARKER_COLOR : CAT_PALETTES[half].light;
+				world.AddGlow(&m_quad, band, Scale(catColor, THREAD_BAND_BRIGHTNESS), MaterialKind::GlowBeam, 0.0f, lineLength * 0.5f + static_cast<float>(half) * 7.0f);
+			}
+		}
 	}
+}
+
+// 結びの糸に沿って、両はしの猫から真ん中へ流れていく粒（猫の色 → 金）。糸が「生きている」ように見せる
+void GameView::EmitThreadMotes(const Game& game)
+{
+	if (game.GetUpgradeLevel(UpgradeKind::BindingThread) <= 0 || game.IsFused() || game.GetState() != GameState::Playing)
+	{
+		return;
+	}
+	if (m_random.NextFloat() > THREAD_MOTE_CHANCE)
+	{
+		return;
+	}
+	const Vec2 position1 = game.GetPlayer(0).position;
+	const Vec2 position2 = game.GetPlayer(1).position;
+	const Vec2 line = position2 - position1;
+	if (line.LengthSquared() < 0.01f)
+	{
+		return;
+	}
+	// どちらの猫の側から出すか、と、その猫からの距離の割合（はしの近く）。真ん中へ向かって流す
+	const int side = (m_random.NextFloat() < 0.5f) ? 0 : 1;
+	const float startRatio = m_random.NextRange(0.05f, 0.2f);
+	const float ratio = (side == 0) ? startRatio : 1.0f - startRatio;
+	const Vec2 start = position1 + line * ratio;
+	const Vec2 toMiddle = (Vec2::Lerp(position1, position2, 0.5f) - start).Normalized();
+	const XMFLOAT3 catColor = (side == 0) ? BLACK_CAT_MARKER_COLOR : CAT_PALETTES[side].light;
+	// 猫の色と金を半々に混ぜた色（はしは猫の色、真ん中は金に見える）
+	const XMFLOAT3 moteColor = LerpPoint(Scale(catColor, 0.55f), Scale(RING_COLOR, 0.45f), m_random.NextFloat());
+	const XMFLOAT3 velocity(toMiddle.x * THREAD_MOTE_SPEED, 0.0f, toMiddle.y * THREAD_MOTE_SPEED);
+	m_particles.EmitOne(ToWorld(start, RING_HEIGHT + m_random.NextRange(-0.05f, 0.05f)), velocity, moteColor, THREAD_MOTE_LIFE_SEC, THREAD_MOTE_SIZE, 0.0f);
 }
 
 // リングの輪 1 本（モデルと、まわりの光）。ringIndex は Game::GetRingPosition と同じ番号
@@ -2299,7 +2355,8 @@ void GameView::AddRingModel(const Game& game, int ringIndex, RenderWorld& world,
 	// 輪のまわりのぼんやりした光と、地面を照らす光
 	const float pulse = 0.9f + 0.1f * std::sin(m_timeSec * 11.0f);
 	const float glowSize = 2.6f * sizeRatio;
-	const float haloScale = isBoosted ? BOOSTED_RING_HALO_SCALE : 1.0f;
+	// 張りつめを持っていれば、離れるほどリングのまわりの光も強くする
+	const float haloScale = (isBoosted ? BOOSTED_RING_HALO_SCALE : 1.0f) * (1.0f + TENSION_HALO_BRIGHTEN * GetTensionAmount(game));
 	world.AddGlow(&m_quad, MakeBillboard(ringWorld, glowSize, glowSize, camera), Scale(RING_COLOR, RING_HALO_BRIGHTNESS * pulse * haloScale), MaterialKind::GlowSoft);
 	world.AddPointLight(ringWorld, 5.5f, Scale(RING_COLOR, RING_LIGHT_BRIGHTNESS * pulse));
 }

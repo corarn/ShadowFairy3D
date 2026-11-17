@@ -77,8 +77,9 @@ namespace
 	}
 
 	// 強化の選択肢。並び順は UpgradeKind と同じにすること
-	// icon は、Hud.hlsl の記号の番号（0 = ハート・1 = 速さの矢印・2 = 速いリング・3 = 大きいリング・4 = 雷・5 = 衝撃波）。
-	// 【仮】新しいスキルの記号は、シェーダーを触れないので、近い意味の記号を使い回している（見た目の担当が描き足す）
+	// icon は、Hud.hlsl の記号の番号（0 = ハート・1 = 速いリング・2 = 大きいリング・3 = 衝撃波・4 = 2 点の間の雷・5 = 2 点を結ぶ糸・
+	// 6 = 線の上の 2 つの輪・7 = ぴんと張った線と外向きの矢じり）。並び順は UpgradeKind と同じ。
+	// 2 体の位置関係で効くスキル（4～7）は、どれも「左右に 2 つの点」を描いて、同じ仲間だと読めるようにした
 	struct UpgradeLabel
 	{
 		const wchar_t* name;
@@ -89,21 +90,15 @@ namespace
 	const UpgradeLabel UPGRADE_LABELS[Game::UPGRADE_KIND_COUNT] =
 	{
 		{ L"最大HP +3", L"受けられるダメージが増える", L"最大HP", 0 },
-		{ L"リング速度 +25%", L"リングが速く往復する", L"リング速度", 2 },
-		{ L"リング拡大 +35%", L"リングが大きくなり、当てやすい", L"リング拡大", 3 },
-		{ L"衝撃波", L"リングが猫に届くたび、まわりの敵を攻撃", L"衝撃波", 5 },
+		{ L"リング速度 +25%", L"リングが速く往復する", L"リング速度", 1 },
+		{ L"リング拡大 +35%", L"リングが大きくなり、当てやすい", L"リング拡大", 2 },
+		{ L"衝撃波", L"リングが猫に届くたび、まわりの敵を攻撃", L"衝撃波", 3 },
 		{ L"はさみ雷", L"2体の真ん中に、雷が落ちる。敵をはさもう", L"はさみ雷", 4 },
-		{ L"結びの糸", L"2体を結ぶ線にふれた敵は、遅くなる", L"結びの糸", 1 },
-		{ L"ふたつ目の輪", L"逆向きに走るリングが、もう1本ふえる", L"ふたつ目の輪", 2 },
-		{ L"張りつめ", L"2体がはなれているほど、リングが強い", L"張りつめ", 3 },
+		{ L"結びの糸", L"2体を結ぶ線にふれた敵は、遅くなる", L"結びの糸", 5 },
+		{ L"ふたつ目の輪", L"逆向きに走るリングが、もう1本ふえる", L"ふたつ目の輪", 6 },
+		{ L"張りつめ", L"2体がはなれているほど、リングが強い", L"張りつめ", 7 },
 	};
 
-	// 「持っているスキル」の一覧の 1 行（「はさみ雷 Lv2」）
-	std::wstring MakeSkillLineText(UpgradeKind kind, int level)
-	{
-		return std::wstring(UPGRADE_LABELS[static_cast<int>(kind)].shortName) + L" Lv" + std::to_wstring(level);
-	}
-	constexpr float SKILL_LINE_SIZE = 16.0f;
 
 	// 強化の選択画面の文字と大きさ。起動時に先に作っておく（Prewarm）ので、出す所と同じものを使えるよう、ここにまとめてある
 	const wchar_t* const UPGRADE_TITLE_TEXT = L"強化を1つ選ぼう";
@@ -565,15 +560,6 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 		hud.PrepareText(MakeLevelText(level), ToPixels(UPGRADE_LEVEL_SIZE, scale));
 	}
 
-	// 「持っているスキル」の一覧の行（全部の種類 × 全部の段階）
-	for (int kind = 0; kind < Game::UPGRADE_KIND_COUNT; kind++)
-	{
-		for (int level = 1; level <= Game::GetUpgradeCap(static_cast<UpgradeKind>(kind)); level++)
-		{
-			hud.PrepareText(MakeSkillLineText(static_cast<UpgradeKind>(kind), level), ToPixels(SKILL_LINE_SIZE, scale));
-		}
-	}
-
 	// 画面の上の「Lv 3 / 8」と、結果の板の「Lv 3 / 8」
 	for (int level = 0; level <= Game::MAX_LEVEL; level++)
 	{
@@ -844,26 +830,53 @@ void GameHud::AddStatus(const Game& game, const GameView& view, const HudImages&
 		}
 	}
 
-	// 【仮の表示】HP の板の下に、持っているスキルの一覧（「はさみ雷 Lv2」）。取った順ではなく、種類の順に並べる。
-	// 板を敷くと遊ぶ場所を隠すので、影を付けた小さな文字だけにする（見た目の担当が磨く）
+	// HP の板の下に、持っているスキルを「記号 + 段階の点（◆◆◇）」の小さな札で横に並べる（取った順ではなく、種類の順）。
+	// 文字の列（「はさみ雷 Lv2」）は、左上に縦に長くのびて遊ぶ場所を隠したので、HP の板と同じ作法の、低い 1 段の板にした。
+	// 名前は、選ぶ画面のカードで記号と一緒に覚える
 	{
-		const int fontPx = ToPixels(SKILL_LINE_SIZE, scale);
-		const float lineHeight = SKILL_LINE_HEIGHT * scale;
-		const float left = margin + 10.0f * scale;
-		float top = margin + panelHeight + 8.0f * scale;
-		const XMFLOAT4 shadow(0.0f, 0.0f, 0.02f, 0.85f);
-		const float offset = 1.2f * scale;
+		int ownedCount = 0;
 		for (int kind = 0; kind < Game::UPGRADE_KIND_COUNT; kind++)
 		{
-			const int level = game.GetUpgradeLevel(static_cast<UpgradeKind>(kind));
-			if (level <= 0)
+			ownedCount += (game.GetUpgradeLevel(static_cast<UpgradeKind>(kind)) > 0) ? 1 : 0;
+		}
+		if (ownedCount > 0)
+		{
+			const float slotWidth = SKILL_SLOT_WIDTH * scale;
+			const float rowHeight = SKILL_ROW_HEIGHT * scale;
+			const float rowPadding = SKILL_ROW_PADDING * scale;
+			const float rowTop = margin + panelHeight + SKILL_ROW_GAP * scale;
+			const float rowWidth = slotWidth * static_cast<float>(ownedCount) + rowPadding * 2.0f;
+			AddStyledPanel(hud, hpLeft, rowTop, rowWidth, rowHeight, scale, SKILL_ROW_ALPHA);
+			const float iconSize = SKILL_ICON_SIZE * scale;
+			const float pipSize = SKILL_PIP_SIZE * scale;
+			const float pipGap = SKILL_PIP_GAP * scale;
+			const float iconCenterY = rowTop + rowHeight * 0.40f;
+			const float pipCenterY = rowTop + rowHeight - pipSize * 0.5f - 5.0f * scale;
+			const XMFLOAT4 iconOutline(0.02f, 0.015f, 0.04f, 0.9f);
+			const XMFLOAT4 pipEmpty(0.05f, 0.04f, 0.07f, 0.9f);
+			int slot = 0;
+			for (int kind = 0; kind < Game::UPGRADE_KIND_COUNT; kind++)
 			{
-				continue;
+				const UpgradeKind upgrade = static_cast<UpgradeKind>(kind);
+				const int level = game.GetUpgradeLevel(upgrade);
+				if (level <= 0)
+				{
+					continue;
+				}
+				const float centerX = hpLeft + rowPadding + slotWidth * (static_cast<float>(slot) + 0.5f);
+				hud.AddIcon(UPGRADE_LABELS[kind].icon, centerX, iconCenterY, iconSize, GOLD, iconOutline, SKILL_ICON_GLOW);
+				// 段階の点：取った数だけ金で埋め、上限までの残りは、暗い中身に金のふち
+				const int cap = Game::GetUpgradeCap(upgrade);
+				const float pipsWidth = static_cast<float>(cap) * pipSize + static_cast<float>(cap - 1) * pipGap;
+				for (int pip = 0; pip < cap; pip++)
+				{
+					const float pipX = centerX - pipsWidth * 0.5f + pipSize * 0.5f + static_cast<float>(pip) * (pipSize + pipGap);
+					const bool isFilled = (pip < level);
+					hud.AddDiamond(pipX, pipCenterY, pipSize, pipSize, isFilled ? GOLD : pipEmpty, WithAlpha(GOLD, isFilled ? 0.0f : 0.7f),
+						std::max(1.0f * scale, 1.0f));
+				}
+				slot++;
 			}
-			const std::wstring text = MakeSkillLineText(static_cast<UpgradeKind>(kind), level);
-			hud.AddText(text, left + offset, top + offset, fontPx, shadow, TextAlign::Left);
-			hud.AddText(text, left, top, fontPx, SOFT_WHITE, TextAlign::Left);
-			top += lineHeight;
 		}
 	}
 

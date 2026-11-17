@@ -647,10 +647,32 @@ private:
 	static constexpr float CUE_MIN_MOVE = 0.0005f;
 	// タイミング打ちで強くなったリングの、面の光・まわりの光・尾の粒の数の倍率
 	static constexpr float BOOSTED_RING_SURFACE_SCALE = 1.6f;
-	static constexpr float BOOSTED_RING_HALO_SCALE = 2.0f;
+	// （まわりの光 2.0 倍に張りつめの光が重なると、輪が白っぽく飛んだので 1.5 倍まで）
+	static constexpr float BOOSTED_RING_HALO_SCALE = 1.5f;
 	static constexpr int   BOOSTED_RING_TRAIL_EXTRA = 4;
 	// 強くなったリングが当たったときの、火花の数と光の大きさの倍率
 	static constexpr float BOOSTED_HIT_SCALE = 1.7f;
+
+	// --- 2 体の位置関係で効くスキルの見た目 ---
+	// はさみ雷のたまり具合の輪の明るさ（LIGHTNING_COLOR に掛ける）
+	static constexpr float PINCER_MARK_BRIGHTNESS = 0.45f;
+	// 張りつめ：効き始める距離と、いちばん効く距離（m）。ルール（Game の TENSION_NEAR_DISTANCE・TENSION_FAR_DISTANCE）は公開されていないので、
+	// 同じ値をここに持つ（ルールの合わせ直しで 9 → 7 m に変わる予定と聞いたので、7 にしてある）
+	static constexpr float TENSION_VIEW_NEAR = 3.0f;
+	static constexpr float TENSION_VIEW_FAR = 7.0f;
+	// 張りつめがいちばん効いたときに、光の糸を太くする割合・明るくする割合・リングのまわりの光を明るくする割合
+	// （明るさ 1.6 倍では、糸の芯が白く飛んだ。白は「当たった瞬間の芯」だけなので、金に見える所までにする）
+	static constexpr float TENSION_BEAM_WIDEN = 0.8f;
+	static constexpr float TENSION_BEAM_BRIGHTEN = 0.6f;
+	static constexpr float TENSION_HALO_BRIGHTEN = 0.5f;
+	// 結びの糸：猫の色の帯の幅（m）と明るさ（猫の足元の輪の色に掛ける）
+	static constexpr float THREAD_BAND_WIDTH = 0.7f;
+	static constexpr float THREAD_BAND_BRIGHTNESS = 0.32f;
+	// 結びの糸に沿って流れる粒（1 回に出す確率・速さ m/秒・寿命 秒・大きさ m）
+	static constexpr float THREAD_MOTE_CHANCE = 0.9f;
+	static constexpr float THREAD_MOTE_SPEED = 3.5f;
+	static constexpr float THREAD_MOTE_LIFE_SEC = 0.55f;
+	static constexpr float THREAD_MOTE_SIZE = 0.09f;
 
 	// --- 猫が攻撃を食らったときの動き ---
 	// 跳ね上がって、のけぞりながら1回転するのにかける秒数

@@ -73,8 +73,17 @@ private:
 	static constexpr float EXP_BAR_HEIGHT = 8.0f;
 	static constexpr float EXP_BAR_GAP = 4.0f;
 
-	// 「持っているスキル」の一覧の、行の高さ（縦 720 のとき）
-	static constexpr float SKILL_LINE_HEIGHT = 20.0f;
+	// 「持っているスキル」の札の列（HP の板の下に横 1 段）：1 つぶんの幅・板の高さ・左右の余白・HP の板とのすき間（縦 720 のとき）・板の濃さ
+	static constexpr float SKILL_SLOT_WIDTH = 40.0f;
+	static constexpr float SKILL_ROW_HEIGHT = 44.0f;
+	static constexpr float SKILL_ROW_PADDING = 4.0f;
+	static constexpr float SKILL_ROW_GAP = 6.0f;
+	static constexpr float SKILL_ROW_ALPHA = 0.85f;
+	// 記号の大きさ・光の強さ、段階の点（ひし形）の大きさとすき間（縦 720 のとき）
+	static constexpr float SKILL_ICON_SIZE = 32.0f;
+	static constexpr float SKILL_ICON_GLOW = 0.25f;
+	static constexpr float SKILL_PIP_SIZE = 7.0f;
+	static constexpr float SKILL_PIP_GAP = 2.5f;
 
 	// 結果の板の、レベルの欄の幅（縦 720 のとき）
 	static constexpr float RESULT_LEVEL_WIDTH = 150.0f;

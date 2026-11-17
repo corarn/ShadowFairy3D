@@ -300,7 +300,7 @@ void BlastCharge(float2 centered, float radius, float radiusPerPixel, float para
 	const float RING_RADIUS = 0.94f;
 	const float distanceToRing = abs(radius - RING_RADIUS);
 	const float thin = 1.0f - smoothstep(radiusPerPixel * 0.8f, radiusPerPixel * 1.8f, distanceToRing);
-	const float thick = 1.0f - smoothstep(radiusPerPixel * 2.0f, radiusPerPixel * 3.2f, distanceToRing);
+	const float thick = 1.0f - smoothstep(radiusPerPixel * 3.0f, radiusPerPixel * 4.4f, distanceToRing);
 	// 12 時（板の奥 = -y）から時計回りの角度の割合（0～1）
 	const float turn = frac(SafeAtan2(centered.x, -centered.y) / (2.0f * PI) + 1.0f);
 	const float charged = saturate(param);
@@ -312,7 +312,7 @@ void BlastCharge(float2 centered, float radius, float radiusPerPixel, float para
 	// 満ちる先頭に、小さな明るい点（今どこまで来たか）
 	const float headTurn = abs(turn - charged);
 	const float head = (1.0f - smoothstep(0.0f, 0.025f, min(headTurn, 1.0f - headTurn))) * thick * (1.0f - isFull) * step(0.001f, charged);
-	intensity = thin * 0.45f + thick * arc * lerp(1.0f, 1.6f * pulse, isFull) + head * 1.2f + face;
+	intensity = thin * 0.30f + thick * arc * lerp(1.1f, 1.6f * pulse, isFull) + head * 1.2f + face;
 }
 
 // タイミング打ちの「押しどき」の輪（地面）。param は輪の半径（板の半分を 1 とした割合）。1 本の細い線だけ（うるさくしない）

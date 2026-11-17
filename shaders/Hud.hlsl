@@ -22,13 +22,15 @@ static const float KIND_DIAMOND = 5.0f;
 static const float KIND_ICON = 6.0f;
 static const float KIND_EDGE_GLOW = 7.0f;
 
-// 強化の記号の番号。並び順は UpgradeKind と同じにすること
+// 強化の記号の番号。並び順は UpgradeKind と同じにすること（GameHud.cpp の UPGRADE_LABELS の icon も同じ番号）
 static const int ICON_MAX_HP = 0;
-static const int ICON_MOVE_SPEED = 1;
-static const int ICON_RING_SPEED = 2;
-static const int ICON_RING_SIZE = 3;
-static const int ICON_LIGHTNING = 4;
-static const int ICON_SHOCKWAVE = 5;
+static const int ICON_RING_SPEED = 1;
+static const int ICON_RING_SIZE = 2;
+static const int ICON_SHOCKWAVE = 3;
+static const int ICON_PINCER = 4;
+static const int ICON_THREAD = 5;
+static const int ICON_SECOND_RING = 6;
+// ICON_TENSION = 7（最後の形なので、IconDistance の最後に描く）
 
 // ふち取りを作るときに、まわりを見る向きの数（8 方向）
 static const int OUTLINE_DIRECTION_COUNT = 8;
@@ -129,20 +131,6 @@ float IconDistance(int icon, float2 p)
 		const float heartScale = 1.45f;
 		return HeartDistance((p - float2(0.0f, -0.78f)) / heartScale) * heartScale;
 	}
-	if (icon == ICON_MOVE_SPEED)
-	{
-		// 「》」の形を 2 つ（速く進む）
-		float distance = 1e5f;
-		[unroll]
-		for (int i = 0; i < 2; i++)
-		{
-			const float x = -0.32f + 0.58f * (float)i;
-			const float chevron = min(SegmentDistance(p, float2(x - 0.28f, 0.55f), float2(x + 0.22f, 0.0f)),
-				SegmentDistance(p, float2(x + 0.22f, 0.0f), float2(x - 0.28f, -0.55f)));
-			distance = min(distance, chevron - 0.13f);
-		}
-		return distance;
-	}
 	if (icon == ICON_RING_SPEED)
 	{
 		// 輪と、後ろに流れる速さの線（リングが速く往復する）
@@ -164,20 +152,65 @@ float IconDistance(int icon, float2 p)
 		const float big = RingDistance(p, float2(0.22f, 0.18f), 0.66f) - 0.11f;
 		return min(small, big);
 	}
-	if (icon == ICON_LIGHTNING)
+	if (icon == ICON_SHOCKWAVE)
 	{
-		// ジグザグの稲妻
-		const float2 a = float2(0.30f, 0.95f);
-		const float2 b = float2(-0.28f, 0.06f);
-		const float2 c = float2(0.24f, 0.06f);
-		const float2 d = float2(-0.30f, -0.95f);
-		return min(min(SegmentDistance(p, a, b), SegmentDistance(p, b, c)), SegmentDistance(p, c, d)) - 0.12f;
+		// 真ん中の点から広がる 2 つの輪
+		const float center = length(p) - 0.20f;
+		const float inner = RingDistance(p, float2(0.0f, 0.0f), 0.52f) - 0.08f;
+		const float outer = RingDistance(p, float2(0.0f, 0.0f), 0.86f) - 0.05f;
+		return min(center, min(inner, outer));
 	}
-	// ICON_SHOCKWAVE：真ん中の点から広がる 2 つの輪
-	const float center = length(p) - 0.20f;
-	const float inner = RingDistance(p, float2(0.0f, 0.0f), 0.52f) - 0.08f;
-	const float outer = RingDistance(p, float2(0.0f, 0.0f), 0.86f) - 0.05f;
-	return min(center, min(inner, outer));
+
+	// ここから下は「2 体」の記号。左右の 2 つの点（猫）を、どれも同じ位置・同じ大きさで描く（同じ仲間の記号だと読めるように）
+	const float catRadius = 0.19f;
+	const float catLeft = length(p - float2(-0.78f, 0.0f)) - catRadius;
+	const float catRight = length(p - float2(0.78f, 0.0f)) - catRadius;
+	const float cats = min(catLeft, catRight);
+	if (icon == ICON_PINCER)
+	{
+		// はさみ雷：2 つの点の真ん中に、ジグザグの稲妻（2 体ではさんだ所に落ちる）
+		const float2 a = float2(0.20f, 0.92f);
+		const float2 b = float2(-0.18f, 0.06f);
+		const float2 c = float2(0.16f, 0.06f);
+		const float2 d = float2(-0.20f, -0.92f);
+		const float bolt = min(min(SegmentDistance(p, a, b), SegmentDistance(p, b, c)), SegmentDistance(p, c, d)) - 0.10f;
+		return min(cats, bolt);
+	}
+	if (icon == ICON_THREAD)
+	{
+		// 結びの糸：2 つの点を、ゆるく波打つ線で結ぶ（線そのものが武器）。波は、線分を 4 つに折って作る
+		float thread = 1e5f;
+		[unroll]
+		for (int i = 0; i < 4; i++)
+		{
+			const float x0 = -0.60f + 0.30f * (float)i;
+			const float y0 = (i % 2 == 0) ? 0.0f : 0.16f;
+			const float y1 = (i % 2 == 0) ? 0.16f : 0.0f;
+			thread = min(thread, SegmentDistance(p, float2(x0, y0), float2(x0 + 0.30f, y1)));
+		}
+		return min(cats, thread - 0.07f);
+	}
+	if (icon == ICON_SECOND_RING)
+	{
+		// ふたつ目の輪：2 つの点を結ぶ細い線の上に、輪が 2 つ（向かい合って走る）
+		const float track = SegmentDistance(p, float2(-0.60f, 0.0f), float2(0.60f, 0.0f)) - 0.035f;
+		const float ringA = RingDistance(p, float2(-0.26f, 0.0f), 0.24f) - 0.075f;
+		const float ringB = RingDistance(p, float2(0.26f, 0.0f), 0.24f) - 0.075f;
+		return min(cats, min(track, min(ringA, ringB)));
+	}
+	// ICON_TENSION 張りつめ：2 つの点を結ぶ、ぴんと張った太い線と、外へ引っぱる 2 つの矢じり（離れるほど強い）
+	const float taut = SegmentDistance(p, float2(-0.58f, 0.0f), float2(0.58f, 0.0f)) - 0.06f;
+	float arrows = 1e5f;
+	[unroll]
+	for (int side = 0; side < 2; side++)
+	{
+		const float sign = (side == 0) ? -1.0f : 1.0f;
+		const float2 tip = float2(sign * 0.98f, 0.62f);
+		arrows = min(arrows, SegmentDistance(p, float2(sign * 0.50f, 0.62f), tip) - 0.06f);
+		arrows = min(arrows, SegmentDistance(p, tip, tip + float2(-sign * 0.20f, 0.18f)) - 0.06f);
+		arrows = min(arrows, SegmentDistance(p, tip, tip + float2(-sign * 0.20f, -0.18f)) - 0.06f);
+	}
+	return min(cats, min(taut, arrows));
 }
 
 float4 PSMain(HudOutput input) : SV_Target
