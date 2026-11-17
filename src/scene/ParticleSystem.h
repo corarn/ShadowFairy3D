@@ -49,8 +49,11 @@ private:
 	static constexpr float TURBULENCE_FREQUENCY = 1.7f;
 	static constexpr float TURBULENCE_SPEED = 1.2f;
 
-	// 生まれてから、この割合の間は白く熱い芯の色。そこから粒の色へ移る
+	// 生まれてから、この割合の間は、粒の色を白のほうへ寄せた熱い色。そこから粒の色へ移る
 	static constexpr float HOT_FRACTION = 0.18f;
+	// 熱い色を、どれだけ白へ寄せるか（1 だと真っ白）。真っ白にすると、命中や爆発で何十個も一度に出たとき、
+	// 画面で 2〜3 ピクセルの白い四角のちらばりに見え、「白 = 当たった瞬間の芯だけ」の色の役割ともぶつかった
+	static constexpr float HOT_WHITEN_RATIO = 0.35f;
 	// 寿命のこの割合を過ぎたら、色を深く（暗く濃く）していく
 	static constexpr float COOL_START_FRACTION = 0.5f;
 	// 生まれた瞬間の大きさの倍率（ぱっと大きく光ってから、本来の大きさに落ち着く）
