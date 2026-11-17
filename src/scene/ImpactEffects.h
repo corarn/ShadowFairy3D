@@ -34,17 +34,14 @@ struct HitPopup
 	float bounceSec = 0.0f;
 	float bounceStrength = 0.0f;
 
-	// 上へ昇る速さ（m/秒）。まとめる弾の数字は、読んでいる途中で逃げないよう、ゆっくりにする
-	float riseSpeed = 0.0f;
-
 	// 画面の横の列（-1 = 左、0 = 真ん中、1 = 右）。続けて出た数字が縦に積み重ならないよう、GameHud が左右にずらして描く
 	int lane = 0;
 
 	// true なら白い数字の画像に tint を掛けて描く（弾・雷・衝撃波）。false なら金の数字の画像のまま（リング・かけら）
 	bool isTinted = false;
 
-	// 出た瞬間の大きさの倍率（ここから 1 倍へ、すっと縮む）。大きい当たり（リング・雷）は 2.0、ふつうは 1.6
-	float popStartScale = 1.6f;
+	// 出た瞬間の大きさの倍率（ここから 1 倍へ、すっと縮む）。大きい当たり（リング・雷）は 1.6、ふつうは 1.35
+	float popStartScale = 1.35f;
 
 	// 大きい当たり（リング・雷）なら true。濃く太い縁取りを付ける
 	bool isBig = false;
@@ -71,7 +68,7 @@ struct ScoreGain
 //   ・画面の揺れ     … 強さを出来事ごとに変える（リングが当たった＝小さく、食らった＝大きく）
 //   ・火花           … 当たった場所に、十字に光る星を一瞬出す
 //   ・数字           … 与えたダメージが敵の頭の上に飛び出す
-//   ・赤い光         … 食らったとき、画面ぜんたいを一瞬赤くする
+//   ・赤い光         … 食らったとき、画面のふちだけを一瞬赤くする
 // どれも見た目だけで、ルール（HP・当たり判定）には関わらない。
 class ImpactEffects
 {
@@ -91,8 +88,11 @@ public:
 	// 今の揺れ幅（m）。時間とともに 0 へ戻る
 	float GetShakeAmplitude() const;
 
-	// 食らった直後の、画面を赤くする強さ（1 = 食らった瞬間、0 = 消えた）
+	// 食らった直後の、HP の板をゆらす強さ（1 = 食らった瞬間、0 = 消えた）
 	float GetHurtFlash() const;
+
+	// 食らった直後の、画面のふちの赤の強さ（1 = 食らった瞬間、0 = 消えた）。HP の板のゆれより短い
+	float GetHurtEdge() const;
 
 	const std::vector<HitPopup>& GetPopups() const;
 
@@ -142,10 +142,9 @@ private:
 	// 新しい数字を出す列を決める。同じ相手（近くの場所）に今出ている数字が使っていない列を、真ん中 → 右 → 左 の順に選ぶ
 	int ChooseLane(const Vec2& position);
 
-	// ボスへの数字を出す高さ（m。ボスの頭より上）と、上がる速さの倍率。出来事の場所がボスの位置からこの距離（m）以内なら、ボスへの数字とみなす。
+	// ボスへの数字を出す高さ（m。ボスの頭より上）。出来事の場所がボスの位置からこの距離（m）以内なら、ボスへの数字とみなす。
 	// （前は胸の高さに出していて、マントや毛の上で読めなかった。頭の上に出し、HUD の帯に入る所は GameHud が帯の下へ押し戻す）
 	static constexpr float BOSS_POPUP_HEIGHT = 4.2f;
-	static constexpr float BOSS_RISE_RATIO = 0.3f;
 	static constexpr float BOSS_MATCH_DISTANCE = 0.3f;
 
 	// まとめる仲間の番号
@@ -154,7 +153,8 @@ private:
 
 	// ダメージを出す。同じ相手に少し前に当てた、同じ仲間（mergeGroup）の数字が残っていれば、そこへ足して弾ませる（数字が何個も重ならないように）。
 	// リングはリングどうしでまとめる（リングの大きな金の数字に、弾の小さな数字が足されて色や大きさが変わらないように）
-	void AddMergedPopup(const Vec2& position, int value, const DirectX::XMFLOAT3& tint, float sizeScale, bool isBig, int mergeGroup, Random& random);
+	// lifeSec は、最後に足されてから消えるまでの秒数
+	void AddMergedPopup(const Vec2& position, int value, const DirectX::XMFLOAT3& tint, float sizeScale, bool isBig, int mergeGroup, float lifeSec, Random& random);
 
 	// --- ヒットストップの長さ（秒）。60fps の 1 フレームが約 0.017 秒 ---
 	// 何度も続けて起きるものほど短く、めったに起きない大きな出来事ほど長くしてある。
@@ -174,37 +174,39 @@ private:
 
 	// --- 火花・数字・赤い光 ---
 	static constexpr float SPARK_LIFE_SEC = 0.20f;
-	static constexpr float POPUP_LIFE_SEC = 0.75f;
-	static constexpr float POPUP_RISE_SPEED = 1.6f;
-	// 食らったときの赤い光の長さ。長いと、食らった直後に自分の位置を見失う（0.35 → 0.25）
+	// 食らったときに HP の板がゆれる長さ（0.35 → 0.25）
 	static constexpr float HURT_FLASH_SEC = 0.25f;
+	// 画面のふちの赤の長さ。HP の板のゆれと同じ 0.25 秒だと、赤が残って画面全体が赤っぽく見え、予告（赤・橙）が読みにくかった（0.25 → 0.16）
+	static constexpr float HURT_EDGE_SEC = 0.16f;
 
 	// 弾と衝撃波は同じ出来事で届くので、ダメージの大きさで見分ける（弾は 8、合体中の弾は 14、衝撃波は 15 から）。
 	// 大きさ = 重要度：リング（いちばん大事な手ごたえ）がいちばん大きく、雷・衝撃波がその次、弾は 0.6 倍の小さく目立たない数字
 	static constexpr int BIG_HIT_MIN_DAMAGE = 15;
 	static constexpr float RING_POPUP_SCALE = 1.15f;
-	static constexpr float BULLET_POPUP_SCALE = 0.6f;
+	// 弾の数字は、リングの金の数字を主役にするため、さらに小さく（0.6 → 0.48）
+	static constexpr float BULLET_POPUP_SCALE = 0.48f;
 	static constexpr float SHOCKWAVE_POPUP_SCALE = 0.85f;
 	static constexpr float LIGHTNING_POPUP_SCALE = 1.0f;
 
-	// 出た瞬間の大きさの倍率（大きい当たり・ふつう）。GameHud が、ここから 0.08 秒で 1 倍へ縮める
-	static constexpr float BIG_POP_START_SCALE = 2.0f;
-	static constexpr float POP_START_SCALE = 1.6f;
+	// 出た瞬間の大きさの倍率（大きい当たり・ふつう）。GameHud が、ここから 0.08 秒で 1 倍へ縮める。
+	// （2.0 / 1.6 だと、出た瞬間の大きい「25」が、となりの列の数字と敵の体力の棒に重なった。2.0 → 1.6、1.6 → 1.35）
+	static constexpr float BIG_POP_START_SCALE = 1.6f;
+	static constexpr float POP_START_SCALE = 1.35f;
 
-	// まとめる数字（弾・衝撃波・雷）の条件：前の命中からこの秒数以内で、相手の足元がこの距離（m）以内なら、同じ相手とみなして足す
-	// （0.3 秒だと、ボスに 2 体の弾が交互に当たるとき、前の数字が消えきる前に次の数字が出て「16 16」と 2 つ並んだ。
-	//   前の数字が薄れ始める（寿命の 6 割）より前なら足すようにした）
-	static constexpr float MERGE_SEC = 0.42f;
-	// リングの数字をまとめる秒数（前の数字が薄れ始めるまで）。リングは往復するので、弾より間が空く
-	static constexpr float RING_MERGE_SEC = 0.6f;
+	// まとめる数字の条件：前の数字がまだ見えている（寿命が残っている）間に、相手の足元がこの距離（m）以内なら、同じ相手とみなして足す。
+	// （前は「出てから 0.42 秒以内」で区切っていたが、寿命を短くしたので、寿命そのもので区切る。消えかけの数字の横に新しい数字が並ばない）
 	// 1 つの数字に足し続けてよい時間（秒）。これを過ぎたら、次の命中は新しい数字として出す。
 	// 区切らないと、ボスに弾を撃ち続けている間、合計が 500、1000 と増え続けて、1 回の攻撃の重さが読めなくなる
 	static constexpr float MAX_MERGE_TOTAL_SEC = 1.2f;
 	static constexpr float MERGE_DISTANCE = 0.6f;
 
-	// まとめる数字が消えるまでの秒数（最後に足されてから）・昇る速さ（m/秒）・足されたときの弾み（出た瞬間の弾みは 1 倍）
-	static constexpr float MERGED_POPUP_LIFE_SEC = 0.7f;
-	static constexpr float MERGED_POPUP_RISE_SPEED = 0.35f;
+	// 数字が消えるまでの秒数（最後に足されてから）。最後の 3 割弱で、さっと消える（GameHud）。
+	// 前はどれも 0.7 秒で、最後の 4 割はうすいまま同じ所に残り、汚れ・不具合に見えた。
+	// リングの金の数字（主役）は 0.55 秒、雷・衝撃波も 0.55 秒、弾の小さい灰白の数字は 0.4 秒
+	static constexpr float RING_POPUP_LIFE_SEC = 0.55f;
+	static constexpr float SKILL_POPUP_LIFE_SEC = 0.55f;
+	static constexpr float BULLET_POPUP_LIFE_SEC = 0.4f;
+	// 足されたときの弾み（出た瞬間の弾みは 1 倍）
 	static constexpr float MERGE_BOUNCE_STRENGTH = 0.45f;
 
 	// 続けて出た数字を振り分ける列の順番（真ん中 → 右 → 左）

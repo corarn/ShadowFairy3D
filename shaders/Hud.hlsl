@@ -308,7 +308,8 @@ float4 PSMain(HudOutput input) : SV_Target
 		// 上下・左右のふちを、角で丸くつなぐ（近いほうのふちだけを使うと、角に斜めの線が出る）
 		const float2 nearEdge = saturate(1.0f - toEdge / max(g_params2.x, 1.0f));
 		const float amount = saturate(length(nearEdge));
-		return float4(g_color.rgb, g_color.a * amount * amount);
+		// 3 乗で、ふちは濃く・内側へは急に消す（2 乗だと、深さの半分でも 1/4 の濃さが残り、画面全体が染まって見えた）
+		return float4(g_color.rgb, g_color.a * amount * amount * amount);
 	}
 
 	// 角の丸い、1 色の四角形。ふちの 1 ピクセルだけなめらかにぼかす

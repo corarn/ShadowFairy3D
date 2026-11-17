@@ -86,12 +86,18 @@ private:
 	static constexpr float BOSS_BREAK_BANNER_Y_RATIO = 0.815f;
 	// 知らせの帯が広がって出てくるまでの秒数
 	static constexpr float BANNER_APPEAR_SEC = 0.15f;
-	// 続けて出た数字を左右へずらす幅（ピクセル。縦 720 のとき）。
-	// （26px = 約 0.35 m では、2 けたの数字どうしが横に重なって「1125」のように読めたので、2 けたの幅より少し広くした。
-	//   56px でも、大きくしたリングの数字と雷の数字が「7925」と続いて読めたので、さらに広げた）
-	static constexpr float POPUP_LANE_OFFSET = 88.0f;
-	// 左右の列は、少し下へもずらす（同じ高さに並ぶと、3 つの数字が 1 つの長い数字に読めた）
-	static constexpr float POPUP_LANE_DROP = 22.0f;
+	// 左右の列の数字の、内側の端を、真ん中からどれだけ離すか（ピクセル。縦 720 のとき）。
+	// 右の列は左ぞろえ・左の列は右ぞろえで描くので、出た瞬間に大きくなっても、外側へだけ広がり、真ん中の数字に重ならない。
+	// （前は列の真ん中を 88px ずらしていたが、大きく出た瞬間の「25」が、となりの「64」に重なった）
+	static constexpr float POPUP_LANE_GAP = 60.0f;
+	// 左右の列は、少し上へずらして積む（同じ高さに並ぶと、3 つの数字が 1 つの長い数字に読めた。
+	// 前は下へずらしていて、敵の体力の棒に近づいた）
+	static constexpr float POPUP_LANE_RISE = 20.0f;
+	// 数字が出てから上へ流れる距離（ピクセル。縦 720 のとき）と、その時間（秒。出た瞬間が速く、だんだんゆっくり）
+	static constexpr float POPUP_RISE_PX = 34.0f;
+	static constexpr float POPUP_RISE_SEC = 0.5f;
+	// 寿命のこの割合から、さっと消す（前は 0.6 で、うすい数字が長く残った）
+	static constexpr float POPUP_FADE_START = 0.72f;
 
 	// 合体ゲージ（画面の下の真ん中）の板の大きさと、かけら1つぶんの印の大きさ
 	static constexpr float FUSION_PANEL_WIDTH = 300.0f;

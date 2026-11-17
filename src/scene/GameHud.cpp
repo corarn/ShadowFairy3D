@@ -359,27 +359,43 @@ void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const Hud
 			continue;
 		}
 
-		// 出た瞬間（と、足された瞬間）は大きく出して、0.08 秒で 1 倍へすっと縮める（「ぽん」と勢いよく出る）。最後の 4 割の時間で消す
+		// 出た瞬間（と、足された瞬間）は大きく出して、0.08 秒で 1 倍へすっと縮める（「ぽん」と勢いよく出る）。
+		// 寿命の最後の 3 割弱で、さっと消す（うすいまま残さない）
 		const float popAmount = 1.0f - EaseOut(popup.bounceSec / POPUP_POP_SEC);
 		const float pop = 1.0f + (popup.popStartScale - 1.0f) * popup.bounceStrength * popAmount;
 		const float progress = popup.ageSec / popup.lifeSec;
-		constexpr float FADE_START = 0.6f;
-		const float fadeAlpha = (progress < FADE_START) ? 1.0f : 1.0f - (progress - FADE_START) / (1.0f - FADE_START);
+		const float fadeAlpha = (progress < POPUP_FADE_START) ? 1.0f : 1.0f - (progress - POPUP_FADE_START) / (1.0f - POPUP_FADE_START);
 		const float textHeight = POPUP_TEXT_HEIGHT * scale * popup.sizeScale * pop;
-		// 続けて出た数字は、列ごとに左右へ（左右の列は少し下へも）ずらす（縦に積み重ならず、横に並んで 1 つの数に見えないように）
-		screen.x += static_cast<float>(popup.lane) * POPUP_LANE_OFFSET * scale;
-		screen.y += std::abs(static_cast<float>(popup.lane)) * POPUP_LANE_DROP * scale;
-		float top = screen.y - textHeight / 2.0f;
+		// 出てからの通しの時間で、上へ流す（足されても下へ戻らないよう、足されるたびに 0 へ戻る ageSec は使わない）
+		const float rise = POPUP_RISE_PX * scale * EaseOut(std::min(popup.totalSec / POPUP_RISE_SEC, 1.0f));
+
+		// 続けて出た数字は、列ごとに左右へ分け、左右の列は少し上へ積む（縦に重ならず、横に並んで 1 つの数に見えないように）。
+		// 右の列は左ぞろえ・左の列は右ぞろえにして、大きく出た瞬間も、外側へだけ広がるようにする
+		float x = screen.x;
+		TextAlign align = TextAlign::Center;
+		if (popup.lane > 0)
+		{
+			x += POPUP_LANE_GAP * scale;
+			align = TextAlign::Left;
+		}
+		else if (popup.lane < 0)
+		{
+			x -= POPUP_LANE_GAP * scale;
+			align = TextAlign::Right;
+		}
+		// 数字の下端を、出た所（敵の体力の棒より上）にそろえる。大きく出た瞬間も、上へだけ広がり、体力の棒にかからない
+		const float bottom = screen.y - std::abs(static_cast<float>(popup.lane)) * POPUP_LANE_RISE * scale;
+		float top = bottom - textHeight;
 
 		// 画面の上の HUD（HP・ボスの札）の所まで上がった数字は、HUD に入る手前で消す（ボスの札の中に数字が透けていた）。
-		// ボスへの数字は、頭の上に出すので、HUD の帯に入る所は消さずに、帯のすぐ下へ押し戻す
+		// ボスへの数字は、頭の上に出すので、HUD の帯に入る所は消さずに、帯の下へ押し戻す（上へ流れる分も、帯にかからないよう空けておく）
 		const float hudBottom = POPUP_HUD_LIMIT * scale;
-		float hudFade = std::clamp((top - hudBottom) / (POPUP_HUD_FADE * scale), 0.0f, 1.0f);
 		if (popup.isOnBoss)
 		{
-			top = std::max(top, hudBottom + POPUP_BOSS_GAP * scale);
-			hudFade = 1.0f;
+			top = std::max(top, hudBottom + (POPUP_BOSS_GAP + POPUP_RISE_PX) * scale);
 		}
+		top -= rise;
+		const float hudFade = popup.isOnBoss ? 1.0f : std::clamp((top - hudBottom) / (POPUP_HUD_FADE * scale), 0.0f, 1.0f);
 		const float alpha = fadeAlpha * hudFade;
 		if (alpha <= 0.0f)
 		{
@@ -392,16 +408,16 @@ void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const Hud
 		const float shadowOffset = 3.0f * scale;
 		const XMFLOAT4 shadowColor(0.0f, 0.0f, 0.0f, 0.55f * alpha);
 		const XMFLOAT4 color(popup.tint.x, popup.tint.y, popup.tint.z, alpha);
-		images.AddLine(hud, nullptr, popup.value, NO_NUMBER, screen.x + shadowOffset, top + shadowOffset, textHeight, shadowColor, TextAlign::Center);
+		images.AddLine(hud, nullptr, popup.value, NO_NUMBER, x + shadowOffset, top + shadowOffset, textHeight, shadowColor, align);
 		const float outlinePx = (popup.isBig ? POPUP_BIG_OUTLINE_PX : POPUP_OUTLINE_PX) * scale * std::max(popup.sizeScale, POPUP_OUTLINE_MIN_SIZE);
 		hud.SetImageOutline(outlinePx, XMFLOAT4(0.02f, 0.01f, 0.03f, alpha));
 		if (popup.isTinted)
 		{
-			images.AddTintedNumber(hud, popup.value, screen.x, top, textHeight, color, TextAlign::Center);
+			images.AddTintedNumber(hud, popup.value, x, top, textHeight, color, align);
 		}
 		else
 		{
-			images.AddLine(hud, nullptr, popup.value, NO_NUMBER, screen.x, top, textHeight, color, TextAlign::Center);
+			images.AddLine(hud, nullptr, popup.value, NO_NUMBER, x, top, textHeight, color, align);
 		}
 		hud.SetImageOutline(0.0f, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f));
 	}
@@ -410,13 +426,14 @@ void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const Hud
 // 攻撃を食らった瞬間に、画面のふちを一瞬赤くする（どこを見ていても「食らった」と分かるように）
 void GameHud::AddHurtFlash(const GameView& view, HudRenderer& hud, float width, float height)
 {
-	const float flash = view.GetImpact().GetHurtFlash();
+	const float flash = view.GetImpact().GetHurtEdge();
 	if (flash > 0.0f)
 	{
 		// 赤は、画面のふちにだけ出す。全面を赤く塗ると、食らった直後（いちばん状況を見たい瞬間）に、猫・敵・予告の色が読めなくなる。
-		// ふちから内側へなめらかに薄くして、真ん中は染めない
-		constexpr float EDGE_ALPHA = 0.5f;			// いちばん外のふちの濃さ
-		constexpr float EDGE_DEPTH_RATIO = 0.22f;	// 赤が届く深さ（画面の高さに対する割合）
+		// ふちの赤は濃くし、内側へは急に消す（Hud.hlsl で 3 乗）。真ん中は染めない。
+		// （前は 0.5・高さの 22% まで届き、画面全体が赤っぽく見えて、赤・橙の予告とぶつかった）
+		constexpr float EDGE_ALPHA = 0.75f;			// いちばん外のふちの濃さ（0.5 → 0.75）
+		constexpr float EDGE_DEPTH_RATIO = 0.14f;	// 赤が届く深さ（画面の高さに対する割合。0.22 → 0.14）
 		hud.AddEdgeGlow(0.0f, 0.0f, width, height, XMFLOAT4(0.9f, 0.04f, 0.02f, EDGE_ALPHA * flash * flash), height * EDGE_DEPTH_RATIO);
 	}
 }
