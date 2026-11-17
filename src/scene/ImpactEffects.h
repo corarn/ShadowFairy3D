@@ -221,8 +221,13 @@ private:
 	// 得点の光の数の上限（まとめて倒しても、光で画面が埋まらないように）
 	static constexpr size_t MAX_SCORE_GAIN_COUNT = 16;
 
-	// 倒したときの得点の光が飛び立つまでの待ち（秒）。敵が止まって（0.07 秒）つぶれて（0.05 秒）、はじけた瞬間に合わせる（GameView の撃破の流れ）。
-	// 倒した瞬間に飛ばすと、つぶれる「溜め」の間に光が先に出て、はじける瞬間が弱くなる
-	static constexpr float KILL_SCORE_DELAY_SEC = 0.12f;
 	static constexpr size_t MAX_SPARK_COUNT = 32;
+
+public:
+	// --- 撃破の流れの時間（GameView の「つぶれる → はじける」と、ここの「得点の光が飛び立つ」が、同じ値を使う） ---
+	// 倒した敵がつぶれる時間（秒。本当の時間で進む。ヒットストップの間につぶれ始める）
+	static constexpr float KILL_SQUASH_SEC = 0.05f;
+	// 倒してから、はじけるまでの時間（秒）= 止まる時間 + つぶれる時間。得点の光も、この瞬間に飛び立つ
+	// （倒した瞬間に飛ばすと、つぶれる「溜め」の間に光が先に出て、はじける瞬間が弱くなる）
+	static constexpr float KILL_BURST_DELAY_SEC = HIT_STOP_KILL_SEC + KILL_SQUASH_SEC;
 };

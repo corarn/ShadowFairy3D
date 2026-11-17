@@ -105,7 +105,7 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 			// 白い光は、ここでは出さない（止まって・敵がつぶれた後に、GameView が白い芯と破片を出す。同じ瞬間に出すと「溜め」が無くなる）
 			HitStop(HIT_STOP_KILL_SEC);
 			Shake(SHAKE_KILL);
-			AddScoreGain(event.position, HIT_HEIGHT, event.value, KILL_SCORE_DELAY_SEC);
+			AddScoreGain(event.position, HIT_HEIGHT, event.value, KILL_BURST_DELAY_SEC);
 			break;
 
 		case GameEventKind::PlayerHurt:

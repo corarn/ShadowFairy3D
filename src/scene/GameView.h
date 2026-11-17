@@ -479,9 +479,9 @@ private:
 	static constexpr float BOSS_TOP_HEIGHT = 4.8f;
 
 	// のしかかりの予備動作が始まったら、跳んだ時の高さまで先に上へ振って・少し引いておく（跳んでから引くと、上へ消えたボスを追いかけることになる）。
-	// 一番高い所での冠の高さ = 跳ぶ高さ 3.2 m（BossView の SLAM_JUMP_HEIGHT。変えたらここも合わせる）+ 冠までの高さ 4.8 m（BOSS_TOP_HEIGHT）。
+	// 一番高い所での冠の高さ = 跳ぶ高さ（BossView::SLAM_JUMP_HEIGHT）+ 冠までの高さ（BOSS_TOP_HEIGHT）。
 	// 頭まで入りきらないときは、下の上限（引く量・上へ振る量）の中で、入る所まで収める。上限なしで収めると、引きすぎて猫が豆粒になる
-	static constexpr float BOSS_SLAM_FRAME_HEIGHT = 8.0f;
+	static constexpr float BOSS_SLAM_FRAME_HEIGHT = BossView::SLAM_JUMP_HEIGHT + BOSS_TOP_HEIGHT;
 
 	// 「なるべく収める点」（跳んだボス）のために、「必ず収める点」で決まる距離からさらに引いてよい上限（m）
 	static constexpr float CAMERA_SOFT_MAX_EXTRA_PULL = 2.0f;
@@ -694,13 +694,13 @@ private:
 	// 撃破：最後の 1 発のあと、敵をつぶす割合（死ぬ動きの 0～1 のうち、この所まで）と、つぶれたあと消えきるまで
 	// （死ぬ動きは 0.6 秒なので、0.083 で 0.05 秒、0.2 で 0.12 秒）
 	static constexpr float KILL_SQUASH_END = 0.083f;
-	// つぶす動きの秒数（本当の時間。ヒットストップの間に、つぶれきる）
-	static constexpr float KILL_SQUASH_SEC = 0.05f;
+	// つぶす動きの秒数（本当の時間。ヒットストップの間に、つぶれきる）。得点の光の飛び立ちと合わせるので、ImpactEffects で決めた値を使う
+	static constexpr float KILL_SQUASH_SEC = ImpactEffects::KILL_SQUASH_SEC;
 	static constexpr float KILL_POP_END = 0.2f;
 	static constexpr float KILL_SQUASH_HEIGHT = 0.6f;
 	static constexpr float KILL_SQUASH_WIDTH = 1.4f;
 	// つぶれきった所で、はじける（ヒットストップ 0.07 秒 + つぶれる 0.05 秒）
-	static constexpr float KILL_BURST_DELAY_SEC = 0.12f;
+	static constexpr float KILL_BURST_DELAY_SEC = ImpactEffects::KILL_BURST_DELAY_SEC;
 	static constexpr int KILL_DEBRIS_COUNT = 10;
 	static constexpr float KILL_RING_RADIUS_RATIO = 2.4f;
 	static constexpr float KILL_STAIN_RADIUS_RATIO = 1.7f;
