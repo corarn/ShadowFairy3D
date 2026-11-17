@@ -99,9 +99,22 @@ private:
 	// 前のフレームのゲームの経過秒。ゲームの時間が進んだフレームか（ヒットストップで止まっていないか）を見分ける
 	float m_lastGameElapsedSec = -1.0f;
 
+	// ボスが今の状態（構え・すき…）に入ってからの秒数。ゲームの時間の差分で数えるので、ヒットストップでずれず、
+	// 段階と難しさによる速さの倍率も自然に入る（Boss は状態の全体の秒数を外へ出していないため、ここで数える）
+	float m_stateSec = 0.0f;
+	// 直前の構え（予備動作）の、本当の秒数（倍率の入ったもの）。すきの間に「構えの最後の姿勢」を作り直すのに使う
+	float m_lastCastSec = 0.0f;
+	BossState m_lastState = BossState::Intro;
+	BossAttack m_lastAttack = BossAttack::None;
+
 	Pose MakePose(const Boss& boss, const Enemy& body) const;
 	static void ApplyCastPose(Pose& pose, BossAttack attack, int phase, float progress, float timeSec, float castSec);
-	static void ApplyStrikePose(Pose& pose, BossAttack attack, float elapsedSec, float durationSec);
+	static void ApplyStrikePose(Pose& pose, BossAttack attack, int phase, float elapsedSec, float durationSec);
+	// 振り抜き（すき）の姿勢。構えの最後の姿勢から始め、構えで足した差分（肩の張り・目の光など）を少しずつ抜く。
+	// strikeSec は判定の瞬間からの秒数（判定の前から振り始める攻撃では、マイナスから始まる）
+	static Pose MakeStrikePose(const Pose& rest, BossAttack attack, int phase, float strikeSec, float recoverSec, float castSec, float timeSec);
+	// pose に、(from - to) × amount を、姿勢の全部の値に足したものを返す
+	static Pose AddPoseDifference(const Pose& pose, const Pose& from, const Pose& to, float amount);
 	static void ApplyBrokenPose(Pose& pose, float elapsedSec, float timeSec);
 
 	void AddRat(const Game& game, RenderWorld& world, const Camera& camera) const;
