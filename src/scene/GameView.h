@@ -745,8 +745,8 @@ private:
 	// （前は体の色で 3.5・3.0・2.4・2.0・4.0。しみだけは体の色のまま）
 	static constexpr float KILL_SPLASH_BRIGHTNESS = 1.8f;
 	static constexpr float KILL_SPARK_BRIGHTNESS = 1.6f;
-	static constexpr float KILL_RING_BRIGHTNESS = 1.5f;
-	static constexpr float KILL_STREAK_BRIGHTNESS = 1.2f;
+	static constexpr float KILL_RING_BRIGHTNESS = 1.2f;
+	static constexpr float KILL_STREAK_BRIGHTNESS = 1.0f;
 	static constexpr float KILL_STAIN_BRIGHTNESS = 0.8f;
 	static constexpr float KILL_FLASH_BRIGHTNESS = 1.8f;
 
