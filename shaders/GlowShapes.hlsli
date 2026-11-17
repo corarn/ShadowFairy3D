@@ -115,7 +115,7 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 #define BLAST_STYLE_STRIDE 1000.0f
 
 // ① 細い輪。outward が true なら中心から外へ走り（衝撃・撃破・よけた）、false なら外から内へ縮む（敵が出てくる）。
-// 幅は今の半径の 8%。内側の塗りは輪の明るさの 1 割以下。白いのは出た直後の輪の芯だけ
+// 幅は今の半径の 8%（ただし画面で 3～4 ピクセルまで）。内側の塗りは輪の明るさの 1 割以下。白いのは出た直後の輪の芯だけ
 void BlastRing(float2 centered, float radius, float radiusPerPixel, float progress, float seed, bool isInward, out float intensity, out float white)
 {
 	const float2 direction = centered / max(radius, 0.001f);
@@ -125,7 +125,8 @@ void BlastRing(float2 centered, float radius, float radiusPerPixel, float progre
 	{
 		// 速く出て、ゆっくり止まる（3 乗の減速）。最初の 3 割で半径の 66% まで走る
 		front = lerp(0.05f, 0.97f, 1.0f - pow(saturate(1.0f - progress), 3.0f));
-		strength = pow(saturate(1.0f - progress), 1.3f);
+		// すぐ消える（2 乗。前の 1.3 乗だと、半分過ぎても 4 割の明るさが残り、敵の予告の輪と同じ明るさで重なって見えた）
+		strength = pow(saturate(1.0f - progress), 2.0f);
 	}
 	else
 	{
@@ -133,8 +134,9 @@ void BlastRing(float2 centered, float radius, float radiusPerPixel, float progre
 		front = lerp(0.97f, 0.12f, progress * progress);
 		strength = smoothstep(0.0f, 0.12f, progress) * (1.0f - smoothstep(0.8f, 1.0f, progress));
 	}
-	// 線の半分の幅。小さすぎると消えるので、最低 1.5 ピクセルは残す
-	const float halfWidth = max(front * 0.04f, radiusPerPixel * 1.5f);
+	// 線の半分の幅。小さすぎると消えるので、最低 1.5 ピクセルは残す。
+	// 大きい輪（衝撃波など）は半径の 4% だと画面で太い線になり、敵の予告の太い外枠と見分けがつかなかったので、2 ピクセルで頭打ちにする（細い線 = 自分の演出）
+	const float halfWidth = clamp(front * 0.04f, radiusPerPixel * 1.5f, radiusPerPixel * 2.0f);
 	const float distanceToFront = abs(radius - front);
 	const float band = 1.0f - smoothstep(halfWidth * 0.5f, halfWidth, distanceToFront);
 
