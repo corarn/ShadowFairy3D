@@ -774,11 +774,7 @@ int App::RunCapture(const CommandLine& commandLine)
 		}
 		if (scene == "game_powers")
 		{
-			m_game.GrantUpgrade(UpgradeKind::Lightning);
-			m_game.GrantUpgrade(UpgradeKind::Lightning);
-			m_game.GrantUpgrade(UpgradeKind::Shockwave);
-			m_game.GrantUpgrade(UpgradeKind::Shockwave);
-			m_game.GrantUpgrade(UpgradeKind::RingSize);
+			GrantShowcasePowers();
 		}
 		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
 		for (uint64_t step = 0; step <= stepCount; step++)
@@ -1113,14 +1109,10 @@ int App::RunCapture(const CommandLine& commandLine)
 			m_renderer.ResetTemporalHistory();
 		}
 
-		// 雷・衝撃波・大きいリングの見た目を確かめる画面では、最初から強化を持たせておく
+		// スキル（はさみ雷・衝撃波など）の見た目を確かめる画面では、最初から持たせておく
 		if (scene == "game_powers")
 		{
-			m_game.GrantUpgrade(UpgradeKind::Lightning);
-			m_game.GrantUpgrade(UpgradeKind::Lightning);
-			m_game.GrantUpgrade(UpgradeKind::Shockwave);
-			m_game.GrantUpgrade(UpgradeKind::Shockwave);
-			m_game.GrantUpgrade(UpgradeKind::RingSize);
+			GrantShowcasePowers();
 		}
 
 		// 自動操縦で、指定された秒数だけ遊ばせてから撮る
@@ -1541,6 +1533,16 @@ std::wstring App::FindProjectRoot()
 		}
 	}
 	return L"";
+}
+
+void App::GrantShowcasePowers()
+{
+	m_game.GrantUpgrade(UpgradeKind::PincerLightning);
+	m_game.GrantUpgrade(UpgradeKind::PincerLightning);
+	m_game.GrantUpgrade(UpgradeKind::Shockwave);
+	m_game.GrantUpgrade(UpgradeKind::BindingThread);
+	m_game.GrantUpgrade(UpgradeKind::SecondRing);
+	m_game.GrantUpgrade(UpgradeKind::Tension);
 }
 
 bool App::IsGameScene(const std::string& sceneName)

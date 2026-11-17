@@ -1572,6 +1572,7 @@ void GameView::AddToWorld(const Game& game, RenderWorld& world, const Camera& ca
 	}
 	AddShards(game, world, camera);
 	AddExpOrbs(game, world, camera);
+	AddPincerMarker(game, world);
 	AddRing(game, world, camera);
 	AddEnemies(game, world);
 	AddBullets(game, world, camera);
@@ -1889,6 +1890,24 @@ void GameView::AddExpOrbs(const Game& game, RenderWorld& world, const Camera& ca
 	}
 }
 
+// 【仮の表示】はさみ雷の落ちる所：2 体の真ん中の地面に、金の輪。たまるほど明るくなる（敵をこの輪に入れると雷が落ちる）。
+// 見た目の担当が磨く（かけらの地面の輪と同じ部品を使い回している）
+void GameView::AddPincerMarker(const Game& game, RenderWorld& world) const
+{
+	if (game.GetUpgradeLevel(UpgradeKind::PincerLightning) <= 0 || game.GetState() == GameState::GameOver)
+	{
+		return;
+	}
+	constexpr float IDLE_BRIGHTNESS = 0.12f;
+	constexpr float CHARGED_BRIGHTNESS = 0.40f;
+	const float charge = game.GetPincerCharge();
+	const float brightness = IDLE_BRIGHTNESS + (CHARGED_BRIGHTNESS - IDLE_BRIGHTNESS) * charge * charge;
+	const Vec2 center = game.GetPincerCenter();
+	const float diameter = Game::PINCER_RADIUS * 2.0f;
+	world.AddGlow(&m_quad, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(center.x, GROUND_DECAL_HEIGHT, center.y),
+		Scale(LIGHTNING_COLOR, brightness), MaterialKind::GlowAoe, 0.0f);
+}
+
 // 猫の真下の地面に出す目印。輪が「体のある場所」、三角が「弾の飛ぶ向き」を示す。
 // 猫は浮いていて影は斜めに落ちるので、これが無いと、予告円の中にいるのか外にいるのかが分かりにくい
 void GameView::AddPlayerMarker(const PlayerState& player, int index, RenderWorld& world) const
@@ -2011,7 +2030,44 @@ void GameView::AddRing(const Game& game, RenderWorld& world, const Camera& camer
 	const Vec2 position2 = game.GetPlayer(1).position;
 	const Vec2 line = position2 - position1;
 	const float lineLength = line.Length();
-	const Vec2 ringPosition = game.GetRingPosition();
+	// リングの輪（「ふたつ目の輪」を持っていれば 2 本。2 本目は逆向きに走る）
+	for (int ringIndex = 0; ringIndex < game.GetRingCount(); ringIndex++)
+	{
+		AddRingModel(game, ringIndex, world, camera);
+	}
+	const XMFLOAT3 cameraPosition = camera.GetPosition();
+
+	// 2体を結ぶ光の糸。リングがこの上を往復することを、目で追えるようにする
+	if (lineLength > 0.001f)
+	{
+		const XMFLOAT3 middle = ToWorld(Vec2::Lerp(position1, position2, 0.5f), RING_HEIGHT);
+		const XMVECTOR along = XMVectorSet(line.x, 0.0f, line.y, 0.0f);
+		const XMVECTOR toCamera = XMVector3Normalize(XMLoadFloat3(&cameraPosition) - XMLoadFloat3(&middle));
+
+		// 糸の幅の向きは、糸にもカメラへの向きにも垂直に取る（どこから見ても、糸の面がこちらを向く）
+		const XMVECTOR across = XMVector3Normalize(XMVector3Cross(along, toCamera));
+		constexpr float BEAM_WIDTH = 0.22f;
+		// 【仮の表示】結びの糸（線に触れた敵が遅くなるスキル）を持っていたら、糸を太く・明るくして「線そのものが武器」と見せる。見た目の担当が磨く
+		constexpr float THREAD_WIDTH_STEP = 0.10f;
+		constexpr float THREAD_BRIGHTNESS_STEP = 0.15f;
+		const float threadLevel = static_cast<float>(game.GetUpgradeLevel(UpgradeKind::BindingThread));
+		const float beamWidth = BEAM_WIDTH + THREAD_WIDTH_STEP * threadLevel;
+		XMMATRIX beam;
+		beam.r[0] = along;
+		beam.r[1] = XMVectorSetW(toCamera, 0.0f);
+		beam.r[2] = XMVectorSetW(across * beamWidth, 0.0f);
+		beam.r[3] = XMVectorSet(middle.x, middle.y, middle.z, 1.0f);
+		world.AddGlow(&m_quad, beam, Scale(RING_COLOR, 0.35f + THREAD_BRIGHTNESS_STEP * threadLevel), MaterialKind::GlowBeam, 0.0f, lineLength);
+	}
+}
+
+// リングの輪 1 本（モデルと、まわりの光）。ringIndex は Game::GetRingPosition と同じ番号
+void GameView::AddRingModel(const Game& game, int ringIndex, RenderWorld& world, const Camera& camera) const
+{
+	const Vec2 position1 = game.GetPlayer(0).position;
+	const Vec2 line = game.GetPlayer(1).position - position1;
+	const float lineLength = line.Length();
+	const Vec2 ringPosition = game.GetRingPosition(ringIndex);
 	const XMFLOAT3 ringWorld = ToWorld(ringPosition, RING_HEIGHT);
 
 	// 輪の進む向き（地面の上）。ふだんは 2 体を結ぶ線の向き、合体している間は猫のまわりを回っていく向き（猫からリングへの向きを 90 度回した向き）
@@ -2068,24 +2124,6 @@ void GameView::AddRing(const Game& game, RenderWorld& world, const Camera& camer
 	const float glowSize = 2.6f * sizeRatio;
 	world.AddGlow(&m_quad, MakeBillboard(ringWorld, glowSize, glowSize, camera), Scale(RING_COLOR, RING_HALO_BRIGHTNESS * pulse), MaterialKind::GlowSoft);
 	world.AddPointLight(ringWorld, 5.5f, Scale(RING_COLOR, RING_LIGHT_BRIGHTNESS * pulse));
-
-	// 2体を結ぶ光の糸。リングがこの上を往復することを、目で追えるようにする
-	if (lineLength > 0.001f)
-	{
-		const XMFLOAT3 middle = ToWorld(Vec2::Lerp(position1, position2, 0.5f), RING_HEIGHT);
-		const XMVECTOR along = XMVectorSet(line.x, 0.0f, line.y, 0.0f);
-		const XMVECTOR toCamera = XMVector3Normalize(XMLoadFloat3(&cameraPosition) - XMLoadFloat3(&middle));
-
-		// 糸の幅の向きは、糸にもカメラへの向きにも垂直に取る（どこから見ても、糸の面がこちらを向く）
-		const XMVECTOR across = XMVector3Normalize(XMVector3Cross(along, toCamera));
-		constexpr float BEAM_WIDTH = 0.22f;
-		XMMATRIX beam;
-		beam.r[0] = along;
-		beam.r[1] = XMVectorSetW(toCamera, 0.0f);
-		beam.r[2] = XMVectorSetW(across * BEAM_WIDTH, 0.0f);
-		beam.r[3] = XMVectorSet(middle.x, middle.y, middle.z, 1.0f);
-		world.AddGlow(&m_quad, beam, Scale(RING_COLOR, 0.35f), MaterialKind::GlowBeam, 0.0f, lineLength);
-	}
 }
 
 void GameView::AddEnemies(const Game& game, RenderWorld& world) const

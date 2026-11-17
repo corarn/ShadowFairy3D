@@ -38,9 +38,16 @@ public:
 	// target は近いほうのプレイヤーの位置、targetRadius はその体の半径
 	void Update(float deltaSec, const Vec2& target, float targetRadius);
 
-	// リングは何フレームも触れ続けるので、触れた瞬間の1回だけダメージにする。ダメージが入ったら true
-	bool NotifyRingTouch(bool isTouchingNow, int damage);
+	// リングは何フレームも触れ続けるので、触れた瞬間の1回だけダメージにする。ダメージが入ったら true。
+	// ringIndex は、どのリングか（強化で 2 本になる。0～MAX_RING_COUNT-1）。リングごとに「触れた瞬間」を見分ける
+	bool NotifyRingTouch(int ringIndex, bool isTouchingNow, int damage);
 	void TakeDamage(int damage);
+
+	// 動く速さに掛ける倍率（1 = ふつう）。結びの糸に触れている間だけ下げる
+	void SetSpeedScale(float scale);
+
+	// 同時に走るリングの数の上限
+	static constexpr int MAX_RING_COUNT = 2;
 
 	// true にすると、動かず攻撃もしない練習台になる（チュートリアルで、リングを当てる練習だけをさせる用）
 	void SetPassive(bool isPassive);
@@ -78,7 +85,8 @@ private:
 	EnemyKind m_kind;
 	Vec2 m_position;
 	int m_hp = 0;
-	bool m_wasTouchingRing = false;
+	bool m_wasTouchingRing[MAX_RING_COUNT] = {};
+	float m_speedScale = 1.0f;
 	float m_castRemainingSec = 0.0f;
 	float m_hurtElapsedSec = HURT_DURATION_SEC;
 	bool m_isDying = false;

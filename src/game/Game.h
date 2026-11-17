@@ -19,17 +19,20 @@ enum class GameState
 	GameOver,
 };
 
-// 強化の種類。ステージの合間に、この中からでたらめに選ばれた3つが出てくる
+// 強化（スキル）の種類。レベルが上がるたびに、この中からでたらめに選ばれた3つが出てくる（上限まで取ったものは出ない）。
+// 足すのは「2 体の位置関係で効くもの」だけ。移動速度は、数字が増えるだけでよけが簡単になり緊張が減るので、やめた
 enum class UpgradeKind
 {
-	MaxHp,		// 最大 HP を増やす
-	MoveSpeed,	// 2体とも速く動ける
-	RingSpeed,	// リングが速く往復する
-	RingSize,	// リングが大きくなる
-	Lightning,	// 近くの敵に、勝手に雷が落ちる
-	Shockwave,	// リングが猫に届くたびに、その猫のまわりへ衝撃波が出る
+	MaxHp,				// 最大 HP を増やす（唯一の守りの選択肢）
+	RingSpeed,			// リングが速く往復する
+	RingSize,			// リングが大きくなる
+	Shockwave,			// リングが猫に届くたびに、その猫のまわりへ衝撃波が出る（出る場所が、猫の立ち位置で決まる）
+	PincerLightning,	// はさみ雷：2 体の真ん中の近くに敵がいると、そこへ雷が落ちる（敵を 2 体ではさむと落ちる）
+	BindingThread,		// 結びの糸：2 体を結ぶ線に触れている敵は、遅くなり、少しずつダメージを受ける（線そのものが武器）
+	SecondRing,			// ふたつ目の輪：逆向きに走る 2 本目のリング（線の上に敵をそろえる価値が倍）
+	Tension,			// 張りつめ：2 体が離れているほど、リングのダメージが増える（離れるほど強いが、守りにくく往復も遅い）
 
-	Count,		// 種類の数。配列の大きさを決めるための印で、選べる強化ではない
+	Count,				// 種類の数。配列の大きさを決めるための印で、選べる強化ではない
 };
 
 struct PlayerState
@@ -150,7 +153,10 @@ public:
 
 	GameState GetState() const;
 	const PlayerState& GetPlayer(int index) const;
-	Vec2 GetRingPosition() const;
+
+	// リングの場所。ringIndex は 0～GetRingCount()-1（「ふたつ目の輪」を持つと 2 本になる。2 本目は 1 本目と逆向きに走る）
+	Vec2 GetRingPosition(int ringIndex = 0) const;
+	int GetRingCount() const;
 
 	// 猫が今、全速で動いたときの速さ（m/秒）。強化と合体で変わる
 	float GetPlayerMoveSpeed() const;
@@ -164,6 +170,14 @@ public:
 
 	// その強化を今まで何回選んだか
 	int GetUpgradeLevel(UpgradeKind kind) const;
+
+	// その強化を何回まで選べるか
+	static int GetUpgradeCap(UpgradeKind kind);
+
+	// --- はさみ雷 ---
+	// 雷が落ちる場所（2 体の真ん中。合体中は猫の場所）と、たまり具合（0～1。1 で、近くに敵が来たらすぐ落ちる）
+	Vec2 GetPincerCenter() const;
+	float GetPincerCharge() const;
 	const std::vector<Enemy>& GetEnemies() const;
 	const std::vector<Bullet>& GetBullets() const;
 	const std::vector<AoeWarning>& GetAoeWarnings() const;
@@ -245,6 +259,9 @@ public:
 	static constexpr float RING_RADIUS = 0.42f;
 	static constexpr float BULLET_RADIUS = 0.22f;
 
+	// はさみ雷が落ちる円の半径（2 体の真ん中から）
+	static constexpr float PINCER_RADIUS = 1.8f;
+
 	// 弾の速さ（m/秒）。猫の弾も敵の弾も同じ
 	static constexpr float BULLET_SPEED = 11.5f;
 
@@ -295,7 +312,6 @@ private:
 	// 強化を選んで戦いに戻った直後の、攻撃を食らわない残り時間（選ぶ画面から戻った瞬間に食らうのは理不尽なため）
 	float m_graceRemainingSec = 0.0f;
 	int m_score = 0;
-	float m_moveSpeedMultiplier = 1.0f;
 	float m_ringSpeedMultiplier = 1.0f;
 
 	// 食らった直後の、次を食らわない残り時間
@@ -322,16 +338,19 @@ private:
 	int m_upgradeLevels[UPGRADE_KIND_COUNT] = {};
 
 	// 強化の選択画面に出している3つと、カーソルの位置
-	UpgradeKind m_upgradeOffers[UPGRADE_CHOICE_COUNT] = { UpgradeKind::MaxHp, UpgradeKind::MoveSpeed, UpgradeKind::RingSpeed };
+	UpgradeKind m_upgradeOffers[UPGRADE_CHOICE_COUNT] = { UpgradeKind::MaxHp, UpgradeKind::RingSpeed, UpgradeKind::RingSize };
 	int m_upgradeCursor = 0;
 
 	// 前のフレームのメニュー操作。「押した瞬間」を見分けるために覚えておく
 	int m_previousMenuDirection = GameInput::MENU_NONE;
 	bool m_wasConfirmDown = false;
 
-	// 次の雷までの秒数と、猫ごとの「次に衝撃波を出せるまで」の秒数
+	// 次のはさみ雷が落とせるまでの秒数と、猫ごとの「次に衝撃波を出せるまで」の秒数
 	float m_lightningRemainingSec = 0.0f;
 	float m_shockwaveCooldownSec[PLAYER_COUNT] = {};
+
+	// 結びの糸の、次のダメージまでの秒数
+	float m_threadTickRemainingSec = 0.0f;
 
 	// リングが 1P からどれだけ進んだ所にいるか（m）と、どちらへ向かっているか
 	float m_ringDistanceFromPlayer1 = 0.0f;
@@ -361,6 +380,13 @@ private:
 	Enemy* FindBossEnemy();
 	void UpdateAim();
 	void UpdateLightning(float deltaSec);
+	void UpdateBindingThread(float deltaSec);
+
+	// 今、リングが敵に当たったときのダメージ（合体・張りつめで変わる）
+	int GetRingDamage() const;
+
+	// 敵が、2 体を結ぶ線（結びの糸）に触れているか。合体中・糸を持っていないときは false
+	bool IsOnThread(const Enemy& enemy) const;
 	void UpdateUpgradeChoice(const GameInput& input);
 
 	// 広場の進み（レベルが上がったら強化を選ばせる・ボス戦へ進む）と、ボス戦のクリア
@@ -431,7 +457,6 @@ private:
 
 	// --- 強化 ---
 	static constexpr int   UPGRADE_MAX_HP_AMOUNT = 3;
-	static constexpr float UPGRADE_MOVE_SPEED_STEP = 0.15f;
 	static constexpr float UPGRADE_RING_SPEED_STEP = 0.25f;
 	static constexpr float UPGRADE_RING_SIZE_STEP = 0.35f;
 
@@ -460,10 +485,11 @@ private:
 	static constexpr float FUSION_SPLIT_OFFSET = 1.4f;
 
 	// --- 自動で出る攻撃（強化で手に入る） ---
-	// 雷：一定の間隔で、猫の近くにいる敵へ落ちる。段階が上がると、1回に落ちる本数が増える
+	// はさみ雷：2 体の真ん中の PINCER_RADIUS の中にいる敵全部へ落ちる。段階が上がると、間隔が短くなる（2.2 → 1.8 → 1.4 秒）。
+	// 真ん中の近くに敵がいなければ、ためて待つ（敵が入った瞬間に落ちる）
 	static constexpr int   LIGHTNING_DAMAGE = 30;
 	static constexpr float LIGHTNING_INTERVAL_SEC = 2.2f;
-	static constexpr float LIGHTNING_RANGE = 9.0f;
+	static constexpr float LIGHTNING_INTERVAL_STEP_SEC = 0.4f;
 
 	// 衝撃波：リングが猫に届いた瞬間に、その猫のまわりの敵へダメージ。段階が上がると広くなる
 	static constexpr int   SHOCKWAVE_DAMAGE = 15;
@@ -473,8 +499,23 @@ private:
 	// 2体が近いとリングがすぐ往復するので、続けて出すぎないように間を空ける
 	static constexpr float SHOCKWAVE_COOLDOWN_SEC = 0.9f;
 
-	// 弾は、この距離までにいる敵を自動で狙う
+	// 合体中の弾は、この距離までにいる敵を自動で狙う
 	static constexpr float AIM_RANGE = 30.0f;
+
+	// 強化ごとの、選べる回数の上限（並び順は UpgradeKind と同じ）
+	static constexpr int UPGRADE_CAPS[UPGRADE_KIND_COUNT] = { 3, 3, 3, 3, 3, 3, 1, 2 };
+
+	// 張りつめ：2 体の距離がこれ以下なら倍率 1、これ以上なら段階ごとの最大の倍率。その間はまっすぐ増える
+	static constexpr float TENSION_NEAR_DISTANCE = 3.0f;
+	static constexpr float TENSION_FAR_DISTANCE = 9.0f;
+	static constexpr float TENSION_MAX_SCALES[2] = { 1.4f, 1.8f };
+
+	// 結びの糸：線の太さの半分（敵の体にこれを足した距離まで、線に触れているとみなす）・ダメージの間隔。
+	// 段階ごとの遅さ（動く速さを減らす割合）とダメージ。リングを当てる手助けにとどめるよう、弱くしてある
+	static constexpr float THREAD_HALF_WIDTH = 0.12f;
+	static constexpr float THREAD_TICK_SEC = 0.5f;
+	static constexpr float THREAD_SLOW_RATIOS[3] = { 0.40f, 0.50f, 0.60f };
+	static constexpr int   THREAD_DAMAGES[3] = { 3, 5, 7 };
 
 	// --- 進行 ---
 	// 処理落ちで時間が大きく飛んでも、物が壁や敵をすり抜けないようにする上限

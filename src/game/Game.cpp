@@ -72,7 +72,6 @@ void Game::Reset()
 	m_pendingLevelUps = 0;
 	m_graceRemainingSec = 0.0f;
 	m_score = 0;
-	m_moveSpeedMultiplier = 1.0f;
 	m_ringSpeedMultiplier = 1.0f;
 	m_invincibleRemainingSec = 0.0f;
 	m_playerHalfWidth = ARENA_RADIUS;
@@ -83,6 +82,7 @@ void Game::Reset()
 	}
 	m_upgradeCursor = 0;
 	m_lightningRemainingSec = 0.0f;
+	m_threadTickRemainingSec = THREAD_TICK_SEC;
 	m_shards.clear();
 	m_shardCount = 0;
 	m_fusionRemainingSec = 0.0f;
@@ -289,6 +289,7 @@ void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 	UpdateShards(deltaSec);
 	UpdateRing(deltaSec);
 	UpdateSpawning(deltaSec);
+	UpdateBindingThread(deltaSec);
 	UpdateEnemies(deltaSec);
 	UpdateBoss(deltaSec);
 	UpdateRingHits();
@@ -402,16 +403,26 @@ void Game::UpdateRing(float deltaSec)
 		cooldownSec = std::max(cooldownSec - deltaSec, 0.0f);
 	}
 
-	// 端（猫の所）に届いたら折り返す。衝撃波の強化を持っていれば、届いた猫のまわりに出す
+	// 端（猫の所）に届いたら折り返す。衝撃波の強化を持っていれば、届いた猫のまわりに出す。
+	// 2 本目のリングは 1 本目と逆向きに走るので、同じ瞬間に反対の猫に届く
+	const bool hasSecondRing = (GetRingCount() > 1);
 	if (m_isRingHeadingToPlayer2 && m_ringDistanceFromPlayer1 >= lineLength)
 	{
 		m_isRingHeadingToPlayer2 = false;
 		EmitShockwave(1);
+		if (hasSecondRing)
+		{
+			EmitShockwave(0);
+		}
 	}
 	else if (!m_isRingHeadingToPlayer2 && m_ringDistanceFromPlayer1 <= 0.0f)
 	{
 		m_isRingHeadingToPlayer2 = true;
 		EmitShockwave(0);
+		if (hasSecondRing)
+		{
+			EmitShockwave(1);
+		}
 	}
 
 	// 端での行き過ぎに加えて、2体が急に近づいて線が縮んだときも、線からはみ出さないように収める
@@ -464,21 +475,45 @@ void Game::UpdateEnemies(float deltaSec)
 
 void Game::UpdateRingHits()
 {
-	const Vec2 ringPosition = GetRingPosition();
-	for (Enemy& enemy : m_enemies)
+	const int damage = GetRingDamage();
+	for (int ring = 0; ring < Enemy::MAX_RING_COUNT; ring++)
 	{
-		const bool isTouching = IsTargetable(enemy) && AreCirclesTouching(ringPosition, GetRingRadius(), enemy.GetPosition(), enemy.GetSpec().radius);
-		if (enemy.NotifyRingTouch(isTouching, IsFused() ? RING_DAMAGE * FUSION_RING_DAMAGE_SCALE : RING_DAMAGE))
+		// 持っていないリング（2 本目）は「触れていない」と伝えて、触れた瞬間の覚えを消しておく
+		const bool isActive = (ring < GetRingCount());
+		const Vec2 ringPosition = GetRingPosition(isActive ? ring : 0);
+		for (Enemy& enemy : m_enemies)
 		{
-			// ボスの「ため咆哮」は、リングを当てた回数で止める
-			if (enemy.GetKind() == EnemyKind::Boss)
+			const bool isTouching = isActive && IsTargetable(enemy) && AreCirclesTouching(ringPosition, GetRingRadius(), enemy.GetPosition(), enemy.GetSpec().radius);
+			if (enemy.NotifyRingTouch(ring, isTouching, damage))
 			{
-				m_boss.NotifyRingHit();
+				// ボスの「ため咆哮」は、リングを当てた回数で止める
+				if (enemy.GetKind() == EnemyKind::Boss)
+				{
+					m_boss.NotifyRingHit();
+				}
+				OnEnemyDamaged(enemy, GameEventKind::RingHit, damage, IsFused() ? DamageSource::FUSION_RING : DamageSource::RING);
 			}
-			OnEnemyDamaged(enemy, GameEventKind::RingHit, IsFused() ? RING_DAMAGE * FUSION_RING_DAMAGE_SCALE : RING_DAMAGE,
-				IsFused() ? DamageSource::FUSION_RING : DamageSource::RING);
 		}
 	}
+}
+
+int Game::GetRingDamage() const
+{
+	if (IsFused())
+	{
+		return RING_DAMAGE * FUSION_RING_DAMAGE_SCALE;
+	}
+
+	// 張りつめ：2 体が離れているほど強い（合体中は距離が無いので、効かない）
+	const int tensionLevel = m_upgradeLevels[static_cast<int>(UpgradeKind::Tension)];
+	if (tensionLevel <= 0)
+	{
+		return RING_DAMAGE;
+	}
+	const float distance = Vec2::Distance(m_players[0].position, m_players[1].position);
+	const float amount = std::clamp((distance - TENSION_NEAR_DISTANCE) / (TENSION_FAR_DISTANCE - TENSION_NEAR_DISTANCE), 0.0f, 1.0f);
+	const float scale = 1.0f + (TENSION_MAX_SCALES[tensionLevel - 1] - 1.0f) * amount;
+	return static_cast<int>(std::lround(static_cast<float>(RING_DAMAGE) * scale));
 }
 
 // 敵は自分では攻撃を出さない。「出したい」と言っている敵を見て、ここが代わりに出す
@@ -571,56 +606,99 @@ void Game::UpdateAim()
 	}
 }
 
+// はさみ雷：2 体の真ん中（3 つ目の点）の近くにいる敵全部へ落ちる。敵を 2 体ではさむと、ちょうど真ん中に来る
 void Game::UpdateLightning(float deltaSec)
 {
-	const int level = m_upgradeLevels[static_cast<int>(UpgradeKind::Lightning)];
+	const int level = m_upgradeLevels[static_cast<int>(UpgradeKind::PincerLightning)];
 	if (level <= 0)
 	{
 		return;
 	}
 
-	m_lightningRemainingSec -= deltaSec;
+	m_lightningRemainingSec = std::max(m_lightningRemainingSec - deltaSec, 0.0f);
 	if (m_lightningRemainingSec > 0.0f)
 	{
 		return;
 	}
 
-	// どちらかの猫の近くにいる敵を、近い順に並べる
-	struct Candidate
-	{
-		float distanceSq;
-		Enemy* enemy;
-	};
-	std::vector<Candidate> candidates;
+	// 真ん中の円にかかっている敵全部に落とす。1 体もいなければ、時間を巻き戻さずに待つ（敵が入った瞬間に落ちる）
+	const Vec2 center = GetPincerCenter();
+	bool hasStruck = false;
 	for (Enemy& enemy : m_enemies)
 	{
-		if (!IsTargetable(enemy))
+		if (IsTargetable(enemy) && AreCirclesTouching(center, PINCER_RADIUS, enemy.GetPosition(), enemy.GetSpec().radius))
 		{
-			continue;
-		}
-		const float distanceSq = (FindNearestPlayerPosition(enemy.GetPosition()) - enemy.GetPosition()).LengthSquared();
-		if (distanceSq <= LIGHTNING_RANGE * LIGHTNING_RANGE)
-		{
-			candidates.push_back({ distanceSq, &enemy });
+			enemy.TakeDamage(LIGHTNING_DAMAGE);
+			OnEnemyDamaged(enemy, GameEventKind::LightningStruck, LIGHTNING_DAMAGE, DamageSource::LIGHTNING);
+			hasStruck = true;
 		}
 	}
+	if (hasStruck)
+	{
+		m_lightningRemainingSec = LIGHTNING_INTERVAL_SEC - LIGHTNING_INTERVAL_STEP_SEC * static_cast<float>(level - 1);
+	}
+}
 
-	// 近くに敵がいなければ、時間を巻き戻さずに待つ（敵が近づいた瞬間に落ちる）
-	if (candidates.empty())
+// 結びの糸：線に触れている敵を遅くし、THREAD_TICK_SEC ごとに少しずつダメージを与える
+void Game::UpdateBindingThread(float deltaSec)
+{
+	const int level = m_upgradeLevels[static_cast<int>(UpgradeKind::BindingThread)];
+	if (level <= 0)
 	{
 		return;
 	}
-	std::sort(candidates.begin(), candidates.end(),
-		[](const Candidate& a, const Candidate& b) { return a.distanceSq < b.distanceSq; });
-
-	// 段階の数だけ、別々の敵に落とす
-	const size_t strikeCount = std::min(candidates.size(), static_cast<size_t>(level));
-	for (size_t i = 0; i < strikeCount; i++)
+	m_threadTickRemainingSec -= deltaSec;
+	const bool isTick = (m_threadTickRemainingSec <= 0.0f);
+	if (isTick)
 	{
-		candidates[i].enemy->TakeDamage(LIGHTNING_DAMAGE);
-		OnEnemyDamaged(*candidates[i].enemy, GameEventKind::LightningStruck, LIGHTNING_DAMAGE, DamageSource::LIGHTNING);
+		m_threadTickRemainingSec += THREAD_TICK_SEC;
 	}
-	m_lightningRemainingSec = LIGHTNING_INTERVAL_SEC;
+
+	for (Enemy& enemy : m_enemies)
+	{
+		const bool isOnThread = IsOnThread(enemy);
+
+		// ボスの動きは Boss が決めるので、遅くはしない（ダメージだけ入る）
+		const bool isSlowed = isOnThread && enemy.GetKind() != EnemyKind::Boss;
+		enemy.SetSpeedScale(isSlowed ? 1.0f - THREAD_SLOW_RATIOS[level - 1] : 1.0f);
+		if (isOnThread && isTick && IsTargetable(enemy))
+		{
+			const int damage = THREAD_DAMAGES[level - 1];
+			enemy.TakeDamage(damage);
+			OnEnemyDamaged(enemy, GameEventKind::BulletHit, damage, DamageSource::THREAD);
+		}
+	}
+}
+
+bool Game::IsOnThread(const Enemy& enemy) const
+{
+	if (m_upgradeLevels[static_cast<int>(UpgradeKind::BindingThread)] <= 0 || IsFused())
+	{
+		return false;
+	}
+
+	// 点から線分（1P～2P）までの距離。線分のいちばん近い点を、割合（0～1）で求める
+	const Vec2 line = m_players[1].position - m_players[0].position;
+	const float lengthSq = line.LengthSquared();
+	const float ratio = (lengthSq > 0.0f) ? std::clamp((enemy.GetPosition() - m_players[0].position).Dot(line) / lengthSq, 0.0f, 1.0f) : 0.0f;
+	const float distance = Vec2::Distance(enemy.GetPosition(), m_players[0].position + line * ratio);
+	return distance <= enemy.GetSpec().radius + THREAD_HALF_WIDTH;
+}
+
+Vec2 Game::GetPincerCenter() const
+{
+	return IsFused() ? m_players[0].position : Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f);
+}
+
+float Game::GetPincerCharge() const
+{
+	const int level = m_upgradeLevels[static_cast<int>(UpgradeKind::PincerLightning)];
+	if (level <= 0)
+	{
+		return 0.0f;
+	}
+	const float intervalSec = LIGHTNING_INTERVAL_SEC - LIGHTNING_INTERVAL_STEP_SEC * static_cast<float>(level - 1);
+	return std::clamp(1.0f - m_lightningRemainingSec / intervalSec, 0.0f, 1.0f);
 }
 
 void Game::EmitShockwave(int playerIndex)
@@ -1122,16 +1200,30 @@ void Game::SpawnEnemyAtWithEvent(EnemyKind kind, const Vec2& position)
 
 void Game::RollUpgradeOffers()
 {
-	// 全部の種類を並べて、前から順に「残りの中からでたらめに1つ」と入れ替えていく。
-	// 先頭の3つを使えば、同じものが2つ出ることのない3つが選べる
+	// まだ上限まで取っていない種類を並べて、前から順に「残りの中からでたらめに1つ」と入れ替えていく。
+	// 先頭の3つを使えば、同じものが2つ出ることのない3つが選べる。
+	// （8 回選んでも、上限に達する種類は多くて 3～4 つなので、ふつうは 3 つ以上残る。足りないときだけ、上限に達したものも混ぜる）
 	UpgradeKind pool[UPGRADE_KIND_COUNT];
+	int poolCount = 0;
 	for (int i = 0; i < UPGRADE_KIND_COUNT; i++)
 	{
-		pool[i] = static_cast<UpgradeKind>(i);
+		if (m_upgradeLevels[i] < UPGRADE_CAPS[i])
+		{
+			pool[poolCount] = static_cast<UpgradeKind>(i);
+			poolCount++;
+		}
+	}
+	for (int i = 0; i < UPGRADE_KIND_COUNT && poolCount < UPGRADE_CHOICE_COUNT; i++)
+	{
+		if (m_upgradeLevels[i] >= UPGRADE_CAPS[i])
+		{
+			pool[poolCount] = static_cast<UpgradeKind>(i);
+			poolCount++;
+		}
 	}
 	for (int i = 0; i < UPGRADE_CHOICE_COUNT; i++)
 	{
-		const int pick = i + static_cast<int>(m_random.NextIndex(static_cast<uint32_t>(UPGRADE_KIND_COUNT - i)));
+		const int pick = i + static_cast<int>(m_random.NextIndex(static_cast<uint32_t>(poolCount - i)));
 		std::swap(pool[i], pool[pick]);
 		m_upgradeOffers[i] = pool[i];
 	}
@@ -1150,9 +1242,6 @@ void Game::ApplyUpgrade(UpgradeKind kind)
 		// 最大HPを増やし、増えたぶんだけ回復もする
 		m_partyMaxHp += UPGRADE_MAX_HP_AMOUNT;
 		m_partyHp += UPGRADE_MAX_HP_AMOUNT;
-		break;
-	case UpgradeKind::MoveSpeed:
-		m_moveSpeedMultiplier += UPGRADE_MOVE_SPEED_STEP;
 		break;
 	case UpgradeKind::RingSpeed:
 		m_ringSpeedMultiplier += UPGRADE_RING_SPEED_STEP;
@@ -1286,7 +1375,7 @@ bool Game::IsOutsideArena(const Vec2& position)
 
 float Game::GetPlayerMoveSpeed() const
 {
-	return PLAYER_MOVE_SPEED * m_moveSpeedMultiplier * (IsFused() ? FUSION_SPEED_SCALE : 1.0f);
+	return PLAYER_MOVE_SPEED * (IsFused() ? FUSION_SPEED_SCALE : 1.0f);
 }
 
 GameState Game::GetState() const
@@ -1299,12 +1388,17 @@ const PlayerState& Game::GetPlayer(int index) const
 	return m_players[index];
 }
 
-Vec2 Game::GetRingPosition() const
+Vec2 Game::GetRingPosition(int ringIndex) const
 {
+	// 2 本目のリングは、1 本目と逆向きに走る（合体中は、猫をはさんで反対側を回る）
+	const bool isSecond = (ringIndex == 1);
+
 	// 合体している間は、猫のまわりを回っている
 	if (IsFused())
 	{
-		const Vec2 orbit(std::cos(m_fusionRingAngleRad) * FUSION_RING_ORBIT_RADIUS, std::sin(m_fusionRingAngleRad) * FUSION_RING_ORBIT_RADIUS);
+		constexpr float HALF_TURN_RAD = TWO_PI / 2.0f;
+		const float angle = m_fusionRingAngleRad + (isSecond ? HALF_TURN_RAD : 0.0f);
+		const Vec2 orbit(std::cos(angle) * FUSION_RING_ORBIT_RADIUS, std::sin(angle) * FUSION_RING_ORBIT_RADIUS);
 		return m_players[0].position + orbit;
 	}
 
@@ -1314,7 +1408,13 @@ Vec2 Game::GetRingPosition() const
 	{
 		return m_players[0].position;
 	}
-	return Vec2::Lerp(m_players[0].position, m_players[1].position, m_ringDistanceFromPlayer1 / lineLength);
+	const float ratio = m_ringDistanceFromPlayer1 / lineLength;
+	return Vec2::Lerp(m_players[0].position, m_players[1].position, isSecond ? 1.0f - ratio : ratio);
+}
+
+int Game::GetRingCount() const
+{
+	return (m_upgradeLevels[static_cast<int>(UpgradeKind::SecondRing)] > 0) ? 2 : 1;
 }
 
 float Game::GetRingRadius() const
@@ -1366,6 +1466,11 @@ int Game::GetUpgradeCursor() const
 int Game::GetUpgradeLevel(UpgradeKind kind) const
 {
 	return m_upgradeLevels[static_cast<int>(kind)];
+}
+
+int Game::GetUpgradeCap(UpgradeKind kind)
+{
+	return UPGRADE_CAPS[static_cast<int>(kind)];
 }
 
 const std::vector<Enemy>& Game::GetEnemies() const

@@ -23,13 +23,13 @@ namespace
 	// ダメージの出どころの名前。並び順は DamageSource と同じ
 	const char* const SOURCE_NAMES[DamageSource::COUNT] =
 	{
-		"ring", "bullet", "shockwave", "lightning", "fusion_ring", "fusion_bullet",
+		"ring", "bullet", "shockwave", "lightning", "fusion_ring", "fusion_bullet", "thread",
 	};
 
 	// 強化の名前。並び順は UpgradeKind と同じ
 	const char* const UPGRADE_NAMES[Game::UPGRADE_KIND_COUNT] =
 	{
-		"max_hp", "move_speed", "ring_speed", "ring_size", "lightning", "shockwave",
+		"max_hp", "ring_speed", "ring_size", "shockwave", "pincer_lightning", "binding_thread", "second_ring", "tension",
 	};
 
 	// 割合（0～1）を、パーセントの数にする

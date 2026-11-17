@@ -73,6 +73,9 @@ private:
 	static constexpr float EXP_BAR_HEIGHT = 8.0f;
 	static constexpr float EXP_BAR_GAP = 4.0f;
 
+	// 「持っているスキル」の一覧の、行の高さ（縦 720 のとき）
+	static constexpr float SKILL_LINE_HEIGHT = 20.0f;
+
 	// 結果の板の、レベルの欄の幅（縦 720 のとき）
 	static constexpr float RESULT_LEVEL_WIDTH = 150.0f;
 

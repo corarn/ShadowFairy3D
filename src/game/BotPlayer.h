@@ -81,7 +81,13 @@ private:
 	// 今気づいている危ないもの（決め直すたびに作り直す）
 	std::vector<Hazard> m_hazards;
 
+	// 強化の選ぶ画面に入ったときに、どれ（0～2）を選ぶかを決める
+	int DecideUpgrade(const Game& game);
 	void ChooseUpgrade(const Game& game, GameInput& input) const;
+
+	// 選ぶ画面にいる間 true と、選ぶと決めた番号
+	bool m_isChoosing = false;
+	int m_wantedUpgradeIndex = 0;
 	void CollectHazards(const Game& game);
 	bool IsInsideHazard(const Hazard& hazard, const Vec2& point) const;
 

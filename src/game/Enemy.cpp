@@ -53,6 +53,7 @@ void Enemy::Update(float deltaSec, const Vec2& target, float targetRadius)
 		return;
 	}
 	const Vec2 direction = toTarget / distance;
+	const float speed = spec.moveSpeed * m_speedScale;
 
 	if (spec.preferredDistance > 0.0f)
 	{
@@ -60,7 +61,7 @@ void Enemy::Update(float deltaSec, const Vec2& target, float targetRadius)
 		const float gap = distance - spec.preferredDistance;
 		if (std::abs(gap) > DISTANCE_TOLERANCE)
 		{
-			m_position += direction * ((gap > 0.0f) ? spec.moveSpeed : -spec.moveSpeed) * deltaSec;
+			m_position += direction * ((gap > 0.0f) ? speed : -speed) * deltaSec;
 		}
 		return;
 	}
@@ -68,14 +69,14 @@ void Enemy::Update(float deltaSec, const Vec2& target, float targetRadius)
 	// 体どうしが触れる距離まで来たら止まる。それ以上詰めると重なって見えるため
 	if (distance > spec.radius + targetRadius)
 	{
-		m_position += direction * spec.moveSpeed * deltaSec;
+		m_position += direction * speed * deltaSec;
 	}
 }
 
-bool Enemy::NotifyRingTouch(bool isTouchingNow, int damage)
+bool Enemy::NotifyRingTouch(int ringIndex, bool isTouchingNow, int damage)
 {
-	const bool justTouched = isTouchingNow && !m_wasTouchingRing;
-	m_wasTouchingRing = isTouchingNow;
+	const bool justTouched = isTouchingNow && !m_wasTouchingRing[ringIndex];
+	m_wasTouchingRing[ringIndex] = isTouchingNow;
 	if (!justTouched || m_isDying)
 	{
 		return false;
@@ -94,6 +95,11 @@ void Enemy::TakeDamage(int damage)
 		m_isDying = true;
 		m_deathElapsedSec = 0.0f;
 	}
+}
+
+void Enemy::SetSpeedScale(float scale)
+{
+	m_speedScale = scale;
 }
 
 void Enemy::SetPassive(bool isPassive)

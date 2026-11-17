@@ -7,12 +7,12 @@ GameInput DemoPilot::Update(const Game& game) const
 	if (game.GetState() == GameState::UpgradeChoice)
 	{
 		// 人と同じ手順で選ぶ：カーソルを合わせてから決定を押す。
-		// 自動で出る攻撃（雷・衝撃波）があればそれを優先して、撮影や計測でその演出も通るようにする
+		// 自動で出る攻撃（はさみ雷・衝撃波）があればそれを優先して、撮影や計測でその演出も通るようにする
 		int wantedIndex = game.GetLevel() % Game::UPGRADE_CHOICE_COUNT;
 		for (int i = 0; i < Game::UPGRADE_CHOICE_COUNT; i++)
 		{
 			const UpgradeKind offer = game.GetUpgradeOffer(i);
-			if (offer == UpgradeKind::Lightning || offer == UpgradeKind::Shockwave)
+			if (offer == UpgradeKind::PincerLightning || offer == UpgradeKind::Shockwave)
 			{
 				wantedIndex = i;
 			}

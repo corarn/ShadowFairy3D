@@ -77,20 +77,33 @@ namespace
 	}
 
 	// 強化の選択肢。並び順は UpgradeKind と同じにすること
+	// icon は、Hud.hlsl の記号の番号（0 = ハート・1 = 速さの矢印・2 = 速いリング・3 = 大きいリング・4 = 雷・5 = 衝撃波）。
+	// 【仮】新しいスキルの記号は、シェーダーを触れないので、近い意味の記号を使い回している（見た目の担当が描き足す）
 	struct UpgradeLabel
 	{
 		const wchar_t* name;
 		const wchar_t* description;
+		const wchar_t* shortName;	// 画面の左の「持っているスキル」の一覧に出す、短い名前
+		int icon;
 	};
 	const UpgradeLabel UPGRADE_LABELS[Game::UPGRADE_KIND_COUNT] =
 	{
-		{ L"最大HP +3", L"受けられるダメージが増える" },
-		{ L"移動 +15%", L"2体とも速く動ける" },
-		{ L"リング速度 +25%", L"リングが速く往復する" },
-		{ L"リング拡大 +35%", L"リングが大きくなり、当てやすい" },
-		{ L"雷", L"近くの敵に、自動で雷が落ちる" },
-		{ L"衝撃波", L"リングが猫に届くたび、まわりの敵を攻撃" },
+		{ L"最大HP +3", L"受けられるダメージが増える", L"最大HP", 0 },
+		{ L"リング速度 +25%", L"リングが速く往復する", L"リング速度", 2 },
+		{ L"リング拡大 +35%", L"リングが大きくなり、当てやすい", L"リング拡大", 3 },
+		{ L"衝撃波", L"リングが猫に届くたび、まわりの敵を攻撃", L"衝撃波", 5 },
+		{ L"はさみ雷", L"2体の真ん中に、雷が落ちる。敵をはさもう", L"はさみ雷", 4 },
+		{ L"結びの糸", L"2体を結ぶ線にふれた敵は、遅くなる", L"結びの糸", 1 },
+		{ L"ふたつ目の輪", L"逆向きに走るリングが、もう1本ふえる", L"ふたつ目の輪", 2 },
+		{ L"張りつめ", L"2体がはなれているほど、リングが強い", L"張りつめ", 3 },
 	};
+
+	// 「持っているスキル」の一覧の 1 行（「はさみ雷 Lv2」）
+	std::wstring MakeSkillLineText(UpgradeKind kind, int level)
+	{
+		return std::wstring(UPGRADE_LABELS[static_cast<int>(kind)].shortName) + L" Lv" + std::to_wstring(level);
+	}
+	constexpr float SKILL_LINE_SIZE = 16.0f;
 
 	// 強化の選択画面の文字と大きさ。起動時に先に作っておく（Prewarm）ので、出す所と同じものを使えるよう、ここにまとめてある
 	const wchar_t* const UPGRADE_TITLE_TEXT = L"強化を1つ選ぼう";
@@ -543,6 +556,15 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 		hud.PrepareText(MakeLevelText(level), ToPixels(UPGRADE_LEVEL_SIZE, scale));
 	}
 
+	// 「持っているスキル」の一覧の行（全部の種類 × 全部の段階）
+	for (int kind = 0; kind < Game::UPGRADE_KIND_COUNT; kind++)
+	{
+		for (int level = 1; level <= Game::GetUpgradeCap(static_cast<UpgradeKind>(kind)); level++)
+		{
+			hud.PrepareText(MakeSkillLineText(static_cast<UpgradeKind>(kind), level), ToPixels(SKILL_LINE_SIZE, scale));
+		}
+	}
+
 	// 画面の上の「Lv 3 / 8」と、結果の板の「Lv 3 / 8」
 	for (int level = 0; level <= Game::MAX_LEVEL; level++)
 	{
@@ -810,6 +832,29 @@ void GameHud::AddStatus(const Game& game, const GameView& view, const HudImages&
 			const float shrink = (1.0f - hurtFlash) * (segmentHeight - inset * 2.0f) * 0.5f;
 			hud.AddRect(x + inset, segmentTop + inset + shrink, segmentWidth - inset * 2.0f, segmentHeight - inset * 2.0f - shrink * 2.0f,
 				XMFLOAT4(1.0f, 0.95f, 0.85f, hurtFlash), 3.0f * scale);
+		}
+	}
+
+	// 【仮の表示】HP の板の下に、持っているスキルの一覧（「はさみ雷 Lv2」）。取った順ではなく、種類の順に並べる。
+	// 板を敷くと遊ぶ場所を隠すので、影を付けた小さな文字だけにする（見た目の担当が磨く）
+	{
+		const int fontPx = ToPixels(SKILL_LINE_SIZE, scale);
+		const float lineHeight = SKILL_LINE_HEIGHT * scale;
+		const float left = margin + 10.0f * scale;
+		float top = margin + panelHeight + 8.0f * scale;
+		const XMFLOAT4 shadow(0.0f, 0.0f, 0.02f, 0.85f);
+		const float offset = 1.2f * scale;
+		for (int kind = 0; kind < Game::UPGRADE_KIND_COUNT; kind++)
+		{
+			const int level = game.GetUpgradeLevel(static_cast<UpgradeKind>(kind));
+			if (level <= 0)
+			{
+				continue;
+			}
+			const std::wstring text = MakeSkillLineText(static_cast<UpgradeKind>(kind), level);
+			hud.AddText(text, left + offset, top + offset, fontPx, shadow, TextAlign::Left);
+			hud.AddText(text, left, top, fontPx, SOFT_WHITE, TextAlign::Left);
+			top += lineHeight;
 		}
 	}
 
@@ -1291,7 +1336,7 @@ void GameHud::AddUpgradeChoice(const Game& game, HudRenderer& hud, float width, 
 		hud.AddRect(centerX - medallionRadius, medallionCenterY - medallionRadius, medallionRadius * 2.0f, medallionRadius * 2.0f,
 			isSelected ? XMFLOAT4(0.17f, 0.11f, 0.05f, cardAlpha) : XMFLOAT4(0.03f, 0.025f, 0.05f, cardAlpha), medallionRadius);
 		const XMFLOAT4 iconColor = isSelected ? XMFLOAT4(1.0f, 0.80f, 0.32f, cardAlpha) : XMFLOAT4(0.55f, 0.50f, 0.44f, cardAlpha);
-		hud.AddIcon(static_cast<int>(kind), centerX, medallionCenterY, UPGRADE_ICON_SIZE * scale, iconColor,
+		hud.AddIcon(label.icon, centerX, medallionCenterY, UPGRADE_ICON_SIZE * scale, iconColor,
 			XMFLOAT4(0.02f, 0.01f, 0.03f, 0.9f * cardAlpha), isSelected ? 0.45f * pulse : 0.0f);
 
 		// 名前と、区切りの線と、説明。名前も本文と同じゴシックにする（明朝の名前とゴシックの説明が 1 枚の中で混ざっていた）

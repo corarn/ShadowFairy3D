@@ -16,12 +16,14 @@ namespace
 		{ "skilled",  0.18f, 0.10f, 0.08f, 1.0f },
 	};
 
-	// 強化を選ぶ順番（先に書いたものほど優先）。勝手に攻撃してくれるものを先に取り、次にリングを強くする
+	// 強化を選ぶ順番（先に書いたものほど優先）。人がよく取りそうな順（攻撃が増えるもの → リングを強くするもの → 守り）。
+	// いつもこの順だと、後ろのスキルの数字（取ったときのクリア率）が取れないので、UPGRADE_RANDOM_CHANCE の割合で、出ている 3 つからでたらめに選ぶ
 	const UpgradeKind UPGRADE_PRIORITY[] =
 	{
-		UpgradeKind::Lightning, UpgradeKind::Shockwave, UpgradeKind::RingSpeed,
-		UpgradeKind::MaxHp, UpgradeKind::RingSize, UpgradeKind::MoveSpeed,
+		UpgradeKind::PincerLightning, UpgradeKind::SecondRing, UpgradeKind::Shockwave, UpgradeKind::RingSpeed,
+		UpgradeKind::Tension, UpgradeKind::BindingThread, UpgradeKind::RingSize, UpgradeKind::MaxHp,
 	};
+	constexpr float UPGRADE_RANDOM_CHANCE = 0.3f;
 
 	// ボスの予告のまわりに余白を取るとき、ずらして調べる8方向
 	constexpr int MARGIN_DIRECTION_COUNT = 8;
@@ -57,11 +59,17 @@ GameInput BotPlayer::MakeInput(const Game& game, float deltaSec)
 
 	if (game.GetState() == GameState::UpgradeChoice)
 	{
-		// 次のステージは、置き直された場所から考え直す
+		// どれを選ぶかは、選ぶ画面に入った最初の 1 回だけ決める（毎フレーム決め直すと、でたらめに選ぶ分がぶれる）
+		if (!m_isChoosing)
+		{
+			m_isChoosing = true;
+			m_wantedUpgradeIndex = DecideUpgrade(game);
+		}
 		ChooseUpgrade(game, input);
 		m_hasGoals = false;
 		return input;
 	}
+	m_isChoosing = false;
 	if (game.GetState() != GameState::Playing)
 	{
 		return input;
@@ -128,12 +136,16 @@ GameInput BotPlayer::MakeInput(const Game& game, float deltaSec)
 	return input;
 }
 
-void BotPlayer::ChooseUpgrade(const Game& game, GameInput& input) const
+int BotPlayer::DecideUpgrade(const Game& game)
 {
+	// たまに、出ている 3 つからでたらめに選ぶ（ボットの乱数を使うので、毎回同じに進む）
+	const bool isRandomPick = (m_random.NextFloat() < UPGRADE_RANDOM_CHANCE);
+	const int randomIndex = static_cast<int>(m_random.NextIndex(Game::UPGRADE_CHOICE_COUNT));
+
 	// 出ている3つのうち、優先の順でいちばん先のものを選ぶ
-	int wantedIndex = 0;
+	int wantedIndex = isRandomPick ? randomIndex : 0;
 	int bestRank = static_cast<int>(std::size(UPGRADE_PRIORITY));
-	for (int i = 0; i < Game::UPGRADE_CHOICE_COUNT; i++)
+	for (int i = 0; i < Game::UPGRADE_CHOICE_COUNT && !isRandomPick; i++)
 	{
 		for (int rank = 0; rank < bestRank; rank++)
 		{
@@ -156,10 +168,15 @@ void BotPlayer::ChooseUpgrade(const Game& game, GameInput& input) const
 			}
 		}
 	}
+	return wantedIndex;
+}
 
+void BotPlayer::ChooseUpgrade(const Game& game, GameInput& input) const
+{
 	// 人と同じ手順で選ぶ：カーソルを合わせてから、決定を押す。「押した瞬間」しか効かないので、押す・離すをくり返す
 	const bool isPressing = std::fmod(game.GetStateElapsedSec(), PRESS_CYCLE_SEC) < PRESS_CYCLE_SEC / 2.0f;
 	const int cursor = game.GetUpgradeCursor();
+	const int wantedIndex = m_wantedUpgradeIndex;
 	if (cursor != wantedIndex)
 	{
 		const int direction = (cursor < wantedIndex) ? GameInput::MENU_RIGHT : GameInput::MENU_LEFT;
