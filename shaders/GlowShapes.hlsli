@@ -259,9 +259,13 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 
 	if (kind == GLOW_SOFT)
 	{
-		// 真ん中が強く、ふちへ向かってなめらかに消える
+		// 真ん中が強く、ふちへ向かってなめらかに消える（板に内接する円のふち = radius 1 で、ちょうど 0。四隅も 0）。
+		// 前は「(1 - 半径) の 2 乗」だけだった。明るい粒（光の色 × 数十）だと、半径の 8 割まで白く飽和して平らな板になり、
+		// 数ピクセルの粒では四角に見えた。ぼんやりした裾（2 乗 × 0.3）と、真ん中に集まった芯（5 乗 × 2.2）に分けて、
+		// 飽和する所を真ん中に寄せる（全体の光の量は前の約 9 割）
 		const float falloff = saturate(1.0f - radius);
-		intensity = falloff * falloff;
+		const float falloff2 = falloff * falloff;
+		intensity = falloff2 * 0.3f + falloff2 * falloff2 * falloff * 2.2f;
 	}
 	else if (kind == GLOW_FLAME)
 	{
