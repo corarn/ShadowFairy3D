@@ -19,7 +19,8 @@ namespace
 	};
 	const CatPalette CAT_PALETTES[Game::PLAYER_COUNT] =
 	{
-		{ XMFLOAT3(0.035f, 0.030f, 0.045f), XMFLOAT3(0.36f, 0.08f, 0.85f), XMFLOAT3(0.38f, 0.11f, 0.84f), XMFLOAT3(2.6f, 0.9f, 5.2f) },
+		// 黒猫の light は、青寄りの紫（ねらいは画面で色相 265～275 度）。赤の成分が多いと、トーンマップで桃色・マゼンタに寄り、赤い予告円と近く見えた（前は (2.6, 0.9, 5.2)）
+		{ XMFLOAT3(0.035f, 0.030f, 0.045f), XMFLOAT3(0.36f, 0.08f, 0.85f), XMFLOAT3(0.38f, 0.11f, 0.84f), XMFLOAT3(1.1f, 0.30f, 4.6f) },
 		{ XMFLOAT3(0.80f, 0.76f, 0.70f), XMFLOAT3(0.06f, 0.46f, 0.92f), XMFLOAT3(0.09f, 0.46f, 0.80f), XMFLOAT3(0.7f, 3.2f, 5.0f) },
 	};
 	const XMFLOAT3 GOLD_COLOR(1.00f, 0.72f, 0.28f);
@@ -40,11 +41,24 @@ namespace
 	constexpr float WING_FLAP_SPEED = 16.0f;
 
 	const XMFLOAT3 RING_COLOR(9.0f, 5.4f, 1.3f);
+	// リングの輪そのものの面の光。トーンマップの後で金（白ではない）に見える明るさ
+	const XMFLOAT3 RING_SURFACE_COLOR(2.6f, 1.25f, 0.22f);
 	const XMFLOAT3 PLAYER_BULLET_COLOR(1.6f, 5.5f, 9.0f);
-	const XMFLOAT3 ENEMY_BULLET_COLOR(10.0f, 1.4f, 0.8f);
+	// 敵の弾の赤。トーンマップ（ACES）は明るい色ほど白へ寄せるので、赤が白っぽい桃色に飛ばない明るさに抑える
+	// （前の (10.0, 1.4, 0.8) は、芯の玉が白っぽいサーモン色に見えた）
+	const XMFLOAT3 ENEMY_BULLET_COLOR(4.0f, 0.30f, 0.10f);
+	// 敵の弾の芯（明るい黄橙。白にはしない）と、弾の真下の床に落とす赤橙の光の点
+	const XMFLOAT3 ENEMY_BULLET_HOT_COLOR(3.0f, 1.25f, 0.12f);
+	const XMFLOAT3 ENEMY_BULLET_GROUND_COLOR(1.3f, 0.22f, 0.05f);
 	const XMFLOAT3 AOE_COLOR(7.0f, 0.7f, 0.35f);
-	const XMFLOAT3 LIGHTNING_COLOR(5.0f, 7.5f, 12.0f);
+	// 雷は強化（金の役割）なので、淡い金にする（前は青白の (5.0, 7.5, 12.0) で、白い柱が長く残って見えた）。
+	// 白は、落ちた瞬間の 1～2 コマ（BOLT_WHITE_SEC）の BOLT_FLASH_COLOR だけ
+	const XMFLOAT3 LIGHTNING_COLOR(4.2f, 3.0f, 1.0f);
+	const XMFLOAT3 BOLT_FLASH_COLOR(7.0f, 6.6f, 5.6f);
 	const XMFLOAT3 FUSION_COLOR(9.0f, 7.0f, 2.4f);
+	// 合体した猫の足元の輪。FUSION_COLOR × 0.45 = (4.05, 3.15, 1.08) は、トーンマップでクリーム色・白に見えた。
+	// 猫の足元の輪と同じくらいの明るさの、緑の少ない金にする
+	const XMFLOAT3 FUSION_MARKER_COLOR(2.2f, 1.15f, 0.18f);
 	const XMFLOAT3 SHARD_COLOR(1.0f, 0.86f, 0.42f);
 	const XMFLOAT3 SHARD_GLOW(2.4f, 1.7f, 0.5f);
 
@@ -54,9 +68,12 @@ namespace
 	const XMFLOAT3 DUST_PARTICLE_COLOR(1.1f, 0.85f, 0.55f);
 	const XMFLOAT3 STONE_DEBRIS_COLOR(0.20f, 0.17f, 0.15f);
 	const XMFLOAT3 CORE_COLOR(9.0f, 8.6f, 8.0f);
+	// 敵を倒したときの光る部品の色（月明かりの青灰。明るさ 1 のとき。紫・水色・赤・金・白に見えない鮮やかさ）
+	const XMFLOAT3 KILL_LIGHT_COLOR(0.70f, 0.80f, 1.0f);
 
 	// 敵が出てくる印の色（月明かりのような、うすい青灰色。遊びで使う色 = 赤橙・紫・水色・金のどれにも見えない明るさと鮮やかさ）
-	const XMFLOAT3 SPAWN_MARK_COLOR(0.75f, 0.80f, 1.05f);
+	// （前の (0.75, 0.80, 1.05) は、白い破線の円に見え、「白 = 当たった瞬間の芯」とまぎれた。明るさを半分ほどに下げ、少し青紫へ寄せる）
+	const XMFLOAT3 SPAWN_MARK_COLOR(0.30f, 0.32f, 0.50f);
 
 	// 合体した猫に付ける羽（上の組と下の組）。付け根の位置は、合体した猫の体のモデルの座標。
 	// tools/blender/make_fusion.py で作った体に合わせて決めた値
@@ -84,25 +101,33 @@ namespace
 		float coreHeight;				// 核の高さ（モデルの座標。足元の半径を 1 とした長さ）
 		float coreRadius;
 		XMFLOAT3 bodyColor;				// ゼリーの体の色（倒したときのしぶき・出てくるときの輪もこの色）
-		XMFLOAT3 crystalColor;			// 水晶の光の色（水晶のない種類は使わない）
+		XMFLOAT3 crystalColor;			// 水晶の色（水晶のない種類は使わない）。castColor が黒なら、この色でいつも光る
 		float coreGlowScale;			// 体の中の核の明るさの倍率。焦げ茶の体の核は、強く光ると顔の真ん中が橙（攻撃の色）に見えるので弱める
+		XMFLOAT3 castColor;				// 黒でなければ、水晶はふだん光らず（crystalColor の石）、範囲攻撃の予告の間だけ、この色で光る
+		float stoneShade;				// 石の部品の明るさの倍率（台が石畳・手すりに溶けないよう、暗くする種類がある）
 	};
 	// 色の役割：赤・橙は敵の攻撃（予告と弾）だけ、金はリング・得点・強化だけ。だから体には使わない。
 	// 体は中間の明るさのくすんだ色にして、明るく彩度の高い予告の色と分ける。
 	// 赤い敵（Tank）は焦げ茶の体にし、赤は「攻撃の部品」の背中の水晶のトゲだけに残す。
 	// 黄色い敵（Turret）は金に見えないよう、明るさと彩度を落とした、くすんだ琥珀（土の色）にする。
 	// （生成り (0.70, 0.67, 0.56) は、夜の舞台では白く光って見え、白猫や「当たった瞬間の白」とまぎれた）
+	// よろいの敵（Tank）の背中のトゲは、ふだんは光らない骨色にし、範囲攻撃の予告の間だけ赤橙に光らせる（橙 = 敵の攻撃。色に意味を持たせる）。
+	// 弾を撃つ敵（Ranged）は、白猫の水色と近かった青 (0.08, 0.28, 0.90) を、暗めの藍色にする（黒猫の紫にも寄せない）。
+	// 置き物の敵（Turret）の石の台は、石畳・手すりに溶けないよう 1 段暗くする
 	const EnemyLook ENEMY_LOOKS[] =
 	{
 		{ L"/slime.sfm", L"/enemy_basic_face.sfm", nullptr, nullptr, 0.55f, 0.30f,
-			XMFLOAT3(0.10f, 0.70f, 0.14f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
+			XMFLOAT3(0.10f, 0.70f, 0.14f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
 		{ L"/enemy_tank_body.sfm", L"/enemy_tank_face.sfm", L"/enemy_tank_stone.sfm", L"/enemy_tank_crystal.sfm", 0.42f, 0.32f,
-			XMFLOAT3(0.30f, 0.11f, 0.07f), XMFLOAT3(0.95f, 0.12f, 0.05f), 0.35f },
+			XMFLOAT3(0.30f, 0.11f, 0.07f), XMFLOAT3(0.85f, 0.78f, 0.62f), 0.35f, XMFLOAT3(0.95f, 0.16f, 0.05f), 1.0f },
 		{ L"/enemy_ranged_body.sfm", L"/enemy_ranged_face.sfm", nullptr, L"/enemy_ranged_crystal.sfm", 0.80f, 0.26f,
-			XMFLOAT3(0.08f, 0.28f, 0.90f), XMFLOAT3(0.08f, 0.28f, 0.90f), 1.0f },
+			XMFLOAT3(0.09f, 0.11f, 0.46f), XMFLOAT3(0.12f, 0.15f, 0.62f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
 		{ L"/enemy_turret_body.sfm", L"/enemy_turret_face.sfm", L"/enemy_turret_stone.sfm", nullptr, 1.00f, 0.28f,
-			XMFLOAT3(0.48f, 0.42f, 0.30f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
+			XMFLOAT3(0.48f, 0.42f, 0.30f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 0.6f },
 	};
+
+	// 敵の輪郭の光（月明かりの青白。紫・水色・赤・金にしない。猫の輪郭の光よりずっと弱く）。置き物の敵が石畳・手すりに溶けないように
+	const XMFLOAT3 ENEMY_RIM_COLOR(0.16f, 0.19f, 0.27f);
 
 	XMFLOAT3 ToWorld(const Vec2& position, float height)
 	{
@@ -468,14 +493,16 @@ void GameView::PlayDelayedEffect(const DelayedEffect& effect)
 		// ゼリーのかたまり（光らない「物」。体の色そのまま）：体の半径の半分の所から、5.5 m/秒で放物線に飛ばす
 		EmitDebris(effect.position, radius * 0.5f, effect.color, KILL_DEBRIS_COUNT, 5.5f, true);
 		// 落ちるしぶき 36 粒（かたまりより速く遠くへ）と、まっすぐ飛ぶ速い火花 24 粒（はじけた勢い）
-		EmitArcBurst(effect.position, 0.5f, KillGlowColor(effect.color, KILL_SPLASH_BRIGHTNESS), 36, 8.5f, 0.6f, 0.16f);
-		m_particles.EmitBurst(ToWorld(effect.position, 0.5f), KillGlowColor(effect.color, KILL_SPARK_BRIGHTNESS), 24, 12.0f, 0.3f, 0.12f, m_random);
+		// 光る部品（しぶき・火花・輪・すじ・床の光）は、種類によらず月明かりの青灰にする。体の色を光らせると、
+		// 焦げ茶 → サーモンの橙（敵の攻撃の色）、石色 → 白に近いクリーム（当たった瞬間の芯の色）に見えた。敵の色は、光らないゼリーのかたまりと、しみで見せる
+		EmitArcBurst(effect.position, 0.5f, Scale(KILL_LIGHT_COLOR, KILL_SPLASH_BRIGHTNESS), 36, 8.5f, 0.6f, 0.16f);
+		m_particles.EmitBurst(ToWorld(effect.position, 0.5f), Scale(KILL_LIGHT_COLOR, KILL_SPARK_BRIGHTNESS), 24, 12.0f, 0.3f, 0.12f, m_random);
 		// 輪（0.38 秒）とすじ（輪の 9 割の大きさ、0.24 秒で先に消える）と、しみ
-		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO, KillGlowColor(effect.color, KILL_RING_BRIGHTNESS), 0.38f, BlastStyle::Ring);
-		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO * 0.9f, KillGlowColor(effect.color, KILL_STREAK_BRIGHTNESS), 0.24f, BlastStyle::Streaks);
+		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO, Scale(KILL_LIGHT_COLOR, KILL_RING_BRIGHTNESS), 0.38f, BlastStyle::Ring);
+		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO * 0.9f, Scale(KILL_LIGHT_COLOR, KILL_STREAK_BRIGHTNESS), 0.24f, BlastStyle::Streaks);
 		AddBlast(effect.position, radius * KILL_STAIN_RADIUS_RATIO, KillGlowColor(effect.color, KILL_STAIN_BRIGHTNESS), KILL_STAIN_LIFE_SEC, BlastStyle::Stain);
 		// 床を照らす光は、短く控えめに（強いと床に白い円盤ができる）
-		AddFlash(effect.position, 0.9f, KillGlowColor(effect.color, KILL_FLASH_BRIGHTNESS), 4.0f, 0.18f);
+		AddFlash(effect.position, 0.9f, Scale(KILL_LIGHT_COLOR, KILL_FLASH_BRIGHTNESS), 4.0f, 0.18f);
 		break;
 	}
 	case DelayedEffectKind::EchoRing:
@@ -1030,10 +1057,11 @@ void GameView::HandleEvents(const Game& game)
 		case GameEventKind::RingHit:
 			// いちばん気持ちよくしたい瞬間。十字の光（芯）は ImpactEffects が出す。ここでは、尾を引いて外へ飛ぶ金の火花と、短いすじだけ。
 			// 地面には何も塗らない（リングは何度も当たるので、塗ると画面が金色の水たまりになる）
-			m_particles.EmitBurst(ToWorld(event.position, 0.7f), Scale(RING_COLOR, 0.9f), 26, 11.0f, 0.32f, 0.13f, m_random);
-			EmitArcBurst(event.position, 0.7f, Scale(RING_COLOR, 0.8f), 8, 6.0f, 0.45f, 0.10f);
-			AddBlast(event.position, 1.7f, Scale(RING_COLOR, 0.5f), 0.18f, BlastStyle::Streaks);
-			AddFlash(event.position, 0.8f, RING_COLOR, 4.0f, 0.15f);
+			// 明るさは、金に見える所まで抑える（前は火花 0.9・0.8 倍、すじ 0.5 倍、床の光 1 倍で、白黄色の光が白猫をおおっていた）
+			m_particles.EmitBurst(ToWorld(event.position, 0.7f), Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), 20, 11.0f, 0.32f, 0.12f, m_random);
+			EmitArcBurst(event.position, 0.7f, Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), 8, 6.0f, 0.45f, 0.10f);
+			AddBlast(event.position, 1.7f, Scale(RING_COLOR, RING_HIT_STREAK_BRIGHTNESS), 0.18f, BlastStyle::Streaks);
+			AddFlash(event.position, 0.8f, Scale(RING_COLOR, RING_HIT_FLASH_BRIGHTNESS), 3.0f, 0.12f);
 			break;
 		case GameEventKind::BulletHit:
 		{
@@ -1122,7 +1150,7 @@ void GameView::HandleEvents(const Game& game)
 		case GameEventKind::LightningStruck:
 			// 縦のすじ（雷）+ 着地点に一瞬の芯、短い放射状のすじ、尾を引く火花、小さな輪
 			m_bolts.push_back({ event.position, 0.0f, BOLT_LIFE_SEC, m_random.NextRange(0.0f, 10.0f) });
-			AddCore(event.position, 0.4f, Scale(LIGHTNING_COLOR, 1.0f), 1.6f, CORE_LIFE_SEC);
+			AddCore(event.position, 0.4f, BOLT_FLASH_COLOR, 1.6f, CORE_LIFE_SEC);
 			AddBlast(event.position, 2.2f, Scale(LIGHTNING_COLOR, 0.45f), 0.22f, BlastStyle::Streaks);
 			AddBlast(event.position, 1.5f, Scale(LIGHTNING_COLOR, 0.35f), 0.25f, BlastStyle::Ring);
 			m_particles.EmitBurst(ToWorld(event.position, 0.4f), Scale(LIGHTNING_COLOR, 0.9f), 30, 12.0f, 0.3f, 0.11f, m_random);
@@ -1690,7 +1718,7 @@ void GameView::AddFusedPlayer(const Game& game, RenderWorld& world, const Camera
 
 	const float markerSize = MARKER_SIZE * 1.5f;
 	world.AddGlow(&m_quad, XMMatrixScaling(markerSize, 1.0f, markerSize) * XMMatrixRotationY(YawFromDirection(player.aim))
-		* XMMatrixTranslation(player.position.x, MARKER_HEIGHT, player.position.y), Scale(FUSION_COLOR, 0.45f), MaterialKind::GlowMarker);
+		* XMMatrixTranslation(player.position.x, MARKER_HEIGHT, player.position.y), FUSION_MARKER_COLOR, MaterialKind::GlowMarker);
 }
 
 // ドロップアイテム「合体のかけら」。回りながら浮いていて、消える少し前から点滅する
@@ -1848,8 +1876,10 @@ void GameView::AddBolts(RenderWorld& world, const Camera& camera) const
 		matrix.r[2] = across * BOLT_WIDTH;
 		matrix.r[3] = XMVectorSet(middle.x, middle.y, middle.z, 1.0f);
 
+		// 落ちた瞬間の 1～2 コマだけ白く、その後は淡い金で、すぐ暗くなる（雷は強化 = 金の役割。白い柱が 0.2 秒以上残らないように）
 		const float remaining = 1.0f - bolt.ageSec / bolt.lifeSec;
-		world.AddGlow(&m_quad, matrix, LIGHTNING_COLOR, MaterialKind::GlowBolt, remaining, bolt.shapePhase);
+		const XMFLOAT3 boltColor = (bolt.ageSec < BOLT_WHITE_SEC) ? BOLT_FLASH_COLOR : Scale(LIGHTNING_COLOR, remaining * remaining);
+		world.AddGlow(&m_quad, matrix, boltColor, MaterialKind::GlowBolt, remaining, bolt.shapePhase);
 	}
 }
 
@@ -1862,36 +1892,59 @@ void GameView::AddRing(const Game& game, RenderWorld& world, const Camera& camer
 	const Vec2 ringPosition = game.GetRingPosition();
 	const XMFLOAT3 ringWorld = ToWorld(ringPosition, RING_HEIGHT);
 
-	// 輪は、進む向きに穴を向けて立てる（寝ている輪を起こしてから、線の向きへ回す）
-	float yaw = (lineLength > 0.0f) ? YawFromDirection(line) : 0.0f;
+	// 輪の進む向き（地面の上）。ふだんは 2 体を結ぶ線の向き、合体している間は猫のまわりを回っていく向き（猫からリングへの向きを 90 度回した向き）
+	Vec2 travel = (lineLength > 0.0f) ? line * (1.0f / lineLength) : Vec2(0.0f, 1.0f);
 	if (game.IsFused())
 	{
-		// 合体している間は、猫のまわりを回っている。回っていく向き（猫からリングへの向きを 90 度回した向き）に穴を向ける
 		const Vec2 fromCat = ringPosition - position1;
-		yaw = YawFromDirection(Vec2(-fromCat.y, fromCat.x));
+		const Vec2 tangent(-fromCat.y, fromCat.x);
+		if (tangent.LengthSquared() > 0.0f)
+		{
+			travel = tangent.Normalized();
+		}
 	}
+
+	// 輪の軸（穴の向き）は、進む向きから、カメラのほうへ RING_TILT_RAD だけ倒す。
+	// カメラはいつも 2 体を結ぶ線を画面の横向きに見るので、進む向きに穴を向けて立てただけでは、輪がいつも真横から見えて「光る縦の棒」になった。
+	// カメラへ倒しておけば、どの向きに進んでいても、どのカメラ（遊ぶとき・タイトル）でも、楕円の穴が見える。少しだけ揺らして、回っている感じを出す
+	const XMFLOAT3 cameraPosition = camera.GetPosition();
+	const XMVECTOR travelDirection = XMVectorSet(travel.x, 0.0f, travel.y, 0.0f);
+	const XMVECTOR toCameraRaw = XMLoadFloat3(&cameraPosition) - XMLoadFloat3(&ringWorld);
+	// カメラへの向きから、進む向きの成分を除く（進む向きと直角な「カメラ側」の向き）。カメラが進む向きの真上・真後ろにいて決まらないときは、真上を使う
+	XMVECTOR cameraSide = toCameraRaw - travelDirection * XMVector3Dot(toCameraRaw, travelDirection);
+	cameraSide = (XMVectorGetX(XMVector3LengthSq(cameraSide)) > MIN_RING_CAMERA_SIDE_SQ) ? XMVector3Normalize(cameraSide) : XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
+	const float tiltRad = RING_TILT_RAD + RING_WOBBLE_RAD * std::sin(m_timeSec * RING_WOBBLE_SPEED);
+	const XMVECTOR axis = XMVector3Normalize(travelDirection * std::cos(tiltRad) + cameraSide * std::sin(tiltRad));
+	// 輪のモデルは Y 軸が穴の向き。行列の 2 行目を軸にして、残りの 2 行を軸に直角な向きで作る（行列式が正になる順で）
+	const XMVECTOR ringSide = XMVector3Normalize(XMVector3Cross(travelDirection, cameraSide));
+	const XMVECTOR ringThird = XMVector3Cross(ringSide, axis);
+
 	Material ringMaterial;
 	ringMaterial.baseColor = XMFLOAT3(1.0f, 0.78f, 0.35f);
 	ringMaterial.metallic = 1.0f;
 	ringMaterial.roughness = 0.22f;
-	ringMaterial.emissive = RING_COLOR;
+	// 輪の面の光は、金に見える明るさに抑える（RING_COLOR のままだと、トーンマップで白く飛んで白い棒に見えた）
+	ringMaterial.emissive = RING_SURFACE_COLOR;
 
 	// 強化で当たり判定が大きくなったら、見た目も同じ割合で大きくする（モデルは元の大きさで作ってある）
 	const float sizeRatio = game.GetRingRadius() / Game::RING_RADIUS;
-	world.AddMesh(&m_ringMesh, XMMatrixScaling(sizeRatio, sizeRatio, sizeRatio) * XMMatrixRotationX(XM_PIDIV2) * XMMatrixRotationY(yaw)
-		* XMMatrixTranslation(ringWorld.x, ringWorld.y, ringWorld.z), ringMaterial);
+	XMMATRIX ringMatrix;
+	ringMatrix.r[0] = ringSide * sizeRatio;
+	ringMatrix.r[1] = axis * sizeRatio;
+	ringMatrix.r[2] = ringThird * sizeRatio;
+	ringMatrix.r[3] = XMVectorSet(ringWorld.x, ringWorld.y, ringWorld.z, 1.0f);
+	world.AddMesh(&m_ringMesh, ringMatrix, ringMaterial);
 
 	// 輪のまわりのぼんやりした光と、地面を照らす光
 	const float pulse = 0.9f + 0.1f * std::sin(m_timeSec * 11.0f);
 	const float glowSize = 2.6f * sizeRatio;
-	world.AddGlow(&m_quad, MakeBillboard(ringWorld, glowSize, glowSize, camera), Scale(RING_COLOR, 0.30f * pulse), MaterialKind::GlowSoft);
-	world.AddPointLight(ringWorld, 5.5f, Scale(RING_COLOR, 1.5f * pulse));
+	world.AddGlow(&m_quad, MakeBillboard(ringWorld, glowSize, glowSize, camera), Scale(RING_COLOR, RING_HALO_BRIGHTNESS * pulse), MaterialKind::GlowSoft);
+	world.AddPointLight(ringWorld, 5.5f, Scale(RING_COLOR, RING_LIGHT_BRIGHTNESS * pulse));
 
 	// 2体を結ぶ光の糸。リングがこの上を往復することを、目で追えるようにする
 	if (lineLength > 0.001f)
 	{
 		const XMFLOAT3 middle = ToWorld(Vec2::Lerp(position1, position2, 0.5f), RING_HEIGHT);
-		const XMFLOAT3 cameraPosition = camera.GetPosition();
 		const XMVECTOR along = XMVectorSet(line.x, 0.0f, line.y, 0.0f);
 		const XMVECTOR toCamera = XMVector3Normalize(XMLoadFloat3(&cameraPosition) - XMLoadFloat3(&middle));
 
@@ -1963,6 +2016,8 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		part.kind = MaterialKind::Slime;
 		part.animationPhase = enemy.GetAnimationPhase();
 		part.effectParam = hurtRemaining * hurtRemaining * hurtRemaining * HURT_FLASH_STRENGTH;
+		// 輪郭を、月明かりの青白で弱く光らせる（舞台の石畳・手すりから、形を浮かせる）
+		part.rimColor = ENEMY_RIM_COLOR;
 
 		// 当たった瞬間に、横へぷるんと広がって縦につぶれ、ゆり戻して元に戻る（やわらかい物をたたいた手ごたえ）
 		const float wobble = std::sin(enemy.GetHurtProgress() * XM_2PI) * hurtRemaining * HIT_WOBBLE;
@@ -1999,21 +2054,39 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		if (m_enemyStone[look].IsValid())
 		{
 			Material stone = part;
-			stone.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+			const float stoneShade = ENEMY_LOOKS[look].stoneShade;
+			stone.baseColor = XMFLOAT3(stoneShade, stoneShade, stoneShade);
 			stone.roughness = 0.82f;
 			stone.textureScale = SLIME_PART_STONE;
 			world.AddMesh(&m_enemyStone[look], placement, stone);
 		}
 
-		// 光る水晶。色は見た目の表で種類ごとに決める（赤い敵のトゲは、攻撃の部品なので赤く光らせる）
+		// 水晶。色は見た目の表で種類ごとに決める
 		if (m_enemyCrystal[look].IsValid())
 		{
-			const XMFLOAT3& crystalColor = ENEMY_LOOKS[look].crystalColor;
+			const EnemyLook& enemyLook = ENEMY_LOOKS[look];
 			Material crystal = part;
-			crystal.baseColor = crystalColor;
+			crystal.baseColor = enemyLook.crystalColor;
 			crystal.roughness = 0.06f;
 			crystal.textureScale = SLIME_PART_CRYSTAL;
-			crystal.emissive = Scale(crystalColor, ENEMY_CRYSTAL_GLOW);
+			const bool glowsOnlyWhenCasting = (enemyLook.castColor.x + enemyLook.castColor.y + enemyLook.castColor.z) > 0.0f;
+			if (glowsOnlyWhenCasting)
+			{
+				// ふだんは光らない。この敵が出した範囲攻撃の予告（中心がこの敵の近く・半径がこの敵の攻撃の半径）があれば、その進み具合だけ光らせる
+				float castProgress = 0.0f;
+				for (const AoeWarning& warning : game.GetAoeWarnings())
+				{
+					if (warning.radius == enemy.GetSpec().castRadius && Vec2::Distance(warning.center, position) < warning.radius)
+					{
+						castProgress = std::max(castProgress, std::min(warning.elapsedSec / game.GetAoeWarningSec(), 1.0f));
+					}
+				}
+				crystal.emissive = Scale(enemyLook.castColor, ENEMY_CRYSTAL_GLOW * (CAST_GLOW_MIN + (1.0f - CAST_GLOW_MIN) * castProgress) * ((castProgress > 0.0f) ? 1.0f : 0.0f));
+			}
+			else
+			{
+				crystal.emissive = Scale(enemyLook.crystalColor, ENEMY_CRYSTAL_GLOW);
+			}
 			world.AddMesh(&m_enemyCrystal[look], placement, crystal, false);
 		}
 	}
@@ -2030,21 +2103,35 @@ void GameView::AddBullets(const Game& game, RenderWorld& world, const Camera& ca
 		const XMFLOAT3 color = BulletColor(bullet, i);
 		const XMFLOAT3 position = ToWorld(bullet.position, BULLET_HEIGHT);
 
-		// 芯の玉は、色を保つ明るさにする（2 倍だと白く飛んで、白い粒の演出と見分けがつかなかった）
+		// 芯の玉は、色を保つ明るさにする（明るすぎると白く飛んで、白い粒の演出と見分けがつかない）
 		Material core;
 		core.baseColor = XMFLOAT3(0.0f, 0.0f, 0.0f);
-		core.emissive = Scale(color, bullet.isEnemyBullet ? 2.0f : 1.1f);
-		const float coreSize = bullet.isEnemyBullet ? ENEMY_BULLET_CORE_SIZE : 0.13f;
+		core.emissive = Scale(color, bullet.isEnemyBullet ? ENEMY_BULLET_SHELL_GLOW : PLAYER_BULLET_CORE_GLOW);
+		const float coreSize = bullet.isEnemyBullet ? ENEMY_BULLET_SHELL_SIZE : PLAYER_BULLET_CORE_SIZE;
 		world.AddMesh(&m_sphere, XMMatrixScaling(coreSize, coreSize, coreSize) * XMMatrixTranslation(position.x, position.y, position.z), core, false);
 		if (bullet.isEnemyBullet)
 		{
-			// 敵の弾は、玉のまわりに暗い縁取り（平たい黒い円盤を、玉の少し下に敷く）。上から見ると、玉が黒いふちで囲まれ、
-			// 床の明るい所・数字・火花の上でも「赤い玉」の形が読める
+			// 敵の弾は「黄橙の芯 → 鮮やかな赤の殻 → 暗いふち」の 3 層にする（火の玉の読み方。どの床・数字・火花の上でも赤い弾と分かるように）。
+			// 芯：小さな黄橙の玉を、殻の中心からカメラのほうへずらして置き、殻の表から少し顔を出させる（カメラからは、赤い玉の真ん中の黄橙の円に見える）
+			const XMVECTOR toCameraFromBullet = XMVector3Normalize(XMLoadFloat3(&cameraPosition) - XMLoadFloat3(&position));
+			XMFLOAT3 hotPosition;
+			XMStoreFloat3(&hotPosition, XMLoadFloat3(&position) + toCameraFromBullet * (ENEMY_BULLET_SHELL_SIZE - ENEMY_BULLET_HOT_SIZE * 0.55f));
+			Material hot;
+			hot.baseColor = XMFLOAT3(0.0f, 0.0f, 0.0f);
+			hot.emissive = ENEMY_BULLET_HOT_COLOR;
+			world.AddMesh(&m_sphere, XMMatrixScaling(ENEMY_BULLET_HOT_SIZE, ENEMY_BULLET_HOT_SIZE, ENEMY_BULLET_HOT_SIZE)
+				* XMMatrixTranslation(hotPosition.x, hotPosition.y, hotPosition.z), hot, false);
+
+			// 暗いふち：平たい黒い円盤を、玉の少し下に敷く。上から見ると、赤い玉が黒いふちで囲まれる
 			Material rim;
 			rim.baseColor = XMFLOAT3(0.02f, 0.01f, 0.01f);
 			rim.roughness = 1.0f;
 			world.AddMesh(&m_sphere, XMMatrixScaling(ENEMY_BULLET_RIM_SIZE, ENEMY_BULLET_RIM_SIZE * 0.25f, ENEMY_BULLET_RIM_SIZE)
 				* XMMatrixTranslation(position.x, position.y - coreSize * 0.6f, position.z), rim, false);
+
+			// 弾の真下の床に、小さな赤橙の光の点（弾の高さと、床の上の位置が読める）
+			world.AddGlow(&m_quad, XMMatrixScaling(ENEMY_BULLET_GROUND_SIZE, 1.0f, ENEMY_BULLET_GROUND_SIZE)
+				* XMMatrixTranslation(position.x, GROUND_DECAL_HEIGHT, position.z), ENEMY_BULLET_GROUND_COLOR, MaterialKind::GlowSoft);
 		}
 		world.AddGlow(&m_quad, MakeBillboard(position, BULLET_GLOW_SIZE, BULLET_GLOW_SIZE, camera), Scale(color, 0.45f), MaterialKind::GlowSoft);
 
@@ -2067,7 +2154,7 @@ void GameView::AddBullets(const Game& game, RenderWorld& world, const Camera& ca
 
 		if (lightCount < MAX_BULLET_LIGHT_COUNT)
 		{
-			world.AddPointLight(position, BULLET_LIGHT_RADIUS, Scale(color, 0.8f));
+			world.AddPointLight(position, BULLET_LIGHT_RADIUS, Scale(color, bullet.isEnemyBullet ? ENEMY_BULLET_LIGHT_SCALE : 0.8f));
 			lightCount++;
 		}
 	}

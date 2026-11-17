@@ -82,12 +82,12 @@ private:
 	// | 出来事             | 0 秒（その瞬間）                      | 続き                                                    | 色                 |
 	// |--------------------|---------------------------------------|---------------------------------------------------------|--------------------|
 	// | リングの命中       | 十字の光（芯）+ 尾を引く火花 + ③ 短く | ―                                                       | 金（リングの色）   |
-	// | 撃破               | 止める 0.07 秒 → 敵を 0.05 秒つぶす    | 0.12 秒で ① 白い芯 0.05 → ④ 敵の色の破片 10 + しぶき → ② 輪 → ③ → ⑤ しみ 1.3 秒 | 敵の色（芯だけ白） |
+	// | 撃破               | 止める 0.07 秒 → 敵を 0.05 秒つぶす    | 0.12 秒で ① 白い芯 0.05 → ④ 敵の色の破片 10 + しぶき → ② 輪 → ③ → ⑤ しみ 1.3 秒 | かたまり・しみは敵の色、光は月明かりの青灰（芯だけ白） |
 	// | 衝撃波（自分）     | ② 輪が 0.25 秒で半径いっぱい + ほこり  | 0.06 秒で 2 本めの細い輪が追いかける                    | 当てた猫の色       |
-	// | 雷                 | 縦のすじ + ① + ③ + 火花 + ② 小さく    | ―                                                       | 雷の青白           |
+	// | 雷                 | 縦のすじ + ① + ③ + 火花 + ② 小さく    | ―                                                       | 淡い金（白は 1～2 コマ） |
 	// | 敵が出てくる       | 細い破線の輪 2 本が回りながら縮む + うすい粒 | ―（予告と形・色・明るさで別物にする）              | 月明かりの青灰     |
 	// | よけた             | ② 細い輪 + 粒                          | ―                                                       | よけた猫の色       |
-	// | 食らった           | ② 赤い細い輪 + 赤い粒 + 体の赤い光     | 画面の赤は四すみだけ 0.25 秒（GameHud に依頼）          | 赤                 |
+	// | 食らった           | ② 赤い細い輪 + 赤い粒 + 体の一瞬の白   | その猫の色の輪郭の光を強める。画面の赤は四すみだけ 0.25 秒（GameHud に依頼） | 赤（体は白とその猫の色） |
 	// | 敵の範囲攻撃の爆発 | ② 範囲のふちまで走る輪 + ③ + 火の粉    | ―                                                       | 赤・橙             |
 	// | ボスの攻撃の着弾   | 予告の外の輪だけ 0.15 秒 + ⑥ 土煙 + ④ 石の破片 | ―                                              | 予告の色・土・石   |
 	// | ボスの着地         | ⑥ 土煙 + ④ 石の破片 20 + 揺れ          | 0.08 秒で 2 本めの土煙                                  | 土・石             |
@@ -567,9 +567,19 @@ private:
 	static constexpr float SPAWN_MARK_LIFE_SEC = 0.7f;
 	static constexpr float SPAWN_MOTE_SATURATION = 0.35f;
 
-	// 敵の弾：芯の玉の大きさ（m）と、その下に敷く暗い縁取りの円盤の大きさ（m）。数字や火花の上でも、玉の形が読めるように
-	static constexpr float ENEMY_BULLET_CORE_SIZE = 0.19f;
-	static constexpr float ENEMY_BULLET_RIM_SIZE = 0.34f;
+	// 敵の弾：赤い殻の玉の半径（m）・その手前に出す黄橙の芯の半径（m）・下に敷く暗い縁取りの円盤の半径（m）。
+	// 当たり判定の半径は Game::BULLET_RADIUS = 0.22 m。殻はその約 1.3 倍（前の 0.19 m の約 1.5 倍）にして、判定より大きくなりすぎないようにする
+	static constexpr float ENEMY_BULLET_SHELL_SIZE = 0.29f;
+	static constexpr float ENEMY_BULLET_HOT_SIZE = 0.15f;
+	static constexpr float ENEMY_BULLET_RIM_SIZE = 0.40f;
+	// 殻の光の強さ（ENEMY_BULLET_COLOR に掛ける）と、床を照らす点光源の強さ
+	static constexpr float ENEMY_BULLET_SHELL_GLOW = 0.8f;
+	static constexpr float ENEMY_BULLET_LIGHT_SCALE = 2.0f;
+	// 弾の真下の床に落とす光の点の直径（m）
+	static constexpr float ENEMY_BULLET_GROUND_SIZE = 1.0f;
+	// 自分の弾の芯の玉の半径（m）と光の強さ
+	static constexpr float PLAYER_BULLET_CORE_SIZE = 0.13f;
+	static constexpr float PLAYER_BULLET_CORE_GLOW = 1.1f;
 
 	// 出来事の場所と敵の位置が、この距離（m）より近ければ、同じ敵とみなす（出来事は敵の足元の位置そのものを持っているので、ほぼ 0）
 	static constexpr float SAME_PLACE_DISTANCE = 0.01f;
@@ -634,6 +644,8 @@ private:
 
 	// 水晶が光る強さ（その敵の色に掛ける）
 	static constexpr float ENEMY_CRYSTAL_GLOW = 4.0f;
+	// 予告の間だけ光る水晶（よろいの敵のトゲ）の、予告が出た瞬間の光の割合（そこから攻撃の瞬間の 1 まで強くなる）
+	static constexpr float CAST_GLOW_MIN = 0.35f;
 
 	// 体の中の光る核の明るさ
 	static constexpr float ENEMY_CORE_BRIGHTNESS = 2.2f;
@@ -641,6 +653,20 @@ private:
 	// 敵がダメージを受けた瞬間に白く光る強さ
 	static constexpr float HURT_FLASH_STRENGTH = 0.18f;
 	static constexpr float RING_HEIGHT = 0.80f;
+
+	// リングの輪の軸を、進む向きからカメラのほうへ倒す角度（約 40 度）と、その揺れ（約 ±5 度）・揺れの速さ（ラジアン/秒）
+	static constexpr float RING_TILT_RAD = 0.70f;
+	static constexpr float RING_WOBBLE_RAD = 0.09f;
+	static constexpr float RING_WOBBLE_SPEED = 3.0f;
+	// カメラ側の向きが決まらない（カメラが進む向きの延長にいる）とみなす、長さの 2 乗
+	static constexpr float MIN_RING_CAMERA_SIDE_SQ = 0.0001f;
+	// リングのまわりのぼんやりした光と、地面を照らす光の明るさ（RING_COLOR に掛ける。前は 0.30・1.5 で、輪が白く飛んで見えた）
+	static constexpr float RING_HALO_BRIGHTNESS = 0.16f;
+	static constexpr float RING_LIGHT_BRIGHTNESS = 1.1f;
+	// リングが当たった瞬間の、火花・すじ・床を照らす光の明るさ（RING_COLOR に掛ける）
+	static constexpr float RING_HIT_SPARK_BRIGHTNESS = 0.45f;
+	static constexpr float RING_HIT_STREAK_BRIGHTNESS = 0.32f;
+	static constexpr float RING_HIT_FLASH_BRIGHTNESS = 0.5f;
 	static constexpr float BULLET_HEIGHT = 0.75f;
 	static constexpr float GROUND_DECAL_HEIGHT = 0.04f;
 
@@ -651,7 +677,8 @@ private:
 
 	// 予告円と重なったときにちらつかないよう、予告円よりほんの少し上に置く
 	static constexpr float MARKER_HEIGHT = 0.06f;
-	static constexpr float MARKER_BRIGHTNESS = 0.55f;
+	// （0.55 だと、輪の真ん中が白っぽく飛んで、黒猫の紫が桃色がかった藤色に見えた）
+	static constexpr float MARKER_BRIGHTNESS = 0.45f;
 
 	// --- 爆発・雷 ---
 	// この距離（m）より近くに、自分より新しい同じ部品が MAX_CROWDED_BLAST_COUNT 個あれば、古いほうは描かない
@@ -660,6 +687,8 @@ private:
 	static constexpr float BLAST_HEIGHT = 0.07f;
 
 	static constexpr float BOLT_LIFE_SEC = 0.28f;
+	// 雷が白く光る秒数（落ちた瞬間の 1～2 コマ。60fps で 1 コマ 0.017 秒）
+	static constexpr float BOLT_WHITE_SEC = 0.035f;
 	static constexpr float BOLT_HEIGHT = 11.0f;
 	static constexpr float BOLT_WIDTH = 2.6f;
 
@@ -709,12 +738,14 @@ private:
 	// 白（芯）・橙（敵の攻撃）・金（得点）に見えないよう、明るさは芯より十分下にする
 	static constexpr float KILL_GLOW_SATURATION = 0.7f;
 	static constexpr float KILL_GLOW_MIN_PEAK = 0.05f;
-	static constexpr float KILL_SPLASH_BRIGHTNESS = 3.5f;
-	static constexpr float KILL_SPARK_BRIGHTNESS = 3.0f;
-	static constexpr float KILL_RING_BRIGHTNESS = 2.4f;
-	static constexpr float KILL_STREAK_BRIGHTNESS = 2.0f;
+	// しぶき・火花・輪・すじ・床の光は KILL_LIGHT_COLOR（月明かりの青灰）に掛ける明るさ。2.0 未満にして白く飛ばさない
+	// （前は体の色で 3.5・3.0・2.4・2.0・4.0。しみだけは体の色のまま）
+	static constexpr float KILL_SPLASH_BRIGHTNESS = 1.8f;
+	static constexpr float KILL_SPARK_BRIGHTNESS = 1.6f;
+	static constexpr float KILL_RING_BRIGHTNESS = 1.5f;
+	static constexpr float KILL_STREAK_BRIGHTNESS = 1.2f;
 	static constexpr float KILL_STAIN_BRIGHTNESS = 0.8f;
-	static constexpr float KILL_FLASH_BRIGHTNESS = 4.0f;
+	static constexpr float KILL_FLASH_BRIGHTNESS = 1.8f;
 
 	// 衝撃波の輪：半径いっぱいまで広がる秒数（輪の進み方は 3 乗で止まるので、寿命はその約 1.3 倍）と、2 本めが遅れる秒数
 	static constexpr float SHOCKWAVE_RING_LIFE_SEC = 0.32f;
