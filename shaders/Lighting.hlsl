@@ -10,6 +10,16 @@ Texture2D g_depth : register(t3);
 Texture2D g_shadowMap : register(t4);
 TextureCube g_skyCube : register(t5);
 Texture2D g_ambientOcclusion : register(t6);
+// 動くキャラクター（猫・敵・ボス・リング）だけの、月から見た影の地図（舞台の地図と同じ g_shadowViewProj で読む）
+Texture2D g_characterShadowMap : register(t7);
+
+// SceneRenderer.h の CharacterShadowConstants と同じ並びにすること
+#define MAX_GROUND_BLOBS 16
+cbuffer CharacterShadowConstants : register(b3)
+{
+	float4 g_characterShadowParams;					// x = 月から見た地図の1ピクセルの大きさ（m）, y = 真下の丸い影の数
+	float4 g_groundBlobs[MAX_GROUND_BLOBS];			// キャラクター 1 体ぶんの真下の丸い影。x, z = 中心, y = 体のいちばん下の高さ（m）, w = 半径（m）
+};
 
 // --- 光の跳ね返りの式（Cook-Torrance）---
 
@@ -82,6 +92,31 @@ static const float SHADOW_MIN_FILTER_TEXELS = 1.5f;
 static const float SHADOW_MAX_FILTER_TEXELS = 12.0f;
 // 影の画像のふちから、この割合の幅で「影なし」へ戻していく
 static const float SHADOW_EDGE_FADE_UV = 0.05f;
+
+// キャラクターが月の光で落とす影。浮いている猫の影は、足元から斜めに離れた所に落ちる（物理としては正しい）が、
+// 濃いと、敵や穴に見えて「猫がどこにいるか」の読みを邪魔する。舞台の物（手すり・柱）の影より薄く、やわらかくする。
+// CHARACTER_SHADOW_ON_STAGE は床や舞台に落ちる影の濃さ（1 = 舞台の影と同じ）。キャラクターの体の上に落ちる影は、立体感のため元の濃さのまま
+static const float CHARACTER_SHADOW_ON_STAGE = 0.55f;
+// ふちのぼかしの半径（m）。床や舞台の上では、舞台の影のいちばん広いぼかしより少し広く、
+// キャラクターの体の上（自分や仲間の影）では細かく（広くぼかすと、体の凹凸の影がにじんで灰色のもやになったため）
+static const float CHARACTER_SHADOW_SOFTNESS = 0.16f;
+static const float CHARACTER_SHADOW_SOFTNESS_ON_BODY = 0.03f;
+// 読み出しの回数
+static const int CHARACTER_SHADOW_SAMPLE_COUNT = 8;
+
+// キャラクターの真下に落とす、丸いやわらかい影（SceneRenderer::BuildGroundBlobs が、体の部品の包む球から作った円）。
+// 浮いている猫でも「真下はここ」と分かるようにする。足元の輪（紫・水色）を汚さないよう、真っ黒にはしない
+static const float GROUND_SHADOW_STRENGTH = 0.5f;
+// 円の半径に対して、この割合より内側はいちばん濃く、外側のふちへ向かって薄くする
+static const float GROUND_SHADOW_CORE = 0.25f;
+// 体のいちばん下より、この高さ（m）だけ上の面までは影を落とす（床にめり込んだ部品・床すれすれの体の誤差）
+static const float GROUND_SHADOW_ABOVE_TOLERANCE = 0.2f;
+// 体のいちばん下から床までの高さ（m）がこの間で、影を薄くして消す（高く飛んでいる物の影は出さない）
+static const float GROUND_SHADOW_FADE_START = 1.2f;
+static const float GROUND_SHADOW_FADE_END = 3.5f;
+// 上を向いた面（床・段の上）だけに落とす。面の上向きの成分がこの間で、0 から 1 へ
+static const float GROUND_SHADOW_NORMAL_START = 0.4f;
+static const float GROUND_SHADOW_NORMAL_END = 0.8f;
 
 // コンタクトシャドウ：たどる長さ（m）・回数・面から浮かせる量（m）・数える厚み（m）・濃さ
 static const float CONTACT_SHADOW_LENGTH = 0.35f;
@@ -189,6 +224,69 @@ float SampleSunShadow(float3 worldPosition, float3 normal, float2 pixel)
 	const float2 edgeDistance = min(shadowUv, 1.0f - shadowUv);
 	const float edgeFade = saturate(min(edgeDistance.x, edgeDistance.y) / SHADOW_EDGE_FADE_UV);
 	return lerp(1.0f, lit, edgeFade);
+}
+
+// キャラクターだけの地図で、月から見てこの点が隠れていなければ 1、隠れていれば 0。
+// 舞台の影（SampleSunShadow）と同じ行列で読む。ふちは softness（m）の広さでぼかす（キャラクターの影は小さいので、PCSS の探しは省く）
+float SampleCharacterShadow(float3 worldPosition, float3 normal, float2 pixel, float softness)
+{
+	const float texelWorldSize = g_characterShadowParams.x;
+	// 面から少し浮かせた点で調べる（舞台の影と同じ 2.5 ピクセルぶん。面そのものが自分の影に入る縞を防ぐ）
+	const float3 offsetPosition = worldPosition + normal * texelWorldSize * 2.5f;
+	const float4 shadowClip = mul(float4(offsetPosition, 1.0f), g_shadowViewProj);
+	const float2 shadowUv = float2(shadowClip.x * 0.5f + 0.5f, 0.5f - shadowClip.y * 0.5f);
+	if (any(shadowUv < 0.0f) || any(shadowUv > 1.0f) || shadowClip.z > 1.0f)
+	{
+		return 1.0f;
+	}
+	const float receiverDepth = shadowClip.z - SHADOW_DEPTH_BIAS;
+
+	// 調べる位置をピクセルごとに違う角度で回す（ざらつきは TAA で平均される）
+	const float angle = InterleavedGradientNoiseForScene(pixel + float2(13.0f, 57.0f), pixel * g_screenSize.zw) * 2.0f * PI;
+	const float2x2 rotation = float2x2(cos(angle), -sin(angle), sin(angle), cos(angle));
+	// ぼかしの半径を、地図の 0～1 の単位へ（地図の 1 辺は「1ピクセルの大きさ × ピクセル数」m）
+	float width;
+	float height;
+	g_characterShadowMap.GetDimensions(width, height);
+	const float radiusUv = softness / (texelWorldSize * width);
+
+	// 1 回の読み出しで、となり合う 4 ピクセルを比べた結果を、位置に合わせてなめらかに混ぜる（比べる読み出し + 線形の補間）。
+	// 4 か所を読んで平均する（GatherCmp の 4 つの平均では、比べた結果が 0 か 1 で切り替わり、止めた絵でもキャラクターのふちがちらついた）
+	float lit = 0.0f;
+	[unroll]
+	for (int i = 0; i < CHARACTER_SHADOW_SAMPLE_COUNT; i++)
+	{
+		const float2 offset = mul(POISSON_DISK[i * 2], rotation) * radiusUv;
+		lit += g_characterShadowMap.SampleCmpLevelZero(g_shadowSampler, shadowUv + offset, receiverDepth);
+	}
+	return lit / CHARACTER_SHADOW_SAMPLE_COUNT;
+}
+
+// キャラクターの真下の、丸いやわらかい影の濃さ（0 = 影なし、1 = いちばん濃い）。
+// 円ごとに「真上から見た中心までの距離」と「体のいちばん下までの高さ」で濃さを出し、重なった所は濃いほうを使う（2 重に暗くしない）
+float CharacterGroundShadow(float3 worldPosition, float3 normal)
+{
+	const float upward = smoothstep(GROUND_SHADOW_NORMAL_START, GROUND_SHADOW_NORMAL_END, normal.y);
+	if (upward <= 0.0f)
+	{
+		return 0.0f;
+	}
+	const int blobCount = (int)g_characterShadowParams.y;
+	float darkness = 0.0f;
+	for (int i = 0; i < blobCount; i++)
+	{
+		const float4 blob = g_groundBlobs[i];
+		const float heightBelow = blob.y - worldPosition.y;
+		if (heightBelow < -GROUND_SHADOW_ABOVE_TOLERANCE)
+		{
+			continue;
+		}
+		const float distance = length(worldPosition.xz - blob.xz);
+		const float spread = 1.0f - smoothstep(blob.w * GROUND_SHADOW_CORE, blob.w, distance);
+		const float heightFade = 1.0f - smoothstep(GROUND_SHADOW_FADE_START, GROUND_SHADOW_FADE_END, heightBelow);
+		darkness = max(darkness, spread * heightFade);
+	}
+	return darkness * upward * GROUND_SHADOW_STRENGTH;
 }
 
 // 影の地図の一部を、取っておいた「動かない物だけの影の地図」（t4 に付けて渡す）の値に戻す（SceneRenderer::RestoreShadowRects）。
@@ -327,7 +425,12 @@ LightingOutput PSMain(FullscreenOutput input)
 	const float metallic = albedoMetallic.a;
 	const float3 normal = SafeNormalize(normalRoughness.xyz);
 	const float roughness = clamp(normalRoughness.a, MIN_SPECULAR_ROUGHNESS, 1.0f);
-	const float occlusion = emissiveOcclusion.a * screenOcclusion;
+	// キャラクター（猫・敵・ボス・リング）が写っているピクセルか（Common.hlsli の g_sceneDynamicMask）
+	const bool isCharacterPixel = g_sceneDynamicMask.SampleLevel(g_pointClamp, input.uv, 0) > 0.5f;
+	// キャラクターの真下の丸い影。床や舞台だけに落とす（キャラクター自身の体には落とさない）。
+	// 月の光と、まわりからの光（環境光）の両方を弱める（月の影の中でも、真下が分かるように）
+	const float groundShade = isCharacterPixel ? 1.0f : 1.0f - CharacterGroundShadow(worldPosition, normal);
+	const float occlusion = emissiveOcclusion.a * screenOcclusion * groundShade;
 	const float3 viewDirection = -viewRay;
 	const float nDotV = max(dot(normal, viewDirection), 0.0001f);
 
@@ -337,6 +440,14 @@ LightingOutput PSMain(FullscreenOutput input)
 
 	// 太陽
 	float shadow = SampleSunShadow(worldPosition, normal, input.svPosition.xy);
+	// キャラクターの影は、舞台の影と別の地図から読み、床や舞台の上では薄く・やわらかく掛ける。キャラクターの体の上では、元の濃さで細かく掛ける
+	if (shadow > 0.0f)
+	{
+		const float characterStrength = isCharacterPixel ? 1.0f : CHARACTER_SHADOW_ON_STAGE;
+		const float softness = isCharacterPixel ? CHARACTER_SHADOW_SOFTNESS_ON_BODY : CHARACTER_SHADOW_SOFTNESS;
+		shadow *= 1.0f - (1.0f - SampleCharacterShadow(worldPosition, normal, input.svPosition.xy, softness)) * characterStrength;
+	}
+	shadow *= groundShade;
 	// 月の方を向いていて、まだ光が当たっている所だけ、足元の細い影を調べる（裏側や影の中では調べても変わらないので省く）
 	if (dot(normal, sunDirection) > 0.0f && shadow > 0.0f)
 	{

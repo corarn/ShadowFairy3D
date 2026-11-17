@@ -119,6 +119,14 @@ private:
 		DirectX::XMFLOAT4 params1;
 	};
 
+	// Lighting.hlsl の CharacterShadowConstants と同じ並びにすること
+	static constexpr uint32_t MAX_GROUND_BLOBS = 16;
+	struct CharacterShadowConstants
+	{
+		DirectX::XMFLOAT4 params;							// x = 月から見たキャラクターの地図の1ピクセルの大きさ（m）, y = 真下の丸い影の数, zw は使わない
+		DirectX::XMFLOAT4 groundBlobs[MAX_GROUND_BLOBS];	// キャラクター 1 体ぶんの真下の丸い影。x, z = 中心, y = 体のいちばん下の高さ（m）, w = 半径（m）
+	};
+
 	ID3D11Device* m_device = nullptr;
 	ID3D11DeviceContext* m_context = nullptr;
 	ShaderLibrary* m_shaders = nullptr;
@@ -136,6 +144,12 @@ private:
 	RenderTexture m_ambientOcclusion;
 	RenderTexture m_ambientOcclusionBlur;
 	// （光・影のための画像を足すときは、この行のすぐ下に足す）
+	// 動くキャラクター（猫・敵・ボス・リング）だけの、月から見た影の地図。毎フレーム消して描く（RenderCharacterShadowMaps）。
+	// 光の計算が t7 で読み、舞台の影より薄く・やわらかく掛ける
+	DepthTexture m_characterShadowMap;
+	// キャラクターの真下の丸い影を作るための入れ物（使い回す）。包む球と、球をキャラクター 1 体ぶんにまとめるための親の番号
+	std::vector<DirectX::BoundingSphere> m_characterSpheres;
+	std::vector<uint32_t> m_characterSphereParents;
 
 	// 光の計算が出す「映り込みのくぼみの暗さ」（R32_FLOAT）。映り込みのパスが、空を引く量をそろえるのに読む
 	RenderTexture m_specularOcclusion;
@@ -207,6 +221,7 @@ private:
 	ConstantBuffer m_frameBuffer;
 	ConstantBuffer m_objectBuffer;
 	ConstantBuffer m_passBuffer;
+	ConstantBuffer m_characterShadowBuffer;	// 光の計算だけが b3 で読む（CharacterShadowConstants）
 	Microsoft::WRL::ComPtr<ID3D11RasterizerState> m_rasterizerState;
 	Microsoft::WRL::ComPtr<ID3D11RasterizerState> m_shadowRasterizerState;
 	Microsoft::WRL::ComPtr<ID3D11RasterizerState> m_noCullRasterizerState;
@@ -288,6 +303,13 @@ private:
 
 	// 前のフレームで動く物を描き足した四角だけ、影の地図を、取っておいた動かない物だけの地図の値に戻す
 	void RestoreShadowRects();
+
+	// 動くキャラクター（猫・敵・ボス・リング）か。この物の影は舞台の地図に描かず、キャラクターだけの地図に描く
+	static bool IsCharacterShadowCaster(const DrawItem& item);
+	// キャラクターだけの、月から見た影の地図を描き、真下の丸い影と合わせて、光の計算に渡す値を送る
+	void RenderCharacterShadowMaps(const RenderWorld& world);
+	// キャラクターの真下の丸い影を、包む球から作る（重なる球を 1 体ぶんにまとめる）。作った数を返す
+	uint32_t BuildGroundBlobs(const RenderWorld& world, DirectX::XMFLOAT4* blobs);
 	// カメラの視錐台の外にある物は描かない。奥行きだけを近い順に先に描いてから、色を足した順に描く
 	void RenderGBuffer(const RenderWorld& world, const Camera& camera);
 	void RenderAmbientOcclusion();

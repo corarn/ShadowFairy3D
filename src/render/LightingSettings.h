@@ -8,6 +8,16 @@ struct LightingSettings
 	// 影の画像の1辺（ピクセル）
 	static constexpr uint32_t SHADOW_MAP_SIZE = 4096;
 
+	// 動くキャラクター（猫・敵・ボス・リング）だけを描く、月から見た影の地図の1辺（ピクセル）。
+	// 舞台の地図と同じ範囲・同じ細かさ（半分の 2048 では、キャラクターの体に落ちる自分の影が粗く、止めた絵でもふちがちらついた）
+	static constexpr uint32_t CHARACTER_SHADOW_MAP_SIZE = 4096;
+
+	// キャラクターの真下の丸い影。体の部品の包む球を、横（xz）に重なるものどうしで 1 体ぶんにまとめ、まとめた広さ × これを半径にする
+	// （包む球は体より大きめなので、少し小さくする）。半径はこの間に収める（m）
+	static constexpr float GROUND_BLOB_RADIUS_SCALE = 0.7f;
+	static constexpr float GROUND_BLOB_MIN_RADIUS = 0.3f;
+	static constexpr float GROUND_BLOB_MAX_RADIUS = 1.6f;
+
 	// くぼみの暗さ（SSAO）：画面の何分の1の大きさで計算するか・調べる半径（m）・暗くする強さ
 	static constexpr uint32_t AMBIENT_OCCLUSION_DOWNSCALE = 2;
 	static constexpr float AMBIENT_OCCLUSION_RADIUS = 0.7f;
