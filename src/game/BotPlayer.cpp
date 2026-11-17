@@ -136,6 +136,12 @@ GameInput BotPlayer::MakeInput(const Game& game, float deltaSec)
 		}
 		m_wasWindowOpen[i] = isWindowOpen;
 		input.players[i].isFiring = isWindowOpen && m_willHitTiming[i];
+
+		// 合体している間は、弾のボタンで 3 方向の弾を撃てる（押しっぱなしでよい）
+		if (game.IsFused())
+		{
+			input.players[i].isFiring = (FindTarget(game) != nullptr);
+		}
 	}
 
 	// 合体は「押した瞬間」しか効かないので、押す・離すをくり返す

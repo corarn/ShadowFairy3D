@@ -500,7 +500,7 @@ private:
 	static constexpr int   SCORE_PER_BOSS = 5000;
 
 	// ボスの HP（遊ぶとき）。ボットのふつうの腕前で、ボス戦が 90～120 秒になるように合わせた
-	static constexpr int   BOSS_MAX_HP = 17000;
+	static constexpr int   BOSS_MAX_HP = 19000;
 	static constexpr float MELEE_SPAWN_MIN_DISTANCE = 5.0f;
 	static constexpr float MELEE_SPAWN_MAX_DISTANCE = 8.0f;
 	static constexpr float RANGED_SPAWN_MIN_DISTANCE = 9.0f;
