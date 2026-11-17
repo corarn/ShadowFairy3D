@@ -63,6 +63,16 @@ struct ScoreGain
 	float ageSec;
 };
 
+// 拾った玉 1 つ。拾った場所から、経験値の玉は画面の上の経験値の棒へ、回復の玉は HP の板へ、小さな光を飛ばす（得点の光と同じ作法）
+struct OrbGain
+{
+	// 拾った場所（3D 空間）。光が飛び立つ所
+	DirectX::XMFLOAT3 position;
+	bool isHeal;
+	// 飛び立ってからの秒数
+	float ageSec;
+};
+
 // 「当てた」「食らった」瞬間の手ごたえを作る演出をまとめたもの。
 //   ・ヒットストップ … 当たった瞬間に、ゲームをほんの一瞬だけ止める。止まることで「重いものに当たった」と感じる
 //   ・画面の揺れ     … 強さを出来事ごとに変える（リングが当たった＝小さく、食らった＝大きく）
@@ -103,6 +113,21 @@ public:
 	static constexpr float SCORE_FLY_SEC = 0.4f;
 	static constexpr float SCORE_SHOW_SEC = 0.9f;
 
+	// 拾った玉の光（飛んでいるものだけ。古い順）
+	const std::vector<OrbGain>& GetOrbGains() const;
+
+	// 経験値の棒・レベルの板・HP の板を光らせる強さ（1 = 光った瞬間、0 = 消えた）。
+	// 経験値の光が棒に着いたとき・レベルが上がったとき・回復の光が HP の板に着いたとき
+	float GetExpBarFlash() const;
+	float GetLevelUpFlash() const;
+	float GetHealFlash() const;
+
+	// 玉の光が飛ぶ秒数と、着いた後に板を光らせておく秒数
+	static constexpr float ORB_FLY_SEC = 0.45f;
+	static constexpr float EXP_BAR_FLASH_SEC = 0.3f;
+	static constexpr float LEVEL_UP_FLASH_SEC = 0.8f;
+	static constexpr float HEAL_FLASH_SEC = 0.5f;
+
 private:
 	// 当たった場所に一瞬出る、十字の星形の光
 	struct Spark
@@ -118,6 +143,12 @@ private:
 	std::vector<Spark> m_sparks;
 	std::vector<HitPopup> m_popups;
 	std::vector<ScoreGain> m_scoreGains;
+	std::vector<OrbGain> m_orbGains;
+	float m_expBarFlashRemainingSec = 0.0f;
+	float m_levelUpFlashRemainingSec = 0.0f;
+	float m_healFlashRemainingSec = 0.0f;
+	// 拾った玉の光の数の上限（まとめて拾っても、光で画面が埋まらないように。あふれたら古いものを、着いたことにして消す）
+	static constexpr size_t MAX_ORB_GAIN_COUNT = 12;
 	float m_hitStopRemainingSec = 0.0f;
 	float m_shakeAmplitude = 0.0f;
 	float m_shakeRemainingSec = 0.0f;
