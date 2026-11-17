@@ -22,6 +22,12 @@
 #define GLOW_MOON 27
 #define GLOW_VEIL 28
 
+// atan2 の、ちょうど中心（0, 0）で NaN を出さない版。中心では 0 を返す（そのあと何を掛けても NaN は消えないので、入口で止める）
+float SafeAtan2(float y, float x)
+{
+	return atan2(y, (abs(x) + abs(y) < 1e-6f) ? 1.0f : x);
+}
+
 // 「白く熱い」光を足すための、色ごとの掛け算の値を返す。
 // 出す色は 光の色（g_emissive）× この値 なので、光の色の弱い成分ほど大きく掛けると、3つの成分に同じだけ足したこと（= 白を足したこと）になる。
 // amount は足す白の明るさ（光の色のいちばん強い成分を 1 としたときの割合）
@@ -39,7 +45,7 @@ float3 WhiteHot(float amount)
 //   fillFront    … いま埋まっている所の先頭（fillCoord がこれより小さい所が「埋まった」所）
 //   progress     … 攻撃までの進み具合（0 = 予告が出た瞬間、1 = 攻撃が出る瞬間）。近づくほど速く・強く脈打たせる
 // ふちの線（= 当たり判定のふち）は、いつも細くくっきり描く。形の大きさは変えない
-void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, float progress, float time, out float intensity, out float white)
+void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, float progress, float time, float2 worldXZ, out float intensity, out float white)
 {
 	// 形の外では、ふちまでの距離が負になる。そのまま exp(-距離) に入れると、遠い所（数百ピクセル以上）であふれて無限大になり、
 	// 「形の外 = 0」と掛けたときに NaN（壊れた値）になる（カメラが寄って予告が大きく映ると、画面の一部が 1 コマ真っ黒に抜けた）。
@@ -50,45 +56,45 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 	if (progress < 0.0f)
 	{
 		const float outlineOnly = 1.0f - smoothstep(1.5f, 3.5f, edgePixels);
-		intensity = inside * (outlineOnly * 2.2f + exp(-edgePixels * 0.15f) * 0.25f);
+		intensity = inside * (outlineOnly * 2.2f + exp(-min(edgePixels, 200.0f) * 0.15f) * 0.25f);
 		white = inside * outlineOnly * 0.5f;
 		return;
 	}
 	const float urgency = saturate(progress);
 
-	// 脈打ち：攻撃が近づくほど、速く・深くする（6 回/秒 → 24 回/秒、ゆれ幅 10% → 40%）
+	// 脈打ち：攻撃が近づくほど、速く・深くする（6 回/秒 → 24 回/秒、ゆれ幅 10% → 35%）
 	const float pulseSpeed = lerp(6.0f, 24.0f, urgency * urgency);
-	const float pulseDepth = lerp(0.10f, 0.40f, urgency);
+	const float pulseDepth = lerp(0.10f, 0.35f, urgency);
 	const float pulse = 1.0f - pulseDepth * (0.5f + 0.5f * sin(time * pulseSpeed));
 
-	// ふちの細い線と、その内側にだけ寄りそう、やわらかい光（ふちから離れるほど弱く）
-	const float outline = 1.0f - smoothstep(1.2f, 2.8f, edgePixels);
-	const float edgeHalo = exp(-edgePixels * 0.08f) * 0.18f;
+	// 外枠：時間とともに太く・明るくする（1.5 → 4 ピクセル、明るさ 1.6 → 3.0）。「もうすぐ来る」が外枠だけで読める
+	const float outlineWidth = lerp(1.5f, 4.0f, urgency);
+	const float outline = 1.0f - smoothstep(outlineWidth, outlineWidth + 1.5f, edgePixels);
+	const float outlineStrength = lerp(1.6f, 3.0f, urgency);
+	const float edgeHalo = exp(-min(edgePixels, 200.0f) * 0.08f) * 0.16f;
 
-	// 1 ピクセルが fillCoord でいくつぶんか。線や目盛りを、形の大きさに関係なく同じ太さで描くのに使う
-	const float pixelsPerUnit = 1.0f / max(fwidth(fillCoord), 0.00001f);
+	// 出た直後（最初の 1 割）は、面ぜんたいを少し強く光らせて、「どこが危ないか」を 0.2 秒以内に読ませる
+	const float appear = 1.0f - smoothstep(0.0f, 0.12f, urgency);
 
-	// 埋まった所：先頭へ向かって流れる帯（矢羽のような縞）。「埋まっていく向き」が止まった絵でも分かる
+	// 面：うすい塗り（外枠の約 5%）と、斜めの縞（世界の座標で 1 m に約 1 本。予告の大きさに関係なく同じ細かさ）。
+	// 縞は「危ない面」の印。同心円の縞（前の形）は、時間が経っても絵が変わらず、床の模様とも混ざった
+	const float hatchCoord = (worldXZ.x + worldXZ.y) * 1.1f - time * 0.9f;
+	const float hatchBand = frac(hatchCoord);
+	const float hatchPixels = min(hatchBand, 1.0f - hatchBand) / max(fwidth(hatchCoord), 0.00001f);
+	const float hatch = 1.0f - smoothstep(1.0f, 2.2f, hatchPixels);
+	// （0.08 + 0.10 だと、予告の色が明るい（6～9）ので、面が橙一色に塗られて「塗りつぶした円盤」に戻った。床を暗くする処理と合わせて、面は読める）
+	const float face = 0.025f + 0.05f * hatch + appear * 0.08f;
+
+	// 満ちていく帯 1 本：中心から外へ、先頭の線と、その後ろに伸びる明るさの坂。満ちた所 = 過ぎた時間、残り = 残り時間
 	const float filled = step(fillCoord, fillFront);
-	// 縞は 5 本（10 本だと、細い輪が何重にも並んで、中にいるボスや猫の上でうるさかった）。
-	// 面の明るさは控えめにする（0.26 + 0.24 → 0.15 + 0.11）。強いと、範囲の中の物が全部同じ色に染まって、形が溶ける
-	const float band = frac(fillCoord * 5.0f - time * 0.8f);
-	const float stripe = smoothstep(0.0f, 0.12f, band) * (1.0f - smoothstep(0.30f, 0.45f, band));
-	const float fillBody = filled * (0.07f + 0.07f * stripe);
-
-	// 埋まっている先頭の線（いちばん明るく、白く光らせる）
+	const float pixelsPerUnit = 1.0f / max(fwidth(fillCoord), 0.00001f);
 	const float frontPixels = abs(fillCoord - fillFront) * pixelsPerUnit;
-	const float frontLine = (1.0f - smoothstep(1.0f, 3.0f, frontPixels)) * step(0.001f, fillFront) * step(fillCoord, 0.999f);
+	const float frontLine = (1.0f - smoothstep(1.5f, 3.5f, frontPixels)) * step(0.001f, fillFront) * step(fillCoord, 0.999f);
+	const float frontBand = filled * smoothstep(fillFront - 0.10f, fillFront, fillCoord) * 0.22f;
+	const float fillBody = filled * 0.02f;
 
-	// まだ埋まっていない所：10 等分の目盛り（あとどれだけで埋まるかの物差し）
-	const float tickBand = frac(fillCoord * 10.0f);
-	const float tickPixels = min(tickBand, 1.0f - tickBand) * 0.1f * pixelsPerUnit;
-	// （0.16 だと、細い同心円が 10 本並んで、床の紋章やリングの線とまざり、危ない範囲が「面」に見えなかった。うっすら残すだけにする）
-	const float ticks = (1.0f - smoothstep(0.5f, 1.5f, tickPixels)) * (1.0f - filled) * 0.05f;
-
-	// まだ埋まっていない所にも、うすい面を敷く（0.08 → 0.14）。範囲ぜんたいが、ひとかたまりの「危ない面」に見えるように
-	intensity = inside * ((outline * 2.2f + edgeHalo + fillBody + ticks + 0.03f) * pulse + frontLine * 1.6f);
-	white = inside * (outline * 0.35f * pulse + frontLine * 0.55f);
+	intensity = inside * ((outline * outlineStrength + edgeHalo) * pulse + face + fillBody + frontBand + frontLine * 1.8f);
+	white = inside * (outline * 0.30f * pulse * urgency + frontLine * 0.55f);
 }
 
 // --- 演出の「形の部品」（GLOW_BLAST の中で、phase で選ぶ） ---
@@ -122,12 +128,34 @@ void BlastRing(float2 centered, float radius, float radiusPerPixel, float progre
 
 	// 走ってきた側に、うすい尾（内側の塗り）。輪の明るさ 1.6 に対して 0.12 まで
 	const float behind = isInward ? (radius - front) : (front - radius);
-	const float trail = step(0.0f, behind) * exp(-behind / max(front * 0.18f, 0.02f)) * 0.12f;
+	const float trail = step(0.0f, behind) * exp(-max(behind, 0.0f) / max(front * 0.18f, 0.02f)) * 0.12f;
 
 	// 輪の明るさを、ちぎれたようにむらにする（きれいな円より、衝撃に見える）
 	const float tear = 0.55f + 0.9f * Fbm(direction * 3.0f + float2(seed, progress * 2.0f) + 90.0f, 1024.0f, 2);
 	intensity = (band * 1.6f * tear + trail) * strength;
 	white = band * 0.6f * pow(saturate(1.0f - progress * 3.0f), 2.0f) * strength;
+}
+
+// 敵が出てくる印。攻撃の予告（赤橙・面・満ちる・太い外枠）と形で見分けがつくよう、
+// 細い「破線」の輪を 2 本、ゆっくり回しながら内へ縮める。面は塗らない。明るさは予告の外枠より下
+void BlastSpawnMark(float2 centered, float radius, float radiusPerPixel, float progress, out float intensity)
+{
+	const float DASH_COUNT = 18.0f;
+	const float turn = SafeAtan2(centered.y, centered.x) / (2.0f * PI);
+	const float appear = smoothstep(0.0f, 0.15f, progress) * (1.0f - smoothstep(0.75f, 1.0f, progress));
+	intensity = 0.0f;
+	[unroll] for (int ringIndex = 0; ringIndex < 2; ringIndex++)
+	{
+		// 2 本めは少し内側で、逆向きに回る
+		const float spin = (ringIndex == 0) ? progress * 0.6f : -progress * 0.6f;
+		const float front = lerp(0.95f - ringIndex * 0.22f, 0.45f - ringIndex * 0.15f, progress);
+		const float halfWidth = radiusPerPixel * 1.2f;
+		const float band = 1.0f - smoothstep(halfWidth, halfWidth * 2.0f, abs(radius - front));
+		const float dashPhase = frac((turn + spin) * DASH_COUNT);
+		const float dash = smoothstep(0.05f, 0.12f, dashPhase) * (1.0f - smoothstep(0.50f, 0.57f, dashPhase));
+		intensity += band * dash * ((ringIndex == 0) ? 1.0f : 0.6f);
+	}
+	intensity *= appear;
 }
 
 // ⑤ 地面に残るしみ。ふちがぎざぎざの、はねた形。真ん中より、ふちを明るく（乾いたしみの輪）。最後の 45% で消える
@@ -168,7 +196,7 @@ void BlastDust(float2 centered, float radius, float progress, float seed, out fl
 void BlastStreaks(float2 centered, float radius, float radiusPerPixel, float progress, float seed, out float intensity, out float white)
 {
 	const float RAY_COUNT = 14.0f;
-	const float turn = atan2(centered.y, centered.x) / (2.0f * PI) * RAY_COUNT;
+	const float turn = SafeAtan2(centered.y, centered.x) / (2.0f * PI) * RAY_COUNT;
 	const float cell = floor(turn);
 	const float local = frac(turn) - 0.5f;
 	const float offsetHash = Hash21(float2(cell, seed));
@@ -236,7 +264,7 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 	{
 		// 外側の輪（= 当たり判定のふち、半径 1）はいつも見せ、内側は時間とともに外へ向かって埋まっていく（埋まりきったら爆発）
 		const float inside = step(radius, 1.0f);
-		ZoneGlow(inside, (1.0f - radius) / radiusPerPixel, radius, param, param, time, intensity, white);
+		ZoneGlow(inside, (1.0f - radius) / radiusPerPixel, radius, param, param, time, input.worldPosition.xz, intensity, white);
 	}
 	else if (kind == GLOW_WING)
 	{
@@ -299,9 +327,13 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		{
 			BlastStreaks(centered, radius, radiusPerPixel, param, seed, intensity, white);
 		}
-		else
+		else if (style < 5.5f)
 		{
 			BlastTail(input.uv, param, intensity, white);
+		}
+		else
+		{
+			BlastSpawnMark(centered, radius, radiusPerPixel, param, intensity);
 		}
 	}
 	else if (kind == GLOW_BOLT)
@@ -349,14 +381,18 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 	{
 		// 扇形。板の奥側（uv.y が 0 の側）が扇の真ん中の向きで、phase が開きの半分の角度（ラジアン）。
 		// 向きは板を回して合わせる。param（0～1）が進むほど、中心から外へ向かって埋まっていく
-		const float angle = atan2(abs(centered.x), -centered.y);
+		const float angle = SafeAtan2(abs(centered.x), -centered.y);
 		const float inside = step(radius, 1.0f) * step(angle, phase);
 
 		// ふちは、外側の弧と、左右のまっすぐな辺。近いほうまでの距離を、ピクセル数に直す
 		const float toArc = (1.0f - radius) / radiusPerPixel;
 		const float toSide = (phase - angle) * radius / radiusPerPixel;
 		const float edgePixels = (phase >= PI - 0.01f) ? toArc : min(toArc, toSide);
-		ZoneGlow(inside, edgePixels, radius, param, param, time, intensity, white);
+		ZoneGlow(inside, edgePixels, radius, param, param, time, input.worldPosition.xz, intensity, white);
+
+		// 外側の弧だけを二重線にする（まっすぐな辺と見分けがつき、扇の「丸い先」が読める。辺だけの外枠だと四角形に見えた）
+		const float arcInner = 1.0f - smoothstep(1.0f, 2.5f, abs(max(toArc, 0.0f) - 7.0f));
+		intensity += inside * arcInner * step(0.0f, param) * lerp(1.0f, 1.8f, saturate(param));
 	}
 	else if (kind == GLOW_DONUT)
 	{
@@ -365,13 +401,13 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		const float edgePixels = min(radius - phase, 1.0f - radius) / radiusPerPixel;
 		// 埋まる向きの座標を、穴のふち = 0、外のふち = 1 にそろえる
 		const float fillCoord = saturate((radius - phase) / max(1.0f - phase, 0.001f));
-		ZoneGlow(inside, edgePixels, fillCoord, param, param, time, intensity, white);
+		ZoneGlow(inside, edgePixels, fillCoord, param, param, time, input.worldPosition.xz, intensity, white);
 	}
 	else if (kind == GLOW_RECT)
 	{
 		// 直線（長方形）。板そのものが形。板の手前側（uv.y が 1 の側）がボスの位置で、奥へ向かって埋まる
 		const float2 toEdge = (0.5f - abs(input.uv - 0.5f)) / max(fwidth(input.uv), 0.00001f);
-		ZoneGlow(1.0f, min(toEdge.x, toEdge.y), 1.0f - input.uv.y, param, param, time, intensity, white);
+		ZoneGlow(1.0f, min(toEdge.x, toEdge.y), 1.0f - input.uv.y, param, param, time, input.worldPosition.xz, intensity, white);
 	}
 
 	else if (kind == GLOW_STAR)
@@ -397,7 +433,7 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		lines += 1.0f - smoothstep(0.004f, 0.009f, abs(radius - 0.50f));
 
 		// 8方向へ伸びる、細いひし形の光。角度を「いちばん近い 8 方向からのずれ」に直すと、1つの式で 8 本描ける
-		const float turn = atan2(p.y, p.x) / (2.0f * PI) * 8.0f;
+		const float turn = SafeAtan2(p.y, p.x) / (2.0f * PI) * 8.0f;
 		const float offAxis = abs(frac(turn + 0.5f) - 0.5f) / 8.0f * (2.0f * PI) * radius;
 		const float along = saturate((radius - 0.52f) / 0.32f);
 		const float spikeHalfWidth = 0.040f * (1.0f - along);
@@ -447,7 +483,7 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		// 中心のまわりを回りながら吸い込まれていく、うずの腕。角度に掛ける数を整数にすると、1周した所に継ぎ目が出ない
 		const float2 fromCenter = q - float2(0.0f, 0.1f);
 		const float distanceFromCenter = length(fromCenter) / 1.7f;
-		const float angle = atan2(fromCenter.y, fromCenter.x);
+		const float angle = SafeAtan2(fromCenter.y, fromCenter.x);
 		const float arms = 0.5f + 0.5f * sin(angle * 3.0f + distanceFromCenter * 11.0f - time * 2.2f);
 		const float clouds = Fbm(fromCenter * 1.8f + float2(time * 0.15f, -time * 0.1f) + 50.0f, 1024.0f, 3);
 		const float core = pow(saturate(1.0f - distanceFromCenter), 3.0f) * 1.8f;
