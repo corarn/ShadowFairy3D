@@ -29,6 +29,10 @@ public:
 	// 登場で落ちてくる途中の、地面からの高さ（m）。着地した後は 0。カメラが落ちてくるボスを見上げるのに使う
 	static float GetIntroFallHeight(const Boss& boss);
 
+	// のしかかりで跳ぶ高さ（m）。高すぎると、遊ぶときのカメラの外（上）へ出て、何が来るか見えなくなる。
+	// GameView が、跳んでいるボスを画面に収めるのに使う
+	static constexpr float SLAM_JUMP_HEIGHT = 3.2f;
+
 private:
 	// ネズミの姿勢。角度はラジアン、長さは m
 	struct Pose
@@ -51,6 +55,10 @@ private:
 		float lunge = 0.0f;			// 体ごと前へ突き出す量（m。見た目だけ）
 		float flash = 0.0f;			// 体を白く光らせる強さ（0～1。ブレイクの瞬間）
 		float crownTilt = 0.0f;		// 冠の傾き（ラジアン。ブレイクで落ちかける）
+		float widen = 1.0f;			// 横（と前後）の広がり（着地・尻もちでつぶれたとき）
+		float bodyStretch = 1.0f;	// 体を前へ伸ばす割合（振り抜きのスミア）
+		float armStretch[2] = { 1.0f, 1.0f };	// 腕を長く伸ばす割合（振り抜きのスミア）
+		float headRoll = 0.0f;		// 頭の左右の傾き（目を回しているとき）
 	};
 
 	// 判定が済んだ予告。少しの間だけ、形ぜんたいを強く光らせる
@@ -84,11 +92,6 @@ private:
 	float m_yawRad = 3.14159265f;
 	bool m_isYawSnapped = false;
 	float m_timeSec = 0.0f;
-
-	// 今の状態（と攻撃の種類）と、それに入ってからの秒数。動きの段取りを秒で決めるのに使う
-	BossState m_poseState = BossState::Inactive;
-	BossAttack m_poseAttack = BossAttack::None;
-	float m_stateTimeSec = 0.0f;
 
 	// 予告の火の粉を出すための、たまった時間（フレームの速さで量が変わらないようにする）
 	float m_emberCarrySec = 0.0f;
@@ -133,8 +136,6 @@ private:
 
 	// --- 演出 ---
 	static constexpr float INTRO_FALL_HEIGHT = 24.0f;
-	// 跳ぶ高さ（m）。高すぎると、遊ぶときのカメラの外（上）へ出て、何が来るか見えなくなる
-	static constexpr float SLAM_JUMP_HEIGHT = 3.2f;
 	static constexpr float YAW_FOLLOW_SPEED = 9.0f;
 	// 予備動作の間の、向きを追いかける速さ（0.2 秒ほどで向き終える）
 	static constexpr float YAW_CAST_FOLLOW_SPEED = 18.0f;

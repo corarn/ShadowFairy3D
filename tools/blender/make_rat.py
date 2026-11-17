@@ -88,6 +88,8 @@ def display_color(red, green, blue):
 # 夜の舞台でも「体は中間・腹は明るめ・背中は暗め」の3段に見えるよう、毛は明るめの灰茶にしてある
 COLOR_FUR = display_color(0.70, 0.60, 0.52)
 COLOR_FUR_DARK = display_color(0.42, 0.34, 0.31)
+# 頭の毛（体より一段明るい）
+COLOR_FUR_HEAD = display_color(0.90, 0.81, 0.72)
 COLOR_FUR_CREAM = display_color(0.96, 0.90, 0.76)
 # 古傷（毛の抜けた、白っぽいすじ）
 COLOR_SCAR = display_color(0.86, 0.66, 0.62)
@@ -348,7 +350,8 @@ class RatBodyShape:
         # 背骨に沿った濃い帯。上から見ても、どちらが背中か（＝どちらを向いているか）が分かる
         spine = smoothstep(0.75, 0.10, np.abs(positions[:, 0]) + patch_noise * 0.20)
         back = smoothstep(-0.10, 0.60, -normals[:, 1] * 0.70 + normals[:, 2] * 0.35 + (patch_noise - 0.5) * 0.12 + 0.12)
-        rgb = mix(rgb, COLOR_FUR_DARK, spine * back * 0.85)
+        # 上から見た明暗の設計：背中（上・後ろを向いた面）は脇まで暗く、頭とおなかを明るくする。上から見て「頭がどこか」が分かるように
+        rgb = mix(rgb, COLOR_FUR_DARK, back * (0.55 + 0.35 * spine))
         # 下のほう（地面の近く・ももの裏）は少し暗く。明るさの段を付ける
         rgb = mix(rgb, COLOR_FUR_DARK, smoothstep(0.95, 0.15, positions[:, 2]) * 0.45)
         # おなかは明るいクリーム色。境目はノイズでぼかして、毛の生えぎわらしくする
@@ -551,12 +554,12 @@ class RatHeadShape:
         normals = get_vertex_normals(mesh)
         patch_noise = self.noise.fbm(positions + 7.0, 2.2, 3)
 
-        rgb = np.tile(COLOR_FUR, (len(positions), 1))
-        # 頭頂も中央から左右へ明るくする。幅を頭に合わせ、色むらで境目をぼかす
-        # （色むらを強くすると、ひょうのような斑点に見えたので、弱くしてある）
+        # 頭は体より明るい毛にする（上から見て、暗い背中とマントの中で、頭がどこかがひと目で分かるように）
+        rgb = np.tile(COLOR_FUR_HEAD, (len(positions), 1))
+        # 頭のてっぺんの後ろだけ、ほんの少し暗く（色むらを強くすると、ひょうのような斑点に見えたので、弱くしてある）
         top_center = smoothstep(0.66, 0.06, np.abs(positions[:, 0]) + patch_noise * 0.08)
         dark = smoothstep(0.25, 0.95, normals[:, 2] * 0.65 - normals[:, 1] * 0.45 + (patch_noise - 0.5) * 0.15 + 0.2)
-        rgb = mix(rgb, COLOR_FUR_DARK, dark * (0.30 + 0.70 * top_center))
+        rgb = mix(rgb, COLOR_FUR, dark * (0.20 + 0.40 * top_center))
         # あごの下・ほおの下・口もとは明るいクリーム色
         low = smoothstep(0.36, 0.06, positions[:, 2] + patch_noise * 0.25) * smoothstep(0.0, 0.5, positions[:, 1])
         muzzle = 0.0
@@ -778,7 +781,12 @@ class RatArmShape:
     FUR_DEPTH = 0.035
     FUR_FREQUENCY = 3.6
 
-    HAND_RADII = (0.35, 0.30, 0.33)
+    # 手のひら（平たい。厚みは前後 = Y を薄く）。太い円筒の塊に見えないよう、手首より大きく平たくする
+    HAND_RADII = (0.30, 0.18, 0.24)
+    # 腕の太さ：肩 → ひじ（こぶ）→ 手首（くびれ）
+    UPPER_ARM_RADII = (0.32, 0.24)
+    ELBOW_RADIUS = 0.26
+    FOREARM_RADII = (0.25, 0.13)
 
     def __init__(self, seed, side):
         self.noise = Noise3D(seed)
@@ -786,7 +794,7 @@ class RatArmShape:
         # 関節は上から順に、肩（原点）→ ひじ → 手首 → 手
         self.elbow = vec(side * 0.05, -0.05, -0.66)
         self.wrist = vec(side * 0.03, 0.03, -1.08)
-        self.hand = vec(side * 0.02, 0.05, -1.28)
+        self.hand = vec(side * 0.02, 0.05, -1.30)
         # 指4本の横の位置。親指は内側（体の側）に付ける
         self.finger_x = [side * (0.02 + shift) for shift in (-0.17, 0.0, 0.17)]
         self.thumb = (vec(side * -0.24, 0.02, -1.20), vec(side * -0.36, -0.05, -1.38))
@@ -797,32 +805,40 @@ class RatArmShape:
         return smooth_union(d, sd_round_cone(points, self.thumb[0], self.thumb[1], 0.13, 0.10), 0.05)
 
     def fingers_distance(self, points):
-        """握りこぶし気味の指（手の下に並ぶ、4つのふくらみ）。"""
+        """指 3 本。手のひらの下から、少し扇形に開いて伸びる（関節のふくらみが見えるように、1 本ずつ分ける）。"""
         d = np.full(len(points), 1.0, dtype=FLOAT)
         for x in self.finger_x:
-            d = np.minimum(d, sd_round_cone(points, (x, 0.10, -1.40), (x, 0.07, -1.50), 0.125, 0.115))
+            d = np.minimum(d, sd_round_cone(points, (x, 0.08, -1.40), self.finger_tip(x), 0.105, 0.085))
         return d
+
+    @staticmethod
+    def finger_tip(x):
+        return (x * 1.30, 0.09, -1.56)
 
     def claws_distance(self, points):
         """つめ4本。指先から下へ伸びて、手のひらの側へ少し曲がる。"""
         d = np.full(len(points), 1.0, dtype=FLOAT)
         for x in self.finger_x:
             # 付け根から下へ伸びて、先が手のひらの側（-Y）へ曲がる。2つの円すいをつないで、曲がったつめにする
-            bend = (x * 1.02, 0.04, -1.62)
-            d = np.minimum(d, sd_round_cone(points, (x, 0.07, -1.52), bend, 0.080, 0.055))
-            d = np.minimum(d, sd_round_cone(points, bend, (x * 1.03, -0.04, -1.72), 0.055, 0.022))
+            tip = self.finger_tip(x)
+            bend = (tip[0] * 1.03, tip[1] - 0.02, tip[2] - 0.09)
+            d = np.minimum(d, sd_round_cone(points, (tip[0], tip[1], tip[2] + 0.02), bend, 0.070, 0.050))
+            d = np.minimum(d, sd_round_cone(points, bend, (tip[0] * 1.05, tip[1] - 0.11, tip[2] - 0.17), 0.050, 0.020))
         return d
 
     def smooth_distance(self, points):
         # 肩の玉。体の「受け」の中で回る
         d = sd_sphere(points, (0.0, 0.0, 0.0), SHOULDER_BALL_RADIUS)
-        d = smooth_union(d, sd_round_cone(points, (0.0, 0.0, 0.0), self.elbow, 0.33, 0.27), 0.08)
-        d = smooth_union(d, sd_round_cone(points, self.elbow, self.wrist, 0.28, 0.23), 0.08)
+        d = smooth_union(d, sd_round_cone(points, (0.0, 0.0, 0.0), self.elbow, *self.UPPER_ARM_RADII), 0.08)
+        # ひじのこぶと、手首へ細くなる前腕（手首のくびれで、腕と手の境目を読めるようにする）
+        d = smooth_union(d, sd_sphere(points, self.elbow, self.ELBOW_RADIUS), 0.06)
+        d = smooth_union(d, sd_round_cone(points, self.elbow, self.wrist, *self.FOREARM_RADII), 0.06)
         # ひじの後ろの毛の房（3つ。後ろ・下へとがって流れる）
         for lift, outward, reach in ((0.10, 0.00, 0.44), (-0.08, 0.10, 0.38), (0.22, -0.08, 0.32)):
             start = self.elbow + vec(self.side * outward, -0.12, lift)
             d = smooth_union(d, sd_round_cone(points, start, start + vec(self.side * outward * 0.8, -reach, -0.18), 0.16, 0.04), 0.07)
-        d = smooth_union(d, self.hand_distance(points), 0.10)
+        # 手首はくびれを残すため、浅くつなぐ
+        d = smooth_union(d, self.hand_distance(points), 0.05)
         return smooth_union(d, self.claws_distance(points), 0.02)
 
     def distance(self, points):
@@ -1039,8 +1055,9 @@ def build_cheese(seed):
 # ---------- 王様の飾り（マント・金の首飾り・宝石・ぬれた鼻） ----------
 
 # マントは藍色。赤は「攻撃の予告と敵の弾」だけの色にするので、ボスの大部分を占めるマントには使わない
-COLOR_VELVET = display_color(0.20, 0.24, 0.58)
-COLOR_VELVET_DEEP = display_color(0.09, 0.10, 0.30)
+# （上から見て、背中とマントを暗く・頭を明るくするため、少し暗めにしてある）
+COLOR_VELVET = display_color(0.16, 0.19, 0.50)
+COLOR_VELVET_DEEP = display_color(0.07, 0.08, 0.26)
 COLOR_ERMINE = display_color(0.97, 0.95, 0.90)
 COLOR_ERMINE_SPOT = display_color(0.10, 0.08, 0.09)
 COLOR_GEM_RED = display_color(1.00, 0.18, 0.22)
