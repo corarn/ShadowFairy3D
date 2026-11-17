@@ -170,6 +170,25 @@ static const float FLOOR_EMBLEM_RADIUS = 5.75f;
 // 溝の深さ（m）と、溝の中の暗さ
 static const float FLOOR_GROOVE_DEPTH = 0.012f;
 static const float FLOOR_GROOVE_DARKEN = 0.30f;
+// 遊ぶ場所での、溝の暗さ・くぼみの暗さ・彫りの深さ（目地を静かにしたぶん、紋章の溝の輪と星が、猫の足元の輪や予告の線と競っていたので 1 段やわらげる）
+static const float FLOOR_PLAY_GROOVE_DARKEN = 0.20f;
+static const float FLOOR_PLAY_GROOVE_OCCLUSION = 0.15f;
+static const float FLOOR_PLAY_GROOVE_DEPTH_SCALE = 0.6f;
+
+// 遊ぶ場所（広場の真ん中から、この半径まで）は、細かい模様を抑えて静かにする。手すりの近く（外側の帯）は、今の細かさを残す。
+// （6 回目の講評：目地の濃い線が画面いっぱいに一様に入り、猫・敵・弾と同じくらい目立っていた。模様は縁に寄せ、明暗は大きな光だまりで付ける）
+static const float FLOOR_PLAY_RADIUS = 9.0f;
+static const float FLOOR_PLAY_EDGE_WIDTH = 1.4f;
+// 遊ぶ場所での、目地の暗さを石の色へ寄せる割合（0 = 今のまま、1 = 目地が消える）。線は消さず、近くで見れば石畳に見える程度に残す
+static const float FLOOR_PLAY_JOINT_SOFTEN = 0.55f;
+// 遊ぶ場所での、焼いたくぼみの暗さ（目地と石のふち）を戻す割合
+static const float FLOOR_PLAY_OCCLUSION_LIFT = 0.5f;
+// 遊ぶ場所での、凹凸（目地の彫り・石の傾き）の強さに掛ける数
+static const float FLOOR_PLAY_BUMP_SCALE = 0.45f;
+// 遊ぶ場所での、石 1 枚ごとの明るさ・色みのばらつきに掛ける数（数 m の大きなむらは、そのまま残す）
+static const float FLOOR_PLAY_STONE_VARIATION = 0.5f;
+// 床（広場）の彩度に掛ける数。床は、猫・敵・予告・弾より地味にする
+static const float FLOOR_SATURATION = 0.65f;
 
 // 焼いた床の模様で、段 row の k 番目の継ぎ目の位置（Bake.hlsl の FloorJointPosition と同じ式）
 float FloorStoneJoint(float k, float row)
@@ -323,23 +342,34 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 
 	// 凹凸の強さ。円い広場では 0.6 に弱める（1.0 だと、黒い目地の細かい格子が、猫や敵と同じ強さで目に入った。目地は「模様」ではなく「質感」にする）
 	// 遠くでは、さらに弱める
-	const float bumpStrength = isPlaza ? lerp(0.6f, 0.35f, farFade) : 1.0f;
+	// 遊ぶ場所の中は 1、手すりへ向かう外側の帯で 0 になる
+	const float playZone = isPlaza ? 1.0f - smoothstep(FLOOR_PLAY_RADIUS, FLOOR_PLAY_RADIUS + FLOOR_PLAY_EDGE_WIDTH, fromCenter) : 0.0f;
+	// 遊ぶ場所では、さらに弱める（目地の彫りの陰が、細かい黒い格子に見えないように）
+	const float bumpStrength = isPlaza ? lerp(0.6f, 0.35f, farFade) * lerp(1.0f, FLOOR_PLAY_BUMP_SCALE, playZone) : 1.0f;
 	normal = ApplyPlanarNormal(normal, b.rg * 2.0f - 1.0f, float3(1, 0, 0), float3(0, 0, 1), bumpStrength);
 
 	if (isPlaza)
 	{
-		// 遠くの目地を、石の平均の色へ寄せ、くぼみの暗さも戻す
-		const float jointSoften = joint * farFade * 0.65f;
+		// 遠くの目地と、遊ぶ場所の目地を、石の平均の色へ寄せ、くぼみの暗さも戻す（大きいほうを使う）
+		// 遊ぶ場所では、目地のすぐ脇（焼いた模様で、すり減ったふちが暗くしてある所）までを、広めの範囲として寄せる
+		const float jointWide = 1.0f - smoothstep(0.30f, 0.56f, a.a);
+		const float jointSoften = max(joint * farFade * 0.65f, jointWide * playZone * FLOOR_PLAY_JOINT_SOFTEN);
 		albedo = lerp(albedo, float3(0.33f, 0.32f, 0.31f) * g_baseColor.rgb, jointSoften);
 		occlusion = lerp(occlusion, 1.0f, jointSoften);
+		// 焼いた模様のくぼみの暗さは、目地の外（石のふちの丸み）まで広がっていて、目地の線を太く見せる。遊ぶ場所では、その暗さも戻す
+		occlusion = lerp(occlusion, 1.0f, playZone * FLOOR_PLAY_OCCLUSION_LIFT);
 
 		// ---- 石 1 枚ごとの違い（石の番号からの乱数。ノイズは使わない） ----
 		const float2 stoneKey = FloorStoneKey(uv);
 		const float stoneTone = Hash21(stoneKey + 0.37f);
 		const float stoneHue = Hash21(stoneKey + 19.1f);
 		const float stoneRoll = Hash21(stoneKey + 47.3f);
-		albedo *= 1.0f + (stoneTone - 0.5f) * FLOOR_STONE_TONE_RANGE;
-		albedo *= 1.0f + (stoneHue - 0.5f) * FLOOR_STONE_HUE_RANGE * float3(1.0f, 0.0f, -1.0f);
+		// 遊ぶ場所では、ばらつきを小さくする（石 1 枚ずつのまだらが、細かい市松模様に見えないように）
+		const float stoneVariation = lerp(1.0f, FLOOR_PLAY_STONE_VARIATION, playZone);
+		albedo *= 1.0f + (stoneTone - 0.5f) * FLOOR_STONE_TONE_RANGE * stoneVariation;
+		albedo *= 1.0f + (stoneHue - 0.5f) * FLOOR_STONE_HUE_RANGE * stoneVariation * float3(1.0f, 0.0f, -1.0f);
+		// 床の彩度を 1 段落とす（焼いた模様の目地のこけの緑・汚れの茶も含めて）。紋章のはめ込みの銀青は、この後で足すので残る
+		albedo = lerp(dot(albedo, float3(0.2126f, 0.7152f, 0.0722f)).xxx, albedo, FLOOR_SATURATION);
 
 		// ---- 数 m の大きさのむら（湿り・汚れ・乾いてすれた所）。石 1 枚ごとの違いの上に、もう 1 段大きな模様を重ねる ----
 		// 焼いた 3D ノイズを低い周波数で 1 回だけ読む（r ≒ 7 m、g ≒ 3.5 m、b ≒ 1.7 m の大きさのむら）。
@@ -400,11 +430,12 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 		}
 		albedo = lerp(albedo, albedo * float3(1.00f, 1.14f, 1.50f) * 1.28f, emblemInlay * 0.85f);
 		roughness = lerp(roughness, roughness * 0.70f, emblemInlay);
-		albedo *= 1.0f - groove * FLOOR_GROOVE_DARKEN;
-		occlusion *= 1.0f - groove * 0.25f;
+		albedo *= 1.0f - groove * lerp(FLOOR_GROOVE_DARKEN, FLOOR_PLAY_GROOVE_DARKEN, playZone);
+		occlusion *= 1.0f - groove * lerp(0.25f, FLOOR_PLAY_GROOVE_OCCLUSION, playZone);
+		const float grooveDepth = FLOOR_GROOVE_DEPTH * lerp(1.0f, FLOOR_PLAY_GROOVE_DEPTH_SCALE, playZone);
 
 		// 溝とひびの深さで、面の向きをへこませる
-		normal = FloorPerturbByHeight(input, normal, -(groove * FLOOR_GROOVE_DEPTH + crack * 0.006f));
+		normal = FloorPerturbByHeight(input, normal, -(groove * grooveDepth + crack * 0.006f));
 
 		// ---- 目地の草と、散った落ち葉・花びら（ふち・道の脇だけ） ----
 		const float tuftNoise = dot(floorNoise.ba, float2(0.5f, 0.5f));
@@ -1104,8 +1135,10 @@ static const float ZONE_SHADE_COLOR_GAIN = 0.5f;		// 予告の色の明るさが
 // 出てからこの割合までで、なめらかに暗くなりきる（出た瞬間に床が急に暗くならない）
 static const float ZONE_SHADE_FADE_IN_END = 0.15f;
 // 敵の予告は、攻撃が出ると板ごと消えるので、最後のこの割合で、なめらかに元の明るさへ戻しておく（消えた瞬間に床が急に明るく戻らない）。
-// 進み具合がちょうど 1 の板は、ボスの攻撃が出た後の「当たった範囲の光」（BossView の flash）。これは色が時間で暗くなっていくので、
-// 暗さも色の明るさ（strength）に合わせて消えていく。ここでは戻さない
+// 進み具合がちょうど 1 の板（BossView::AddZones・GameView::AddAoeWarnings が std::min で 1 に止めた板）も、暗さ 0 のまま（戻りきった明るさ）。
+// （前は 1 ちょうどだけ暗さをいっぱいに戻す枝があり、消えかけた暗さが 1 フレームだけ跳ね返っていた）
+// ボスの攻撃が出た後の「当たった範囲の光」（BossView の m_zoneFlashes）は、進み具合を -1（ZONE_OUTLINE_ONLY = 外枠だけ）で渡すので、
+// fadeIn が 0 になり、床は暗くならない
 static const float ZONE_SHADE_FADE_OUT_START = 0.95f;
 
 float4 PSGlowShade(VSOutput input) : SV_Target
@@ -1116,7 +1149,7 @@ float4 PSGlowShade(VSOutput input) : SV_Target
 	const float coverage = (max(glow.r, max(glow.g, glow.b)) > ZONE_SHADE_MIN_GLOW) ? 1.0f : 0.0f;
 	const float strength = saturate(max(g_emissive.r, max(g_emissive.g, g_emissive.b)) * ZONE_SHADE_COLOR_GAIN);
 	const float fadeIn = smoothstep(0.0f, ZONE_SHADE_FADE_IN_END, progress);
-	const float fadeOut = (progress < 1.0f) ? 1.0f - smoothstep(ZONE_SHADE_FADE_OUT_START, 1.0f, progress) : 1.0f;
+	const float fadeOut = 1.0f - smoothstep(ZONE_SHADE_FADE_OUT_START, 1.0f, progress);
 	const float fade = fadeIn * fadeOut;
 	const float amount = coverage * strength * fade;
 	return float4(amount, amount, amount, amount);
