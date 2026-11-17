@@ -23,6 +23,9 @@ namespace
 		{ XMFLOAT3(0.035f, 0.030f, 0.045f), XMFLOAT3(0.36f, 0.08f, 0.85f), XMFLOAT3(0.38f, 0.11f, 0.84f), XMFLOAT3(1.1f, 0.30f, 4.6f) },
 		{ XMFLOAT3(0.80f, 0.76f, 0.70f), XMFLOAT3(0.06f, 0.46f, 0.92f), XMFLOAT3(0.09f, 0.46f, 0.80f), XMFLOAT3(0.7f, 3.2f, 5.0f) },
 	};
+	// 黒猫の足元の輪の色。light (1.1, 0.30, 4.6) のままでは白猫の水色の輪より暗く見えた。
+	// そのまま 1.6 倍すると、トーンマップで赤が先に伸びて色相が 276 → 282 度（桃色寄り）になったので、赤だけ控えめにして明るくする
+	const XMFLOAT3 BLACK_CAT_MARKER_COLOR(1.35f, 0.46f, 7.4f);
 	const XMFLOAT3 GOLD_COLOR(1.00f, 0.72f, 0.28f);
 	const XMFLOAT3 GOLD_GLOW(0.16f, 0.10f, 0.02f);
 
@@ -111,8 +114,9 @@ namespace
 	// 色の役割：赤・橙は敵の攻撃（予告と弾）だけ、金はリング・得点・強化だけ。だから体には使わない。
 	// 体は中間の明るさのくすんだ色にして、明るく彩度の高い予告の色と分ける。
 	// 赤い敵（Tank）は焦げ茶の体にし、赤は「攻撃の部品」の背中の水晶のトゲだけに残す。
-	// 黄色い敵（Turret）は金に見えないよう、明るさと彩度を落とした、くすんだ琥珀（土の色）にする。
-	// （生成り (0.70, 0.67, 0.56) は、夜の舞台では白く光って見え、白猫や「当たった瞬間の白」とまぎれた）
+	// 置き物の敵（Turret）は、暗くくすんだ青緑（苔むした銅の色）にする。
+	// （生成り (0.70, 0.67, 0.56) とくすんだ琥珀 (0.48, 0.42, 0.30) は、夜の舞台で白い真珠に見え、白猫や「当たった瞬間の白」とまぎれた。
+	//  オリーブ (0.30, 0.26, 0.11) は、灯籠の暖かい光の下で金の玉（リングの色）に見えた。藤色 (0.34, 0.20, 0.30) は黒猫の紫・桃色に近かった）
 	// よろいの敵（Tank）の背中のトゲは、ふだんは光らない骨色にし、範囲攻撃の予告の間だけ赤橙に光らせる（橙 = 敵の攻撃。色に意味を持たせる）。
 	// 弾を撃つ敵（Ranged）は、白猫の水色と近かった青 (0.08, 0.28, 0.90) を、暗めの藍色にする（黒猫の紫にも寄せない）。
 	// 置き物の敵（Turret）の石の台は、石畳・手すりに溶けないよう 1 段暗くする
@@ -125,7 +129,7 @@ namespace
 		{ L"/enemy_ranged_body.sfm", L"/enemy_ranged_face.sfm", nullptr, L"/enemy_ranged_crystal.sfm", 0.80f, 0.26f,
 			XMFLOAT3(0.09f, 0.11f, 0.46f), XMFLOAT3(0.12f, 0.15f, 0.62f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
 		{ L"/enemy_turret_body.sfm", L"/enemy_turret_face.sfm", L"/enemy_turret_stone.sfm", nullptr, 1.00f, 0.28f,
-			XMFLOAT3(0.48f, 0.42f, 0.30f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 0.6f },
+			XMFLOAT3(0.09f, 0.23f, 0.22f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 0.6f },
 	};
 
 	// 敵の輪郭の光（月明かりの青白。紫・水色・赤・金にしない。猫の輪郭の光よりずっと弱く）。置き物の敵が石畳・手すりに溶けないように
@@ -492,8 +496,9 @@ void GameView::PlayDelayedEffect(const DelayedEffect& effect)
 		const float radius = effect.radius;
 		// 芯：体の中ほどの高さ（0.5 m）に、直径 2.2 m の十字の光を一瞬
 		AddCore(effect.position, 0.5f, CORE_COLOR, 2.2f, CORE_LIFE_SEC);
-		// ゼリーのかたまり（光らない「物」。体の色そのまま）：体の半径の半分の所から、5.5 m/秒で放物線に飛ばす
-		EmitDebris(effect.position, radius * 0.5f, effect.color, KILL_DEBRIS_COUNT, 5.5f, true);
+		// ゼリーのかたまり（光らない「物」。体の色そのまま）：体の半径の半分の所から、放物線に飛ばす。
+		// 遊ぶときの大きさでも読めるよう、数・大きさ・速さを上げた（10 個・0.13 m・5.5 m/秒 → 14 個・0.19 m・7.0 m/秒）
+		EmitDebris(effect.position, radius * 0.5f, effect.color, KILL_DEBRIS_COUNT, KILL_DEBRIS_SPEED, true);
 		// 落ちるしぶき 36 粒（かたまりより速く遠くへ）と、まっすぐ飛ぶ速い火花 24 粒（はじけた勢い）
 		// 光る部品（しぶき・火花・輪・すじ・床の光）は、種類によらず月明かりの青灰にする。体の色を光らせると、
 		// 焦げ茶 → サーモンの橙（敵の攻撃の色）、石色 → 白に近いクリーム（当たった瞬間の芯の色）に見えた。敵の色は、光らないゼリーのかたまりと、しみで見せる
@@ -631,7 +636,9 @@ void GameView::UpdateCamera(const Game& game, float deltaSec)
 
 	// 注視点は目標より遅れて動くので、目標の注視点で解いた距離だけだと、追いつくまでの間、収めたい点が枠の外へ出る
 	// （猫が速く横へ動いたとき・脅威が片側に急に出たとき）。今の注視点で解いた距離と比べて、大きいほうへ向かう
-	const float liveDistance = std::max(goalDistance, solveDistance(m_cameraTarget));
+	// ただし、目標の距離より CAMERA_MAX_LAG_PULL より多くは引かない。猫が横へ動き続けると、遅れた注視点のぶんだけ引き続け、
+	// 止まるとゆっくり寄るので、動きに合わせて寄り・引きを繰り返して見えた（撮影の記録で、目標 11.5 m に対して 14.5 m まで引いていた）
+	const float liveDistance = std::max(goalDistance, std::min(solveDistance(m_cameraTarget), goalDistance + CAMERA_MAX_LAG_PULL));
 
 	// 距離は、臨界減衰のばねで動かす（動き始めと止まり際がなめらかで、目標が小刻みに動いても画面が震えない）。
 	// 引くときは硬いばね（早く危ないものを見せる）、寄るときは柔らかいばね（ゆっくり寄る）。
@@ -1060,8 +1067,10 @@ void GameView::HandleEvents(const Game& game)
 			// いちばん気持ちよくしたい瞬間。十字の光（芯）は ImpactEffects が出す。ここでは、尾を引いて外へ飛ぶ金の火花と、短いすじだけ。
 			// 地面には何も塗らない（リングは何度も当たるので、塗ると画面が金色の水たまりになる）
 			// 明るさは、金に見える所まで抑える（前は火花 0.9・0.8 倍、すじ 0.5 倍、床の光 1 倍で、白黄色の光が白猫をおおっていた）
-			m_particles.EmitBurst(ToWorld(event.position, 0.7f), Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), 20, 11.0f, 0.32f, 0.12f, m_random);
-			EmitArcBurst(event.position, 0.7f, Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), 8, 6.0f, 0.45f, 0.10f);
+			// 粒は少なく・大きく・短く（数 20 → 10、大きさ 0.12 → 0.18 m、寿命 0.32 → 0.2 秒）。小さい粒が遅くなるまで残ると、尾の無い 2～3 ピクセルの点になり、
+			// 白く飽和した「白い四角のちらばり」に見えた。速いうちに消えれば、進む向きに尾を引いた金の火花として見える
+			m_particles.EmitBurst(ToWorld(event.position, 0.7f), Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), RING_HIT_SPARK_COUNT, 11.0f, 0.2f, 0.18f, m_random);
+			EmitArcBurst(event.position, 0.7f, Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), RING_HIT_ARC_COUNT, 6.0f, 0.3f, 0.16f);
 			AddBlast(event.position, 1.7f, Scale(RING_COLOR, RING_HIT_STREAK_BRIGHTNESS), 0.18f, BlastStyle::Streaks);
 			AddFlash(event.position, 0.8f, Scale(RING_COLOR, RING_HIT_FLASH_BRIGHTNESS), 3.0f, 0.12f);
 			break;
@@ -1146,8 +1155,10 @@ void GameView::HandleEvents(const Game& game)
 			AddBlast(event.position, event.radius * 1.05f, Scale(AOE_COLOR, 1.1f), 0.3f, BlastStyle::Ring);
 			AddBlast(event.position, event.radius, Scale(AOE_COLOR, 0.6f), 0.25f, BlastStyle::Streaks);
 			// 粒は、白っぽいサーモン色に飛ばない明るさにする（1.2・1.3 倍だと、くすんだサーモン色の玉が漂って見え、敵の弾とまぎれた）
-			m_particles.EmitBurst(ToWorld(event.position, 0.2f), Scale(AOE_COLOR, AOE_SPARK_BRIGHTNESS), 40, 8.0f, 0.45f, 0.15f, m_random);
-			EmitRisingSparks(event.position, event.radius, Scale(AOE_COLOR, AOE_SPARK_BRIGHTNESS), 50);
+			// 粒は生まれた直後の 2 割の時間だけ白く熱い色になるので、小さい粒がたくさんあると、爆発の瞬間に「白い四角のちらばり」に見えた。
+			// 数を減らし（40・50 → 20・24）、1 個を大きく（0.15・0.16 → 0.22 m）、明るさを下げる（0.6 → 0.4）
+			m_particles.EmitBurst(ToWorld(event.position, 0.2f), Scale(AOE_COLOR, AOE_BURST_SPARK_BRIGHTNESS), AOE_BURST_SPARK_COUNT, 8.0f, 0.45f, AOE_BURST_SPARK_SIZE, m_random);
+			EmitRisingSparks(event.position, event.radius, Scale(AOE_COLOR, AOE_BURST_SPARK_BRIGHTNESS), AOE_RISING_SPARK_COUNT, AOE_BURST_SPARK_SIZE);
 			AddFlash(event.position, 0.9f, Scale(AOE_COLOR, 2.0f), event.radius * 2.5f, 0.25f);
 			break;
 		case GameEventKind::LightningStruck:
@@ -1200,7 +1211,10 @@ void GameView::HandleEvents(const Game& game)
 		case GameEventKind::BossBroken:
 			// ため咆哮を止めた。全部を同じ瞬間に出さず「一瞬止まる（ヒットストップ）→ 光と揺れ → 少し遅れて金の粒 → 知らせの帯」の順に見せる。
 			// ここでは光と揺れだけ。金の粒は BREAK_BURST_DELAY_SEC 後、帯は GameHud が BREAK_BANNER_DELAY_SEC 後に出す
-			AddFlash(event.position, 2.5f, Scale(RING_COLOR, 2.0f), 16.0f, 0.5f);
+			// 白く飛ぶのは最初の 1～2 コマ（BREAK_WHITE_FLASH_SEC）だけ。その後は弱い金の光を残して、ボスの毛・マントの色が見えるようにする
+			// （前は RING_COLOR × 2.0 の光が 0.5 秒かけて消えたので、ヒットストップの間ずっとボスがクリーム色〜白っぽい金に飛んで見えた）
+			AddFlash(event.position, 2.5f, Scale(RING_COLOR, 2.0f), 16.0f, BREAK_WHITE_FLASH_SEC);
+			AddFlash(event.position, 2.5f, Scale(RING_COLOR, BREAK_GOLD_LIGHT_BRIGHTNESS), 12.0f, 0.5f);
 			m_impact.Shake(SHAKE_AMPLITUDE);
 			m_delayedEffects.push_back({ DelayedEffectKind::BreakBurst, event.position, BREAK_BURST_DELAY_SEC });
 			m_secondsSinceBossBroken = 0.0f;
@@ -1282,7 +1296,7 @@ void GameView::HandleEvents(const Game& game)
 	}
 }
 
-void GameView::EmitRisingSparks(const Vec2& center, float radius, const XMFLOAT3& color, int count)
+void GameView::EmitRisingSparks(const Vec2& center, float radius, const XMFLOAT3& color, int count, float size)
 {
 	for (int i = 0; i < count; i++)
 	{
@@ -1291,7 +1305,7 @@ void GameView::EmitRisingSparks(const Vec2& center, float radius, const XMFLOAT3
 		const float distance = radius * std::sqrt(m_random.NextFloat());
 		const XMFLOAT3 position(center.x + std::cos(angle) * distance, 0.1f, center.y + std::sin(angle) * distance);
 		const XMFLOAT3 velocity(m_random.NextRange(-0.5f, 0.5f), m_random.NextRange(2.5f, 5.5f), m_random.NextRange(-0.5f, 0.5f));
-		m_particles.EmitOne(position, velocity, color, m_random.NextRange(0.4f, 0.8f), 0.16f, 0.4f);
+		m_particles.EmitOne(position, velocity, color, m_random.NextRange(0.4f, 0.8f), size, 0.4f);
 	}
 }
 
@@ -1786,7 +1800,9 @@ void GameView::AddPlayerMarker(const PlayerState& player, int index, RenderWorld
 	const XMMATRIX matrix = XMMatrixScaling(MARKER_SIZE, 1.0f, MARKER_SIZE)
 		* XMMatrixRotationY(YawFromDirection(player.aim))
 		* XMMatrixTranslation(player.position.x, MARKER_HEIGHT, player.position.y);
-	world.AddGlow(&m_quad, matrix, Scale(CAT_PALETTES[index].light, MARKER_BRIGHTNESS), MaterialKind::GlowMarker, 0.0f, static_cast<float>(index) * 2.1f);
+	// 黒猫の青紫は、同じ明るさを掛けても、白猫の水色より暗く・細く見えるので、黒猫の輪だけ明るい色にする（2 体の輪が同じ強さで読めるように）
+	const XMFLOAT3 markerColor = (index == 0) ? BLACK_CAT_MARKER_COLOR : CAT_PALETTES[index].light;
+	world.AddGlow(&m_quad, matrix, Scale(markerColor, MARKER_BRIGHTNESS), MaterialKind::GlowMarker, 0.0f, static_cast<float>(index) * 2.1f);
 }
 
 void GameView::AddBlasts(RenderWorld& world) const
@@ -2004,7 +2020,12 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 				}
 			}
 		}
-		const float popScale = 1.0f - pop * pop;
+		// はじける前に、つぶれた体が丸く戻りながら KILL_SWELL_SCALE 倍までふくらみ（前半）、そこから一気に縮んで消える（後半）。
+		// 前は縮んで消えるだけだったので、遊ぶときの大きさでは「ほぼ消えるだけ」に見えた
+		const float swell = std::min(pop / KILL_SWELL_FRACTION, 1.0f);
+		const float collapse = std::clamp((pop - KILL_SWELL_FRACTION) / (1.0f - KILL_SWELL_FRACTION), 0.0f, 1.0f);
+		const float popScale = (1.0f + (KILL_SWELL_SCALE - 1.0f) * swell) * (1.0f - collapse * collapse);
+		squashAmount *= (1.0f - swell);
 		const float widen = 1.0f + (KILL_SQUASH_WIDTH - 1.0f) * squashAmount;
 		const float size = radius * widen * popScale * spawnScale;
 		const float squash = (1.0f + (KILL_SQUASH_HEIGHT - 1.0f) * squashAmount) / widen;
@@ -2046,7 +2067,8 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		// ゼリーの体。emissive には、光る核の場所と明るさを入れる（Mesh.hlsl の ShadeSlimeJelly が読む）
 		Material jelly = part;
 		jelly.baseColor = bodyColor;
-		jelly.roughness = 0.12f;
+		// 置き物の敵だけ、つやを抑える（つるつるだと、月明かりの照り返しで白い真珠・金の玉に見えた）
+		jelly.roughness = (enemy.GetKind() == EnemyKind::Turret) ? TURRET_JELLY_ROUGHNESS : JELLY_ROUGHNESS;
 		jelly.textureScale = SLIME_PART_JELLY;
 		jelly.emissive = XMFLOAT3(ENEMY_LOOKS[look].coreHeight, ENEMY_LOOKS[look].coreRadius, ENEMY_CORE_BRIGHTNESS * ENEMY_LOOKS[look].coreGlowScale);
 		world.AddMesh(&m_enemyBody[look], placement, jelly);

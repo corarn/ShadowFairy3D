@@ -7,6 +7,10 @@ namespace
 {
 	// 火花の色（明るさ込み）
 	const XMFLOAT3 RING_SPARK_COLOR(9.0f, 6.0f, 1.6f);
+	// リングが当たった瞬間の十字の芯。RING_SPARK_COLOR はトーンマップで白黄色に飛んだので、金に見える明るさにする
+	const XMFLOAT3 RING_HIT_CORE_COLOR(5.4f, 3.1f, 0.6f);
+	constexpr float RING_HIT_CORE_SIZE = 2.2f;
+	constexpr float RING_HIT_CORE_LIFE_SEC = 0.10f;
 	const XMFLOAT3 BULLET_SPARK_COLOR(1.8f, 5.0f, 8.0f);
 	const XMFLOAT3 LIGHTNING_SPARK_COLOR(5.0f, 7.5f, 12.0f);
 	const XMFLOAT3 KILL_SPARK_COLOR(10.0f, 9.5f, 8.0f);
@@ -78,14 +82,16 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 		case GameEventKind::RingHit:
 			HitStop(HIT_STOP_RING_SEC);
 			Shake(SHAKE_RING);
-			AddSpark(event.position, HIT_HEIGHT, RING_SPARK_COLOR, 3.6f, random);
+			// 十字の芯は「小さく・鋭く・一瞬」（直径 3.6 → 2.2 m、寿命 0.2 → 0.1 秒、白黄色 → 金）。大きく白い十字が、白猫をおおっていた
+			AddSpark(event.position, HIT_HEIGHT, RING_HIT_CORE_COLOR, RING_HIT_CORE_SIZE, random, RING_HIT_CORE_LIFE_SEC);
 			AddMergedPopup(event.position, event.value, RING_POPUP_TINT, RING_POPUP_SCALE, true, MERGE_GROUP_RING, RING_POPUP_LIFE_SEC, random);
 			break;
 
 		case GameEventKind::BulletHit:
 			// 弾と衝撃波で共通の出来事。大きいダメージ（衝撃波）は淡い金のふつうの大きさ、小さいダメージ（弾）は小さな目立たない灰白の数字。
 			// どちらも、同じ相手への続けてのダメージは 1 つの数字にまとめる
-			AddSpark(event.position, HIT_HEIGHT, BULLET_SPARK_COLOR, 1.3f, random);
+			// 弾の光も同じ考えで、短く（寿命 0.2 → 0.1 秒）
+			AddSpark(event.position, HIT_HEIGHT, BULLET_SPARK_COLOR, 1.3f, random, RING_HIT_CORE_LIFE_SEC);
 			if (event.value >= BIG_HIT_MIN_DAMAGE)
 			{
 				AddMergedPopup(event.position, event.value, SHOCKWAVE_POPUP_TINT, SHOCKWAVE_POPUP_SCALE, false, MERGE_GROUP_SKILL, SKILL_POPUP_LIFE_SEC, random);
@@ -136,7 +142,8 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 
 		case GameEventKind::BossBroken:
 			HitStop(HIT_STOP_BREAK_SEC);
-			AddSpark(event.position, 2.4f, RING_SPARK_COLOR, 8.0f, random);
+			// 大きな金の星は、ヒットストップ（0.16 秒）の前半だけで消す（0.2 秒かけて広がると、止まっている間ずっとボスの体を白っぽい金でおおった）
+			AddSpark(event.position, 2.4f, RING_SPARK_COLOR, 8.0f, random, BREAK_SPARK_LIFE_SEC);
 			break;
 
 		case GameEventKind::BossDefeated:
@@ -210,13 +217,13 @@ void ImpactEffects::HitStop(float durationSec)
 	m_hitStopRemainingSec = std::max(m_hitStopRemainingSec, durationSec);
 }
 
-void ImpactEffects::AddSpark(const Vec2& position, float height, const XMFLOAT3& color, float size, Random& random)
+void ImpactEffects::AddSpark(const Vec2& position, float height, const XMFLOAT3& color, float size, Random& random, float lifeSec)
 {
 	if (m_sparks.size() >= MAX_SPARK_COUNT)
 	{
 		m_sparks.erase(m_sparks.begin());
 	}
-	m_sparks.push_back({ XMFLOAT3(position.x, height, position.y), color, size, random.NextRange(0.0f, XM_PIDIV2), 0.0f, SPARK_LIFE_SEC });
+	m_sparks.push_back({ XMFLOAT3(position.x, height, position.y), color, size, random.NextRange(0.0f, XM_PIDIV2), 0.0f, lifeSec });
 }
 
 // （出す場所を乱数でばらすのをやめたので、random は使わない。呼ぶ側を変えないよう、引数だけ残してある）

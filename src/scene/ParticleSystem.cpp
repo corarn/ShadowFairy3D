@@ -97,10 +97,10 @@ void ParticleSystem::AddToWorld(RenderWorld& world) const
 		const float twinkle = 0.78f + 0.22f * std::sin(particle.ageSec * 42.0f + particle.lifeSec * 97.0f);
 		const float brightness = remaining * remaining * twinkle;
 
-		// 色の移り変わり：生まれた直後は白く熱い芯 → 粒の色 → 後半は色を深くして、暗く消える
+		// 色の移り変わり：生まれた直後は、粒の色を少し白へ寄せた熱い色 → 粒の色 → 後半は色を深くして、暗く消える
 		const XMFLOAT3& base = particle.color;
 		const float peak = std::max(base.x, std::max(base.y, base.z));
-		const float hot = 1.0f - birth;
+		const float hot = (1.0f - birth) * HOT_WHITEN_RATIO;
 		XMFLOAT3 color(base.x + (peak - base.x) * hot, base.y + (peak - base.y) * hot, base.z + (peak - base.z) * hot);
 		if (lifeFraction > COOL_START_FRACTION && peak > 0.0f)
 		{
