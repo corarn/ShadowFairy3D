@@ -64,8 +64,27 @@ NECK_BALL_RADIUS = 0.50
 NECK_SOCKET_RADIUS = 0.60
 SHOULDER_BALL_RADIUS = 0.38
 SHOULDER_SOCKET_RADIUS = 0.55
-# 尻尾を細くしたので、付け根の受けも小さく（大きいままだと、おしりにピンクのこぶが残った）
-TAIL_SOCKET_RADIUS = 0.36
+# 肩の受けを胴体につなぐ丸み。大きくして、受けの玉が胸の横に貼り付いた「こぶ」ではなく、なで肩のふくらみに見えるようにする
+SHOULDER_SOCKET_BLEND = 0.32
+# 腕の付け根の毛のふくらみ（腕の座標。肩の関節 → 腕の下への長さ、関節での太さ、下の端の太さ）。
+# 関節の所は受けより少しだけ細い半球なので、腕をどの向きへ回しても受けの中に収まる。下へ太く続くので、
+# 腕を外へ大きく開いても、受けから出てくる所の腕は受けに近い太さになり、細い腕と玉の境目（肩の断面）が見えない
+SHOULDER_MUFF_LENGTH = 0.62
+SHOULDER_MUFF_RADII = (0.49, 0.31)
+# 尻尾の付け根は、ピンクの「受け」の玉をやめて、おしりの毛のふくらみ（毛の袖）にする。
+# 袖は体の中から関節の少し後ろまでの、先の丸い棒（体の奥の端・後ろの端の中心のずれ、太さ）。
+# 袖の後ろの端は尻尾の付け根（半径 約 0.23）より少し太いので、尻尾は毛の中から出て、境目は毛のふちに隠れる
+# （前は半径 0.36 のピンクの玉で、後ろから見ると、おしりにピンクの丸い出っぱりが付いて見えた）
+TAIL_SLEEVE_INNER = (0.0, 0.40, 0.14)
+TAIL_SLEEVE_OUTER = (0.0, -0.06, -0.03)
+TAIL_SLEEVE_RADII = (0.36, 0.29)
+# 袖の口のふちから、尻尾の上へかぶさる短い毛の房（数・付け根の、袖の軸からの距離・先の距離・長さ・付け根と先の太さ）。
+# 毛のふちが尻尾の表面に少しかぶさるので、筒を差し込んだような、くっきりした境目の線が見えなくなる
+TAIL_FRINGE_COUNT = 9
+TAIL_FRINGE_ROOT_RADIUS = 0.25
+TAIL_FRINGE_TIP_RADIUS = 0.21
+TAIL_FRINGE_LENGTH = 0.24
+TAIL_FRINGE_THICKNESS = (0.085, 0.035)
 
 # 尻尾の1節の大きさ（エンジン側が、この数字を前提に節を縮めながらつなぐ）
 TAIL_SEGMENT_LENGTH = 1.0
@@ -96,9 +115,10 @@ COLOR_SCAR = display_color(0.86, 0.66, 0.62)
 COLOR_SKIN_PINK = display_color(0.95, 0.64, 0.66)
 COLOR_SKIN_DEEP = display_color(0.80, 0.44, 0.50)
 COLOR_NOSE = display_color(0.97, 0.55, 0.60)
-# 前歯は、ネズミらしく黄ばませる（先は白っぽく、根もとほど濃い黄色）
-COLOR_TOOTH = display_color(0.98, 0.88, 0.55)
-COLOR_TOOTH_ROOT = display_color(0.86, 0.62, 0.26)
+# 前歯は、ネズミらしく少し黄ばませる（先は象牙色、根もとほど黄色）。
+# 濃い黄色にすると、金の冠・首飾りと同じ色に見えて「金の板」になったので、先は白に近づけてある
+COLOR_TOOTH = display_color(0.97, 0.94, 0.82)
+COLOR_TOOTH_ROOT = display_color(0.90, 0.76, 0.46)
 # つめは角（つの）のような、先が白っぽい灰茶
 COLOR_CLAW = display_color(0.30, 0.25, 0.22)
 COLOR_CLAW_TIP = display_color(0.90, 0.85, 0.74)
@@ -288,20 +308,37 @@ class RatBodyShape:
             d = smooth_union(d, sd_round_cone(points, (side * 0.95, 0.02, 0.55), (side * 0.82, 0.25, 0.24), 0.42, 0.30), 0.14)
             d = smooth_union(d, self.foot_distance(points, side), 0.10)
             # 肩の受け
-            d = smooth_union(d, sd_sphere(points, self.shoulder_joint(side), SHOULDER_SOCKET_RADIUS), 0.18)
-        # 首の受けと、尻尾の付け根の受け
+            d = smooth_union(d, sd_sphere(points, self.shoulder_joint(side), SHOULDER_SOCKET_RADIUS), SHOULDER_SOCKET_BLEND)
+        # 首の受けと、尻尾の付け根の毛の袖
         d = smooth_union(d, sd_sphere(points, NECK_JOINT, NECK_SOCKET_RADIUS), 0.25)
-        d = smooth_union(d, sd_sphere(points, TAIL_JOINT, TAIL_SOCKET_RADIUS), 0.22)
+        d = smooth_union(d, self.tail_sleeve_distance(points), 0.22)
         return tufts_union(d, points, self.tufts, 0.10)
+
+    @staticmethod
+    def tail_sleeve_distance(points):
+        """尻尾の付け根を包む、毛の袖と、口のふちの毛の房。"""
+        inner = TAIL_JOINT + vec(*TAIL_SLEEVE_INNER)
+        outer = TAIL_JOINT + vec(*TAIL_SLEEVE_OUTER)
+        d = sd_round_cone(points, inner, outer, *TAIL_SLEEVE_RADII)
+        # 房は、袖の軸のまわりに等間隔に並べ、軸に沿って後ろへ、少し内側へ寄せて伸ばす
+        axis = normalized(outer - inner)
+        across = normalized(np.cross(axis, (0.0, 0.0, 1.0)))
+        upward = np.cross(across, axis)
+        for index in range(TAIL_FRINGE_COUNT):
+            angle = 2.0 * math.pi * (index + 0.5) / TAIL_FRINGE_COUNT
+            radial = across * math.cos(angle) + upward * math.sin(angle)
+            start = outer + radial * TAIL_FRINGE_ROOT_RADIUS
+            end = outer + axis * TAIL_FRINGE_LENGTH + radial * TAIL_FRINGE_TIP_RADIUS
+            d = smooth_union(d, sd_round_cone(points, start, end, *TAIL_FRINGE_THICKNESS), 0.06)
+        return d
 
     def feet_only(self, points):
         return np.minimum(self.foot_distance(points, 1.0), self.foot_distance(points, -1.0))
 
     def distance(self, points):
         clumps = self.noise.fbm(points, self.FUR_FREQUENCY, 2)
-        # 足先と、尻尾の付け根は肌なので、でこぼこさせない
-        bare = np.maximum(smoothstep(0.20, 0.03, self.feet_only(points)),
-                          smoothstep(0.55, 0.36, length(points - TAIL_JOINT)))
+        # 足先は肌なので、でこぼこさせない（尻尾の付け根は毛の袖なので、毛のでこぼこを残す）
+        bare = smoothstep(0.20, 0.03, self.feet_only(points))
         d = self.smooth_distance(points) - self.FUR_DEPTH * (1.0 - bare) * clumps
         # 足の裏は地面で平らにする
         return smooth_intersect(d, -points[:, 2], 0.04)
@@ -329,17 +366,17 @@ class RatBodyShape:
         # 毛の色むら
         rgb = rgb * (1.0 + 0.07 * self.noise.fbm(positions + 3.0, 3.1, 2))[:, None]
 
-        # 尻尾の付け根と足先はピンク
-        behind_tail = smoothstep(0.05, -0.20, positions[:, 1] - TAIL_JOINT[1])
-        tail_skin = smoothstep(0.48, 0.32, length(positions - TAIL_JOINT)) * behind_tail
+        # 足先はピンク。尻尾の付け根の袖は毛のまま（ピンクの尻尾が、毛の中から出てくるように）。
+        # 袖の後ろの端（尻尾が出てくる穴のふち）だけ、毛の奥の陰として少し暗くする
         feet_skin = smoothstep(0.07, 0.01, self.feet_only(positions))
-        rgb = mix(rgb, COLOR_SKIN_PINK, tail_skin)
         rgb = mix(rgb, COLOR_SKIN_PINK, feet_skin)
+        sleeve_mouth = smoothstep(0.34, 0.16, length(positions - (TAIL_JOINT + vec(*TAIL_SLEEVE_OUTER))))
+        rgb = mix(rgb, COLOR_FUR_DARK * 0.7, sleeve_mouth * 0.6)
         # 古傷：左のわき腹に、毛の抜けた3本のすじ（猫に引っかかれた跡）
         scar = self.scars_distance(positions)
         scar_amount = smoothstep(0.035, 0.012, scar)
         rgb = mix(rgb, COLOR_SCAR, scar_amount)
-        fur = 1.0 - np.maximum(np.maximum(tail_skin, feet_skin), scar_amount)
+        fur = 1.0 - np.maximum(feet_skin, scar_amount)
         return rgb * occlusion_shade(self.occluder_distance, mesh)[:, None], fur
 
     # 古傷のすじ（横から見た、前後 Y・高さ Z の始点と終点）。左（X がマイナス）のわき腹から背中へ、斜めに走る
@@ -392,10 +429,11 @@ class RatHeadShape:
     NOSE_CENTER = (0.0, 1.38, 0.38)
     NOSE_RADIUS = 0.13
 
-    # 出っ歯（片側の中心, 中心から面までの距離）
-    # 遠目にも分かるよう、太く長くしてある。2本の間には、ほんの少しすき間を残す
-    TOOTH_CENTER = (0.084, 1.19, 0.03)
-    TOOTH_HALF_SIZE = (0.074, 0.052, 0.19)
+    # 出っ歯（片側の中心, 中心から面までの距離）。上あごの真ん中、鼻のすぐ下に、2本並べる。2本の間には、ほんの少しすき間を残す
+    # （前は鼻づらの根もと寄り・太く長くしていたので、横から見ると、口の横に牙が1本ぶら下がっているように見えた）
+    TOOTH_CENTER = (0.046, 1.29, 0.11)
+    TOOTH_HALF_SIZE = (0.040, 0.030, 0.10)
+    TOOTH_CORNER = 0.022
 
     # 耳（片側の中心・半径・厚みの半分・耳の穴が向く向き）。大きな丸い耳は、遠目に「ネズミだ」と分かるいちばんの手がかり
     EAR_CENTER = (0.76, 0.10, 1.18)
@@ -455,7 +493,7 @@ class RatHeadShape:
     def teeth_distance(self, points):
         d = np.full(len(points), 1.0, dtype=FLOAT)
         for side in (1.0, -1.0):
-            d = np.minimum(d, sd_box(points - self.mirrored(self.TOOTH_CENTER, side), self.TOOTH_HALF_SIZE, 0.03))
+            d = np.minimum(d, sd_box(points - self.mirrored(self.TOOTH_CENTER, side), self.TOOTH_HALF_SIZE, self.TOOTH_CORNER))
         return d
 
     def brows_distance(self, points):
@@ -557,7 +595,7 @@ class RatHeadShape:
         # 歯：根もと（上）ほど濃い黄色
         tooth = smoothstep(0.025, 0.005, self.teeth_distance(positions))
         tooth_color = mix(np.tile(COLOR_TOOTH, (len(positions), 1)), COLOR_TOOTH_ROOT,
-                          smoothstep(-0.10, 0.20, positions[:, 2]))
+                          smoothstep(0.04, 0.20, positions[:, 2]))
         rgb = rgb * (1.0 - tooth[:, None]) + tooth_color * tooth[:, None]
         # 右目の上の古傷
         scar = smoothstep(0.035, 0.012, self.eye_scar_distance(positions))
@@ -799,6 +837,9 @@ class RatArmShape:
         # 肩の玉。体の「受け」の中で回る
         d = sd_sphere(points, (0.0, 0.0, 0.0), SHOULDER_BALL_RADIUS)
         d = smooth_union(d, sd_round_cone(points, (0.0, 0.0, 0.0), self.elbow, *self.UPPER_ARM_RADII), 0.08)
+        # 腕の付け根の毛のふくらみ（肩を包む）
+        muff_end = normalized(self.elbow) * SHOULDER_MUFF_LENGTH
+        d = smooth_union(d, sd_round_cone(points, (0.0, 0.0, 0.0), muff_end, *SHOULDER_MUFF_RADII), 0.12)
         # ひじのこぶと、手首へ細くなる前腕（手首のくびれで、腕と手の境目を読めるようにする）
         d = smooth_union(d, sd_sphere(points, self.elbow, self.ELBOW_RADIUS), 0.06)
         d = smooth_union(d, sd_round_cone(points, self.elbow, self.wrist, *self.FOREARM_RADII), 0.06)
@@ -842,7 +883,8 @@ class RatArmShape:
 
 def build_arm(name, seed, side):
     shape = RatArmShape(seed, side)
-    obj = build_object(name, shape.distance, (-0.62, -0.75, -1.95), (0.62, 0.62, 0.52), 0.016, 5600, smooth_iterations=2)
+    # 箱は、肩の毛のふくらみ（半径 約 0.5）が切れないよう、上と左右に少し余裕を持たせる
+    obj = build_object(name, shape.distance, (-0.66, -0.75, -1.95), (0.66, 0.62, 0.58), 0.016, 5600, smooth_iterations=2)
     rgb, fur = shape.colors(obj.data)
     set_fur_colors(obj.data, rgb, fur)
     return obj
@@ -866,7 +908,12 @@ TAIL_WRINKLE_COUNT = 3
 TAIL_WRINKLE_DEPTH = 0.0
 TAIL_WRINKLE_SHADE = 0.18
 # 両端を閉じる半球を、何段に分けるか
-TAIL_CAP_RING_COUNT = 2
+TAIL_CAP_RING_COUNT = 3
+# エンジン（BossView.cpp の AddTail の LENGTH_STRETCH）は、節を「長さの向きだけ、太さの 2.8 倍」に引き伸ばして置く。
+# 両端の丸みを、長さの向きにこの数で割って作っておくと、引き伸ばした後にちょうど半球になる。
+# 前の節の先の半球と、次の節の付け根の半球が、同じ中心・同じ太さの玉として重なるので、曲げても、つなぎ目に段やくびれが出ない
+# （前は丸みも一緒に 2.8 倍に引き伸ばされて、細長いとがった玉になり、曲げた所の外側にくびれが出た）
+TAIL_LENGTH_STRETCH = 2.8
 
 
 def build_rat_tail_segment(seed):
@@ -878,7 +925,7 @@ def build_rat_tail_segment(seed):
     rings = []
     for step in range(TAIL_CAP_RING_COUNT, 0, -1):
         polar = math.pi / 2.0 * step / (TAIL_CAP_RING_COUNT + 1)
-        rings.append((-TAIL_RADIUS_ROOT * math.sin(polar), TAIL_RADIUS_ROOT * math.cos(polar), 0.0))
+        rings.append((-TAIL_RADIUS_ROOT / TAIL_LENGTH_STRETCH * math.sin(polar), TAIL_RADIUS_ROOT * math.cos(polar), 0.0))
     body_ring_count = TAIL_WRINKLE_COUNT * 2 + 1
     for step in range(body_ring_count):
         along = step / (body_ring_count - 1)
@@ -887,9 +934,9 @@ def build_rat_tail_segment(seed):
         rings.append((along * TAIL_SEGMENT_LENGTH, radius, valley))
     for step in range(1, TAIL_CAP_RING_COUNT + 1):
         polar = math.pi / 2.0 * step / (TAIL_CAP_RING_COUNT + 1)
-        rings.append((TAIL_SEGMENT_LENGTH + TAIL_RADIUS_TIP * math.sin(polar), TAIL_RADIUS_TIP * math.cos(polar), 0.0))
+        rings.append((TAIL_SEGMENT_LENGTH + TAIL_RADIUS_TIP / TAIL_LENGTH_STRETCH * math.sin(polar), TAIL_RADIUS_TIP * math.cos(polar), 0.0))
 
-    vertices = [vec(0.0, -TAIL_RADIUS_ROOT, 0.0)]
+    vertices = [vec(0.0, -TAIL_RADIUS_ROOT / TAIL_LENGTH_STRETCH, 0.0)]
     shades = [0.0]
     for along, radius, valley in rings:
         for corner in range(TAIL_SIDE_COUNT):
@@ -897,7 +944,7 @@ def build_rat_tail_segment(seed):
             vertices.append(vec(radius * math.cos(angle), along, radius * math.sin(angle)))
             shades.append(valley)
     tip = len(vertices)
-    vertices.append(vec(0.0, TAIL_SEGMENT_LENGTH + TAIL_RADIUS_TIP, 0.0))
+    vertices.append(vec(0.0, TAIL_SEGMENT_LENGTH + TAIL_RADIUS_TIP / TAIL_LENGTH_STRETCH, 0.0))
     shades.append(0.0)
 
     faces = []
