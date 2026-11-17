@@ -251,7 +251,7 @@ float SampleCharacterShadow(float3 worldPosition, float3 normal, float2 pixel, f
 	const float radiusUv = softness / (texelWorldSize * width);
 
 	// 1 回の読み出しで、となり合う 4 ピクセルを比べた結果を、位置に合わせてなめらかに混ぜる（比べる読み出し + 線形の補間）。
-	// 4 か所を読んで平均する（GatherCmp の 4 つの平均では、比べた結果が 0 か 1 で切り替わり、止めた絵でもキャラクターのふちがちらついた）
+	// CHARACTER_SHADOW_SAMPLE_COUNT（8）か所を読んで平均する（GatherCmp の 4 つの平均では、比べた結果が 0 か 1 で切り替わり、止めた絵でもキャラクターのふちがちらついた）
 	float lit = 0.0f;
 	[unroll]
 	for (int i = 0; i < CHARACTER_SHADOW_SAMPLE_COUNT; i++)

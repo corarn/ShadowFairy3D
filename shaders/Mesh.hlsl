@@ -25,6 +25,11 @@
 // 猫は 1 のままなので、猫の見た目は変わらない（BossView.cpp の BOSS_FUR_STYLE と合わせること）
 #define BOSS_FUR_STYLE_THRESHOLD 1.5f
 
+// 猫の毛：毛すじの明暗の暗い側（1 = 明暗なし）と、毛の中で回り込む光の色（毛の色に掛けて足す）・月の側にも残す割合
+static const float CAT_FUR_STRAND_DARK = 0.84f;
+static const float3 CAT_FUR_SCATTER_COLOR = float3(0.13f, 0.095f, 0.075f);
+static const float CAT_FUR_SCATTER_FLOOR = 0.3f;
+
 // SceneRenderer.h の ObjectConstants と同じ並びにすること
 cbuffer ObjectConstants : register(b1)
 {
@@ -167,6 +172,11 @@ static const float FLOOR_GATE_HALF_WIDTH = 1.6f;
 
 // 月の紋章（石に彫った溝と、色の違う石のはめ込み）の半径（m）。前の光る板（直径 11.5 m）と同じ大きさ
 static const float FLOOR_EMBLEM_RADIUS = 5.75f;
+// 紋章の外側の輪の溝の濃さ（ひし形・三日月のふちの溝を 1 として）と、東西南北で途切れさせる幅（0 = 道の真上、1 = 斜め 45 度。この値より道に近い所は彫らない）
+static const float FLOOR_EMBLEM_RING_STRENGTH = 0.55f;
+static const float FLOOR_EMBLEM_RING_GAP = 0.12f;
+// 真ん中の少し青い石の盤の色みを、ふちで混ぜる幅（m）。くっきりした境目が、遊びの円に見えないように
+static const float FLOOR_INLAY_EDGE_BLEND = 1.5f;
 // 溝の深さ（m）と、溝の中の暗さ
 static const float FLOOR_GROOVE_DEPTH = 0.012f;
 static const float FLOOR_GROOVE_DARKEN = 0.30f;
@@ -266,13 +276,17 @@ void FloorMoonEmblem(float2 position, float footprint, out float groove, out flo
 	const float radius = length(p);
 	const float pixel = footprint / FLOOR_EMBLEM_RADIUS;
 
-	// 輪：彫った溝
-	groove = FloorLine(abs(radius - 0.93f), 0.014f, pixel);
-	groove = max(groove, FloorLine(abs(radius - 0.86f), 0.008f, pixel));
-	groove = max(groove, FloorLine(abs(radius - 0.50f), 0.010f, pixel));
+	// 8 方向の向き（1 周で 0 ～ 8）。輪の切れ目と、ひし形の両方で使う
+	const float turn = atan2(p.y, p.x) / (2.0f * PI) * 8.0f;
+
+	// 輪：彫った溝。外側の 1 本だけを、うすく・途切れた弧で残す。
+	// （7 回目の講評：内側の輪・二重の外側の輪が、猫の足元の輪・予告の円と同じ「遊びの円」に見えた。内側の輪と、二重の内側の 1 本は彫らない）
+	// 東西南北（門へ続く道の向き）で、踏まれてすり減って溝が消えている。4 本の弧に分かれる
+	const float axisTurn = abs(frac(turn * 0.5f + 0.5f) - 0.5f) * 2.0f;
+	const float ringArc = smoothstep(FLOOR_EMBLEM_RING_GAP, FLOOR_EMBLEM_RING_GAP + 0.12f, axisTurn);
+	groove = FloorLine(abs(radius - 0.93f), 0.010f, pixel) * ringArc * FLOOR_EMBLEM_RING_STRENGTH;
 
 	// 8 方向のひし形：はめ込んだ石。ふちには細い溝
-	const float turn = atan2(p.y, p.x) / (2.0f * PI) * 8.0f;
 	const float offAxis = abs(frac(turn + 0.5f) - 0.5f) / 8.0f * (2.0f * PI) * radius;
 	const float along = saturate((radius - 0.52f) / 0.32f);
 	const float spikeHalfWidth = 0.040f * (1.0f - along);
@@ -379,16 +393,18 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 		const float dirtMottle = smoothstep(0.50f, 0.72f, (1.0f - mottleNoise.r) * 0.45f + mottleNoise.b * 0.55f) * (1.0f - wetMottle);
 		const float dryMottle = saturate(1.0f - wetMottle - dirtMottle) * smoothstep(0.35f, 0.60f, mottleNoise.g);
 		// 真ん中（遊ぶ場所）では、湿りの暗さを弱める（前に、真ん中の暗いかたまりの上で黒猫が沈んだため）
-		const float wetDarken = lerp(0.88f, 0.76f, smoothstep(PLAZA_INLAY_RADIUS * 0.6f, ARENA_RADIUS * 0.8f, fromCenter));
+		// （7 回目の講評：大きな明るさのむらが弱く、同じレンガが続いて見えた。湿り・汚れ・乾いた所の明暗を、もう 1 段強くした：
+		//   湿り 0.88 / 0.76 → 0.84 / 0.70 倍、汚れ 0.88, 0.80, 0.68 → 0.80, 0.77, 0.72 倍（暖色を弱めて暗さで見せる）、乾いた所 +20% → +30%）
+		const float wetDarken = lerp(0.84f, 0.70f, smoothstep(PLAZA_INLAY_RADIUS * 0.6f, ARENA_RADIUS * 0.8f, fromCenter));
 		// 湿った所：暗く、少し青く、つやがある（月の映り込みが出る）。
 		// つやは、ふちの近く（水たまりの出る所）だけ。遊ぶ場所の真ん中までつやを出すと、映り込みのちらつき（--flicker）が増えた
 		albedo *= lerp(float3(1.0f, 1.0f, 1.0f), float3(0.97f, 0.99f, 1.06f) * wetDarken, wetMottle);
 		roughness = lerp(roughness, roughness * 0.72f, wetMottle * smoothstep(ARENA_RADIUS * 0.6f, ARENA_RADIUS * 0.8f, fromCenter));
 		// 汚れ：雨水が運んだ土。少し暖かく暗く、ざらつく
-		albedo *= lerp(float3(1.0f, 1.0f, 1.0f), float3(0.88f, 0.80f, 0.68f), dirtMottle);
+		albedo *= lerp(float3(1.0f, 1.0f, 1.0f), float3(0.80f, 0.77f, 0.72f), dirtMottle);
 		roughness = lerp(roughness, saturate(roughness + 0.10f), dirtMottle);
 		// 乾いてすれた所：明るく、ざらつく
-		albedo *= 1.0f + dryMottle * 0.20f;
+		albedo *= 1.0f + dryMottle * 0.30f;
 		roughness = lerp(roughness, saturate(roughness + 0.08f), dryMottle);
 
 		// 遊ぶ場所の真ん中（紋章の盤の内側）は落ち着かせる。飾り（割れた石・草・落ち葉）は、外側・ふち・道の脇に寄せる
@@ -490,11 +506,11 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 		// 真ん中の、月の紋章の下に、少し青い丸い石の盤。そのふちに、明るい石の輪。
 		// （前は 0.46, 0.52, 0.84 倍の濃い紺で、広場の真ん中に大きな暗い円ができ、そこに入った黒猫が見えにくかった）
 		// （0.74, 0.78, 0.94 倍でも、遊ぶ場所の真ん中が画面でいちばん暗くなっていた。色みだけを残し、暗さは弱めた）
-		const float inlay = 1.0f - smoothstep(PLAZA_INLAY_RADIUS - 0.06f, PLAZA_INLAY_RADIUS, fromCenter);
+		// （7 回目の講評：盤のふちのくっきりした境目と、そのすぐ外の明るい石の輪（1.55, 1.42, 1.10 倍 = 暖色）が、
+		//   月の光の下で「金色の円の線」に見え、「金 = リング・得点」とぶつかった。盤の色みは、ふちで ぼかして溶かし、明るい石の輪は外した）
+		const float inlay = 1.0f - smoothstep(PLAZA_INLAY_RADIUS - FLOOR_INLAY_EDGE_BLEND, PLAZA_INLAY_RADIUS + FLOOR_INLAY_EDGE_BLEND * 0.3f, fromCenter);
 		albedo = lerp(albedo, albedo * float3(0.88f, 0.92f, 1.04f), inlay);
 		roughness = lerp(roughness, roughness * 0.85f, inlay);
-		const float inlayRing = 1.0f - smoothstep(0.07f, 0.11f, abs(fromCenter - PLAZA_INLAY_RADIUS - 0.13f));
-		albedo = lerp(albedo, albedo * float3(1.55f, 1.42f, 1.10f), inlayRing * 0.85f);
 
 		// 手すりの足元から外は、少し明るい縁石の輪
 		const float curb = smoothstep(ARENA_RADIUS - 0.42f, ARENA_RADIUS - 0.36f, fromCenter);
@@ -788,14 +804,17 @@ void ShadeBossFur(VSOutput input, inout float3 albedo, inout float3 normal, inou
 {
 	// 毛のかたまり（房）と毛すじの細かさ（1m あたりの数）。猫と同じ「やわらかい毛のかたまり」に見せるため、
 	// 房は丸に近く（縦横の差を小さく）、毛すじは細かく短くする。差を大きくすると、引き伸ばした筆のあとの縞に見えた
-	static const float CLUMP_ACROSS = 7.5f;
-	static const float CLUMP_ALONG = 4.0f;
+	// （7 回目の講評：房 7.5 / 4.0・毛すじ 95 / 30 では、細かいまだらが「カビたぬいぐるみ・汚れ」に見えた。
+	//   房の大きさを約 3.5 倍（2.2 / 1.2）にし、毛すじの深さと明暗を半分にした。房の明暗は 3 段に分けて、絵本ふうの塗りにする）
+	static const float CLUMP_ACROSS = 2.2f;
+	static const float CLUMP_ALONG = 1.2f;
 	static const float STRAND_ACROSS = 95.0f;
 	static const float STRAND_ALONG = 30.0f;
 	// 房のすき間の深さと、毛すじの深さ（m）。面の向きを傾けて、光の当たり方に凹凸を出す。
 	// （0.012 / 0.002 まで浅くすると、陰が無くなって粘土に見えた。縞に見えた原因は深さではなく、すじの細長さと明暗の幅だった）
-	static const float CLUMP_DEPTH = 0.035f;
-	static const float STRAND_DEPTH = 0.006f;
+	// （房を大きくすると傾きがゆるくなるので、房の深さは 0.035 → 0.05 に。毛すじは 0.006 → 0.003）
+	static const float CLUMP_DEPTH = 0.05f;
+	static const float STRAND_DEPTH = 0.003f;
 	// 肌・布・毛皮のつやの上限（ざらつきの下限）。ピンクの手足がつるつる光らないように
 	static const float MATTE_ROUGHNESS = 0.78f;
 	// 夜の舞台で黒いかたまりにならないための、絵本ふうの補助の光（カメラ側の斜め上から当たる）。色に掛ける明るさ
@@ -828,9 +847,12 @@ void ShadeBossFur(VSOutput input, inout float3 albedo, inout float3 normal, inou
 	// すき間は暗く、房の上と毛先は少し明るく
 	// （明暗の幅は狭く。広いと、汚れた半分写実の毛に見えて、猫のぬいぐるみの質感とそろわなかった）
 	// （房の暗さを強くすると、ひょうのような斑点に見えた）
-	const float furShade = lerp(0.93f, 1.03f, tuft) * lerp(0.93f, 1.05f, strand);
+	// 房の明るさは、なめらかな境目の 3 段（すき間・中・房の上）に分ける。毛すじの明暗は半分（0.93 ～ 1.05 → 0.97 ～ 1.03）
+	const float clumpEdge = fwidth(clump) + 0.03f;
+	const float tuftBand = 0.5f * (smoothstep(0.38f - clumpEdge, 0.38f + clumpEdge, clump) + smoothstep(0.62f - clumpEdge, 0.62f + clumpEdge, clump));
+	const float furShade = lerp(0.92f, 1.04f, tuftBand) * lerp(0.97f, 1.03f, strand);
 	albedo *= lerp(1.0f, furShade, furAmount);
-	occlusion *= lerp(1.0f, lerp(0.93f, 1.0f, tuft), furAmount);
+	occlusion *= lerp(1.0f, lerp(0.95f, 1.0f, tuftBand), furAmount);
 	// 肌・布（毛のない所）もつやを消す。つるつるにすると、マントは風船のように、手足はゴムのように光ってしまう
 	roughness = lerp(max(roughness, MATTE_ROUGHNESS), lerp(0.82f, 0.95f, strand), furAmount);
 
@@ -1027,10 +1049,17 @@ GBufferOutput PSGBuffer(VSOutput input)
 		else
 		{
 			// 毛の流れに沿った細かい明暗と凹凸
+			// （7 回目の講評：白猫の影の側が、灰色～薄紫のまだらに沈んで汚れて見えた。暗い側の明暗の幅 0.72 ～ 1.12 を 0.84 ～ 1.10 に狭めた）
 			const float strand = Fbm3(input.localPosition * float3(60.0f, 14.0f, 60.0f), 3);
-			albedo *= lerp(0.72f, 1.12f, strand);
+			albedo *= lerp(CAT_FUR_STRAND_DARK, 1.10f, strand);
 			roughness = lerp(roughness, 1.0f, strand * 0.4f);
 			normal = normalize(normal + (strand - 0.5f) * 0.35f * float3(0.7f, 0.0f, 0.7f));
+
+			// 毛の中で光が回り込む分（毛は、光が毛の間で散って、影の側まで少し明るく暖かくなる）。
+			// 夜の環境光は青紫だけなので、白い毛の影の側が「汚れた灰色」になっていた。月と反対を向く所ほど、毛の色 × 暖かい色を足す。
+			// 毛の色を掛けるので、黒猫（色が暗い）にはほとんど効かず、黒は黒のまま。影の地図の影の中でも、下限として少し残す
+			const float awayFromMoon = saturate(0.5f - 0.5f * dot(normal, g_sunDirection.xyz));
+			emissive += albedo * CAT_FUR_SCATTER_COLOR * lerp(CAT_FUR_SCATTER_FLOOR, 1.0f, awayFromMoon);
 		}
 	}
 
