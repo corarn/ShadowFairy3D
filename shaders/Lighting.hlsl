@@ -101,8 +101,8 @@ static const float CHARACTER_SHADOW_ON_STAGE = 0.55f;
 // キャラクターの体の上（自分や仲間の影）では細かく（広くぼかすと、体の凹凸の影がにじんで灰色のもやになったため）
 static const float CHARACTER_SHADOW_SOFTNESS = 0.16f;
 static const float CHARACTER_SHADOW_SOFTNESS_ON_BODY = 0.03f;
-// 読み出しの回数（1 回で 4 ピクセル）
-static const int CHARACTER_SHADOW_GATHER_COUNT = 4;
+// 読み出しの回数
+static const int CHARACTER_SHADOW_SAMPLE_COUNT = 8;
 
 // キャラクターの真下に落とす、丸いやわらかい影（SceneRenderer::BuildGroundBlobs が、体の部品の包む球から作った円）。
 // 浮いている猫でも「真下はここ」と分かるようにする。足元の輪（紫・水色）を汚さないよう、真っ黒にはしない
@@ -231,7 +231,8 @@ float SampleSunShadow(float3 worldPosition, float3 normal, float2 pixel)
 float SampleCharacterShadow(float3 worldPosition, float3 normal, float2 pixel, float softness)
 {
 	const float texelWorldSize = g_characterShadowParams.x;
-	const float3 offsetPosition = worldPosition + normal * texelWorldSize * 1.5f;
+	// 面から少し浮かせた点で調べる（舞台の影と同じ 2.5 ピクセルぶん。面そのものが自分の影に入る縞を防ぐ）
+	const float3 offsetPosition = worldPosition + normal * texelWorldSize * 2.5f;
 	const float4 shadowClip = mul(float4(offsetPosition, 1.0f), g_shadowViewProj);
 	const float2 shadowUv = float2(shadowClip.x * 0.5f + 0.5f, 0.5f - shadowClip.y * 0.5f);
 	if (any(shadowUv < 0.0f) || any(shadowUv > 1.0f) || shadowClip.z > 1.0f)
@@ -249,16 +250,16 @@ float SampleCharacterShadow(float3 worldPosition, float3 normal, float2 pixel, f
 	g_characterShadowMap.GetDimensions(width, height);
 	const float radiusUv = softness / (texelWorldSize * width);
 
-	// 1 回の読み出しで、となり合う 4 ピクセルを比べる（GatherCmp）。4 か所 × 4 = 16 個の比べた結果を平均する
-	// （1 個ずつ読むより読み出しの回数が 1/4 で済む。粗いぶんは、ピクセルごとに回す角度と TAA で平均される）
+	// 1 回の読み出しで、となり合う 4 ピクセルを比べた結果を、位置に合わせてなめらかに混ぜる（比べる読み出し + 線形の補間）。
+	// 4 か所を読んで平均する（GatherCmp の 4 つの平均では、比べた結果が 0 か 1 で切り替わり、止めた絵でもキャラクターのふちがちらついた）
 	float lit = 0.0f;
 	[unroll]
-	for (int i = 0; i < CHARACTER_SHADOW_GATHER_COUNT; i++)
+	for (int i = 0; i < CHARACTER_SHADOW_SAMPLE_COUNT; i++)
 	{
-		const float2 offset = mul(POISSON_DISK[i * 4], rotation) * radiusUv;
-		lit += dot(g_characterShadowMap.GatherCmpRed(g_shadowSampler, shadowUv + offset, receiverDepth), 0.25f);
+		const float2 offset = mul(POISSON_DISK[i * 2], rotation) * radiusUv;
+		lit += g_characterShadowMap.SampleCmpLevelZero(g_shadowSampler, shadowUv + offset, receiverDepth);
 	}
-	return lit / CHARACTER_SHADOW_GATHER_COUNT;
+	return lit / CHARACTER_SHADOW_SAMPLE_COUNT;
 }
 
 // キャラクターの真下の、丸いやわらかい影の濃さ（0 = 影なし、1 = いちばん濃い）。

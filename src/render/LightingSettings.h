@@ -9,8 +9,8 @@ struct LightingSettings
 	static constexpr uint32_t SHADOW_MAP_SIZE = 4096;
 
 	// 動くキャラクター（猫・敵・ボス・リング）だけを描く、月から見た影の地図の1辺（ピクセル）。
-	// 舞台の地図と同じ範囲を半分の細かさで描く（キャラクターの影は、やわらかくぼかして薄く掛けるので、細かさは要らない）
-	static constexpr uint32_t CHARACTER_SHADOW_MAP_SIZE = 2048;
+	// 舞台の地図と同じ範囲・同じ細かさ（半分の 2048 では、キャラクターの体に落ちる自分の影が粗く、止めた絵でもふちがちらついた）
+	static constexpr uint32_t CHARACTER_SHADOW_MAP_SIZE = 4096;
 
 	// キャラクターの真下の丸い影。体の部品の包む球を、横（xz）に重なるものどうしで 1 体ぶんにまとめ、まとめた広さ × これを半径にする
 	// （包む球は体より大きめなので、少し小さくする）。半径はこの間に収める（m）
