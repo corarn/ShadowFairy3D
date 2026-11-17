@@ -6,6 +6,7 @@
 #include "game/Enemy.h"
 #include "game/GameEvent.h"
 #include "game/GameInput.h"
+#include "game/Progression.h"
 #include "game/Random.h"
 #include "game/SpawnDirector.h"
 #include "game/Vec2.h"
@@ -74,6 +75,19 @@ struct FusionShard
 	float ageSec = 0.0f;
 };
 
+// 倒した敵が落とす玉。猫が近づくと吸い寄せられて、触れたら拾う。しばらくすると消える。
+// 経験値の玉（value の分だけ経験値が入る）と、回復の玉（HP が 1 回復する）がある
+struct ExpOrb
+{
+	Vec2 position;
+	int value = 0;
+	bool isHeal = false;
+	float ageSec = 0.0f;
+
+	// 吸い寄せている猫の番号。まだ吸い寄せられていなければ -1
+	int attractedPlayer = -1;
+};
+
 // 敵の範囲攻撃の予告。しばらく地面に円を見せてから、中にいるプレイヤーにダメージを与える
 struct AoeWarning
 {
@@ -123,6 +137,9 @@ public:
 
 	// 2体を、指定した場所に置き直す
 	void PlacePlayers(const Vec2& position1, const Vec2& position2);
+
+	// 指定した場所に玉を 1 個落とす（チュートリアルの「玉を拾う」と、撮影モードで玉の見た目を確かめる用）
+	void SpawnOrbAt(const Vec2& position, int value, bool isHeal);
 
 	// 「合体のかけら」を、拾ったことにして増やす（撮影モードで、合体の見た目を確かめる用）
 	void GrantShards(int count);
@@ -176,6 +193,16 @@ public:
 	// 今のレベル（0～MAX_LEVEL）。レベルが 1 上がるたびに、強化を 1 つ選ぶ
 	int GetLevel() const;
 
+	// 今のレベルで、たまっている経験値と、次のレベルまでに要る量（上がりきっていたら 0）
+	int GetExp() const;
+	int GetExpToNext() const;
+
+	// 落ちている玉（経験値・回復）
+	const std::vector<ExpOrb>& GetExpOrbs() const;
+
+	// 玉が消えるまでの残り秒数（ORB_BLINK_SEC を下回ったら、見た目の側で点滅させる）
+	static float GetOrbRemainingSec(const ExpOrb& orb);
+
 	// 広場の、敵の出方の段階（1～SpawnDirector::PHASE_COUNT）
 	int GetPhase() const;
 	int GetScore() const;
@@ -197,7 +224,20 @@ public:
 	static constexpr float UPGRADE_ACCEPT_DELAY_SEC = 0.5f;
 
 	// この回数レベルが上がったら、ボス戦へ進む
-	static constexpr int MAX_LEVEL = 8;
+	static constexpr int MAX_LEVEL = Progression::MAX_LEVEL;
+
+	// --- 経験値の玉 ---
+	// 玉の大きさ・消えるまでの秒数・点滅を始める残り秒数
+	static constexpr float ORB_RADIUS = 0.22f;
+	static constexpr float ORB_LIFE_SEC = 10.0f;
+	static constexpr float ORB_BLINK_SEC = 3.0f;
+
+	// 猫からこの距離に入ると、その猫へ吸い寄せられる（m）。吸い寄せる速さ（m/秒）
+	static constexpr float ORB_ATTRACT_RADIUS = 1.5f;
+	static constexpr float ORB_ATTRACT_SPEED = 9.0f;
+
+	// 同時に落ちていてよい数。超えたら、いちばん古いものを自動で拾ったことにする
+	static constexpr int ORB_MAX_COUNT = 60;
 
 	// 広場で、この秒数たったら、レベルが足りなくてもボス戦へ進む（進めなくなる人を出さない。完成させ切る）
 	static constexpr float FIELD_TIME_LIMIT_SEC = 300.0f;
@@ -246,10 +286,11 @@ private:
 
 	int m_partyHp = START_MAX_HP;
 	int m_partyMaxHp = START_MAX_HP;
-	int m_level = 0;
 
-	// 【仮】次にレベルが上がる時刻（段階 3 の仮の作り。経験値の玉で置き換える）
-	float m_nextLevelSec = 0.0f;
+	// 経験値とレベル・落ちている玉・まだ選んでいない強化の数（1 回で 2 つ上がったときなど）
+	Progression m_progression;
+	std::vector<ExpOrb> m_orbs;
+	int m_pendingLevelUps = 0;
 
 	// 強化を選んで戦いに戻った直後の、攻撃を食らわない残り時間（選ぶ画面から戻った瞬間に食らうのは理不尽なため）
 	float m_graceRemainingSec = 0.0f;
@@ -329,6 +370,12 @@ private:
 
 	// 決まった場所に敵を 1 体出す（出てきた出来事も出す）
 	void SpawnEnemyAtWithEvent(EnemyKind kind, const Vec2& position);
+
+	// 玉を落とす・動かす（吸い寄せる・拾う・消す）・拾ったことにする
+	void DropOrbs(const Enemy& enemy);
+	void AddOrb(const Vec2& position, int value, bool isHeal);
+	void UpdateOrbs(float deltaSec);
+	void CollectOrb(const ExpOrb& orb);
 	void RollUpgradeOffers();
 	void ApplyUpgrade(UpgradeKind kind);
 	void EmitShockwave(int playerIndex);
@@ -440,6 +487,14 @@ private:
 	// 強化を選んで戦いに戻った直後の、攻撃を食らわない秒数
 	static constexpr float UPGRADE_GRACE_SEC = 1.0f;
 
-	// 【仮】段階 3 の、レベルが上がる間隔（経験値の玉を入れたら消す）
-	static constexpr float TEMP_LEVEL_INTERVAL_SEC = 30.0f;
+	// --- 経験値の玉 ---
+	// 敵の種類ごとの経験値（Basic・Tank・Ranged・Turret の順）
+	static constexpr int ORB_EXP_BASIC = 1;
+	static constexpr int ORB_EXP_TANK = 3;
+	static constexpr int ORB_EXP_RANGED = 1;
+	static constexpr int ORB_EXP_TURRET = 2;
+
+	// 回復の玉で戻る HP。経験値の玉と重ならないよう、少し離して落とす（m）
+	static constexpr int   HEAL_ORB_AMOUNT = 1;
+	static constexpr float HEAL_ORB_OFFSET = 0.6f;
 };

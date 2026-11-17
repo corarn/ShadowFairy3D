@@ -368,6 +368,9 @@ void App::PlayEventSounds()
 	// 予告円は敵の数だけ次々に出るので、ほかの音より控えめに鳴らす
 	constexpr float AOE_VOLUME = 0.6f;
 
+	// 経験値の玉は、1 分に何十個も拾うので、かけらの音を小さく鳴らす
+	constexpr float ORB_VOLUME = 0.45f;
+
 	// ボスの攻撃のうち、この半径以上のものは重い音で鳴らす
 	constexpr float BOSS_HEAVY_SOUND_RADIUS = 4.0f;
 
@@ -409,6 +412,11 @@ void App::PlayEventSounds()
 		case GameEventKind::BossDefeated:	m_audio.Play(SoundId::BossRoar); break;
 		case GameEventKind::GameOver:		m_audio.Play(SoundId::GameOver); break;
 		case GameEventKind::GameCleared:	m_audio.Play(SoundId::GameCleared); break;
+		// 玉とレベル：新しい音は作らず、今ある音を割り当てる（玉は何度も拾うので、かけらの音を小さめに）
+		case GameEventKind::OrbDropped:		break;
+		case GameEventKind::OrbCollected:	m_audio.Play(SoundId::ShardCollected, ORB_VOLUME); break;
+		case GameEventKind::OrbExpired:		break;
+		case GameEventKind::LevelUp:		m_audio.Play(SoundId::StageCleared); break;
 		}
 	}
 }
@@ -1028,6 +1036,28 @@ int App::RunCapture(const CommandLine& commandLine)
 		std::cout << "[capture] enemy bullets in flight: " << enemyBulletCount << std::endl;
 		RenderGameFrame();
 	}
+	else if (scene == "game_orbs")
+	{
+		// 経験値の玉・回復の玉の見た目の確認用。練習用の状態（HP が減らない・敵は勝手に出ない）で、猫のまわりに玉を並べ、猫は動かさない。
+		// 猫から ORB_ATTRACT_RADIUS より離して置くので、吸い寄せられずに残る。-Time 8 くらいで、消える前の点滅になる
+		constexpr int ORB_COUNT = 9;
+		constexpr float ORB_RING_RADIUS = 3.2f;
+		constexpr float FULL_TURN_RAD = 6.2831853f;
+		m_game.StartTutorial();
+		m_gameView.SetCameraMode(CameraMode::Follow);
+		m_gameView.SnapCamera();
+		m_renderer.ResetTemporalHistory();
+		for (int i = 0; i < ORB_COUNT; i++)
+		{
+			// 3 個に 1 個は回復の玉。経験値の玉は 1・2・3 を混ぜる（大きさの違いを見る）
+			const float angleRad = FULL_TURN_RAD * static_cast<float>(i) / static_cast<float>(ORB_COUNT);
+			const bool isHeal = (i % 3 == 2);
+			m_game.SpawnOrbAt(Vec2(std::cos(angleRad) * ORB_RING_RADIUS, std::sin(angleRad) * ORB_RING_RADIUS), isHeal ? 1 : 1 + i % 3, isHeal);
+		}
+		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
+		stepWithHistory(stepCount + 1, stepIdle);
+		RenderGameFrame();
+	}
 	else if (scene == "game_fusion_front")
 	{
 		// 合体した姿を、正面の低い位置から見る（顔と色分けの確認用）。敵が出ない練習用の状態で、合体のボタンだけを押す
@@ -1519,5 +1549,5 @@ bool App::IsGameScene(const std::string& sceneName)
 		|| sceneName == "game_powers" || sceneName == "game_boss" || sceneName == "game_boss_over" || sceneName == "game_boss_retry"
 		|| sceneName == "game_fusion" || sceneName == "game_fusion_close" || sceneName == "game_fusion_front"
 		|| sceneName == "lobby" || sceneName == "lobby_wide" || sceneName == "lobby_portal" || sceneName == "game_wide"
-		|| sceneName == "title" || sceneName == "tutorial" || sceneName == "game_bullets";
+		|| sceneName == "title" || sceneName == "tutorial" || sceneName == "game_bullets" || sceneName == "game_orbs";
 }

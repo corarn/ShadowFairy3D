@@ -59,6 +59,19 @@ GameInput DemoPilot::Update(const Game& game) const
 	const float flankDistance = FLANK_DISTANCE + targetRadius;
 	Vec2 goals[Game::PLAYER_COUNT] = { target - axis * flankDistance, target + axis * flankDistance };
 
+	// 経験値の玉が近くに落ちていたら、白猫（2P）が拾いに行く（黒猫はそのまま敵を見る）。
+	// 「広がって倒す → 寄って拾う」の流れが、撮影でも見えるように
+	float nearestOrbDistanceSq = ORB_SEEK_DISTANCE * ORB_SEEK_DISTANCE;
+	for (const ExpOrb& orb : game.GetExpOrbs())
+	{
+		const float distanceSq = (orb.position - game.GetPlayer(1).position).LengthSquared();
+		if (orb.attractedPlayer < 0 && distanceSq < nearestOrbDistanceSq)
+		{
+			nearestOrbDistanceSq = distanceSq;
+			goals[1] = orb.position;
+		}
+	}
+
 	// かけらが落ちていたら、白猫（2P）が近いものから拾いに行く。そろったら合体のボタンを押す
 	// （撮影や計測で、合体の演出も通るように）
 	float nearestShardDistanceSq = -1.0f;

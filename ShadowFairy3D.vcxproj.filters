@@ -81,6 +81,9 @@
     <ClCompile Include="src\game\Lobby.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
+    <ClCompile Include="src\game\Progression.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
     <ClCompile Include="src\game\Random.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
@@ -262,6 +265,9 @@
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\Lobby.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\Progression.h">
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\Random.h">

@@ -73,6 +73,13 @@ private:
 		float separationSqSum = 0.0f;
 		uint32_t separationSampleCount = 0;
 
+		// 玉の数（経験値の玉・回復の玉）：落ちた・拾った・消えた
+		uint32_t expOrbDropped = 0;
+		uint32_t expOrbCollected = 0;
+		uint32_t expOrbExpired = 0;
+		uint32_t healOrbDropped = 0;
+		uint32_t healOrbCollected = 0;
+
 		// 強化を選んだ間隔（前の選択、または始まりから）の合計と回数
 		float upgradeIntervalSum = 0.0f;
 		uint32_t upgradeIntervalCount = 0;

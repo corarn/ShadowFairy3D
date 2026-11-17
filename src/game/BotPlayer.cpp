@@ -341,6 +341,18 @@ Vec2 BotPlayer::PlanGoal(const Game& game, int cat, float speed) const
 	// 今の行き先のまま
 	consider(m_goals[cat]);
 
+	// 近くの玉の場所そのもの
+	if (!game.IsFused())
+	{
+		for (const ExpOrb& orb : game.GetExpOrbs())
+		{
+			if (orb.attractedPlayer < 0 && Vec2::Distance(orb.position, position) < ORB_SEEK_DISTANCE)
+			{
+				consider(orb.position);
+			}
+		}
+	}
+
 	// 狙った敵を、相手の猫とはさむ場所そのもの（敵をはさんで、相手の猫の反対側）
 	if (target != nullptr && !game.IsFused())
 	{
@@ -386,6 +398,13 @@ float BotPlayer::ScoreGoal(const Game& game, int cat, const Vec2& candidate, con
 		{
 			nearestShard = nullptr;
 		}
+	}
+
+	// 玉：自分のほうが近い玉へ寄る。ただし、敵をはさむ線（下の加点）を捨てるほど強くはしない
+	// （人も「広がって倒す → 寄って拾う」をくり返す。拾いに行く間も、もう片方の猫は敵を見ている）
+	if (!isFused)
+	{
+		score += ScoreOrbs(game, cat, candidate, speed);
 	}
 
 	if (nearestShard != nullptr)
@@ -501,6 +520,37 @@ float BotPlayer::ScoreGoal(const Game& game, int cat, const Vec2& candidate, con
 		score += 6.0f;
 	}
 	return score;
+}
+
+float BotPlayer::ScoreOrbs(const Game& game, int cat, const Vec2& candidate, float speed) const
+{
+	const Vec2 position = game.GetPlayer(cat).position;
+	const Vec2 otherPosition = game.GetPlayer(1 - cat).position;
+	const bool isHurt = game.GetPartyHp() < game.GetPartyMaxHp();
+	float total = 0.0f;
+	for (const ExpOrb& orb : game.GetExpOrbs())
+	{
+		// もう吸い寄せられている玉・相手の猫のほうが近い玉は、相手に任せる
+		if (orb.attractedPlayer >= 0 || Vec2::Distance(orb.position, otherPosition) < Vec2::Distance(orb.position, position))
+		{
+			continue;
+		}
+
+		// 着く前に消える玉は追わない
+		const float reachDistance = std::max(Vec2::Distance(position, orb.position) - Game::ORB_ATTRACT_RADIUS, 0.0f);
+		if (reachDistance / speed > Game::GetOrbRemainingSec(orb))
+		{
+			continue;
+		}
+
+		// 回復の玉は、HP が減っているときだけ追う（減っていないときに取っても、何も起きない）
+		const float worth = orb.isHeal ? (isHurt ? HEAL_ORB_SCORE : 0.0f) : ORB_SCORE_PER_EXP * static_cast<float>(orb.value);
+
+		// 吸い寄せられる距離に入れば取れたのと同じ。そこから遠いほど、点数を下げる
+		const float gap = std::max(Vec2::Distance(candidate, orb.position) - Game::ORB_ATTRACT_RADIUS * ORB_REACH_RATIO, 0.0f);
+		total += worth * std::clamp(1.0f - gap / ORB_SEEK_DISTANCE, 0.0f, 1.0f);
+	}
+	return std::min(total, ORB_SCORE_CAP);
 }
 
 float BotPlayer::GetGimmickPenalty(const Game& game, int cat, const Vec2& candidate) const

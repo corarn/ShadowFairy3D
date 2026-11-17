@@ -97,6 +97,9 @@ private:
 	// 行き先の候補1つの点数（大きいほど良い）
 	float ScoreGoal(const Game& game, int cat, const Vec2& candidate, const Enemy* target, float speed) const;
 
+	// その場所へ行くと、どれだけ玉を拾えそうか（加点）
+	float ScoreOrbs(const Game& game, int cat, const Vec2& candidate, float speed) const;
+
 	// ギミック（集合・散開・色あわせ）を、その場所でこなせるか。こなせないほど大きい減点を返す
 	float GetGimmickPenalty(const Game& game, int cat, const Vec2& candidate) const;
 
@@ -138,6 +141,16 @@ private:
 	// 弾を撃つ敵に狙われているとき、横へ動く行き先に付ける加点（1m あたり）と、加点が頭打ちになる距離
 	static constexpr float STRAFE_SCORE = 12.0f;
 	static constexpr float STRAFE_FULL_DISTANCE = 1.5f;
+
+	// --- 玉 ---
+	// 経験値 1 あたりの加点・回復の玉の加点（HP が減っているとき）・合計の上限（敵をはさむ線の加点 100 より小さくする）
+	static constexpr float ORB_SCORE_PER_EXP = 18.0f;
+	static constexpr float HEAL_ORB_SCORE = 45.0f;
+	static constexpr float ORB_SCORE_CAP = 70.0f;
+
+	// この距離より遠い玉は、点数にしない（m）。吸い寄せられる距離の、この割合まで近づけば取れたとみなす
+	static constexpr float ORB_SEEK_DISTANCE = 5.0f;
+	static constexpr float ORB_REACH_RATIO = 0.8f;
 
 	// --- ボタン ---
 	// 「押した瞬間」しか効かないボタンは、この周期で押す・離すをくり返す

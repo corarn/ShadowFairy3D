@@ -23,6 +23,12 @@ enum class GameEventKind
 	EnemySpawned,		// 敵が出てきた（value に、敵の種類の番号が入る）
 	Dodged,				// 予告の中にいたのに、攻撃が出る前に外へ逃げきった（value に、入った得点）
 
+	// --- 広場（経験値の玉とレベル） ---
+	OrbDropped,			// 倒した敵が玉を落とした（value に経験値。detail が 1 なら回復の玉）
+	OrbCollected,		// 玉を拾った（value に経験値。detail が 1 なら回復の玉）
+	OrbExpired,			// 玉を拾わないうちに消えた（value に経験値。detail が 1 なら回復の玉）
+	LevelUp,			// レベルが上がった（value に、新しいレベル）。この後、強化を選ぶ画面になる
+
 	// --- 合体 ---
 	ShardsDropped,		// ボスが動けなくなって、「合体のかけら」をばらまいた
 	ShardCollected,		// かけらを1つ拾った（value に、今持っている数が入る）

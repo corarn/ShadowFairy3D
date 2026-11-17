@@ -66,6 +66,12 @@ namespace
 	const XMFLOAT3 SHARD_COLOR(1.0f, 0.86f, 0.42f);
 	const XMFLOAT3 SHARD_GLOW(2.4f, 1.7f, 0.5f);
 
+	// 【仮の表示】経験値の玉（金 = 得点・強化の役割）と、回復の玉（遊びで使うほかの色と混ざらない、うすい緑）。見た目の担当が磨く
+	const XMFLOAT3 EXP_ORB_COLOR(1.0f, 0.80f, 0.32f);
+	const XMFLOAT3 EXP_ORB_GLOW(2.2f, 1.4f, 0.35f);
+	const XMFLOAT3 HEAL_ORB_COLOR(0.45f, 1.0f, 0.55f);
+	const XMFLOAT3 HEAL_ORB_GLOW(0.6f, 2.0f, 0.8f);
+
 
 	// 形の部品の色。土煙（足し算で光るので、暗く・黄土色に寄せる）・土煙の粒・石のかけら（光らない、暗い石の色）・芯の白
 	const XMFLOAT3 DUST_COLOR(0.75f, 0.57f, 0.38f);
@@ -1565,6 +1571,7 @@ void GameView::AddToWorld(const Game& game, RenderWorld& world, const Camera& ca
 		}
 	}
 	AddShards(game, world, camera);
+	AddExpOrbs(game, world, camera);
 	AddRing(game, world, camera);
 	AddEnemies(game, world);
 	AddBullets(game, world, camera);
@@ -1840,6 +1847,45 @@ void GameView::AddShards(const Game& game, RenderWorld& world, const Camera& cam
 		pillar.r[2] = XMVector3Cross(up, toCamera) * PILLAR_WIDTH;
 		pillar.r[3] = XMVectorSet(shard.position.x, PILLAR_HEIGHT / 2.0f, shard.position.y, 1.0f);
 		world.AddGlow(&m_quad, pillar, Scale(SHARD_GLOW, 0.45f * markerAppear), MaterialKind::GlowBeam, 0.0f, phase);
+	}
+}
+
+// 【仮の表示】経験値の玉・回復の玉。浮いて上下に揺れる小さな玉と、まわりの光。消える前の ORB_BLINK_SEC は点滅する。
+// 見た目の担当が磨く（今ある部品 = 球のモデルと光の板だけで、「何が落ちているか」が分かる所まで）
+void GameView::AddExpOrbs(const Game& game, RenderWorld& world, const Camera& camera) const
+{
+	constexpr float BLINK_PERIOD_SEC = 0.25f;
+	constexpr float APPEAR_SEC = 0.2f;
+	constexpr float ORB_HEIGHT = 0.45f;
+	constexpr float BOB_HEIGHT = 0.08f;
+	constexpr float BOB_SPEED = 4.0f;
+	constexpr float HEAL_SIZE_SCALE = 1.35f;
+	constexpr float GLOW_SIZE_RATIO = 5.0f;	// まわりの光の大きさ（玉の半径に対する倍率）
+	constexpr float GLOW_BRIGHTNESS = 0.35f;
+
+	for (const ExpOrb& orb : game.GetExpOrbs())
+	{
+		const float remainingSec = Game::GetOrbRemainingSec(orb);
+		if (remainingSec < Game::ORB_BLINK_SEC && orb.attractedPlayer < 0 && std::fmod(remainingSec, BLINK_PERIOD_SEC) < BLINK_PERIOD_SEC / 2.0f)
+		{
+			continue;
+		}
+
+		// 経験値が多い玉（Tank・Turret）は少し大きく。出てきた瞬間は小さい所からふくらむ
+		const float valueScale = 1.0f + 0.15f * static_cast<float>(orb.value - 1);
+		const float size = Game::ORB_RADIUS * (orb.isHeal ? HEAL_SIZE_SCALE : valueScale) * std::min(orb.ageSec / APPEAR_SEC, 1.0f);
+		const float phase = orb.position.x * 1.3f + orb.position.y * 0.7f;
+		const XMFLOAT3 position(orb.position.x, ORB_HEIGHT + std::sin(m_timeSec * BOB_SPEED + phase) * BOB_HEIGHT, orb.position.y);
+
+		Material material;
+		material.baseColor = orb.isHeal ? HEAL_ORB_COLOR : EXP_ORB_COLOR;
+		material.metallic = 0.2f;
+		material.roughness = 0.3f;
+		material.emissive = orb.isHeal ? HEAL_ORB_GLOW : EXP_ORB_GLOW;
+		world.AddMesh(&m_sphere, XMMatrixScaling(size, size, size) * XMMatrixTranslation(position.x, position.y, position.z), material, false);
+		const float glowSize = size * GLOW_SIZE_RATIO;
+		world.AddGlow(&m_quad, MakeBillboard(position, glowSize, glowSize, camera),
+			Scale(orb.isHeal ? HEAL_ORB_GLOW : EXP_ORB_GLOW, GLOW_BRIGHTNESS), MaterialKind::GlowSoft);
 	}
 }
 

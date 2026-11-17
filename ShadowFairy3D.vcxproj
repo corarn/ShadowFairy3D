@@ -88,6 +88,7 @@
     <ClCompile Include="src\game\Enemy.cpp" />
     <ClCompile Include="src\game\Game.cpp" />
     <ClCompile Include="src\game\Lobby.cpp" />
+    <ClCompile Include="src\game\Progression.cpp" />
     <ClCompile Include="src\game\Random.cpp" />
     <ClCompile Include="src\game\SpawnDirector.cpp" />
     <ClCompile Include="src\game\Tutorial.cpp" />
@@ -149,6 +150,7 @@
     <ClInclude Include="src\game\GameEvent.h" />
     <ClInclude Include="src\game\GameInput.h" />
     <ClInclude Include="src\game\Lobby.h" />
+    <ClInclude Include="src\game\Progression.h" />
     <ClInclude Include="src\game\Random.h" />
     <ClInclude Include="src\game\SpawnDirector.h" />
     <ClInclude Include="src\game\Tutorial.h" />

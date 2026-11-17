@@ -52,7 +52,7 @@ private:
 	static void AddBossStatus(const Game& game, const GameView& view, HudRenderer& hud, float width, float height, float scale);
 	static void AddFusionGauge(const Game& game, HudRenderer& hud, float width, float height, float scale);
 	static void AddControlsHint(const Game& game, HudRenderer& hud, float width, float height, float scale);
-	static void AddUpgradeChoice(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
+	static void AddUpgradeChoice(const Game& game, HudRenderer& hud, float width, float height, float scale);
 	static void AddResult(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale, bool isCleared);
 
 	// 3D 空間の点が、画面のどこ（ピクセル）に映るか。カメラの後ろなら false
@@ -68,6 +68,10 @@ private:
 
 	// 画面の上の真ん中の「Lv 3 / 8」の板の幅（縦 720 のとき）
 	static constexpr float LEVEL_PLATE_WIDTH = 150.0f;
+
+	// 「Lv 3 / 8」の板の下の、経験値の棒の高さと、板からのすき間（縦 720 のとき）
+	static constexpr float EXP_BAR_HEIGHT = 8.0f;
+	static constexpr float EXP_BAR_GAP = 4.0f;
 
 	// 結果の板の、レベルの欄の幅（縦 720 のとき）
 	static constexpr float RESULT_LEVEL_WIDTH = 150.0f;

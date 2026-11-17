@@ -67,8 +67,9 @@ void Game::Reset()
 	m_partyMaxHp = GetSpec(m_difficulty).startMaxHp;
 	m_partyHp = m_partyMaxHp;
 	m_isBossFight = false;
-	m_level = 0;
-	m_nextLevelSec = TEMP_LEVEL_INTERVAL_SEC;
+	m_progression.Reset();
+	m_orbs.clear();
+	m_pendingLevelUps = 0;
 	m_graceRemainingSec = 0.0f;
 	m_score = 0;
 	m_moveSpeedMultiplier = 1.0f;
@@ -163,6 +164,11 @@ void Game::PlacePlayers(const Vec2& position1, const Vec2& position2)
 	m_players[1].position = ClampInsideArena(position2, PLAYER_RADIUS);
 	m_ringDistanceFromPlayer1 = 0.0f;
 	m_isRingHeadingToPlayer2 = true;
+}
+
+void Game::SpawnOrbAt(const Vec2& position, int value, bool isHeal)
+{
+	AddOrb(position, value, isHeal);
 }
 
 void Game::GrantShards(int count)
@@ -265,6 +271,7 @@ void Game::UpdateUpgradeChoice(const GameInput& input)
 	{
 		const UpgradeKind chosen = m_upgradeOffers[m_upgradeCursor];
 		ApplyUpgrade(chosen);
+		m_pendingLevelUps = std::max(m_pendingLevelUps - 1, 0);
 		ChangeState(GameState::Playing);
 		m_graceRemainingSec = UPGRADE_GRACE_SEC;
 		AddEvent(GameEventKind::UpgradeChosen, Vec2(), 0.0f, static_cast<int>(chosen));
@@ -278,6 +285,7 @@ void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 	m_graceRemainingSec = std::max(m_graceRemainingSec - deltaSec, 0.0f);
 	UpdateFusion(input, deltaSec);
 	UpdatePlayers(input, deltaSec);
+	UpdateOrbs(deltaSec);
 	UpdateShards(deltaSec);
 	UpdateRing(deltaSec);
 	UpdateSpawning(deltaSec);
@@ -911,6 +919,8 @@ void Game::BeginBossFight()
 	m_shardCount = 0;
 	m_fusionRemainingSec = 0.0f;
 	m_isBossFight = true;
+	m_orbs.clear();
+	m_pendingLevelUps = 0;
 
 	// 長い戦いになるので、HP を満タンに戻してから始める
 	m_partyHp = m_partyMaxHp;
@@ -959,22 +969,133 @@ void Game::UpdateFieldProgress()
 		return;
 	}
 
-	// 育ちきったか、時間切れなら、ボス戦へ
-	if (m_level >= MAX_LEVEL || m_elapsedSec >= FIELD_TIME_LIMIT_SEC)
+	// レベルが上がった分だけ、1 つずつ強化を選ばせる（選んだら、UpdateUpgradeChoice が 1 つ減らす）
+	if (m_pendingLevelUps > 0)
 	{
-		BeginBossFight();
+		RollUpgradeOffers();
+		ChangeState(GameState::UpgradeChoice);
+		// 選ぶ画面に入る前の予告と弾は消す（止まっている間、画面に残ると、どれが当たるのか読みにくい。戻った瞬間に当たるのも理不尽）
+		m_aoeWarnings.clear();
+		m_bullets.clear();
+		AddEvent(GameEventKind::LevelUp, Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f), 0.0f,
+			m_progression.GetLevel() - m_pendingLevelUps + 1);
 		return;
 	}
 
-	// 【仮】決まった間隔でレベルを上げて、強化を選ばせる（段階 4 で、経験値の玉に置き換える）
-	if (m_elapsedSec >= m_nextLevelSec)
+	// 育ちきって全部選び終えたか、時間切れなら、ボス戦へ
+	if (m_progression.IsMaxLevel() || m_elapsedSec >= FIELD_TIME_LIMIT_SEC)
 	{
-		m_nextLevelSec += TEMP_LEVEL_INTERVAL_SEC;
-		m_level++;
-		RollUpgradeOffers();
-		ChangeState(GameState::UpgradeChoice);
-		AddEvent(GameEventKind::StageCleared, Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f));
+		BeginBossFight();
 	}
+}
+
+void Game::DropOrbs(const Enemy& enemy)
+{
+	int value = ORB_EXP_BASIC;
+	switch (enemy.GetKind())
+	{
+	case EnemyKind::Tank:	value = ORB_EXP_TANK; break;
+	case EnemyKind::Ranged:	value = ORB_EXP_RANGED; break;
+	case EnemyKind::Turret:	value = ORB_EXP_TURRET; break;
+	default:				break;
+	}
+	AddOrb(enemy.GetPosition(), value, false);
+
+	// よろいの敵は、回復の玉も落とす（回復の手段を「倒すこと」につなげる）。経験値の玉と重ならないよう、少しずらす
+	if (enemy.GetKind() == EnemyKind::Tank)
+	{
+		const float angle = m_random.NextRange(0.0f, TWO_PI);
+		AddOrb(enemy.GetPosition() + Vec2(std::cos(angle), std::sin(angle)) * HEAL_ORB_OFFSET, HEAL_ORB_AMOUNT, true);
+	}
+}
+
+void Game::AddOrb(const Vec2& position, int value, bool isHeal)
+{
+	// 多すぎたら、いちばん古いもの（先頭）を拾ったことにして空ける（取りこぼしで損をさせない）
+	if (static_cast<int>(m_orbs.size()) >= ORB_MAX_COUNT)
+	{
+		const ExpOrb oldest = m_orbs.front();
+		m_orbs.erase(m_orbs.begin());
+		CollectOrb(oldest);
+	}
+	ExpOrb orb;
+	orb.position = ClampInsideArena(position, ORB_RADIUS);
+	orb.value = value;
+	orb.isHeal = isHeal;
+	m_orbs.push_back(orb);
+	AddEvent(GameEventKind::OrbDropped, orb.position, 0.0f, value, isHeal ? 1 : 0);
+}
+
+void Game::UpdateOrbs(float deltaSec)
+{
+	const float collectDistance = PLAYER_RADIUS + ORB_RADIUS;
+	for (size_t i = 0; i < m_orbs.size(); )
+	{
+		ExpOrb& orb = m_orbs[i];
+		orb.ageSec += deltaSec;
+
+		// まだ吸い寄せられていなければ、近い猫を探す（合体中は 2 体が同じ場所にいるので、1P だけ見ればよい）
+		if (orb.attractedPlayer < 0)
+		{
+			const int playerCount = IsFused() ? 1 : PLAYER_COUNT;
+			float nearestDistance = ORB_ATTRACT_RADIUS;
+			for (int player = 0; player < playerCount; player++)
+			{
+				const float distance = Vec2::Distance(orb.position, m_players[player].position);
+				if (distance <= nearestDistance)
+				{
+					nearestDistance = distance;
+					orb.attractedPlayer = player;
+				}
+			}
+		}
+
+		bool isCollected = false;
+		if (orb.attractedPlayer >= 0)
+		{
+			// 猫へまっすぐ飛ぶ。触れたら拾う
+			const Vec2 toPlayer = m_players[orb.attractedPlayer].position - orb.position;
+			const float distance = toPlayer.Length();
+			const float step = ORB_ATTRACT_SPEED * deltaSec;
+			if (distance <= collectDistance + step)
+			{
+				isCollected = true;
+			}
+			else
+			{
+				orb.position += toPlayer / distance * step;
+			}
+		}
+
+		// 吸い寄せられている途中の玉は消さない（取ったはずの玉が、目の前で消えるのは理不尽）
+		const bool isExpired = !isCollected && orb.attractedPlayer < 0 && orb.ageSec >= ORB_LIFE_SEC;
+		if (isCollected)
+		{
+			const ExpOrb collected = orb;
+			m_orbs.erase(m_orbs.begin() + static_cast<std::ptrdiff_t>(i));
+			CollectOrb(collected);
+		}
+		else if (isExpired)
+		{
+			AddEvent(GameEventKind::OrbExpired, orb.position, 0.0f, orb.value, orb.isHeal ? 1 : 0);
+			m_orbs.erase(m_orbs.begin() + static_cast<std::ptrdiff_t>(i));
+		}
+		else
+		{
+			i++;
+		}
+	}
+}
+
+void Game::CollectOrb(const ExpOrb& orb)
+{
+	AddEvent(GameEventKind::OrbCollected, orb.position, 0.0f, orb.value, orb.isHeal ? 1 : 0);
+	if (orb.isHeal)
+	{
+		m_partyHp = std::min(m_partyHp + orb.value, m_partyMaxHp);
+		return;
+	}
+	m_pendingLevelUps += m_progression.AddExp(orb.value);
 }
 
 void Game::SpawnEnemy(EnemyKind kind)
@@ -1098,6 +1219,12 @@ void Game::OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage,
 	}
 	m_score += SCORE_PER_KILL;
 	AddEvent(GameEventKind::EnemyKilled, enemy.GetPosition(), enemy.GetSpec().radius, SCORE_PER_KILL);
+
+	// 広場（と練習）では、倒した場所に玉を落とす。ボス戦では落とさない（ボス戦では、もう育たない）
+	if (!m_isBossFight)
+	{
+		DropOrbs(enemy);
+	}
 }
 
 void Game::AddEvent(GameEventKind kind, const Vec2& position, float radius, int value, int detail)
@@ -1295,7 +1422,27 @@ int Game::GetPartyMaxHp() const
 
 int Game::GetLevel() const
 {
-	return m_level;
+	return m_progression.GetLevel();
+}
+
+int Game::GetExp() const
+{
+	return m_progression.GetExp();
+}
+
+int Game::GetExpToNext() const
+{
+	return m_progression.GetExpToNext();
+}
+
+const std::vector<ExpOrb>& Game::GetExpOrbs() const
+{
+	return m_orbs;
+}
+
+float Game::GetOrbRemainingSec(const ExpOrb& orb)
+{
+	return std::max(ORB_LIFE_SEC - orb.ageSec, 0.0f);
 }
 
 int Game::GetPhase() const

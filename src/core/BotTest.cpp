@@ -240,6 +240,18 @@ void BotTest::PlayOne(Difficulty difficulty, const BotSkill& skill, uint32_t see
 			case GameEventKind::Dodged:
 				result.dodgeCount++;
 				break;
+			case GameEventKind::OrbDropped:
+				(event.detail != 0) ? result.healOrbDropped++ : result.expOrbDropped++;
+				break;
+			case GameEventKind::OrbCollected:
+				(event.detail != 0) ? result.healOrbCollected++ : result.expOrbCollected++;
+				break;
+			case GameEventKind::OrbExpired:
+				if (event.detail == 0)
+				{
+					result.expOrbExpired++;
+				}
+				break;
 			default:
 				break;
 			}
@@ -318,6 +330,13 @@ void BotTest::PrintCell(Difficulty difficulty, const BotSkill& skill, const Cell
 		<< ", alive avg " << Average(result.aliveEnemySum, result.aliveSampleCount) << " max " << result.aliveEnemyMax
 		<< ", kills/min " << static_cast<float>(result.fieldKillCount) / std::max(result.fieldSec / SEC_PER_MINUTE, 0.001f)
 		<< ", cat distance " << separationMean << " +- " << std::sqrt(separationVar) << " m" << std::endl;
+
+	// 玉：経験値の玉を拾った割合・消えた割合（残りは、ボス戦に入ったときや倒れたときに落ちていたもの）と、回復の玉を拾った割合
+	std::cout << "[bot]   orbs: exp collected " << ToPercent(result.expOrbCollected, result.expOrbDropped) << "%"
+		<< " expired " << ToPercent(result.expOrbExpired, result.expOrbDropped) << "%"
+		<< " (" << Average(static_cast<float>(result.expOrbDropped), result.gameCount) << " dropped/game)"
+		<< ", heal collected " << ToPercent(result.healOrbCollected, result.healOrbDropped) << "%"
+		<< " (" << Average(static_cast<float>(result.healOrbDropped), result.gameCount) << " dropped/game)" << std::endl;
 
 	// ダメージの出どころ（広場・ボス戦）
 	for (int phase = 0; phase < PHASE_COUNT; phase++)

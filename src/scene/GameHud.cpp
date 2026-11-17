@@ -94,6 +94,8 @@ namespace
 
 	// 強化の選択画面の文字と大きさ。起動時に先に作っておく（Prewarm）ので、出す所と同じものを使えるよう、ここにまとめてある
 	const wchar_t* const UPGRADE_TITLE_TEXT = L"強化を1つ選ぼう";
+	const wchar_t* const LEVEL_UP_TEXT = L"レベルアップ！";
+	constexpr float LEVEL_UP_SIZE = 64.0f;
 	const wchar_t* const UPGRADE_HINT_TEXT = L"← →（A / D ・十字キー・スティック）：えらぶ　　　Enter / ×：決定";
 	const wchar_t* const UPGRADE_NEW_TEXT = L"NEW";
 	const wchar_t* const UPGRADE_CURSOR_TEXT = L"▼";
@@ -308,7 +310,7 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 	switch (game.GetState())
 	{
 	case GameState::UpgradeChoice:
-		AddUpgradeChoice(game, images, hud, width, height, scale);
+		AddUpgradeChoice(game, hud, width, height, scale);
 		break;
 	case GameState::Cleared:
 		AddResult(game, images, hud, width, height, scale, true);
@@ -477,6 +479,7 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 {
 	const float scale = static_cast<float>(screenHeight) / REFERENCE_HEIGHT;
 	hud.PrepareText(UPGRADE_TITLE_TEXT, ToPixels(UPGRADE_TITLE_SIZE, scale), TextStyle::Heading);
+	hud.PrepareText(LEVEL_UP_TEXT, ToPixels(LEVEL_UP_SIZE, scale), TextStyle::Heading);
 	hud.PrepareText(UPGRADE_HINT_TEXT, ToPixels(UPGRADE_HINT_SIZE, scale));
 	hud.PrepareText(UPGRADE_NEW_TEXT, ToPixels(UPGRADE_LEVEL_SIZE, scale));
 	hud.PrepareText(UPGRADE_CURSOR_TEXT, ToPixels(UPGRADE_CURSOR_SIZE, scale));
@@ -824,6 +827,16 @@ void GameHud::AddStatus(const Game& game, const GameView& view, const HudImages&
 		AddStyledPanel(hud, (width - levelPlateWidth) / 2.0f, margin, levelPlateWidth, plateHeight, scale, 1.0f);
 		hud.AddText(MakePlayerLevelText(game.GetLevel()), width / 2.0f, margin + 4.0f * scale, ToPixels(PLAYER_LEVEL_SIZE, scale), WHITE,
 			TextAlign::Center, TextStyle::Heading);
+
+		// 板のすぐ下に、次のレベルまでの経験値の棒（金 = 強化の役割）。上がりきったら満タン
+		const float barTop = margin + plateHeight + EXP_BAR_GAP * scale;
+		const float barHeight = EXP_BAR_HEIGHT * scale;
+		const float barLeft = (width - levelPlateWidth) / 2.0f;
+		const float ratio = (game.GetExpToNext() > 0)
+			? std::clamp(static_cast<float>(game.GetExp()) / static_cast<float>(game.GetExpToNext()), 0.0f, 1.0f) : 1.0f;
+		hud.AddRect(barLeft - 1.0f, barTop - 1.0f, levelPlateWidth + 2.0f, barHeight + 2.0f, WithAlpha(PANEL_BORDER, 0.9f), barHeight * 0.5f);
+		hud.AddRect(barLeft, barTop, levelPlateWidth, barHeight, SLOT_COLOR, barHeight * 0.5f);
+		hud.AddBar(barLeft, barTop, levelPlateWidth * ratio, barHeight, GOLD, barHeight * 0.5f);
 	}
 
 	// 右上：スコア。入った得点は、倒した場所から光が飛んできて着いた瞬間に足す（光と数字の増え方がつながって見えるように）。
@@ -1186,14 +1199,15 @@ void GameHud::AddControlsHint(const Game& game, HudRenderer& hud, float width, f
 	hud.AddText(text, centerX, top, fontPx, WithAlpha(WHITE, alpha), TextAlign::Center);
 }
 
-void GameHud::AddUpgradeChoice(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale)
+void GameHud::AddUpgradeChoice(const Game& game, HudRenderer& hud, float width, float height, float scale)
 {
 	// 幕がすっと下りるように、少しずつ暗くする
 	const float fade = std::min(game.GetStateElapsedSec() / 0.3f, 1.0f);
 	// （0.55 だと、後ろの床の紋章や予告の線が透けて、カードの文字とまざった。選ぶ間は遊びが止まっているので、しっかり暗くする）
 	hud.AddRect(0.0f, 0.0f, width, height, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.78f * fade));
 
-	images.AddWord(hud, images.GetStageClear(), width / 2.0f, height * 0.14f, 110.0f * scale, WithAlpha(WHITE, fade), TextAlign::Center);
+	// 【仮の表示】見出し「レベルアップ！」。文字の画像（Cool Text）に無いので、明朝で出している。見た目の担当が磨く
+	hud.AddText(LEVEL_UP_TEXT, width / 2.0f, height * 0.17f, ToPixels(LEVEL_UP_SIZE, scale), WithAlpha(GOLD, fade), TextAlign::Center, TextStyle::Heading);
 	AddHeadingOrnament(hud, width / 2.0f, height * 0.32f + 16.0f * scale, 130.0f * scale, 80.0f * scale, scale, WithAlpha(GOLD, fade));
 	hud.AddText(UPGRADE_TITLE_TEXT, width / 2.0f, height * 0.32f, ToPixels(UPGRADE_TITLE_SIZE, scale), WithAlpha(WHITE, fade), TextAlign::Center, TextStyle::Heading);
 
