@@ -510,19 +510,12 @@ void Game::UpdateShooting(const GameInput& input, float deltaSec)
 		return;
 	}
 
-	for (int i = 0; i < PLAYER_COUNT; i++)
+	// ふだん（2 体に分かれている間）は、猫は弾を撃たない。
+	// 自動で狙う弾があると、2 体ではさんでリングを当てなくても同じ速さで倒せてしまい、核（2 体の位置関係）を使わなくなるため。
+	// 弾のボタンは、リングのタイミング打ちに使う
+	for (PlayerState& player : m_players)
 	{
-		PlayerState& player = m_players[i];
-		player.fireCooldownSec -= deltaSec;
-		if (player.fireCooldownSec > 0.0f || !input.players[i].isFiring)
-		{
-			continue;
-		}
-
-		// 自分の体と重ならないよう、狙っている方へ少し離した所から撃つ
-		m_bullets.push_back({ player.position + player.aim * BULLET_SPAWN_OFFSET, player.aim, false, PLAYER_BULLET_DAMAGE });
-		player.fireCooldownSec = BULLET_FIRE_COOLDOWN_SEC;
-		AddEvent(GameEventKind::PlayerShot, player.position);
+		player.fireCooldownSec = 0.0f;
 	}
 }
 

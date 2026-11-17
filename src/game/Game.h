@@ -350,11 +350,9 @@ private:
 	static constexpr float RING_SPEED = 10.0f;
 
 	// --- 弾 ---
-	// 弾は自動で敵を狙うので、必ず当たる。強くしすぎると「2体でリングを当てる」より
-	// 「撃ちっぱなし」のほうが強くなってしまうため、リング（25）よりずっと弱くして、あくまで補助にする
-	static constexpr int   PLAYER_BULLET_DAMAGE = 8;
+	// ふだんの猫の弾は無くした（自動で狙う弾は、リングと同じくらい強く、核を使わなくても勝ててしまったため）。
+	// 猫が撃つのは、合体している間の 3 方向の弾だけ
 	static constexpr int   ENEMY_BULLET_DAMAGE = 1;
-	static constexpr float BULLET_FIRE_COOLDOWN_SEC = 0.3f;
 	static constexpr float BULLET_SPAWN_OFFSET = 0.7f;
 
 	// --- 敵 ---
