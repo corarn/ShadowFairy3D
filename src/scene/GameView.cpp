@@ -635,7 +635,9 @@ void GameView::UpdateCamera(const Game& game, float deltaSec)
 
 	// 注視点は目標より遅れて動くので、目標の注視点で解いた距離だけだと、追いつくまでの間、収めたい点が枠の外へ出る
 	// （猫が速く横へ動いたとき・脅威が片側に急に出たとき）。今の注視点で解いた距離と比べて、大きいほうへ向かう
-	const float liveDistance = std::max(goalDistance, solveDistance(m_cameraTarget));
+	// ただし、目標の距離より CAMERA_MAX_LAG_PULL より多くは引かない。猫が横へ動き続けると、遅れた注視点のぶんだけ引き続け、
+	// 止まるとゆっくり寄るので、動きに合わせて寄り・引きを繰り返して見えた（撮影の記録で、目標 11.5 m に対して 14.5 m まで引いていた）
+	const float liveDistance = std::max(goalDistance, std::min(solveDistance(m_cameraTarget), goalDistance + CAMERA_MAX_LAG_PULL));
 
 	// 距離は、臨界減衰のばねで動かす（動き始めと止まり際がなめらかで、目標が小刻みに動いても画面が震えない）。
 	// 引くときは硬いばね（早く危ないものを見せる）、寄るときは柔らかいばね（ゆっくり寄る）。
