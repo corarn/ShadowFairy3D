@@ -96,9 +96,34 @@ private:
 	// 予告の火の粉を出すための、たまった時間（フレームの速さで量が変わらないようにする）
 	float m_emberCarrySec = 0.0f;
 
+	// 前のフレームのゲームの経過秒。ゲームの時間が進んだフレームか（ヒットストップで止まっていないか）を見分ける
+	float m_lastGameElapsedSec = -1.0f;
+
+	// ボスが今の状態（構え・すき…）に入ってからの秒数。ゲームの時間の差分で数えるので、ヒットストップでずれず、
+	// 段階と難しさによる速さの倍率も自然に入る（Boss は状態の全体の秒数を外へ出していないため、ここで数える）
+	float m_stateSec = 0.0f;
+	// 直前の構え（予備動作）の、本当の秒数（倍率の入ったもの）。すきの間に「構えの最後の姿勢」を作り直すのに使う
+	float m_lastCastSec = 0.0f;
+	// ブレイクした瞬間の m_timeSec（白く光る秒数を、本当の時間で数えるため）
+	float m_stunStartTimeSec = 0.0f;
+	BossState m_lastState = BossState::Intro;
+	BossAttack m_lastAttack = BossAttack::None;
+
 	Pose MakePose(const Boss& boss, const Enemy& body) const;
 	static void ApplyCastPose(Pose& pose, BossAttack attack, int phase, float progress, float timeSec, float castSec);
-	static void ApplyStrikePose(Pose& pose, BossAttack attack, float elapsedSec, float durationSec);
+	static void ApplyStrikePose(Pose& pose, BossAttack attack, int phase, float elapsedSec, float durationSec);
+	// 振り抜き（すき）の姿勢。構えの最後の姿勢から始め、構えで足した差分（肩の張り・目の光など）を少しずつ抜く。
+	// strikeSec は判定の瞬間からの秒数（判定の前から振り始める攻撃では、マイナスから始まる）
+	static Pose MakeStrikePose(const Pose& rest, BossAttack attack, int phase, float strikeSec, float recoverSec, float castSec, float timeSec);
+	// 何もしていないときの姿勢（息づかい・尻尾のゆれ）
+	static Pose MakeRestPose(float timeSec);
+	// 振り抜きの姿勢を使う時刻なら true にして、判定からの秒数・すきの秒数・予備動作の秒数を返す
+	bool GetStrikeTiming(const Boss& boss, float& strikeSec, float& recoverSec, float& castSec) const;
+	static DirectX::XMMATRIX MakeBodyMatrix(const Pose& pose, float yawRad, const Vec2& position);
+	static DirectX::XMMATRIX MakeArmMatrix(const Pose& pose, int side, const DirectX::XMMATRIX& bodyMatrix);
+	void AddSwingTrail(const Boss& boss, const Vec2& position, RenderWorld& world, const Camera& camera) const;
+	// pose に、(from - to) × amount を、姿勢の全部の値に足したものを返す
+	static Pose AddPoseDifference(const Pose& pose, const Pose& from, const Pose& to, float amount);
 	static void ApplyBrokenPose(Pose& pose, float elapsedSec, float timeSec);
 
 	void AddRat(const Game& game, RenderWorld& world, const Camera& camera) const;
@@ -152,6 +177,15 @@ private:
 	static constexpr float LARGE_ZONE_BRIGHTNESS = 0.6f;
 	static constexpr float CHEESE_FALL_HEIGHT = 18.0f;
 	static constexpr float CHEESE_SIZE = 1.9f;
+
+	// --- 腕の残像（振り抜きの軌跡） ---
+	// さかのぼる回数と、1 回ぶんの秒数（合わせて 0.06 秒ぶんの道を描く）・点と点の間を埋める粒の数・粒の大きさ（m）
+	static constexpr int   TRAIL_SAMPLE_COUNT = 4;
+	static constexpr float TRAIL_SAMPLE_STEP_SEC = 0.015f;
+	static constexpr int   TRAIL_DOTS_PER_SAMPLE = 3;
+	static constexpr float TRAIL_DOT_SIZE = 1.1f;
+	// 手の先の位置（腕のモデルの座標の Y。手の中心は make_rat.py で肩から 1.30 m 下）
+	static constexpr float TRAIL_HAND_Y = -1.35f;
 
 	// 攻撃を受けた瞬間に白く光る強さ。弾が当たり続けるので、ごく弱くしてある
 	static constexpr float HURT_FLASH_STRENGTH = 0.04f;
