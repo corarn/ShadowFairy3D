@@ -8,13 +8,15 @@ struct LightingSettings
 	// 影の画像の1辺（ピクセル）
 	static constexpr uint32_t SHADOW_MAP_SIZE = 4096;
 
-	// 動くキャラクター（猫・敵・ボス・リング）だけを描く、影の地図の1辺（ピクセル）。
-	// 月から見た地図は、舞台の地図と同じ範囲を半分の細かさで描く（キャラクターの影は、やわらかくぼかして薄く掛けるので、細かさは要らない）
+	// 動くキャラクター（猫・敵・ボス・リング）だけを描く、月から見た影の地図の1辺（ピクセル）。
+	// 舞台の地図と同じ範囲を半分の細かさで描く（キャラクターの影は、やわらかくぼかして薄く掛けるので、細かさは要らない）
 	static constexpr uint32_t CHARACTER_SHADOW_MAP_SIZE = 2048;
-	// 真上から見た地図（キャラクターの真下に落とす、丸いやわらかい影のため）。ぼかして使うので、さらに粗くてよい
-	static constexpr uint32_t CHARACTER_GROUND_MAP_SIZE = 1024;
-	// 真上から見るカメラを、影の範囲の中心から何 m 上に置くか（舞台でいちばん高い所にいるキャラクターより上）。奥行きはその 2 倍まで取る
-	static constexpr float CHARACTER_GROUND_EYE_HEIGHT = 40.0f;
+
+	// キャラクターの真下の丸い影。体の部品の包む球を、横（xz）に重なるものどうしで 1 体ぶんにまとめ、まとめた広さ × これを半径にする
+	// （包む球は体より大きめなので、少し小さくする）。半径はこの間に収める（m）
+	static constexpr float GROUND_BLOB_RADIUS_SCALE = 0.7f;
+	static constexpr float GROUND_BLOB_MIN_RADIUS = 0.3f;
+	static constexpr float GROUND_BLOB_MAX_RADIUS = 1.6f;
 
 	// くぼみの暗さ（SSAO）：画面の何分の1の大きさで計算するか・調べる半径（m）・暗くする強さ
 	static constexpr uint32_t AMBIENT_OCCLUSION_DOWNSCALE = 2;

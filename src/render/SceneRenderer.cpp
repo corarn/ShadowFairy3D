@@ -1,5 +1,6 @@
 #include "render/SceneRenderer.h"
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -52,7 +53,6 @@ bool SceneRenderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* contex
 	isCreated &= m_shadowMap.Create(device, LightingSettings::SHADOW_MAP_SIZE, LightingSettings::SHADOW_MAP_SIZE);
 	isCreated &= m_staticShadowMap.Create(device, LightingSettings::SHADOW_MAP_SIZE, LightingSettings::SHADOW_MAP_SIZE);
 	isCreated &= m_characterShadowMap.Create(device, LightingSettings::CHARACTER_SHADOW_MAP_SIZE, LightingSettings::CHARACTER_SHADOW_MAP_SIZE);
-	isCreated &= m_characterGroundMap.Create(device, LightingSettings::CHARACTER_GROUND_MAP_SIZE, LightingSettings::CHARACTER_GROUND_MAP_SIZE);
 	// 光の計算の 2 枚目の描き込み先（映り込みのくぼみの暗さ）。32bit の小数のまま渡して、映り込みが同じ値を使えるようにする
 	isCreated &= m_specularOcclusion.Create(device, width, height, DXGI_FORMAT_R32_FLOAT);
 	// 作り直したら、取っておいた動かない物の影は無いものとする
@@ -458,8 +458,6 @@ void SceneRenderer::UpdateFrameConstants(const RenderWorld& world, const Camera&
 	m_hasPreviousFrame = true;
 
 	m_frameBuffer.Update(m_context, &constants, sizeof(constants));
-	// 真上から見た地図を描く間だけ影の行列を差し替えるので、送った中身を取っておく
-	m_frameConstants = constants;
 }
 
 void SceneRenderer::SelectPointLights(const std::vector<PointLight>& lights, const XMFLOAT3& cameraPosition)
@@ -891,19 +889,93 @@ bool SceneRenderer::IsCharacterShadowCaster(const DrawItem& item)
 	return item.castsShadow && !item.isGlow && item.isDynamic;
 }
 
-XMMATRIX SceneRenderer::GetCharacterGroundViewMatrix() const
+uint32_t SceneRenderer::BuildGroundBlobs(const RenderWorld& world, XMFLOAT4* blobs)
 {
-	// 影の範囲の中心の真上から、真下を見る。真下を向くので、画面の上は +Z にする（上向きの軸と視線が重ならないように）
-	const XMVECTOR center = XMLoadFloat3(&m_shadowCenter);
-	const XMVECTOR eye = center + XMVectorSet(0.0f, LightingSettings::CHARACTER_GROUND_EYE_HEIGHT, 0.0f, 0.0f);
-	return XMMatrixLookAtLH(eye, center, XMVectorSet(0.0f, 0.0f, 1.0f, 0.0f));
+	// キャラクターの部品（体・頭・羽など）の包む球を集める
+	m_characterSpheres.clear();
+	for (const DrawItem& item : world.GetDrawItems())
+	{
+		if (IsCharacterShadowCaster(item))
+		{
+			m_characterSpheres.push_back(GetWorldBounds(item));
+		}
+	}
+	const uint32_t sphereCount = static_cast<uint32_t>(m_characterSpheres.size());
+
+	// 真上から見て（xz で）重なる球どうしを、同じ 1 体としてまとめる（親の番号をたどって、いちばん上の親が同じなら同じ 1 体）
+	m_characterSphereParents.resize(sphereCount);
+	for (uint32_t i = 0; i < sphereCount; i++)
+	{
+		m_characterSphereParents[i] = i;
+	}
+	const auto findRoot = [&](uint32_t index)
+	{
+		while (m_characterSphereParents[index] != index)
+		{
+			index = m_characterSphereParents[index];
+		}
+		return index;
+	};
+	for (uint32_t i = 0; i < sphereCount; i++)
+	{
+		for (uint32_t j = i + 1; j < sphereCount; j++)
+		{
+			const BoundingSphere& a = m_characterSpheres[i];
+			const BoundingSphere& b = m_characterSpheres[j];
+			const float dx = a.Center.x - b.Center.x;
+			const float dz = a.Center.z - b.Center.z;
+			const float reach = a.Radius + b.Radius;
+			if (dx * dx + dz * dz < reach * reach)
+			{
+				m_characterSphereParents[findRoot(j)] = findRoot(i);
+			}
+		}
+	}
+
+	// 1 体ぶんごとに、真上から見た広さの真ん中を中心、体のいちばん下を高さ、中心から最も遠い球のふちまでを広さにする
+	uint32_t blobCount = 0;
+	for (uint32_t root = 0; root < sphereCount && blobCount < MAX_GROUND_BLOBS; root++)
+	{
+		if (findRoot(root) != root)
+		{
+			continue;
+		}
+		float minX = FLT_MAX;
+		float maxX = -FLT_MAX;
+		float minZ = FLT_MAX;
+		float maxZ = -FLT_MAX;
+		float bottomY = FLT_MAX;
+		for (uint32_t i = 0; i < sphereCount; i++)
+		{
+			if (findRoot(i) != root)
+			{
+				continue;
+			}
+			const BoundingSphere& sphere = m_characterSpheres[i];
+			minX = std::min(minX, sphere.Center.x - sphere.Radius);
+			maxX = std::max(maxX, sphere.Center.x + sphere.Radius);
+			minZ = std::min(minZ, sphere.Center.z - sphere.Radius);
+			maxZ = std::max(maxZ, sphere.Center.z + sphere.Radius);
+			bottomY = std::min(bottomY, sphere.Center.y - sphere.Radius);
+		}
+		const float centerX = (minX + maxX) * 0.5f;
+		const float centerZ = (minZ + maxZ) * 0.5f;
+		const float halfSize = std::max(maxX - minX, maxZ - minZ) * 0.5f;
+		const float radius = std::clamp(halfSize * LightingSettings::GROUND_BLOB_RADIUS_SCALE,
+			LightingSettings::GROUND_BLOB_MIN_RADIUS, LightingSettings::GROUND_BLOB_MAX_RADIUS);
+		blobs[blobCount] = XMFLOAT4(centerX, bottomY, centerZ, radius);
+		blobCount++;
+	}
+	return blobCount;
 }
 
 void SceneRenderer::RenderCharacterShadowMaps(const RenderWorld& world)
 {
 	// 動くキャラクターの影は、舞台の影と分けて描く。光の計算で、舞台の物の影はそのままの濃さ、
 	// キャラクターの影は薄く・やわらかく掛け、さらに真下に丸い影を足す（浮いている猫の影が、足元から離れた濃い形として床に落ち、
-	// 敵や穴に見えていたため）。どちらも毎フレーム消して描く（キャラクターは数が少ないので軽い）
+	// 敵や穴に見えていたため）。地図は毎フレーム消して描く（キャラクターは部品が 20〜30 個なので軽い）。
+	// 真下の丸い影は、地図を描かず、包む球から作った円を光の計算で直接計算する（体の形は細かいので、真上から描き直すと、
+	// 描く手間がもう 1 回ぶん増えるため）
 	const std::vector<DrawItem>& items = world.GetDrawItems();
 	m_context->RSSetState(m_shadowRasterizerState.Get());
 	m_context->OMSetDepthStencilState(m_depthWriteState.Get(), 0);
@@ -912,57 +984,38 @@ void SceneRenderer::RenderCharacterShadowMaps(const RenderWorld& world)
 	m_context->VSSetShader(m_shaders->GetVertexShader(MESH_SHADER_FILE, "VSShadow"), nullptr, 0);
 	m_context->PSSetShader(nullptr, nullptr, 0);
 
+	// 1. 月から見た地図。舞台の地図と同じ行列（g_shadowViewProj）で描くので、光の計算は同じ位置を読める。
 	// 地図の箱（横と縦は ±半径、奥行きは近い面～遠い面）から、包む球ごと外れている物は描かない
-	const auto drawInBox = [&](const XMMATRIX& view, float farClip)
-	{
-		for (const DrawItem& item : items)
-		{
-			if (!IsCharacterShadowCaster(item))
-			{
-				continue;
-			}
-			const BoundingSphere bounds = GetWorldBounds(item);
-			XMFLOAT3 lightSpace;
-			XMStoreFloat3(&lightSpace, XMVector3TransformCoord(XMLoadFloat3(&bounds.Center), view));
-			const float reach = m_shadowRadius + bounds.Radius;
-			if (std::fabs(lightSpace.x) > reach || std::fabs(lightSpace.y) > reach
-				|| lightSpace.z < SHADOW_NEAR_CLIP - bounds.Radius || lightSpace.z > farClip + bounds.Radius)
-			{
-				continue;
-			}
-			UpdateObjectConstants(item);
-			item.mesh->Draw(m_context);
-		}
-	};
-
-	// 1. 月から見た地図。舞台の地図と同じ行列（g_shadowViewProj）で描くので、光の計算は同じ位置を読める
 	SetViewport(LightingSettings::CHARACTER_SHADOW_MAP_SIZE, LightingSettings::CHARACTER_SHADOW_MAP_SIZE);
 	m_context->OMSetRenderTargets(0, nullptr, m_characterShadowMap.GetDepthStencilView());
 	m_context->ClearDepthStencilView(m_characterShadowMap.GetDepthStencilView(), D3D11_CLEAR_DEPTH, 1.0f, 0);
-	drawInBox(GetShadowViewMatrix(world.GetSunDirection()), m_shadowRadius * SHADOW_FAR_CLIP_SCALE);
-
-	// 2. 真上から見た地図。VSShadow は g_shadowViewProj で描くので、この間だけ真上の行列に差し替えて送り、描いたら元に戻す
-	// 横と縦は舞台の地図と同じ ±半径、奥行きは近い面～カメラの高さの 2 倍（中心より下へ同じ高さぶん）
-	const float groundFarClip = LightingSettings::CHARACTER_GROUND_EYE_HEIGHT * 2.0f;
-	const XMMATRIX groundView = GetCharacterGroundViewMatrix();
-	const XMMATRIX groundViewProj = groundView * XMMatrixOrthographicLH(m_shadowRadius * 2.0f, m_shadowRadius * 2.0f, SHADOW_NEAR_CLIP, groundFarClip);
-	FrameConstants groundConstants = m_frameConstants;
-	XMStoreFloat4x4(&groundConstants.shadowViewProj, groundViewProj);
-	m_frameBuffer.Update(m_context, &groundConstants, sizeof(groundConstants));
-	SetViewport(LightingSettings::CHARACTER_GROUND_MAP_SIZE, LightingSettings::CHARACTER_GROUND_MAP_SIZE);
-	m_context->OMSetRenderTargets(0, nullptr, m_characterGroundMap.GetDepthStencilView());
-	m_context->ClearDepthStencilView(m_characterGroundMap.GetDepthStencilView(), D3D11_CLEAR_DEPTH, 1.0f, 0);
-	drawInBox(groundView, groundFarClip);
-	m_frameBuffer.Update(m_context, &m_frameConstants, sizeof(m_frameConstants));
+	const XMMATRIX shadowView = GetShadowViewMatrix(world.GetSunDirection());
+	const float shadowFarClip = m_shadowRadius * SHADOW_FAR_CLIP_SCALE;
+	for (const DrawItem& item : items)
+	{
+		if (!IsCharacterShadowCaster(item))
+		{
+			continue;
+		}
+		const BoundingSphere bounds = GetWorldBounds(item);
+		XMFLOAT3 lightSpace;
+		XMStoreFloat3(&lightSpace, XMVector3TransformCoord(XMLoadFloat3(&bounds.Center), shadowView));
+		const float reach = m_shadowRadius + bounds.Radius;
+		if (std::fabs(lightSpace.x) > reach || std::fabs(lightSpace.y) > reach
+			|| lightSpace.z < SHADOW_NEAR_CLIP - bounds.Radius || lightSpace.z > shadowFarClip + bounds.Radius)
+		{
+			continue;
+		}
+		UpdateObjectConstants(item);
+		item.mesh->Draw(m_context);
+	}
 	m_context->OMSetRenderTargets(0, nullptr, nullptr);
 
-	// 3. 光の計算に渡す値
+	// 2. 光の計算に渡す値（地図の1ピクセルの大きさと、真下の丸い影）
 	CharacterShadowConstants constants{};
-	XMStoreFloat4x4(&constants.groundViewProj, groundViewProj);
-	const float shadowArea = m_shadowRadius * 2.0f;
-	constants.params = XMFLOAT4(shadowArea / static_cast<float>(LightingSettings::CHARACTER_SHADOW_MAP_SIZE),
-		shadowArea / static_cast<float>(LightingSettings::CHARACTER_GROUND_MAP_SIZE),
-		groundFarClip - SHADOW_NEAR_CLIP, 0.0f);
+	const uint32_t blobCount = BuildGroundBlobs(world, constants.groundBlobs);
+	constants.params = XMFLOAT4(m_shadowRadius * 2.0f / static_cast<float>(LightingSettings::CHARACTER_SHADOW_MAP_SIZE),
+		static_cast<float>(blobCount), 0.0f, 0.0f);
 	m_characterShadowBuffer.Update(m_context, &constants, sizeof(constants));
 }
 
@@ -1118,9 +1171,8 @@ void SceneRenderer::RenderLighting()
 		m_skyCube.GetShaderResourceView(),
 		m_ambientOcclusion.GetShaderResourceView(),
 		m_characterShadowMap.GetShaderResourceView(),	// t7：キャラクターだけの、月から見た影の地図
-		m_characterGroundMap.GetShaderResourceView(),	// t8：キャラクターだけの、真上から見た地図（真下の丸い影）
 	};
-	// b3：キャラクターの影の地図の読み方（RenderCharacterShadowMaps が送った値）
+	// b3：キャラクターの影の地図の読み方と、真下の丸い影（RenderCharacterShadowMaps が送った値）
 	constexpr UINT CHARACTER_SHADOW_CONSTANT_SLOT = 3;
 	ID3D11Buffer* characterShadowBuffer = m_characterShadowBuffer.GetBuffer();
 	m_context->PSSetConstantBuffers(CHARACTER_SHADOW_CONSTANT_SLOT, 1, &characterShadowBuffer);
