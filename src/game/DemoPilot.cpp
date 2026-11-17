@@ -93,7 +93,9 @@ GameInput DemoPilot::Update(const Game& game) const
 		{
 			input.players[i].move = toGoal;
 		}
-		input.players[i].isFiring = (nearestDistanceSq >= 0.0f);
+		// タイミング打ち：リングが猫に着く瞬間にボタンを押す（撮影で、強くなったリングも見えるように）。
+		// ボス戦では押さない（押すとボスの HP の減り方が変わり、ボスの動きの検査に使っている撮影の時刻と絵が、前と変わるため）
+		input.players[i].isFiring = !game.IsBossStage() && game.IsTimingWindowOpen(i);
 	}
 	return input;
 }

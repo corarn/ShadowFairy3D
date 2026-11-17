@@ -371,6 +371,9 @@ void App::PlayEventSounds()
 	// 経験値の玉は、1 分に何十個も拾うので、かけらの音を小さく鳴らす
 	constexpr float ORB_VOLUME = 0.45f;
 
+	// タイミング打ちは、往復のたびに鳴りうるので、ギミック成功の音を小さめに鳴らす
+	constexpr float TIMING_VOLUME = 0.5f;
+
 	// ボスの攻撃のうち、この半径以上のものは重い音で鳴らす
 	constexpr float BOSS_HEAVY_SOUND_RADIUS = 4.0f;
 
@@ -418,6 +421,7 @@ void App::PlayEventSounds()
 		case GameEventKind::OrbExpired:		break;
 		case GameEventKind::LevelUp:		m_audio.Play(SoundId::StageCleared); break;
 		case GameEventKind::BossIncoming:	m_audio.Play(SoundId::BossRoar); break;
+		case GameEventKind::TimingHit:		m_audio.Play(SoundId::GimmickCleared, TIMING_VOLUME); break;
 		}
 	}
 }

@@ -1240,7 +1240,7 @@ void GameHud::AddControlsHint(const Game& game, HudRenderer& hud, float width, f
 
 	// 大きな板（幅 1010px）は、遊ぶ場所の下の 1 割を隠していた。板をやめて、影を付けた 1 行の文字にする。
 	// 影は、少しずらした暗い文字を先に重ねて作る（明るい床の上でも読めるように、上下左右にも薄く敷く）
-	const wchar_t* const text = L"1P（黒猫）：W A S D　　2P（白猫）：矢印　　2体で敵をはさんで、リングを当てて倒そう";
+	const wchar_t* const text = L"1P：W A S D・左 Shift　　2P：矢印・右 Shift　　敵をはさんでリングを当てよう（リングが着く瞬間に Shift で強くなる）";
 	const int fontPx = ToPixels(18.0f, scale);
 	const float top = height - 34.0f * scale - MARGIN * scale;
 	const float centerX = width / 2.0f;

@@ -10,10 +10,10 @@ namespace
 	// 人の反応（見てから指が動くまで）は、速い人で 0.2 秒くらい。2体を同時に動かすぶん、もっと遅れる
 	const BotSkill SKILLS[BotPlayer::SKILL_COUNT] =
 	{
-		// 名前       気づくまで  決め直す間隔  読み違い  動き続ける度合い
-		{ "beginner", 0.45f, 0.28f, 0.35f, 0.0f },
-		{ "average",  0.30f, 0.18f, 0.20f, 0.5f },
-		{ "skilled",  0.18f, 0.10f, 0.08f, 1.0f },
+		// 名前       気づくまで  決め直す間隔  読み違い  動き続ける度合い  タイミング打ちの成功率
+		{ "beginner", 0.45f, 0.28f, 0.35f, 0.0f, 0.2f },
+		{ "average",  0.30f, 0.18f, 0.20f, 0.5f, 0.5f },
+		{ "skilled",  0.18f, 0.10f, 0.08f, 1.0f, 0.8f },
 	};
 
 	// 強化を選ぶ順番（先に書いたものほど優先）。人がよく取りそうな順（攻撃が増えるもの → リングを強くするもの → 守り）。
@@ -120,7 +120,6 @@ GameInput BotPlayer::MakeInput(const Game& game, float deltaSec)
 		m_hazards.clear();
 	}
 
-	const bool hasEnemy = (FindTarget(game) != nullptr);
 	for (int i = 0; i < Game::PLAYER_COUNT; i++)
 	{
 		const Vec2 toGoal = m_goals[i] - game.GetPlayer(i).position;
@@ -128,7 +127,15 @@ GameInput BotPlayer::MakeInput(const Game& game, float deltaSec)
 		{
 			input.players[i].move = toGoal.Normalized();
 		}
-		input.players[i].isFiring = hasEnemy;
+
+		// タイミング打ち：窓が開いた瞬間に、腕前ごとの割合で「押せる」かを決め、押せるなら窓の間だけ押す。押せないなら押さない（外して待たされることもしない）
+		const bool isWindowOpen = game.IsTimingWindowOpen(i);
+		if (isWindowOpen && !m_wasWindowOpen[i])
+		{
+			m_willHitTiming[i] = (m_random.NextFloat() < m_skill.timingSuccessRate);
+		}
+		m_wasWindowOpen[i] = isWindowOpen;
+		input.players[i].isFiring = isWindowOpen && m_willHitTiming[i];
 	}
 
 	// 合体は「押した瞬間」しか効かないので、押す・離すをくり返す

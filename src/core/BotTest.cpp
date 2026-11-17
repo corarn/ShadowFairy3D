@@ -240,6 +240,9 @@ void BotTest::PlayOne(Difficulty difficulty, const BotSkill& skill, uint32_t see
 			case GameEventKind::Dodged:
 				result.dodgeCount++;
 				break;
+			case GameEventKind::TimingHit:
+				result.timingHitCount++;
+				break;
 			case GameEventKind::OrbDropped:
 				(event.detail != 0) ? result.healOrbDropped++ : result.expOrbDropped++;
 				break;
@@ -313,6 +316,7 @@ void BotTest::PrintCell(Difficulty difficulty, const BotSkill& skill, const Cell
 		<< ", reached boss " << ToPercent(result.bossReachedCount, result.gameCount) << "%"
 		<< ", timeout " << ToPercent(result.timeoutCount, result.gameCount) << "%"
 		<< ", dodges/game " << Average(static_cast<float>(result.dodgeCount), result.gameCount)
+		<< ", timing hits/game " << Average(static_cast<float>(result.timingHitCount), result.gameCount)
 		<< ", clear time " << Average(result.clearSecTotal, result.clearCount) << " sec"
 		<< ", hp left on clear " << Average(static_cast<float>(result.clearHpTotal), result.clearCount) << std::endl;
 

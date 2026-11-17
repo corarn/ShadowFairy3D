@@ -23,6 +23,9 @@ struct BotSkill
 	// 弾を撃つ敵に狙われているとき、撃たれる前から横へ動き続ける度合い（0 = 撃たれてからよける、1 = いつも動き続ける）。
 	// 弾は「撃った瞬間に猫がいた場所」へ飛ぶので、動いていれば当たらない。慣れた人ほど、止まらずに動く
 	float strafeWeight;
+
+	// タイミング打ち（リングが猫に着く瞬間にボタンを押す）を決める割合（0～1）
+	float timingSuccessRate;
 };
 
 // ゲームを最初から最後まで遊ぶボット。人の代わりに GameInput を作る。
@@ -88,6 +91,10 @@ private:
 	// 選ぶ画面にいる間 true と、選ぶと決めた番号
 	bool m_isChoosing = false;
 	int m_wantedUpgradeIndex = 0;
+
+	// タイミング打ち：前のフレームで窓が開いていたかと、今の窓で押すと決めたか（猫ごと）
+	bool m_wasWindowOpen[Game::PLAYER_COUNT] = {};
+	bool m_willHitTiming[Game::PLAYER_COUNT] = {};
 	void CollectHazards(const Game& game);
 	bool IsInsideHazard(const Hazard& hazard, const Vec2& point) const;
 

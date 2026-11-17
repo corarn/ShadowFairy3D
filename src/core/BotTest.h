@@ -43,6 +43,7 @@ private:
 		uint32_t bossReachedCount = 0;
 		uint32_t timeoutCount = 0;
 		uint32_t dodgeCount = 0;
+		uint32_t timingHitCount = 0;
 
 		// 倒れた回数（広場で、時刻の 1 分ごと）と、ボス戦で倒れた回数
 		uint32_t fieldDeathByMinute[DEATH_MINUTE_COUNT] = {};

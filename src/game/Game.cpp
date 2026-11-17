@@ -98,6 +98,13 @@ void Game::Reset()
 	m_isRingHeadingToPlayer2 = true;
 	m_stateElapsedSec = 0.0f;
 	m_elapsedSec = 0.0f;
+	for (int i = 0; i < PLAYER_COUNT; i++)
+	{
+		m_timingLockSec[i] = 0.0f;
+		m_sinceRingArrivedSec[i] = NEVER_ARRIVED_SEC;
+		m_isBoostQueued[i] = false;
+	}
+	m_isTripBoosted = false;
 
 	// 重なって出てくると2体を結ぶ線の向きが決まらないので、左右に離して置く
 	m_players[0] = PlayerState();
@@ -252,6 +259,10 @@ void Game::Update(const GameInput& input, uint64_t deltaUs)
 	m_previousMenuDirection = input.menuDirection;
 	m_wasConfirmDown = input.isConfirmDown;
 	m_wasFuseDown = input.isFuseDown;
+	for (int i = 0; i < PLAYER_COUNT; i++)
+	{
+		m_wasFiring[i] = input.players[i].isFiring;
+	}
 }
 
 void Game::UpdateUpgradeChoice(const GameInput& input)
@@ -296,6 +307,7 @@ void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 	UpdateOrbs(deltaSec);
 	UpdateShards(deltaSec);
 	UpdateRing(deltaSec);
+	UpdateTimingHits(input, deltaSec);
 	UpdateSpawning(deltaSec);
 	UpdateBindingThread(deltaSec);
 	UpdateEnemies(deltaSec);
@@ -414,10 +426,14 @@ void Game::UpdateRing(float deltaSec)
 	// 端（猫の所）に届いたら折り返す。衝撃波の強化を持っていれば、届いた猫のまわりに出す。
 	// 2 本目のリングは 1 本目と逆向きに走るので、同じ瞬間に反対の猫に届く
 	const bool hasSecondRing = (GetRingCount() > 1);
+	for (float& sinceSec : m_sinceRingArrivedSec)
+	{
+		sinceSec += deltaSec;
+	}
 	if (m_isRingHeadingToPlayer2 && m_ringDistanceFromPlayer1 >= lineLength)
 	{
 		m_isRingHeadingToPlayer2 = false;
-		EmitShockwave(1);
+		OnRingArrived(1);
 		if (hasSecondRing)
 		{
 			EmitShockwave(0);
@@ -426,7 +442,7 @@ void Game::UpdateRing(float deltaSec)
 	else if (!m_isRingHeadingToPlayer2 && m_ringDistanceFromPlayer1 <= 0.0f)
 	{
 		m_isRingHeadingToPlayer2 = true;
-		EmitShockwave(0);
+		OnRingArrived(0);
 		if (hasSecondRing)
 		{
 			EmitShockwave(1);
@@ -435,6 +451,80 @@ void Game::UpdateRing(float deltaSec)
 
 	// 端での行き過ぎに加えて、2体が急に近づいて線が縮んだときも、線からはみ出さないように収める
 	m_ringDistanceFromPlayer1 = std::clamp(m_ringDistanceFromPlayer1, 0.0f, lineLength);
+}
+
+void Game::OnRingArrived(int playerIndex)
+{
+	EmitShockwave(playerIndex);
+
+	// 片道が終わった。着く前にタイミング打ちが決まっていれば、折り返しの片道を強くする（決まっていなければ、強さは元に戻る）
+	m_sinceRingArrivedSec[playerIndex] = 0.0f;
+	m_isTripBoosted = m_isBoostQueued[playerIndex];
+	m_isBoostQueued[playerIndex] = false;
+}
+
+void Game::UpdateTimingHits(const GameInput& input, float deltaSec)
+{
+	for (int i = 0; i < PLAYER_COUNT; i++)
+	{
+		m_timingLockSec[i] = std::max(m_timingLockSec[i] - deltaSec, 0.0f);
+
+		// 押した瞬間だけ数える（押しっぱなしは数えない）。合体中は使わない
+		const bool isPressed = input.players[i].isFiring && !m_wasFiring[i];
+		if (!isPressed || IsFused() || m_timingLockSec[i] > 0.0f)
+		{
+			continue;
+		}
+		if (!IsTimingWindowOpen(i))
+		{
+			// 外した：罰は無いが、少しの間は成功しない（連打で当てられないように）
+			m_timingLockSec[i] = TIMING_LOCK_SEC;
+			continue;
+		}
+
+		// 決まった。もう着いた直後なら、今走り出した片道を強くする。着く前なら、着いたときに強くする
+		if (m_sinceRingArrivedSec[i] <= TIMING_AFTER_SEC)
+		{
+			m_isTripBoosted = true;
+		}
+		else
+		{
+			m_isBoostQueued[i] = true;
+		}
+		// 同じ窓の中で 2 回決まらないよう、窓の長さだけ受け付けない
+		m_timingLockSec[i] = TIMING_BEFORE_SEC + TIMING_AFTER_SEC;
+		AddEvent(GameEventKind::TimingHit, m_players[i].position, 0.0f, i);
+	}
+}
+
+bool Game::IsTimingWindowOpen(int playerIndex) const
+{
+	if (IsFused())
+	{
+		return false;
+	}
+
+	// 着いた直後
+	if (m_sinceRingArrivedSec[playerIndex] <= TIMING_AFTER_SEC)
+	{
+		return true;
+	}
+
+	// その猫へ向かっていて、着くまでの時間が短い
+	const bool isHeadingHere = (playerIndex == 1) ? m_isRingHeadingToPlayer2 : !m_isRingHeadingToPlayer2;
+	if (!isHeadingHere)
+	{
+		return false;
+	}
+	const float lineLength = Vec2::Distance(m_players[0].position, m_players[1].position);
+	const float remaining = (playerIndex == 1) ? lineLength - m_ringDistanceFromPlayer1 : m_ringDistanceFromPlayer1;
+	const float speed = RING_SPEED * m_ringSpeedMultiplier;
+	return std::max(remaining, 0.0f) / speed <= TIMING_BEFORE_SEC;
+}
+
+bool Game::IsRingBoosted() const
+{
+	return m_isTripBoosted && !IsFused();
 }
 
 void Game::UpdateSpawning(float deltaSec)
@@ -513,14 +603,20 @@ int Game::GetRingDamage() const
 	}
 
 	// 張りつめ：2 体が離れているほど強い（合体中は距離が無いので、効かない）
+	float scale = 1.0f;
 	const int tensionLevel = m_upgradeLevels[static_cast<int>(UpgradeKind::Tension)];
-	if (tensionLevel <= 0)
+	if (tensionLevel > 0)
 	{
-		return RING_DAMAGE;
+		const float distance = Vec2::Distance(m_players[0].position, m_players[1].position);
+		const float amount = std::clamp((distance - TENSION_NEAR_DISTANCE) / (TENSION_FAR_DISTANCE - TENSION_NEAR_DISTANCE), 0.0f, 1.0f);
+		scale = 1.0f + (TENSION_MAX_SCALES[tensionLevel - 1] - 1.0f) * amount;
 	}
-	const float distance = Vec2::Distance(m_players[0].position, m_players[1].position);
-	const float amount = std::clamp((distance - TENSION_NEAR_DISTANCE) / (TENSION_FAR_DISTANCE - TENSION_NEAR_DISTANCE), 0.0f, 1.0f);
-	const float scale = 1.0f + (TENSION_MAX_SCALES[tensionLevel - 1] - 1.0f) * amount;
+
+	// タイミング打ちが決まった片道は強い
+	if (IsRingBoosted())
+	{
+		scale *= TIMING_DAMAGE_SCALE;
+	}
 	return static_cast<int>(std::lround(static_cast<float>(RING_DAMAGE) * scale));
 }
 
@@ -1487,7 +1583,11 @@ int Game::GetRingCount() const
 float Game::GetRingRadius() const
 {
 	const float upgraded = RING_RADIUS * (1.0f + UPGRADE_RING_SIZE_STEP * static_cast<float>(m_upgradeLevels[static_cast<int>(UpgradeKind::RingSize)]));
-	return IsFused() ? upgraded * FUSION_RING_SIZE_SCALE : upgraded;
+	if (IsFused())
+	{
+		return upgraded * FUSION_RING_SIZE_SCALE;
+	}
+	return IsRingBoosted() ? upgraded * TIMING_SIZE_SCALE : upgraded;
 }
 
 const std::vector<FusionShard>& Game::GetShards() const

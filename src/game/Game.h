@@ -177,6 +177,14 @@ public:
 	// その強化を何回まで選べるか
 	static int GetUpgradeCap(UpgradeKind kind);
 
+	// --- タイミング打ち ---
+	// 今、猫 playerIndex のボタンを押せば、タイミング打ちが決まるか（リングがその猫に着く少し前～着いた直後。合体中は false）。
+	// 画面に見えている「リングが猫に近づいている」と同じことなので、ボット・自動操縦が使ってよい
+	bool IsTimingWindowOpen(int playerIndex) const;
+
+	// 今走っているリングの片道が、タイミング打ちで強くなっているか
+	bool IsRingBoosted() const;
+
 	// --- はさみ雷 ---
 	// 雷が落ちる場所（2 体の真ん中。合体中は猫の場所）と、たまり具合（0～1。1 で、近くに敵が来たらすぐ落ちる）
 	Vec2 GetPincerCenter() const;
@@ -367,6 +375,22 @@ private:
 	// 結びの糸の、次のダメージまでの秒数
 	float m_threadTickRemainingSec = 0.0f;
 
+	// --- タイミング打ち ---
+	// 前のフレームでボタンを押していたか（押した瞬間だけ数える。押しっぱなしは数えない）
+	bool m_wasFiring[PLAYER_COUNT] = {};
+
+	// 外したあとの、成功しない残り秒数（連打で当たらないように）
+	float m_timingLockSec[PLAYER_COUNT] = {};
+
+	// リングがその猫に最後に着いてからの秒数
+	float m_sinceRingArrivedSec[PLAYER_COUNT] = { NEVER_ARRIVED_SEC, NEVER_ARRIVED_SEC };
+
+	// 着く前に決まったタイミング打ち：その猫に着いたら、折り返しの片道を強くする
+	bool m_isBoostQueued[PLAYER_COUNT] = {};
+
+	// 今走っている片道が強くなっているか
+	bool m_isTripBoosted = false;
+
 	// リングが 1P からどれだけ進んだ所にいるか（m）と、どちらへ向かっているか
 	float m_ringDistanceFromPlayer1 = 0.0f;
 	bool m_isRingHeadingToPlayer2 = true;
@@ -397,8 +421,14 @@ private:
 	void UpdateLightning(float deltaSec);
 	void UpdateBindingThread(float deltaSec);
 
-	// 今、リングが敵に当たったときのダメージ（合体・張りつめで変わる）
+	// 今、リングが敵に当たったときのダメージ（合体・張りつめ・タイミング打ちで変わる）
 	int GetRingDamage() const;
+
+	// リングが猫 playerIndex に着いた（折り返した）
+	void OnRingArrived(int playerIndex);
+
+	// タイミング打ち：ボタンを押した瞬間を見て、決まったか・外したかを決める
+	void UpdateTimingHits(const GameInput& input, float deltaSec);
 
 	// 敵が、2 体を結ぶ線（結びの糸）に触れているか。合体中・糸を持っていないときは false
 	bool IsOnThread(const Enemy& enemy) const;
@@ -549,6 +579,16 @@ private:
 
 	// 強化を選んで戦いに戻った直後の、攻撃を食らわない秒数
 	static constexpr float UPGRADE_GRACE_SEC = 1.0f;
+
+	// --- タイミング打ち ---
+	// リングが猫に着く TIMING_BEFORE_SEC 前から、着いた TIMING_AFTER_SEC 後までに押せば成功。
+	// 成功すると、次の片道だけ、リングのダメージ × TIMING_DAMAGE_SCALE・大きさ × TIMING_SIZE_SCALE。外すと TIMING_LOCK_SEC の間は成功しない
+	static constexpr float TIMING_BEFORE_SEC = 0.12f;
+	static constexpr float TIMING_AFTER_SEC = 0.06f;
+	static constexpr float TIMING_DAMAGE_SCALE = 1.6f;
+	static constexpr float TIMING_SIZE_SCALE = 1.3f;
+	static constexpr float TIMING_LOCK_SEC = 0.3f;
+	static constexpr float NEVER_ARRIVED_SEC = 1000.0f;
 
 	// --- 経験値の玉 ---
 	// 敵の種類ごとの経験値（Basic・Tank・Ranged・Turret の順）
