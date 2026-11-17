@@ -167,6 +167,11 @@ static const float FLOOR_GATE_HALF_WIDTH = 1.6f;
 
 // 月の紋章（石に彫った溝と、色の違う石のはめ込み）の半径（m）。前の光る板（直径 11.5 m）と同じ大きさ
 static const float FLOOR_EMBLEM_RADIUS = 5.75f;
+// 紋章の外側の輪の溝の濃さ（ひし形・三日月のふちの溝を 1 として）と、東西南北で途切れさせる幅（0 = 道の真上、1 = 斜め 45 度。この値より道に近い所は彫らない）
+static const float FLOOR_EMBLEM_RING_STRENGTH = 0.55f;
+static const float FLOOR_EMBLEM_RING_GAP = 0.12f;
+// 真ん中の少し青い石の盤の色みを、ふちで混ぜる幅（m）。くっきりした境目が、遊びの円に見えないように
+static const float FLOOR_INLAY_EDGE_BLEND = 1.5f;
 // 溝の深さ（m）と、溝の中の暗さ
 static const float FLOOR_GROOVE_DEPTH = 0.012f;
 static const float FLOOR_GROOVE_DARKEN = 0.30f;
@@ -266,13 +271,17 @@ void FloorMoonEmblem(float2 position, float footprint, out float groove, out flo
 	const float radius = length(p);
 	const float pixel = footprint / FLOOR_EMBLEM_RADIUS;
 
-	// 輪：彫った溝
-	groove = FloorLine(abs(radius - 0.93f), 0.014f, pixel);
-	groove = max(groove, FloorLine(abs(radius - 0.86f), 0.008f, pixel));
-	groove = max(groove, FloorLine(abs(radius - 0.50f), 0.010f, pixel));
+	// 8 方向の向き（1 周で 0 ～ 8）。輪の切れ目と、ひし形の両方で使う
+	const float turn = atan2(p.y, p.x) / (2.0f * PI) * 8.0f;
+
+	// 輪：彫った溝。外側の 1 本だけを、うすく・途切れた弧で残す。
+	// （7 回目の講評：内側の輪・二重の外側の輪が、猫の足元の輪・予告の円と同じ「遊びの円」に見えた。内側の輪と、二重の内側の 1 本は彫らない）
+	// 東西南北（門へ続く道の向き）で、踏まれてすり減って溝が消えている。4 本の弧に分かれる
+	const float axisTurn = abs(frac(turn * 0.5f + 0.5f) - 0.5f) * 2.0f;
+	const float ringArc = smoothstep(FLOOR_EMBLEM_RING_GAP, FLOOR_EMBLEM_RING_GAP + 0.12f, axisTurn);
+	groove = FloorLine(abs(radius - 0.93f), 0.010f, pixel) * ringArc * FLOOR_EMBLEM_RING_STRENGTH;
 
 	// 8 方向のひし形：はめ込んだ石。ふちには細い溝
-	const float turn = atan2(p.y, p.x) / (2.0f * PI) * 8.0f;
 	const float offAxis = abs(frac(turn + 0.5f) - 0.5f) / 8.0f * (2.0f * PI) * radius;
 	const float along = saturate((radius - 0.52f) / 0.32f);
 	const float spikeHalfWidth = 0.040f * (1.0f - along);
@@ -379,16 +388,18 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 		const float dirtMottle = smoothstep(0.50f, 0.72f, (1.0f - mottleNoise.r) * 0.45f + mottleNoise.b * 0.55f) * (1.0f - wetMottle);
 		const float dryMottle = saturate(1.0f - wetMottle - dirtMottle) * smoothstep(0.35f, 0.60f, mottleNoise.g);
 		// 真ん中（遊ぶ場所）では、湿りの暗さを弱める（前に、真ん中の暗いかたまりの上で黒猫が沈んだため）
-		const float wetDarken = lerp(0.88f, 0.76f, smoothstep(PLAZA_INLAY_RADIUS * 0.6f, ARENA_RADIUS * 0.8f, fromCenter));
+		// （7 回目の講評：大きな明るさのむらが弱く、同じレンガが続いて見えた。湿り・汚れ・乾いた所の明暗を、もう 1 段強くした：
+		//   湿り 0.88 / 0.76 → 0.84 / 0.70 倍、汚れ 0.88, 0.80, 0.68 → 0.80, 0.77, 0.72 倍（暖色を弱めて暗さで見せる）、乾いた所 +20% → +30%）
+		const float wetDarken = lerp(0.84f, 0.70f, smoothstep(PLAZA_INLAY_RADIUS * 0.6f, ARENA_RADIUS * 0.8f, fromCenter));
 		// 湿った所：暗く、少し青く、つやがある（月の映り込みが出る）。
 		// つやは、ふちの近く（水たまりの出る所）だけ。遊ぶ場所の真ん中までつやを出すと、映り込みのちらつき（--flicker）が増えた
 		albedo *= lerp(float3(1.0f, 1.0f, 1.0f), float3(0.97f, 0.99f, 1.06f) * wetDarken, wetMottle);
 		roughness = lerp(roughness, roughness * 0.72f, wetMottle * smoothstep(ARENA_RADIUS * 0.6f, ARENA_RADIUS * 0.8f, fromCenter));
 		// 汚れ：雨水が運んだ土。少し暖かく暗く、ざらつく
-		albedo *= lerp(float3(1.0f, 1.0f, 1.0f), float3(0.88f, 0.80f, 0.68f), dirtMottle);
+		albedo *= lerp(float3(1.0f, 1.0f, 1.0f), float3(0.80f, 0.77f, 0.72f), dirtMottle);
 		roughness = lerp(roughness, saturate(roughness + 0.10f), dirtMottle);
 		// 乾いてすれた所：明るく、ざらつく
-		albedo *= 1.0f + dryMottle * 0.20f;
+		albedo *= 1.0f + dryMottle * 0.30f;
 		roughness = lerp(roughness, saturate(roughness + 0.08f), dryMottle);
 
 		// 遊ぶ場所の真ん中（紋章の盤の内側）は落ち着かせる。飾り（割れた石・草・落ち葉）は、外側・ふち・道の脇に寄せる
@@ -490,11 +501,11 @@ void ShadeStoneFloor(VSOutput input, inout float3 albedo, inout float3 normal, i
 		// 真ん中の、月の紋章の下に、少し青い丸い石の盤。そのふちに、明るい石の輪。
 		// （前は 0.46, 0.52, 0.84 倍の濃い紺で、広場の真ん中に大きな暗い円ができ、そこに入った黒猫が見えにくかった）
 		// （0.74, 0.78, 0.94 倍でも、遊ぶ場所の真ん中が画面でいちばん暗くなっていた。色みだけを残し、暗さは弱めた）
-		const float inlay = 1.0f - smoothstep(PLAZA_INLAY_RADIUS - 0.06f, PLAZA_INLAY_RADIUS, fromCenter);
+		// （7 回目の講評：盤のふちのくっきりした境目と、そのすぐ外の明るい石の輪（1.55, 1.42, 1.10 倍 = 暖色）が、
+		//   月の光の下で「金色の円の線」に見え、「金 = リング・得点」とぶつかった。盤の色みは、ふちで ぼかして溶かし、明るい石の輪は外した）
+		const float inlay = 1.0f - smoothstep(PLAZA_INLAY_RADIUS - FLOOR_INLAY_EDGE_BLEND, PLAZA_INLAY_RADIUS + FLOOR_INLAY_EDGE_BLEND * 0.3f, fromCenter);
 		albedo = lerp(albedo, albedo * float3(0.88f, 0.92f, 1.04f), inlay);
 		roughness = lerp(roughness, roughness * 0.85f, inlay);
-		const float inlayRing = 1.0f - smoothstep(0.07f, 0.11f, abs(fromCenter - PLAZA_INLAY_RADIUS - 0.13f));
-		albedo = lerp(albedo, albedo * float3(1.55f, 1.42f, 1.10f), inlayRing * 0.85f);
 
 		// 手すりの足元から外は、少し明るい縁石の輪
 		const float curb = smoothstep(ARENA_RADIUS - 0.42f, ARENA_RADIUS - 0.36f, fromCenter);
