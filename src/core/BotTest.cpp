@@ -1,5 +1,6 @@
 #include "core/BotTest.h"
 #include <algorithm>
+#include <cmath>
 #include <iomanip>
 #include <iostream>
 #include <thread>
@@ -19,10 +20,27 @@ namespace
 		"boss_roar_ring", "boss_charge", "boss_cheese_rain", "boss_stack", "boss_spread", "boss_towers", "boss_big_roar",
 	};
 
+	// ダメージの出どころの名前。並び順は DamageSource と同じ
+	const char* const SOURCE_NAMES[DamageSource::COUNT] =
+	{
+		"ring", "bullet", "shockwave", "lightning", "fusion_ring", "fusion_bullet",
+	};
+
+	// 強化の名前。並び順は UpgradeKind と同じ
+	const char* const UPGRADE_NAMES[Game::UPGRADE_KIND_COUNT] =
+	{
+		"max_hp", "move_speed", "ring_speed", "ring_size", "lightning", "shockwave",
+	};
+
 	// 割合（0～1）を、パーセントの数にする
+	float ToPercent(float count, float total)
+	{
+		return (total > 0.0f) ? 100.0f * count / total : 0.0f;
+	}
+
 	float ToPercent(uint32_t count, uint32_t total)
 	{
-		return (total > 0) ? 100.0f * static_cast<float>(count) / static_cast<float>(total) : 0.0f;
+		return ToPercent(static_cast<float>(count), static_cast<float>(total));
 	}
 
 	float Average(float total, uint32_t count)
@@ -30,17 +48,25 @@ namespace
 		return (count > 0) ? total / static_cast<float>(count) : 0.0f;
 	}
 
-	// ステージの名前（s1～s5 と、最後は boss）を出す
-	void PrintStageName(int index, int stageCount)
+	// 食らった出来事の原因の番号を、数える表の番号に直す（敵の弾 = 0、敵の範囲攻撃 = 1、その後ろにボスの攻撃）
+	int ToCauseIndex(int hurtDetail)
 	{
-		if (index == stageCount - 1)
+		constexpr int ENEMY_CAUSE_COUNT = 2;
+		return (hurtDetail >= HurtDetail::BOSS_ATTACK_BASE) ? ENEMY_CAUSE_COUNT + (hurtDetail - HurtDetail::BOSS_ATTACK_BASE) : hurtDetail;
+	}
+
+	// 生きている（倒れかけでない）敵の数
+	int CountLivingEnemies(const Game& game)
+	{
+		int count = 0;
+		for (const Enemy& enemy : game.GetEnemies())
 		{
-			std::cout << " boss ";
+			if (!enemy.IsDying())
+			{
+				count++;
+			}
 		}
-		else
-		{
-			std::cout << " s" << (index + 1) << " ";
-		}
+		return count;
 	}
 }
 
@@ -97,6 +123,7 @@ void BotTest::PlayOne(Difficulty difficulty, const BotSkill& skill, uint32_t see
 	// ボットの乱数は、ゲームの乱数とは別の並びにする（同じ種でも、違う数が出るように掛けてから足す）
 	constexpr uint32_t BOT_SEED_SCALE = 7919;
 	constexpr uint32_t BOT_SEED_OFFSET = 13;
+	constexpr float SEC_PER_MINUTE = 60.0f;
 
 	Game game;
 	game.SetDifficulty(difficulty);
@@ -105,62 +132,143 @@ void BotTest::PlayOne(Difficulty difficulty, const BotSkill& skill, uint32_t see
 	BotPlayer bot(skill, seed * BOT_SEED_SCALE + BOT_SEED_OFFSET);
 
 	result.gameCount++;
-	result.reachedCountByStage[0]++;
-	int stageIndex = 0;
-	float stageStartSec = 0.0f;
 	bool isFinished = false;
+	bool isBoss = game.IsBossStage();
+	bool wasChoosing = false;
+	float bossStartSec = 0.0f;
+	float lastUpgradeSec = 0.0f;
+	bool hasUpgraded = false;
+	int lastHurtCause = -1;
+	bool tookUpgrade[Game::UPGRADE_KIND_COUNT] = {};
+
 	const uint32_t maxStepCount = static_cast<uint32_t>(TIME_LIMIT_SEC / STEP_SEC);
 	for (uint32_t step = 0; step < maxStepCount && !isFinished; step++)
 	{
 		const GameInput input = bot.MakeInput(game, STEP_SEC);
+		const float beforeSec = game.GetElapsedSec();
 		game.Update(input, STEP_US);
+		const float playedSec = game.GetElapsedSec() - beforeSec;
 
-		// 次のステージへ進んだら、数える先を変える
-		const int currentIndex = std::min(game.GetStage(), STAGE_COUNT) - 1;
-		if (currentIndex > stageIndex)
+		// ボス戦に入った
+		if (!isBoss && game.IsBossStage())
 		{
-			result.finishedSecByStage[stageIndex] += game.GetElapsedSec() - stageStartSec;
-			result.finishedCountByStage[stageIndex]++;
-			stageStartSec = game.GetElapsedSec();
-			stageIndex = currentIndex;
-			result.reachedCountByStage[stageIndex]++;
-			if (game.IsBossStage())
+			isBoss = true;
+			bossStartSec = game.GetElapsedSec();
+			result.bossReachedCount++;
+			result.bossStartSecSum += bossStartSec;
+		}
+		const int phase = isBoss ? PHASE_BOSS : PHASE_FIELD;
+
+		// 強化を選ぶ画面に入った：出ている 3 つを数え、前に選んでからの間隔を足す
+		const bool isChoosing = (game.GetState() == GameState::UpgradeChoice);
+		if (isChoosing && !wasChoosing)
+		{
+			for (int i = 0; i < Game::UPGRADE_CHOICE_COUNT; i++)
 			{
-				result.bossReachedCount++;
+				result.offeredCount[static_cast<int>(game.GetUpgradeOffer(i))]++;
+			}
+			const float nowSec = game.GetElapsedSec();
+			if (!hasUpgraded)
+			{
+				result.firstUpgradeCount++;
+				result.firstUpgradeSecSum += nowSec;
+			}
+			result.upgradeIntervalSum += nowSec - lastUpgradeSec;
+			result.upgradeIntervalCount++;
+			lastUpgradeSec = nowSec;
+			hasUpgraded = true;
+		}
+		wasChoosing = isChoosing;
+
+		// 広場で遊んでいる間の、敵の数と 2 体の距離
+		if (phase == PHASE_FIELD && game.GetState() == GameState::Playing && playedSec > 0.0f)
+		{
+			result.fieldSec += playedSec;
+			const int living = CountLivingEnemies(game);
+			result.aliveEnemySum += static_cast<float>(living);
+			result.aliveSampleCount++;
+			result.aliveEnemyMax = std::max(result.aliveEnemyMax, living);
+			if (living == 0 && game.GetElapsedSec() > EMPTY_IGNORE_SEC)
+			{
+				result.emptySec += playedSec;
+			}
+			if (!game.IsFused())
+			{
+				const float separation = Vec2::Distance(game.GetPlayer(0).position, game.GetPlayer(1).position);
+				result.separationSum += separation;
+				result.separationSqSum += separation * separation;
+				result.separationSampleCount++;
 			}
 		}
 
 		for (const GameEvent& event : game.GetEvents())
 		{
-			if (event.kind == GameEventKind::PlayerHurt)
+			switch (event.kind)
 			{
-				// 原因の番号を、数える表の番号に直す（敵の弾 = 0、敵の範囲攻撃 = 1、その後ろにボスの攻撃）
-				const int cause = (event.detail >= HurtDetail::BOSS_ATTACK_BASE)
-					? ENEMY_CAUSE_COUNT + (event.detail - HurtDetail::BOSS_ATTACK_BASE) : event.detail;
+			case GameEventKind::PlayerHurt:
+			{
+				const int cause = ToCauseIndex(event.detail);
 				if (cause >= 0 && cause < CAUSE_COUNT)
 				{
 					result.hurtCountByCause[cause]++;
+					lastHurtCause = cause;
 				}
-				result.lostHpByStage[stageIndex] += static_cast<uint32_t>(event.value);
+				result.lostHp[phase] += static_cast<uint32_t>(event.value);
+				break;
 			}
-			else if (event.kind == GameEventKind::Dodged)
-			{
+			case GameEventKind::RingHit:
+			case GameEventKind::BulletHit:
+			case GameEventKind::LightningStruck:
+				if (event.detail >= 0 && event.detail < DamageSource::COUNT)
+				{
+					result.damageBySource[phase][event.detail] += static_cast<float>(event.value);
+				}
+				break;
+			case GameEventKind::EnemyKilled:
+				if (phase == PHASE_FIELD)
+				{
+					result.fieldKillCount++;
+				}
+				break;
+			case GameEventKind::UpgradeChosen:
+				if (event.value >= 0 && event.value < Game::UPGRADE_KIND_COUNT)
+				{
+					result.chosenCount[event.value]++;
+					tookUpgrade[event.value] = true;
+				}
+				break;
+			case GameEventKind::Dodged:
 				result.dodgeCount++;
+				break;
+			default:
+				break;
 			}
 		}
 
 		if (game.GetState() == GameState::GameOver)
 		{
-			result.deathCountByStage[stageIndex]++;
+			if (isBoss)
+			{
+				result.bossDeathCount++;
+			}
+			else
+			{
+				const int minute = std::min(static_cast<int>(game.GetElapsedSec() / SEC_PER_MINUTE), DEATH_MINUTE_COUNT - 1);
+				result.fieldDeathByMinute[minute]++;
+			}
+			if (lastHurtCause >= 0)
+			{
+				result.deathCountByCause[lastHurtCause]++;
+			}
 			isFinished = true;
 		}
 		else if (game.GetState() == GameState::Cleared)
 		{
-			result.finishedSecByStage[stageIndex] += game.GetElapsedSec() - stageStartSec;
-			result.finishedCountByStage[stageIndex]++;
 			result.clearCount++;
 			result.clearSecTotal += game.GetElapsedSec();
 			result.clearHpTotal += static_cast<uint32_t>(game.GetPartyHp());
+			result.bossFightSecSum += game.GetElapsedSec() - bossStartSec;
+			result.bossFightCount++;
 			isFinished = true;
 		}
 	}
@@ -168,10 +276,25 @@ void BotTest::PlayOne(Difficulty difficulty, const BotSkill& skill, uint32_t see
 	{
 		result.timeoutCount++;
 	}
+
+	const bool isCleared = (game.GetState() == GameState::Cleared);
+	for (int i = 0; i < Game::UPGRADE_KIND_COUNT; i++)
+	{
+		if (tookUpgrade[i])
+		{
+			result.gamesWithUpgrade[i]++;
+			if (isCleared)
+			{
+				result.clearsWithUpgrade[i]++;
+			}
+		}
+	}
 }
 
 void BotTest::PrintCell(Difficulty difficulty, const BotSkill& skill, const CellResult& result)
 {
+	constexpr float SEC_PER_MINUTE = 60.0f;
+
 	std::cout << std::fixed << std::setprecision(1);
 	std::cout << "[bot] " << DIFFICULTY_NAMES[static_cast<int>(difficulty)] << " / " << skill.name
 		<< ": clear " << ToPercent(result.clearCount, result.gameCount) << "%"
@@ -181,34 +304,52 @@ void BotTest::PrintCell(Difficulty difficulty, const BotSkill& skill, const Cell
 		<< ", clear time " << Average(result.clearSecTotal, result.clearCount) << " sec"
 		<< ", hp left on clear " << Average(static_cast<float>(result.clearHpTotal), result.clearCount) << std::endl;
 
-	// どのステージで倒れたか（ボス戦は boss）
+	// ボスが出た時刻・ボス戦の秒数・強化の間隔
+	std::cout << "[bot]   boss starts at " << Average(result.bossStartSecSum, result.bossReachedCount) << " sec"
+		<< ", boss fight " << Average(result.bossFightSecSum, result.bossFightCount) << " sec (cleared runs)"
+		<< ", first upgrade at " << Average(result.firstUpgradeSecSum, result.firstUpgradeCount) << " sec"
+		<< ", upgrade interval " << Average(result.upgradeIntervalSum, result.upgradeIntervalCount) << " sec" << std::endl;
+
+	// 広場の流れ：敵が 0 体の秒数（1 回の遊びあたり）・同時にいた敵・倒す速さ・2 体の距離
+	const float separationMean = Average(result.separationSum, result.separationSampleCount);
+	const float separationVar = std::max(Average(result.separationSqSum, result.separationSampleCount) - separationMean * separationMean, 0.0f);
+	std::cout << "[bot]   field: " << Average(result.fieldSec, result.gameCount) << " sec/game"
+		<< ", empty " << Average(result.emptySec, result.gameCount) << " sec/game (" << ToPercent(result.emptySec, result.fieldSec) << "%)"
+		<< ", alive avg " << Average(result.aliveEnemySum, result.aliveSampleCount) << " max " << result.aliveEnemyMax
+		<< ", kills/min " << static_cast<float>(result.fieldKillCount) / std::max(result.fieldSec / SEC_PER_MINUTE, 0.001f)
+		<< ", cat distance " << separationMean << " +- " << std::sqrt(separationVar) << " m" << std::endl;
+
+	// ダメージの出どころ（広場・ボス戦）
+	for (int phase = 0; phase < PHASE_COUNT; phase++)
+	{
+		float total = 0.0f;
+		for (float damage : result.damageBySource[phase])
+		{
+			total += damage;
+		}
+		std::cout << "[bot]   damage " << ((phase == PHASE_FIELD) ? "field" : "boss ") << ": ring "
+			<< ToPercent(result.damageBySource[phase][DamageSource::RING], total) << "%";
+		for (int source = 1; source < DamageSource::COUNT; source++)
+		{
+			if (result.damageBySource[phase][source] > 0.0f)
+			{
+				std::cout << " " << SOURCE_NAMES[source] << " " << ToPercent(result.damageBySource[phase][source], total) << "%";
+			}
+		}
+		std::cout << std::endl;
+	}
+
+	// いつ倒れたか（広場は 1 分ごと。最後の欄はそれより後）
 	std::cout << "[bot]   died at:";
-	for (int i = 0; i < STAGE_COUNT; i++)
+	for (int i = 0; i < DEATH_MINUTE_COUNT; i++)
 	{
-		PrintStageName(i, STAGE_COUNT);
-		std::cout << ToPercent(result.deathCountByStage[i], result.gameCount) << "%";
+		std::cout << " " << i << "m " << ToPercent(result.fieldDeathByMinute[i], result.gameCount) << "%";
 	}
-	std::cout << std::endl;
+	std::cout << " boss " << ToPercent(result.bossDeathCount, result.gameCount) << "%" << std::endl;
 
-	// そのステージまで来られた回の、失った HP の平均
-	std::cout << "[bot]   hp lost per stage:";
-	for (int i = 0; i < STAGE_COUNT; i++)
-	{
-		PrintStageName(i, STAGE_COUNT);
-		std::cout << Average(static_cast<float>(result.lostHpByStage[i]), result.reachedCountByStage[i]);
-	}
-	std::cout << std::endl;
-
-	// そのステージを終えた回の、かかった秒数の平均
-	std::cout << "[bot]   sec per stage:";
-	for (int i = 0; i < STAGE_COUNT; i++)
-	{
-		PrintStageName(i, STAGE_COUNT);
-		std::cout << Average(result.finishedSecByStage[i], result.finishedCountByStage[i]);
-	}
-	std::cout << std::endl;
-
-	// 何で食らったか（1回の遊びあたりの回数。0 のものは出さない）
+	// 失った HP（広場・ボス戦）と、何で食らったか（1回の遊びあたりの回数。0 のものは出さない）
+	std::cout << "[bot]   hp lost: field " << Average(static_cast<float>(result.lostHp[PHASE_FIELD]), result.gameCount)
+		<< " boss " << Average(static_cast<float>(result.lostHp[PHASE_BOSS]), result.bossReachedCount) << std::endl;
 	std::cout << "[bot]   hits per game:";
 	for (int i = 0; i < CAUSE_COUNT; i++)
 	{
@@ -217,6 +358,24 @@ void BotTest::PrintCell(Difficulty difficulty, const BotSkill& skill, const Cell
 			std::cout << " " << CAUSE_NAMES[i] << " " << std::setprecision(2)
 				<< Average(static_cast<float>(result.hurtCountByCause[i]), result.gameCount) << std::setprecision(1);
 		}
+	}
+	std::cout << std::endl;
+	std::cout << "[bot]   death cause:";
+	for (int i = 0; i < CAUSE_COUNT; i++)
+	{
+		if (result.deathCountByCause[i] > 0)
+		{
+			std::cout << " " << CAUSE_NAMES[i] << " " << result.deathCountByCause[i];
+		}
+	}
+	std::cout << std::endl;
+
+	// 強化ごと：出たうちの選ばれた割合 / 1 回でも取った遊びのクリア率
+	std::cout << "[bot]   upgrades (picked when offered / clear rate when taken):";
+	for (int i = 0; i < Game::UPGRADE_KIND_COUNT; i++)
+	{
+		std::cout << " " << UPGRADE_NAMES[i] << " " << ToPercent(result.chosenCount[i], result.offeredCount[i]) << "%/"
+			<< ToPercent(result.clearsWithUpgrade[i], result.gamesWithUpgrade[i]) << "%";
 	}
 	std::cout << std::endl;
 }

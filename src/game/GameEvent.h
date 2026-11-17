@@ -50,6 +50,19 @@ struct HurtDetail
 	static constexpr int BOSS_ATTACK_BASE = 100;
 };
 
+// 敵に与えたダメージの出どころ。命中の出来事（RingHit・BulletHit・LightningStruck）の detail に、この数が入る。
+// ボットの通しプレイで「ダメージのうち、何割がリング（2 体ではさむ攻撃）からか」を数えるのに使う
+struct DamageSource
+{
+	static constexpr int RING = 0;			// 2 体の間を往復するリング
+	static constexpr int PLAYER_BULLET = 1;	// ふだんの猫の弾
+	static constexpr int SHOCKWAVE = 2;		// 衝撃波（強化）
+	static constexpr int LIGHTNING = 3;		// 雷（強化）
+	static constexpr int FUSION_RING = 4;	// 合体中に、猫のまわりを回るリング
+	static constexpr int FUSION_BULLET = 5;	// 合体中の 3 方向の弾
+	static constexpr int COUNT = 6;
+};
+
 struct GameEvent
 {
 	GameEventKind kind;

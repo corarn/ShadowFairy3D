@@ -260,10 +260,11 @@ void Game::UpdateUpgradeChoice(const GameInput& input)
 	const bool isConfirmPressed = input.isConfirmDown && !m_wasConfirmDown;
 	if (isConfirmPressed)
 	{
-		ApplyUpgrade(m_upgradeOffers[m_upgradeCursor]);
+		const UpgradeKind chosen = m_upgradeOffers[m_upgradeCursor];
+		ApplyUpgrade(chosen);
 		BuildSpawnQueue();
 		ChangeState(GameState::Playing);
-		AddEvent(GameEventKind::UpgradeChosen, Vec2());
+		AddEvent(GameEventKind::UpgradeChosen, Vec2(), 0.0f, static_cast<int>(chosen));
 	}
 }
 
@@ -445,7 +446,8 @@ void Game::UpdateRingHits()
 			{
 				m_boss.NotifyRingHit();
 			}
-			OnEnemyDamaged(enemy, GameEventKind::RingHit, IsFused() ? RING_DAMAGE * FUSION_RING_DAMAGE_SCALE : RING_DAMAGE);
+			OnEnemyDamaged(enemy, GameEventKind::RingHit, IsFused() ? RING_DAMAGE * FUSION_RING_DAMAGE_SCALE : RING_DAMAGE,
+				IsFused() ? DamageSource::FUSION_RING : DamageSource::RING);
 		}
 	}
 }
@@ -501,7 +503,7 @@ void Game::UpdateShooting(const GameInput& input, float deltaSec)
 			const Vec2 direction(
 				player.aim.x * std::cos(angle) - player.aim.y * std::sin(angle),
 				player.aim.x * std::sin(angle) + player.aim.y * std::cos(angle));
-			m_bullets.push_back({ player.position + direction * BULLET_SPAWN_OFFSET, direction, false, FUSION_BULLET_DAMAGE });
+			m_bullets.push_back({ player.position + direction * BULLET_SPAWN_OFFSET, direction, false, FUSION_BULLET_DAMAGE, 0.0f, true });
 		}
 		player.fireCooldownSec = FUSION_FIRE_COOLDOWN_SEC;
 		AddEvent(GameEventKind::PlayerShot, player.position);
@@ -594,7 +596,7 @@ void Game::UpdateLightning(float deltaSec)
 	for (size_t i = 0; i < strikeCount; i++)
 	{
 		candidates[i].enemy->TakeDamage(LIGHTNING_DAMAGE);
-		OnEnemyDamaged(*candidates[i].enemy, GameEventKind::LightningStruck, LIGHTNING_DAMAGE);
+		OnEnemyDamaged(*candidates[i].enemy, GameEventKind::LightningStruck, LIGHTNING_DAMAGE, DamageSource::LIGHTNING);
 	}
 	m_lightningRemainingSec = LIGHTNING_INTERVAL_SEC;
 }
@@ -616,7 +618,7 @@ void Game::EmitShockwave(int playerIndex)
 		if (IsTargetable(enemy) && AreCirclesTouching(center, radius, enemy.GetPosition(), enemy.GetSpec().radius))
 		{
 			enemy.TakeDamage(SHOCKWAVE_DAMAGE);
-			OnEnemyDamaged(enemy, GameEventKind::BulletHit, SHOCKWAVE_DAMAGE);
+			OnEnemyDamaged(enemy, GameEventKind::BulletHit, SHOCKWAVE_DAMAGE, DamageSource::SHOCKWAVE);
 			hasHit = true;
 		}
 	}
@@ -659,7 +661,8 @@ void Game::UpdateBullets(float deltaSec)
 				if (IsTargetable(enemy) && AreCirclesTouching(bullet.position, BULLET_RADIUS, enemy.GetPosition(), enemy.GetSpec().radius))
 				{
 					enemy.TakeDamage(bullet.damage);
-					OnEnemyDamaged(enemy, GameEventKind::BulletHit, bullet.damage);
+					OnEnemyDamaged(enemy, GameEventKind::BulletHit, bullet.damage,
+						bullet.isFusionBullet ? DamageSource::FUSION_BULLET : DamageSource::PLAYER_BULLET);
 					isSpent = true;
 					break;
 				}
@@ -1088,9 +1091,9 @@ void Game::DamageParty(int amount, const Vec2& position, int hurtDetail)
 	AddEvent(GameEventKind::PlayerHurt, position, 0.0f, amount, hurtDetail);
 }
 
-void Game::OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage)
+void Game::OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage, int source)
 {
-	AddEvent(hitKind, enemy.GetPosition(), 0.0f, damage);
+	AddEvent(hitKind, enemy.GetPosition(), 0.0f, damage, source);
 	if (!enemy.IsDying())
 	{
 		return;

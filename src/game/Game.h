@@ -70,6 +70,9 @@ struct Bullet
 
 	// 撃たれてからの秒数（ボットが「出てから気づくまでの遅れ」をまねるのに使う）
 	float ageSec = 0.0f;
+
+	// 合体中に撃った弾なら true（ダメージの出どころを数え分けるため）
+	bool isFusionBullet = false;
 };
 
 // ボスが動けなくなったときに落とす「合体のかけら」1つ。猫が触れると拾える。しばらくすると消える
@@ -316,7 +319,8 @@ private:
 	void EmitShockwave(int playerIndex);
 	// hurtDetail は、食らった原因（HurtDetail）
 	void DamageParty(int amount, const Vec2& position, int hurtDetail);
-	void OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage);
+	// source は、ダメージの出どころ（DamageSource）
+	void OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage, int source);
 	void AddEvent(GameEventKind kind, const Vec2& position, float radius = 0.0f, int value = 0, int detail = 0);
 	void ChangeState(GameState state);
 	const Vec2& FindNearestPlayerPosition(const Vec2& from) const;
