@@ -410,13 +410,14 @@ void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const Hud
 // 攻撃を食らった瞬間に、画面のふちを一瞬赤くする（どこを見ていても「食らった」と分かるように）
 void GameHud::AddHurtFlash(const GameView& view, HudRenderer& hud, float width, float height)
 {
-	const float flash = view.GetImpact().GetHurtFlash();
+	const float flash = view.GetImpact().GetHurtEdge();
 	if (flash > 0.0f)
 	{
 		// 赤は、画面のふちにだけ出す。全面を赤く塗ると、食らった直後（いちばん状況を見たい瞬間）に、猫・敵・予告の色が読めなくなる。
-		// ふちから内側へなめらかに薄くして、真ん中は染めない
-		constexpr float EDGE_ALPHA = 0.5f;			// いちばん外のふちの濃さ
-		constexpr float EDGE_DEPTH_RATIO = 0.22f;	// 赤が届く深さ（画面の高さに対する割合）
+		// ふちの赤は濃くし、内側へは急に消す（Hud.hlsl で 3 乗）。真ん中は染めない。
+		// （前は 0.5・高さの 22% まで届き、画面全体が赤っぽく見えて、赤・橙の予告とぶつかった）
+		constexpr float EDGE_ALPHA = 0.75f;			// いちばん外のふちの濃さ（0.5 → 0.75）
+		constexpr float EDGE_DEPTH_RATIO = 0.14f;	// 赤が届く深さ（画面の高さに対する割合。0.22 → 0.14）
 		hud.AddEdgeGlow(0.0f, 0.0f, width, height, XMFLOAT4(0.9f, 0.04f, 0.02f, EDGE_ALPHA * flash * flash), height * EDGE_DEPTH_RATIO);
 	}
 }

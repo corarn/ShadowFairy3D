@@ -71,7 +71,7 @@ struct ScoreGain
 //   ・画面の揺れ     … 強さを出来事ごとに変える（リングが当たった＝小さく、食らった＝大きく）
 //   ・火花           … 当たった場所に、十字に光る星を一瞬出す
 //   ・数字           … 与えたダメージが敵の頭の上に飛び出す
-//   ・赤い光         … 食らったとき、画面ぜんたいを一瞬赤くする
+//   ・赤い光         … 食らったとき、画面のふちだけを一瞬赤くする
 // どれも見た目だけで、ルール（HP・当たり判定）には関わらない。
 class ImpactEffects
 {
@@ -91,8 +91,11 @@ public:
 	// 今の揺れ幅（m）。時間とともに 0 へ戻る
 	float GetShakeAmplitude() const;
 
-	// 食らった直後の、画面を赤くする強さ（1 = 食らった瞬間、0 = 消えた）
+	// 食らった直後の、HP の板をゆらす強さ（1 = 食らった瞬間、0 = 消えた）
 	float GetHurtFlash() const;
+
+	// 食らった直後の、画面のふちの赤の強さ（1 = 食らった瞬間、0 = 消えた）。HP の板のゆれより短い
+	float GetHurtEdge() const;
 
 	const std::vector<HitPopup>& GetPopups() const;
 
@@ -176,8 +179,10 @@ private:
 	static constexpr float SPARK_LIFE_SEC = 0.20f;
 	static constexpr float POPUP_LIFE_SEC = 0.75f;
 	static constexpr float POPUP_RISE_SPEED = 1.6f;
-	// 食らったときの赤い光の長さ。長いと、食らった直後に自分の位置を見失う（0.35 → 0.25）
+	// 食らったときに HP の板がゆれる長さ（0.35 → 0.25）
 	static constexpr float HURT_FLASH_SEC = 0.25f;
+	// 画面のふちの赤の長さ。HP の板のゆれと同じ 0.25 秒だと、赤が残って画面全体が赤っぽく見え、予告（赤・橙）が読みにくかった（0.25 → 0.16）
+	static constexpr float HURT_EDGE_SEC = 0.16f;
 
 	// 弾と衝撃波は同じ出来事で届くので、ダメージの大きさで見分ける（弾は 8、合体中の弾は 14、衝撃波は 15 から）。
 	// 大きさ = 重要度：リング（いちばん大事な手ごたえ）がいちばん大きく、雷・衝撃波がその次、弾は 0.6 倍の小さく目立たない数字

@@ -190,6 +190,13 @@ float ImpactEffects::GetHurtFlash() const
 	return m_hurtFlashRemainingSec / HURT_FLASH_SEC;
 }
 
+float ImpactEffects::GetHurtEdge() const
+{
+	// HP の板のゆれと同じ時計を使い、最初の HURT_EDGE_SEC 秒だけ 1 → 0 に減らす
+	const float elapsedSec = HURT_FLASH_SEC - m_hurtFlashRemainingSec;
+	return std::max(1.0f - elapsedSec / HURT_EDGE_SEC, 0.0f) * ((m_hurtFlashRemainingSec > 0.0f) ? 1.0f : 0.0f);
+}
+
 const std::vector<HitPopup>& ImpactEffects::GetPopups() const
 {
 	return m_popups;
