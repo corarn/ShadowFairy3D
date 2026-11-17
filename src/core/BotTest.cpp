@@ -322,7 +322,8 @@ void BotTest::PlayOne(Difficulty difficulty, const BotSkill& skill, int forcedUp
 				}
 				break;
 			case GameEventKind::EnemyKilled:
-				if (phase == PHASE_FIELD)
+				// 得点が 0 のものは、ボスの前に残った敵を消しただけ（倒していない）ので、数えない
+				if (phase == PHASE_FIELD && event.value > 0)
 				{
 					result.fieldKillCount++;
 				}

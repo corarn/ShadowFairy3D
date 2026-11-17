@@ -85,7 +85,7 @@ private:
 	// --- 陣形 ---
 	// 陣形を出し始める段階と、砲台の向かい合わせを出せる段階
 	static constexpr int FORMATION_FIRST_PHASE = 2;
-	static constexpr int TURRET_FORMATION_FIRST_PHASE = 4;
+	static constexpr int TURRET_FORMATION_FIRST_PHASE = 5;
 
 	// 挟み：猫から線の延長へ離す距離と、2 体を左右に開く幅（m）
 	static constexpr float PINCER_DISTANCE = 3.6f;

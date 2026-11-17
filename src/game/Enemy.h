@@ -44,9 +44,6 @@ public:
 	bool NotifyRingTouch(int ringIndex, bool isTouchingNow, int damage);
 	void TakeDamage(int damage);
 
-	// 動く速さに掛ける倍率（1 = ふつう）。結びの糸に触れている間だけ下げる
-	void SetSpeedScale(float scale);
-
 	// 同時に走るリングの数の上限
 	static constexpr int MAX_RING_COUNT = 2;
 
@@ -116,7 +113,6 @@ private:
 	int m_hp = 0;
 	int m_maxHp = 0;
 	bool m_wasTouchingRing[MAX_RING_COUNT] = {};
-	float m_speedScale = 1.0f;
 	float m_castRemainingSec = 0.0f;
 	float m_hurtElapsedSec = HURT_DURATION_SEC;
 	bool m_isDying = false;

@@ -68,7 +68,7 @@ struct DamageSource
 	static constexpr int LIGHTNING = 3;		// 雷（強化）
 	static constexpr int FUSION_RING = 4;	// 合体中に、猫のまわりを回るリング
 	static constexpr int FUSION_BULLET = 5;	// 合体中の 3 方向の弾
-	static constexpr int THREAD = 6;		// 結びの糸（2 体を結ぶ線に触れている敵へ、少しずつ）
+	static constexpr int THREAD = 6;		// 結びの糸（2 体を結ぶ線が敵を横切った瞬間に、切りつける）
 	static constexpr int COUNT = 7;
 };
 

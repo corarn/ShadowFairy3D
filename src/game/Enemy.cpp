@@ -89,7 +89,7 @@ void Enemy::Update(float deltaSec, const Vec2& target, float targetRadius)
 		return;
 	}
 	const Vec2 direction = toTarget / distance;
-	const float speed = spec.moveSpeed * m_speedScale;
+	const float speed = spec.moveSpeed;
 
 	if (spec.preferredDistance > 0.0f)
 	{
@@ -131,11 +131,6 @@ void Enemy::TakeDamage(int damage)
 		m_isDying = true;
 		m_deathElapsedSec = 0.0f;
 	}
-}
-
-void Enemy::SetSpeedScale(float scale)
-{
-	m_speedScale = scale;
 }
 
 void Enemy::SetPinched(bool isPinched)

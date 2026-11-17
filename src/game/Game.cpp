@@ -27,11 +27,16 @@ namespace
 	// 2 回目の合わせ直し: ふつうの予告 1.0 → 1.3 秒（回復の玉を減らし、レベルアップのボムを無くした後、初心者のクリア率が 12% まで下がった。
 	// 予告を長くすると、見てから動くのが遅い人ほど助かる）。むずかしいの予告 0.78 → 0.72 秒・ボスの予備動作の倍率 0.85 → 0.70
 	// （むずかしいの上手が 96% で、狙いの 70～90% より高かった。ふつうのボスは撮影 game_boss の検査に使っているので変えない）
+	// 3 回目の合わせ直しで、ふつうの回復の玉を「Tank 2 体ごと」→「3 体ごと」に減らして測ったが、元の 2 体ごとに戻した。
+	// ふつうの腕前のボットは、どちらでも HP がほとんど減らず（減る 5.0・戻る 5.7）、緊張は変わらなかった。
+	// いっぽう初心者は、3 分台に倒れる割合が 21% → 27% に増えた（3 分遊んでから最初へ戻されるのが、いちばんつらい）。
+	// むずかしいの最初の最大 HP は 8 → 7（結びの糸を外し、段階 4 の Turret を 1 体にした後、ふつうの腕前 62%・上手 95% で、
+	// 狙いの 30～55%・70～90% よりやさしかった。7 にして 47%・86%）
 	const DifficultySpec DIFFICULTY_SPECS[static_cast<int>(Difficulty::Count)] =
 	{
 		{ 12, 1.35f, 1.25f, 3, 3, 1 },	// Easy
 		{ 10, 1.30f, 1.00f, 4, 4, 2 },	// Normal
-		{  8, 0.72f, 0.70f, 5, 5, 3 },	// Hard
+		{  7, 0.72f, 0.70f, 5, 5, 3 },	// Hard
 	};
 
 	const DifficultySpec& GetSpec(Difficulty difficulty)
@@ -212,6 +217,13 @@ void Game::Update(const GameInput& input, uint64_t deltaUs)
 	// 出来事だけは消しておく。残したままだと、止まっている間じゅう同じ音と演出がくり返されてしまう
 	if (deltaUs == 0)
 	{
+		// 止まっている間に「押した瞬間」があったら、覚えておいて、次に進むフレームで数える。
+		// 覚えておかないと、敵を倒した瞬間の止まりと重なった短い押し（タイミング打ち・合体）が、無かったことになる
+		m_isFusePressQueued = m_isFusePressQueued || (input.isFuseDown && !m_wasFuseDown);
+		for (int i = 0; i < PLAYER_COUNT; i++)
+		{
+			m_isFirePressQueued[i] = m_isFirePressQueued[i] || (input.players[i].isFiring && !m_wasFiring[i]);
+		}
 		return;
 	}
 	const float deltaSec = std::min(static_cast<float>(deltaUs) / US_PER_SEC, MAX_STEP_SEC);
@@ -259,9 +271,11 @@ void Game::Update(const GameInput& input, uint64_t deltaUs)
 	m_previousMenuDirection = input.menuDirection;
 	m_wasConfirmDown = input.isConfirmDown;
 	m_wasFuseDown = input.isFuseDown;
+	m_isFusePressQueued = false;
 	for (int i = 0; i < PLAYER_COUNT; i++)
 	{
 		m_wasFiring[i] = input.players[i].isFiring;
+		m_isFirePressQueued[i] = false;
 	}
 }
 
@@ -496,7 +510,7 @@ void Game::UpdateTimingHits(const GameInput& input, float deltaSec)
 		m_timingLockSec[i] = std::max(m_timingLockSec[i] - deltaSec, 0.0f);
 
 		// 押した瞬間だけ数える（押しっぱなしは数えない）。使えない間（合体中・強くなっている最中・使ったあとの待ち）は、押しても何も起きない
-		const bool isPressed = input.players[i].isFiring && !m_wasFiring[i];
+		const bool isPressed = (input.players[i].isFiring && !m_wasFiring[i]) || m_isFirePressQueued[i];
 		if (!isPressed || !IsTimingReady() || m_timingLockSec[i] > 0.0f)
 		{
 			continue;
@@ -1109,7 +1123,7 @@ void Game::UpdateFusion(const GameInput& input, float deltaSec)
 	}
 
 	// ボタンを押した瞬間に、かけらが足りていれば合体する
-	const bool isFusePressed = input.isFuseDown && !m_wasFuseDown;
+	const bool isFusePressed = (input.isFuseDown && !m_wasFuseDown) || m_isFusePressQueued;
 	if (isFusePressed && CanFuse())
 	{
 		StartFusion();
@@ -1223,6 +1237,14 @@ void Game::CheckBossCleared()
 void Game::UpdateFieldProgress(float deltaSec)
 {
 	if (m_state != GameState::Playing)
+	{
+		return;
+	}
+
+	// HP が 0 なら、何も進めない（このあと UpdatePlaying がゲームオーバーにする）。
+	// これが無いと、玉を拾ってレベルが上がったのと同じフレームに倒れたとき、強化の選択画面に入ってしまい、
+	// 「最大HP」を選ぶと HP が増えて生き返れた
+	if (m_partyHp <= 0)
 	{
 		return;
 	}
@@ -1436,10 +1458,20 @@ void Game::RollUpgradeOffers()
 	// 先頭の3つを使えば、同じものが2つ出ることのない3つが選べる。
 	// （8 回選んでも、上限に達する種類は多くて 3～4 つなので、ふつうは 3 つ以上残る。足りないときだけ、上限に達したものも混ぜる）
 	// ふたつ目の輪は、SECOND_RING_MIN_LEVEL を選ぶときから出す（今選ぶのは、何レベル目の強化か）
+	//
+	// 結びの糸は、選択肢に出さない（3 回目の合わせ直しで外した）。スキルを 1 つ必ず取らせるボットの比べで、
+	// 取るといちばんクリアしにくかった（むずかしい・ふつうで 32%。ほかは 48～76%）。線を敵に横切らせる動きが、
+	// 敵を線の上に並べてリングを当てる動き（この遊びの核）と取り合いになり、リングの当たる割合が下がるため。
+	// 仕組みは残してあるので、戻すときはこの 1 行を消す
 	const int choosingLevel = m_progression.GetLevel() - m_pendingLevelUps + 1;
 	const auto isTooEarly = [&](int kind)
 	{
-		return static_cast<UpgradeKind>(kind) == UpgradeKind::SecondRing && choosingLevel < SECOND_RING_MIN_LEVEL;
+		const UpgradeKind upgrade = static_cast<UpgradeKind>(kind);
+		if (upgrade == UpgradeKind::BindingThread)
+		{
+			return true;
+		}
+		return upgrade == UpgradeKind::SecondRing && choosingLevel < SECOND_RING_MIN_LEVEL;
 	};
 
 	UpgradeKind pool[UPGRADE_KIND_COUNT];
@@ -1473,6 +1505,12 @@ void Game::RollUpgradeOffers()
 
 void Game::ApplyUpgrade(UpgradeKind kind)
 {
+	// 上限まで取ってある強化は、もう上げない（段階ごとの数字の表を、外まで読まないため。
+	// 選択肢が 3 つに足りないときだけ、上限に達した物が選択肢に混ざる）
+	if (m_upgradeLevels[static_cast<int>(kind)] >= UPGRADE_CAPS[static_cast<int>(kind)])
+	{
+		return;
+	}
 	m_upgradeLevels[static_cast<int>(kind)]++;
 
 	switch (kind)

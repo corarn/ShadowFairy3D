@@ -395,6 +395,10 @@ private:
 	// 前のフレームでボタンを押していたか（押した瞬間だけ数える。押しっぱなしは数えない）
 	bool m_wasFiring[PLAYER_COUNT] = {};
 
+	// 時間が止まっているフレーム（ヒットストップなど）の間に「押した瞬間」があったか。次に進むフレームで数えて、消す
+	bool m_isFirePressQueued[PLAYER_COUNT] = {};
+	bool m_isFusePressQueued = false;
+
 	// 外したあとの、成功しない残り秒数（連打で当たらないように）
 	float m_timingLockSec[PLAYER_COUNT] = {};
 
@@ -524,8 +528,9 @@ private:
 	static constexpr int   SCORE_PER_BOSS = 5000;
 
 	// ボスの HP（遊ぶとき）。ボットのふつうの腕前で、ボス戦が 85～95 秒になるように合わせた
-	// （19000 では、ふたつ目の輪とタイミング打ちを弱くした後 約 141 秒。仕様の出発点 16000 でも 120 秒ほどになるため、12500 まで下げた）
-	static constexpr int   BOSS_MAX_HP = 12500;
+	// （19000 では、ふたつ目の輪とタイミング打ちを弱くした後 約 141 秒。仕様の出発点 16000 でも 120 秒ほどになるため、12500 まで下げた）。
+	// 3 回目の合わせ直し: 合体中の弾を半分にした（FUSION_BULLET_DAMAGE）ぶん、ボス戦が長くならないよう 12500 → 10700
+	static constexpr int   BOSS_MAX_HP = 10700;
 	static constexpr float MELEE_SPAWN_MIN_DISTANCE = 5.0f;
 	static constexpr float MELEE_SPAWN_MAX_DISTANCE = 8.0f;
 	static constexpr float RANGED_SPAWN_MIN_DISTANCE = 9.0f;
@@ -553,8 +558,10 @@ private:
 	static constexpr float FUSION_RING_SIZE_SCALE = 1.5f;
 	static constexpr int   FUSION_RING_DAMAGE_SCALE = 2;
 
-	// 合体中の弾：3方向へ同時に撃つ。真ん中から左右へ開く角度（ラジアン）
-	static constexpr int   FUSION_BULLET_DAMAGE = 14;
+	// 合体中の弾：3方向へ同時に撃つ。真ん中から左右へ開く角度（ラジアン）。
+	// ダメージは 14 → 7（3 回目の合わせ直し）。ボスへのダメージの 29.5% が、無敵のまま自動で狙うこの弾から出ていて、
+	// リング（37.5%）と並ぶ稼ぎ手になっていた。最後の山場でも「2 体ではさんでリングを当てる」を主役にするため、半分にした
+	static constexpr int   FUSION_BULLET_DAMAGE = 7;
 	static constexpr int   FUSION_BULLET_COUNT = 3;
 	static constexpr float FUSION_BULLET_SPREAD_RAD = 0.22f;
 	static constexpr float FUSION_FIRE_COOLDOWN_SEC = 0.18f;

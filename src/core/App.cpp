@@ -1607,7 +1607,6 @@ void App::GrantShowcasePowers()
 	m_game.GrantUpgrade(UpgradeKind::PincerLightning);
 	m_game.GrantUpgrade(UpgradeKind::PincerLightning);
 	m_game.GrantUpgrade(UpgradeKind::Shockwave);
-	m_game.GrantUpgrade(UpgradeKind::BindingThread);
 	m_game.GrantUpgrade(UpgradeKind::SecondRing);
 	m_game.GrantUpgrade(UpgradeKind::Tension);
 }
