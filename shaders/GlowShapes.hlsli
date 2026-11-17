@@ -65,12 +65,23 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 	// 脈打ち：攻撃が近づくほど、速く・深くする（6 回/秒 → 24 回/秒、ゆれ幅 10% → 35%）
 	const float pulseSpeed = lerp(6.0f, 24.0f, urgency * urgency);
 	const float pulseDepth = lerp(0.10f, 0.35f, urgency);
-	const float pulse = 1.0f - pulseDepth * (0.5f + 0.5f * sin(time * pulseSpeed));
+	// 出る直前の「今だ」の合図：進み具合の最後の 3 割（BEAT_START～1）を 2 つに分け、それぞれの前半だけ、外枠をはっきり明るく・太くする（2 拍の点滅）。
+	// 渡ってくるのは進み具合（割合）だけなので、秒ではなく割合で決める（敵の小さい円 0.78 秒でも、1 拍が約 0.12 秒あって目で数えられる）
+	const float BEAT_START = 0.70f;
+	const float beatPhase = saturate((progress - BEAT_START) / (1.0f - BEAT_START)) * 2.0f;
+	const float inBeatWindow = step(BEAT_START, progress);
+	const float beat = inBeatWindow * step(beatPhase, 1.999f) * (1.0f - smoothstep(0.40f, 0.60f, frac(beatPhase)));
+	// 拍と拍の間は、外枠を少し暗くする（明るい拍との差を大きくして、2 拍をはっきり数えられるようにする）
+	const float beatGain = lerp(1.0f, lerp(0.55f, 2.6f, beat), inBeatWindow);
 
-	// 外枠：時間とともに太く・明るくする（1.5 → 4 ピクセル、明るさ 1.6 → 3.0）。「もうすぐ来る」が外枠だけで読める
-	const float outlineWidth = lerp(1.5f, 4.0f, urgency);
+	// 点滅している間は、細かい脈打ちを止める（2 拍が、24 回/秒のちらつきに埋もれない）
+	const float pulse = lerp(1.0f - pulseDepth * (0.5f + 0.5f * sin(time * pulseSpeed)), 1.0f, beat);
+
+	// 外枠：時間とともに太く・明るくする（1.5 → 4 ピクセル、明るさ 1.6 → 3.0）。「もうすぐ来る」が外枠だけで読める。
+	// 点滅の拍の間は、さらに 2.5 ピクセル太く・2.6 倍明るくする（塗りは変えない。小さい円が「塗りつぶした円」に見えないように）
+	const float outlineWidth = lerp(1.5f, 4.0f, urgency) + beat * 2.5f;
 	const float outline = 1.0f - smoothstep(outlineWidth, outlineWidth + 1.5f, edgePixels);
-	const float outlineStrength = lerp(1.6f, 3.0f, urgency);
+	const float outlineStrength = lerp(1.6f, 3.0f, urgency) * beatGain;
 	const float edgeHalo = exp(-min(edgePixels, 200.0f) * 0.08f) * 0.16f;
 
 	// 出た直後（最初の 1 割）は、面ぜんたいを少し強く光らせて、「どこが危ないか」を 0.2 秒以内に読ませる
@@ -89,12 +100,13 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 	const float filled = step(fillCoord, fillFront);
 	const float pixelsPerUnit = 1.0f / max(fwidth(fillCoord), 0.00001f);
 	const float frontPixels = abs(fillCoord - fillFront) * pixelsPerUnit;
-	const float frontLine = (1.0f - smoothstep(1.5f, 3.5f, frontPixels)) * step(0.001f, fillFront) * step(fillCoord, 0.999f);
+	// 先頭の線は、細く（約 1～2 ピクセル）明るく。「今ここまで来た」をひと目で読ませる
+	const float frontLine = (1.0f - smoothstep(1.0f, 2.2f, frontPixels)) * step(0.001f, fillFront) * step(fillCoord, 0.999f);
 	const float frontBand = filled * smoothstep(fillFront - 0.10f, fillFront, fillCoord) * 0.22f;
 	const float fillBody = filled * 0.02f;
 
-	intensity = inside * ((outline * outlineStrength + edgeHalo) * pulse + face + fillBody + frontBand + frontLine * 1.8f);
-	white = inside * (outline * 0.30f * pulse * urgency + frontLine * 0.55f);
+	intensity = inside * ((outline * outlineStrength + edgeHalo) * pulse + face + fillBody + frontBand + frontLine * 2.6f);
+	white = inside * (outline * (0.30f * pulse * urgency + beat * 1.2f) + frontLine * 0.8f);
 }
 
 // --- 演出の「形の部品」（GLOW_BLAST の中で、phase で選ぶ） ---
