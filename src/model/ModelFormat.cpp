@@ -1,5 +1,6 @@
 #include "model/ModelFormat.h"
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <iomanip>
 #include <sstream>
@@ -33,10 +34,35 @@ bool ModelFormat::ValidateVertices(const void* vertices, size_t vertexCount, std
 	const float maxLengthSq = (1.0f + NORMAL_LENGTH_TOLERANCE) * (1.0f + NORMAL_LENGTH_TOLERANCE);
 	const unsigned char* bytes = static_cast<const unsigned char*>(vertices);
 
-	// NaN・無限大と、長さ 1 でない法線を探す（最初の 1 つだけ報告する）
+	// 1. NaN・無限大を探す。float のビットで「指数が全部 1」のものが NaN か無限大。
+	//    全部の数を、分岐なしで 1 回なめる（起動のたびに数十万の頂点を調べるので、速さを保つため）
+	constexpr uint32_t EXPONENT_MASK = 0x7F800000u;
+	const size_t floatCount = vertexCount * (sizeof(ModelVertex) / sizeof(float));
+	uint32_t nonFiniteCount = 0;
+	for (size_t i = 0; i < floatCount; ++i)
+	{
+		uint32_t bits = 0;
+		std::memcpy(&bits, bytes + i * sizeof(float), sizeof(bits));
+		nonFiniteCount += ((bits & EXPONENT_MASK) == EXPONENT_MASK) ? 1u : 0u;
+	}
+
+	// 2. 長さ 1 でない法線を探す
+	uint32_t badNormalCount = 0;
 	for (size_t i = 0; i < vertexCount; ++i)
 	{
-		// 呼ぶ側の頂点の型（ゲームでは MeshVertex）に左右されないよう、同じ並びの ModelVertex に写して調べる
+		float normal[3] = {};
+		std::memcpy(normal, bytes + i * sizeof(ModelVertex) + offsetof(ModelVertex, normal), sizeof(normal));
+		const float lengthSq = normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2];
+		badNormalCount += (lengthSq < minLengthSq || lengthSq > maxLengthSq) ? 1u : 0u;
+	}
+	if (nonFiniteCount == 0 && badNormalCount == 0)
+	{
+		return true;
+	}
+
+	// 見つかったときだけ、どの頂点かを探して報告する（最初の 1 つ）
+	for (size_t i = 0; i < vertexCount; ++i)
+	{
 		ModelVertex vertex;
 		std::memcpy(&vertex, bytes + i * sizeof(ModelVertex), sizeof(ModelVertex));
 		bool isFinite = true;
@@ -44,20 +70,20 @@ bool ModelFormat::ValidateVertices(const void* vertices, size_t vertexCount, std
 		for (const float value : vertex.normal) { isFinite &= IsFinite(value); }
 		for (const float value : vertex.uv) { isFinite &= IsFinite(value); }
 		for (const float value : vertex.color) { isFinite &= IsFinite(value); }
+		const float lengthSq = vertex.normal[0] * vertex.normal[0] + vertex.normal[1] * vertex.normal[1] + vertex.normal[2] * vertex.normal[2];
 		if (!isFinite)
 		{
 			problems.push_back("vertex " + std::to_string(i) + " has NaN or infinity");
 			return false;
 		}
-		const float normalLengthSq = vertex.normal[0] * vertex.normal[0] + vertex.normal[1] * vertex.normal[1]
-			+ vertex.normal[2] * vertex.normal[2];
-		if (normalLengthSq < minLengthSq || normalLengthSq > maxLengthSq)
+		if (lengthSq < minLengthSq || lengthSq > maxLengthSq)
 		{
-			problems.push_back("vertex " + std::to_string(i) + " normal length is " + std::to_string(std::sqrt(normalLengthSq)));
+			problems.push_back("vertex " + std::to_string(i) + " normal length is " + std::to_string(std::sqrt(lengthSq)));
 			return false;
 		}
 	}
-	return true;
+	problems.push_back("vertex check failed");
+	return false;
 }
 
 bool ModelFormat::ValidateTopology(size_t vertexCount, const std::vector<uint32_t>& indices, const std::vector<ModelSubset>& subsets,
