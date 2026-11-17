@@ -230,7 +230,8 @@ namespace
 	constexpr float BREAK_DIZZY_TAIL_SWING = 0.3f;
 	// 尻もちで尻尾を横へ振る角度と、巻き込む強さ（ラジアン）
 	constexpr float BREAK_TAIL_SWING = 0.9f;
-	constexpr float BREAK_TAIL_CURL = 1.0f;
+	// （1.0 では、カメラに背を向けたとき、尻尾の先が画面の左下まで伸びた）
+	constexpr float BREAK_TAIL_CURL = 1.6f;
 	// ため咆哮の構えの、この割合（7 秒の 15% = 約 1 秒）までに尻尾を巻き込み終える（早くブレイクされても、尻尾が飛ばないように）
 	constexpr float BIG_ROAR_TAIL_RATIO = 0.15f;
 	constexpr float BREAK_DIZZY_EYE_GLOW = 0.35f;
@@ -1345,6 +1346,8 @@ void BossView::AddTail(const Pose& pose, const XMMATRIX& bodyMatrix, float bodyY
 
 	XMVECTOR position = XMVector3TransformCoord(XMVectorSet(0.0f, TAIL_ROOT_Y, TAIL_ROOT_Z, 1.0f), bodyMatrix);
 	const XMVECTOR up = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
+	// 最後の節の付け根までの長さの合計（節 1 つめの長さを 1 とした割合。節の長さは 1 つごとに TAIL_TAPER_RATIO 倍）。長さの割合を出すのに使う
+	const float tailLengthSum = 1.0f - std::pow(TAIL_TAPER_RATIO, static_cast<float>(TAIL_SEGMENT_COUNT - 1));
 
 	for (int i = 0; i < TAIL_SEGMENT_COUNT; i++)
 	{
@@ -1355,9 +1358,12 @@ void BossView::AddTail(const Pose& pose, const XMMATRIX& bodyMatrix, float bodyY
 		// 横の向き：体の後ろ（体の向き＋180 度）を基準に、振りと巻きを足す。先へ行くほど大きく曲がり、波も伝わっていく
 		// ゆるい S 字：節の向きを、長さの割合と時間の sin で左右へ振る（向きの振れは、ちょうど 1 波ぶんなので、全体の向きは変わらない）。
 		// 付け根は小さく、先ほど大きく振る。（波だけだと振れが小さく、太さの変わらないまっすぐな筒に見えた）
-		const float sCurve = std::sin(along * TAIL_S_WAVES * XM_2PI - m_timeSec * TAIL_S_SPEED)
-			* TAIL_S_AMPLITUDE * (TAIL_S_ROOT_SHARE + (1.0f - TAIL_S_ROOT_SHARE) * along);
-		const float yaw = bodyYawRad + XM_PI + pose.tailSwing * (0.35f + 0.65f * along) + pose.tailCurl * along * along * 1.8f
+		// 曲げは「長さの割合」で掛ける。節は先ほど短いので、節の番号の割合で掛けると、長さの大半を占める付け根側がほとんど曲がらず、
+		// 巻き込んでも、まっすぐな棒が後ろへ伸びて見えた
+		const float lengthAlong = (1.0f - std::pow(TAIL_TAPER_RATIO, static_cast<float>(i))) / tailLengthSum;
+		const float sCurve = std::sin(lengthAlong * TAIL_S_WAVES * XM_2PI - m_timeSec * TAIL_S_SPEED)
+			* TAIL_S_AMPLITUDE * (TAIL_S_ROOT_SHARE + (1.0f - TAIL_S_ROOT_SHARE) * lengthAlong);
+		const float yaw = bodyYawRad + XM_PI + pose.tailSwing * (0.35f + 0.65f * along) + pose.tailCurl * lengthAlong * lengthAlong * 1.8f
 			+ std::sin(m_timeSec * TAIL_WAVE_SPEED - static_cast<float>(i) * TAIL_WAVE_LAG) * TAIL_WAVE_AMPLITUDE * along
 			+ sCurve;
 
