@@ -85,17 +85,20 @@ namespace
 	// tools/blender/make_fusion.py の FUSION_WINGS と同じ値（そこで、羽ばたきの全部の角度で頭・耳・冠・たてがみに刺さらないことを数字で確かめる）。
 	// 羽は後ろへ流れる扇なので、付け根を背中の後ろへ置き、上の組と下の組の付け根を前後に離して「4 枚羽」と読ませる
 	// （前は付け根が肩の上 (z = 0.040) にあり、上の組が耳・冠を横切っていた）
+	// 7 回目：上の組は高く・少しだけ後ろへ、下の組は水平に・大きく後ろへ流し、真上から見て「X」の形に 4 枚が分かれて見えるようにした。
+	// 羽ばたきのずれを 1.4 → 0.5 にして、上の組と下の組が羽ばたきの途中で交差しない（前は 2 組が重なって、めり込んで見えた）
 	struct FusionWing
 	{
 		XMFLOAT3 root;		// 右の羽の付け根（左は x の符号を逆にする）
 		float scale;		// ふだんの羽の何倍の大きさか
 		float restAngle;	// 基本の角度（ラジアン。0 で水平、大きいほど先が上がる）
-		float flapPhase;	// 羽ばたきをずらす値（上下の組が同時に動かないように）
+		float sweepAngle;	// 羽を後ろへ流す角度（ラジアン。上から見て、付け根のまわりに回す）
+		float flapPhase;	// 羽ばたきをずらす値（上下の組が少し遅れて動く）
 	};
 	const FusionWing FUSION_WINGS[] =
 	{
-		{ XMFLOAT3(0.055f, 0.185f, -0.090f), 1.15f, 0.45f, 0.0f },
-		{ XMFLOAT3(0.060f, 0.150f, -0.185f), 0.78f, 0.12f, 1.4f },
+		{ XMFLOAT3(0.055f, 0.185f, -0.090f), 1.15f, 0.36f, 0.35f, 0.0f },
+		{ XMFLOAT3(0.060f, 0.150f, -0.185f), 0.80f, 0.0f, 0.70f, 0.5f },
 	};
 
 	// 敵の種類ごとのモデルのファイル（tools/blender/make_enemies.py で作る）・体の中の光る核の場所・色。並び順は EnemyKind と同じ。
@@ -1771,6 +1774,7 @@ void GameView::AddFusedPlayer(const Game& game, RenderWorld& world, const Camera
 			const float sign = (side == 0) ? 1.0f : -1.0f;
 			const XMMATRIX wingMatrix = XMMatrixScaling(fusionWing.scale, fusionWing.scale, fusionWing.scale)
 				* XMMatrixRotationZ(sign * angle)
+				* XMMatrixRotationY(sign * fusionWing.sweepAngle)
 				* XMMatrixTranslation(sign * fusionWing.root.x, fusionWing.root.y, fusionWing.root.z)
 				* body;
 			world.AddMesh(&m_catWing[side], wingMatrix, wing);
