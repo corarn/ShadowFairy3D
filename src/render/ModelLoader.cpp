@@ -3,18 +3,22 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include "core/FrameTimer.h"
 
 // ファイルの頂点をそのまま MeshVertex の配列へ読み込むので、大きさが変わったらすぐ気づけるようにする
 static_assert(sizeof(MeshVertex) == 48, "MeshVertex must match the .sfm vertex layout (48 bytes)");
 
 bool ModelLoader::Load(ID3D11Device* device, const std::wstring& path, Mesh& mesh)
 {
+	// 読む時間を測ってログに出す（形式を変えたとき、起動が遅くなっていないかを比べるため）
+	const uint64_t startUs = FrameTimer::GetNowUs();
 	std::vector<MeshVertex> vertices;
 	std::vector<uint32_t> indices;
 	if (!ReadFile(path, vertices, indices))
 	{
 		return false;
 	}
+	const uint64_t readUs = FrameTimer::GetNowUs() - startUs;
 
 	// いったん別の Mesh に作ってから渡す。途中で失敗しても、元の mesh は壊れない
 	Mesh loaded;
@@ -26,7 +30,8 @@ bool ModelLoader::Load(ID3D11Device* device, const std::wstring& path, Mesh& mes
 	mesh = loaded;
 
 	std::cout << "[model] loaded " << GetFileNameForLog(path) << " (" << vertices.size() << " vertices, "
-		<< indices.size() / INDICES_PER_TRIANGLE << " triangles)" << std::endl;
+		<< indices.size() / INDICES_PER_TRIANGLE << " triangles, read " << readUs << " us, total "
+		<< FrameTimer::GetNowUs() - startUs << " us)" << std::endl;
 	return true;
 }
 

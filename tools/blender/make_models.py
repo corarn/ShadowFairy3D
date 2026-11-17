@@ -32,6 +32,8 @@ from mathutils import Euler, Vector
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.normpath(os.path.join(SCRIPT_DIR, "..", ".."))
 MODEL_DIR = os.path.join(PROJECT_DIR, "assets", "models")
+# 元データ（FBX）の置き場所。tools/convert_models.ps1 が、ここの FBX を assets/models の .gmdl にする
+MODEL_SOURCE_DIR = os.path.join(PROJECT_DIR, "assets", "models_src")
 PREVIEW_DIR = os.path.join(PROJECT_DIR, "captures", "models")
 
 # 乱数の種。ここを変えると、欠け方や石の形が変わる
@@ -571,6 +573,111 @@ def export_sfm(mesh, path):
     high = vertices[:, 0:3].max(axis=0)
     print(f"[export] {os.path.basename(path):20s} triangles {triangle_count:6d}  vertices {len(vertices):6d}  "
           f"min ({low[0]:+.3f}, {low[1]:+.3f}, {low[2]:+.3f})  max ({high[0]:+.3f}, {high[1]:+.3f}, {high[2]:+.3f})")
+
+
+def planar_uvs(engine_positions, engine_normals):
+    """面がいちばん向いている軸の方向から貼ったときの UV（m 単位）。export_sfm と同じ式。
+
+    座標はエンジンのもの（Y が上）で計算する。今の材質は UV を使わないが、0 のままだと後で使うときに困るので入れておく。
+    """
+    dominant = np.argmax(np.abs(engine_normals), axis=1)
+    u_axis = np.array([2, 0, 0])[dominant]
+    v_axis = np.array([1, 2, 1])[dominant]
+    rows = np.arange(len(engine_positions))
+    return np.stack([engine_positions[rows, u_axis], engine_positions[rows, v_axis]], axis=1).astype(FLOAT)
+
+
+def write_fbx(name, positions, triangles, corner_normals, corner_colors, corner_uvs, path):
+    """三角形だけのメッシュを作って、FBX に書き出す（Blender の座標で渡す）。
+
+    positions       頂点の位置 N×3（Blender の座標: X = 左右、Y = 前、Z = 上、m）
+    triangles       三角形 T×3（頂点の番号。Blender の向き = 反時計回りが表）
+    corner_normals  角ごとの法線 (T×3)×3（三角形の順・角の順）
+    corner_colors   角ごとの色 (T×3)×4（線形の値。a は部位のマスク）
+    corner_uvs      角ごとの UV (T×3)×2
+
+    書き出しの決まり（tools/modelconverter と組で、ゲームの座標になる）:
+      - 軸は「Y が上・-Z が前」に直し、形に焼き込む（bake_space_transform）。FBX の中は (x, z, -y)。
+        Maya でそのまま開いても、上が上になる。コンバーターの assimp が Z を反転して、ゲームの (x, z, y) にする
+      - 色は "Col" という名前の、角ごとの浮動小数の色。sRGB に変換しない（colors_type='LINEAR'）
+      - 法線は、渡した角ごとの法線をそのまま書く（mesh_smooth_type='OFF'）
+      - 三角形にしてから書くので、読む側で四角形の分け方が変わって形が変わることがない
+    """
+    triangles = np.asarray(triangles, dtype=np.int32).reshape(-1, 3)
+    corner_count = len(triangles) * 3
+    mesh = bpy.data.meshes.new(name)
+    mesh.vertices.add(len(positions))
+    mesh.vertices.foreach_set("co", np.asarray(positions, dtype=FLOAT).ravel())
+    mesh.loops.add(corner_count)
+    mesh.loops.foreach_set("vertex_index", triangles.ravel())
+    mesh.polygons.add(len(triangles))
+    mesh.polygons.foreach_set("loop_start", np.arange(0, corner_count, 3, dtype=np.int32))
+    mesh.polygons.foreach_set("loop_total", np.full(len(triangles), 3, dtype=np.int32))
+    mesh.update(calc_edges=True)
+    mesh.validate(clean_customdata=False)
+
+    color = mesh.color_attributes.new("Col", "FLOAT_COLOR", "CORNER")
+    color.data.foreach_set("color", np.asarray(corner_colors, dtype=FLOAT).ravel())
+    uv_layer = mesh.uv_layers.new(name="UVMap")
+    uv_layer.data.foreach_set("uv", np.asarray(corner_uvs, dtype=FLOAT).ravel())
+    mesh.normals_split_custom_set(np.asarray(corner_normals, dtype=FLOAT).reshape(-1, 3).tolist())
+
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    for other in bpy.context.scene.objects:
+        other.select_set(other == obj)
+    bpy.context.view_layer.objects.active = obj
+
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    bpy.ops.export_scene.fbx(
+        filepath=path, use_selection=True, object_types={"MESH"},
+        axis_forward="-Z", axis_up="Y", bake_space_transform=True,
+        apply_unit_scale=True, apply_scale_options="FBX_SCALE_UNITS", global_scale=1.0,
+        mesh_smooth_type="OFF", use_mesh_modifiers=False, use_triangles=False, use_tspace=False,
+        colors_type="LINEAR", prioritize_active_color=True,
+        add_leaf_bones=False, bake_anim=False, use_custom_props=False, path_mode="AUTO", embed_textures=False)
+
+    bpy.data.objects.remove(obj)
+    bpy.data.meshes.remove(mesh)
+    print(f"[export] {os.path.basename(path):24s} triangles {len(triangles):6d}  vertices {len(positions):6d}")
+
+
+def export_fbx(mesh, path, keep_alpha=False):
+    """Blender のメッシュを、FBX（assets/models_src/<名前>.fbx）に書き出す。
+
+    export_sfm と同じ三角形の分け方・同じ法線・同じ色・同じ UV で書くので、コンバーターで .gmdl にすると .sfm と同じ形になる。
+    keep_alpha=False のときは、色の a をいつも 1 にする（export_sfm と同じ）。ネズミの部品だけ、a に毛の量を入れて True で呼ぶ。
+    """
+    mesh.calc_loop_triangles()
+    triangle_count = len(mesh.loop_triangles)
+    if triangle_count > MAX_TRIANGLE_COUNT:
+        raise RuntimeError(f"{os.path.basename(path)}: too many triangles ({triangle_count})")
+    triangle_loops = np.empty(triangle_count * 3, dtype=np.int32)
+    mesh.loop_triangles.foreach_get("loops", triangle_loops)
+    loop_vertices = np.empty(len(mesh.loops), dtype=np.int32)
+    mesh.loops.foreach_get("vertex_index", loop_vertices)
+    corner_normals = np.empty(len(mesh.loops) * 3, dtype=FLOAT)
+    mesh.corner_normals.foreach_get("vector", corner_normals)
+    corner_normals = corner_normals.reshape(-1, 3)
+    positions = get_positions(mesh)
+
+    colors = np.ones((len(mesh.vertices), 4), dtype=FLOAT)
+    attribute = mesh.color_attributes.get("Col")
+    if attribute is not None:
+        flat = np.empty(len(mesh.vertices) * 4, dtype=FLOAT)
+        attribute.data.foreach_get("color", flat)
+        colors = flat.reshape(-1, 4)
+
+    vertex_of_corner = loop_vertices[triangle_loops]
+    corner_normal = corner_normals[triangle_loops]
+    corner_color = colors[vertex_of_corner].copy()
+    if not keep_alpha:
+        corner_color[:, 3] = 1.0
+    # UV はエンジンの座標（Y と Z を入れ替えたもの）で計算する
+    corner_uv = planar_uvs(positions[vertex_of_corner][:, [0, 2, 1]], corner_normal[:, [0, 2, 1]])
+
+    name = os.path.splitext(os.path.basename(path))[0]
+    write_fbx(name, positions, vertex_of_corner.reshape(-1, 3), corner_normal, corner_color, corner_uv, path)
 
 
 # ---------- 表面に沿わせる部品のための道具（目・飾りに使う） ----------
