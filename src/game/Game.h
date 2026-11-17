@@ -195,6 +195,11 @@ public:
 	// 今走っているリングの片道が、タイミング打ちで強くなっているか
 	bool IsRingBoosted() const;
 
+	// --- 張りつめ ---
+	// 張りつめの効き具合（0～1）。2 体が TENSION_NEAR_DISTANCE より近ければ 0、TENSION_FAR_DISTANCE より遠ければ 1。
+	// 持っていないとき・合体中は 0。見た目の側が、距離の数字を写して持たなくて済むように公開している
+	float GetTensionAmount() const;
+
 	// --- はさみ雷 ---
 	// 雷が落ちる場所（2 体の真ん中。合体中は猫の場所）と、たまり具合（0～1。1 で、近くに敵が来たらすぐ落ちる）
 	Vec2 GetPincerCenter() const;

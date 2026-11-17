@@ -672,9 +672,7 @@ int Game::GetRingDamage() const
 	const int tensionLevel = m_upgradeLevels[static_cast<int>(UpgradeKind::Tension)];
 	if (tensionLevel > 0)
 	{
-		const float distance = Vec2::Distance(m_players[0].position, m_players[1].position);
-		const float amount = std::clamp((distance - TENSION_NEAR_DISTANCE) / (TENSION_FAR_DISTANCE - TENSION_NEAR_DISTANCE), 0.0f, 1.0f);
-		scale = 1.0f + (TENSION_MAX_SCALES[tensionLevel - 1] - 1.0f) * amount;
+		scale = 1.0f + (TENSION_MAX_SCALES[tensionLevel - 1] - 1.0f) * GetTensionAmount();
 	}
 
 	// タイミング打ちが決まった片道は強い
@@ -841,6 +839,16 @@ void Game::UpdateBindingThread()
 		enemy.TakeDamage(damage);
 		OnEnemyDamaged(enemy, GameEventKind::BulletHit, damage, DamageSource::THREAD);
 	}
+}
+
+float Game::GetTensionAmount() const
+{
+	if (m_upgradeLevels[static_cast<int>(UpgradeKind::Tension)] <= 0 || IsFused())
+	{
+		return 0.0f;
+	}
+	const float distance = Vec2::Distance(m_players[0].position, m_players[1].position);
+	return std::clamp((distance - TENSION_NEAR_DISTANCE) / (TENSION_FAR_DISTANCE - TENSION_NEAR_DISTANCE), 0.0f, 1.0f);
 }
 
 bool Game::IsPinched(const Vec2& position) const
