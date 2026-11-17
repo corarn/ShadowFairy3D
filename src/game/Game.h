@@ -348,6 +348,9 @@ private:
 	std::vector<ExpOrb> m_orbs;
 	int m_pendingLevelUps = 0;
 
+	// 広場で倒したよろいの敵の数（回復の玉を「何体に 1 回」落とすかを数える）
+	int m_tankKillCount = 0;
+
 	// 強化を選んで戦いに戻った直後の、攻撃を食らわない残り時間（選ぶ画面から戻った瞬間に食らうのは理不尽なため）
 	float m_graceRemainingSec = 0.0f;
 	int m_score = 0;
@@ -520,8 +523,9 @@ private:
 	static constexpr int   DODGE_SCORE = 50;
 	static constexpr int   SCORE_PER_BOSS = 5000;
 
-	// ボスの HP（遊ぶとき）。ボットのふつうの腕前で、ボス戦が 90～120 秒になるように合わせた
-	static constexpr int   BOSS_MAX_HP = 19000;
+	// ボスの HP（遊ぶとき）。ボットのふつうの腕前で、ボス戦が 85～95 秒になるように合わせた
+	// （19000 では、ふたつ目の輪とタイミング打ちを弱くした後 約 141 秒。仕様の出発点 16000 でも 120 秒ほどになるため、12500 まで下げた）
+	static constexpr int   BOSS_MAX_HP = 12500;
 	static constexpr float MELEE_SPAWN_MIN_DISTANCE = 5.0f;
 	static constexpr float MELEE_SPAWN_MAX_DISTANCE = 8.0f;
 	static constexpr float RANGED_SPAWN_MIN_DISTANCE = 9.0f;
@@ -529,7 +533,8 @@ private:
 	static constexpr float ENEMY_SPAWN_WALL_MARGIN = 0.9f;
 
 	// --- 強化 ---
-	static constexpr int   UPGRADE_MAX_HP_AMOUNT = 3;
+	// 最大 HP の強化 1 回で増える量。3 → 2（スキルを 1 つ必ず取る比べで、最大 HP だけが飛び抜けて強かった: ふつう・初心者 86%・むずかしい・ふつう 76%。ほかは 34～57%）
+	static constexpr int   UPGRADE_MAX_HP_AMOUNT = 2;
 	static constexpr float UPGRADE_RING_SPEED_STEP = 0.25f;
 	static constexpr float UPGRADE_RING_SIZE_STEP = 0.35f;
 
@@ -564,8 +569,10 @@ private:
 	static constexpr float LIGHTNING_INTERVAL_SEC = 2.2f;
 	static constexpr float LIGHTNING_INTERVAL_STEP_SEC = 0.4f;
 
-	// 衝撃波：リングが猫に届いた瞬間に、その猫のまわりの敵へダメージ。段階が上がると広くなる
-	static constexpr int   SHOCKWAVE_DAMAGE = 15;
+	// 衝撃波：リングが猫に届いた瞬間に、その猫のまわりの敵へダメージ。段階が上がると広くなる。
+	// ダメージは 15 → 8。ふたつ目の輪とタイミング打ちを弱くした後、広場のリングの割合が 65% 前後に下がり（狙いは 70% 以上）、
+	// スキルを 1 つ必ず取る比べで衝撃波のダメージの割合が 22～25% といちばん大きかったため（10 ではリングの割合が 69% だった）
+	static constexpr int   SHOCKWAVE_DAMAGE = 8;
 	static constexpr float SHOCKWAVE_BASE_RADIUS = 2.4f;
 	static constexpr float SHOCKWAVE_RADIUS_STEP = 0.6f;
 

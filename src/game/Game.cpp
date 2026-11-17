@@ -20,12 +20,18 @@ namespace
 		// Reset のたびに、乱数を空回しする回数。前の作り（ステージ 1 の敵の順番を、乱数で混ぜていた）と同じ数だけ回す。
 		// ボス戦の撮影（game_boss）は、ボスの動きの検査に使っていて、ボスの乱数の並びが前と同じでないと、同じ時刻で同じ絵にならないため
 		int legacyResetDrawCount;
+
+		// よろいの敵（Tank）を何体倒すごとに、回復の玉を 1 個落とすか（1 = 毎回）
+		int tankHealEvery;
 	};
+	// 2 回目の合わせ直し: ふつうの予告 1.0 → 1.3 秒（回復の玉を減らし、レベルアップのボムを無くした後、初心者のクリア率が 12% まで下がった。
+	// 予告を長くすると、見てから動くのが遅い人ほど助かる）。むずかしいの予告 0.78 → 0.72 秒・ボスの予備動作の倍率 0.85 → 0.70
+	// （むずかしいの上手が 96% で、狙いの 70～90% より高かった。ふつうのボスは撮影 game_boss の検査に使っているので変えない）
 	const DifficultySpec DIFFICULTY_SPECS[static_cast<int>(Difficulty::Count)] =
 	{
-		{ 12, 1.35f, 1.25f, 3, 3 },	// Easy
-		{ 10, 1.00f, 1.00f, 4, 4 },	// Normal
-		{  8, 0.78f, 0.85f, 5, 5 },	// Hard
+		{ 12, 1.35f, 1.25f, 3, 3, 1 },	// Easy
+		{ 10, 1.30f, 1.00f, 4, 4, 2 },	// Normal
+		{  8, 0.72f, 0.70f, 5, 5, 3 },	// Hard
 	};
 
 	const DifficultySpec& GetSpec(Difficulty difficulty)
@@ -73,6 +79,7 @@ void Game::Reset()
 	m_progression.Reset();
 	m_orbs.clear();
 	m_pendingLevelUps = 0;
+	m_tankKillCount = 0;
 	m_graceRemainingSec = 0.0f;
 	m_score = 0;
 	m_ringSpeedMultiplier = 1.0f;
@@ -1163,7 +1170,6 @@ void Game::BeginBossFight()
 	m_isBossIncoming = false;
 	m_isDismissingEnemies = false;
 	m_orbs.clear();
-	m_pendingLevelUps = 0;
 
 	// 長い戦いになるので、HP を満タンに戻してから始める
 	m_partyHp = m_partyMaxHp;
@@ -1221,6 +1227,18 @@ void Game::UpdateFieldProgress(float deltaSec)
 		return;
 	}
 
+	// レベルが上がった分だけ、1 つずつ強化を選ばせる（選んだら、UpdateUpgradeChoice が 1 つ減らす）。
+	// ボスに入る直前（予告・残りの敵を消している間）でも、先に選ばせる（5:00 の保険でボスに入るとき、たまっていたレベルアップを消さない）。
+	// 選ぶ画面に入っても、敵の弾と予告は消さない（前は 8 回ぶんのボムになっていた）。戻った直後の UPGRADE_GRACE_SEC は食らわないので、それで足りる
+	if (m_pendingLevelUps > 0)
+	{
+		RollUpgradeOffers();
+		ChangeState(GameState::UpgradeChoice);
+		AddEvent(GameEventKind::LevelUp, Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f), 0.0f,
+			m_progression.GetLevel() - m_pendingLevelUps + 1);
+		return;
+	}
+
 	// 予告が終わって、残っている敵を消している最中：しぼみ終えて全部消えたら、ボス戦
 	if (m_isDismissingEnemies)
 	{
@@ -1228,19 +1246,6 @@ void Game::UpdateFieldProgress(float deltaSec)
 		{
 			BeginBossFight();
 		}
-		return;
-	}
-
-	// レベルが上がった分だけ、1 つずつ強化を選ばせる（選んだら、UpdateUpgradeChoice が 1 つ減らす）
-	if (m_pendingLevelUps > 0)
-	{
-		RollUpgradeOffers();
-		ChangeState(GameState::UpgradeChoice);
-		// 選ぶ画面に入る前の予告と弾は消す（止まっている間、画面に残ると、どれが当たるのか読みにくい。戻った瞬間に当たるのも理不尽）
-		m_aoeWarnings.clear();
-		m_bullets.clear();
-		AddEvent(GameEventKind::LevelUp, Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f), 0.0f,
-			m_progression.GetLevel() - m_pendingLevelUps + 1);
 		return;
 	}
 
@@ -1299,9 +1304,15 @@ void Game::DropOrbs(const Enemy& enemy)
 	}
 	AddOrb(enemy.GetPosition(), value, false);
 
-	// よろいの敵は、回復の玉も落とす（回復の手段を「倒すこと」につなげる）。経験値の玉と重ならないよう、少しずらす
+	// よろいの敵は、回復の玉も落とす（回復の手段を「倒すこと」につなげる）。経験値の玉と重ならないよう、少しずらす。
+	// 毎回落とすと多すぎた（ふつう・ふつうで、広場で減った HP 7.6 に対して回復が 約 +16.7）ので、難しさごとに「何体に 1 回」にした（1 体目は必ず落とす）
 	if (enemy.GetKind() == EnemyKind::Tank)
 	{
+		m_tankKillCount++;
+		if ((m_tankKillCount - 1) % GetSpec(m_difficulty).tankHealEvery != 0)
+		{
+			return;
+		}
 		const float angle = m_random.NextRange(0.0f, TWO_PI);
 		AddOrb(enemy.GetPosition() + Vec2(std::cos(angle), std::sin(angle)) * HEAL_ORB_OFFSET, HEAL_ORB_AMOUNT, true);
 	}
