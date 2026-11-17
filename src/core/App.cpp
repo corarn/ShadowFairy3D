@@ -990,6 +990,44 @@ int App::RunCapture(const CommandLine& commandLine)
 		}
 		RenderGameFrame();
 	}
+	else if (scene == "game_bullets")
+	{
+		// 敵の弾の見た目の確認用。自動操縦だと、弾を撃つ敵を撃たせる前に倒してしまうので、
+		// 練習用の状態（HP が減らない・敵は勝手に出ない）で、弾を撃つ敵を猫のまわりに並べ、猫は何もしないで撃たせ続ける。
+		// 猫は動かないので、リングは 2 体の間だけを往復し、まわりの敵には当たらない
+		constexpr int SHOOTER_COUNT = 10;
+		constexpr float SHOOTER_RING_RADIUS = 6.5f;			// 敵を並べる円の半径（敵が保ちたい距離 5.5 m より少し外。寄ってきながら撃つ）
+		constexpr float SHOOTER_SPAWN_INTERVAL_SEC = 0.18f;	// 1 体ずつ出す間隔。同時に出すと、撃つ間隔（1.8 秒）がそろって一斉に撃つため
+		constexpr float FULL_TURN_RAD = 6.2831853f;
+		m_game.StartTutorial();
+		m_gameView.SetCameraMode(CameraMode::Follow);
+		m_gameView.SnapCamera();
+		m_renderer.ResetTemporalHistory();
+
+		const uint64_t spawnIntervalSteps = static_cast<uint64_t>(SHOOTER_SPAWN_INTERVAL_SEC * US_PER_SEC) / FIXED_STEP_US;
+		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
+		stepWithHistory(stepCount + 1, [&](uint64_t step)
+		{
+			// 決まった間隔ごとに 1 体ずつ、円の上の違う角度に出す
+			const bool isSpawnStep = (spawnIntervalSteps > 0) && (step % spawnIntervalSteps == 0) && (step / spawnIntervalSteps < SHOOTER_COUNT);
+			if (isSpawnStep)
+			{
+				const float angleRad = FULL_TURN_RAD * static_cast<float>(step / spawnIntervalSteps) / static_cast<float>(SHOOTER_COUNT);
+				m_game.SpawnEnemyAt(EnemyKind::Ranged, Vec2(std::cos(angleRad) * SHOOTER_RING_RADIUS, std::sin(angleRad) * SHOOTER_RING_RADIUS), false);
+			}
+			StepGame(GameInput(), FIXED_STEP_US);
+			LogShortLivedEvents(static_cast<float>(step * FIXED_STEP_US) / US_PER_SEC);
+		});
+
+		// 撮った瞬間に、敵の弾が何発飛んでいるか
+		int enemyBulletCount = 0;
+		for (const Bullet& bullet : m_game.GetBullets())
+		{
+			enemyBulletCount += bullet.isEnemyBullet ? 1 : 0;
+		}
+		std::cout << "[capture] enemy bullets in flight: " << enemyBulletCount << std::endl;
+		RenderGameFrame();
+	}
 	else if (scene == "game_fusion_front")
 	{
 		// 合体した姿を、正面の低い位置から見る（顔と色分けの確認用）。敵が出ない練習用の状態で、合体のボタンだけを押す
@@ -1481,5 +1519,5 @@ bool App::IsGameScene(const std::string& sceneName)
 		|| sceneName == "game_powers" || sceneName == "game_boss" || sceneName == "game_boss_over" || sceneName == "game_boss_retry"
 		|| sceneName == "game_fusion" || sceneName == "game_fusion_close" || sceneName == "game_fusion_front"
 		|| sceneName == "lobby" || sceneName == "lobby_wide" || sceneName == "lobby_portal" || sceneName == "game_wide"
-		|| sceneName == "title" || sceneName == "tutorial";
+		|| sceneName == "title" || sceneName == "tutorial" || sceneName == "game_bullets";
 }

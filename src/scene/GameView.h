@@ -310,6 +310,9 @@ private:
 	static constexpr float FUSION_GOLD_DELAY_SEC = 0.25f;
 	// ブレイクで散らす金の粒の数（100 では、よろめくボスと足元の金の円が粒に埋もれた）
 	static constexpr int BREAK_BURST_COUNT = 60;
+	// ブレイクの瞬間の光。強い光（白く飛ぶ）はこの秒数（60fps の約 2 コマ）だけで、その後は RING_COLOR × この明るさの弱い金の光を残す
+	static constexpr float BREAK_WHITE_FLASH_SEC = 0.035f;
+	static constexpr float BREAK_GOLD_LIGHT_BRIGHTNESS = 0.35f;
 
 	// かけらの足元の金の輪と光の柱を、出てからこの秒数（ゲームの時間）待って、この秒数かけて光らせる（ブレイクの帯が出てから光るように）
 	static constexpr float SHARD_MARKER_DELAY_SEC = 0.25f;
@@ -396,7 +399,7 @@ private:
 	void AddDebris(RenderWorld& world) const;
 
 	// 範囲の中のあちこちから、上へ昇る火の粉を出す（「この範囲全部が攻撃された」と見て分かるように）
-	void EmitRisingSparks(const Vec2& center, float radius, const DirectX::XMFLOAT3& color, int count);
+	void EmitRisingSparks(const Vec2& center, float radius, const DirectX::XMFLOAT3& color, int count, float size = RISING_SPARK_SIZE);
 
 	void AddPlayer(const PlayerState& player, int index, RenderWorld& world) const;
 	void AddPlayerMarker(const PlayerState& player, int index, RenderWorld& world) const;
@@ -451,6 +454,8 @@ private:
 
 	// 注視点が追いかける速さ（1 秒あたり、残りの距離のどれだけを詰めるか）
 	static constexpr float CAMERA_FOLLOW_SPEED = 3.0f;
+	// 注視点の遅れを補うために、目標の距離より余分に引いてよい長さ（m）
+	static constexpr float CAMERA_MAX_LAG_PULL = 1.2f;
 
 	// 寄り引きのばねの硬さ。引く（危ないものを早く見せる）ほうを硬く、寄るほうはゆっくりにする。
 	// 行き過ぎずに着く減衰（臨界減衰）と組にして使うので、着くまでの時間はおよそ 4 / √(硬さ) 秒（引く 約 1 秒、寄る 約 1.6 秒）
@@ -584,7 +589,11 @@ private:
 	// 出来事の場所と敵の位置が、この距離（m）より近ければ、同じ敵とみなす（出来事は敵の足元の位置そのものを持っているので、ほぼ 0）
 	static constexpr float SAME_PLACE_DISTANCE = 0.01f;
 	// 撃破：はじける直前の、この秒数で体を縮めて消す（はじけた後に、つぶれた体が残らないように）
-	static constexpr float KILL_POP_SEC = 0.03f;
+	// （0.03 → 0.05。前半でふくらみ、後半で縮む）
+	static constexpr float KILL_POP_SEC = 0.05f;
+	// はじける前にふくらむ大きさ（元の何倍か）と、ふくらむのに使う割合（KILL_POP_SEC のうち）
+	static constexpr float KILL_SWELL_SCALE = 1.25f;
+	static constexpr float KILL_SWELL_FRACTION = 0.6f;
 	// つぶしを覚えておく秒数（本当の時間）。死ぬ動き（ゲームの時間で 0.6 秒）より十分長く
 	static constexpr float KILL_SQUASH_MEMORY_SEC = 1.0f;
 
@@ -605,6 +614,13 @@ private:
 	static constexpr float AOE_WARNING_BRIGHTNESS_GAIN = 0.3f;
 	// 範囲攻撃の火の粉（予告のふち・爆発）の明るさ（AOE_COLOR に掛ける。前は 0.9～1.3 倍で、白っぽいサーモン色に飛んだ）
 	static constexpr float AOE_SPARK_BRIGHTNESS = 0.6f;
+	// 範囲攻撃が爆発した瞬間の粒（数・大きさ m・明るさ）。小さい粒が多いと、生まれた直後の白い熱い色で、白い四角のちらばりに見えた
+	static constexpr int AOE_BURST_SPARK_COUNT = 20;
+	static constexpr int AOE_RISING_SPARK_COUNT = 24;
+	static constexpr float AOE_BURST_SPARK_SIZE = 0.22f;
+	static constexpr float AOE_BURST_SPARK_BRIGHTNESS = 0.4f;
+	// 下から上がる火の粉の、ふだんの大きさ（m）
+	static constexpr float RISING_SPARK_SIZE = 0.16f;
 	// 合体の色（明るさ約 9）を、猫の光の色（明るさ約 5）とそろえる割合
 	static constexpr float FUSION_LIGHT_RATIO = 0.5f;
 	// 自分の弾の光（猫の光の色に掛ける）と、弾が当たった火花の明るさ
@@ -666,7 +682,11 @@ private:
 	static constexpr float RING_HALO_BRIGHTNESS = 0.16f;
 	static constexpr float RING_LIGHT_BRIGHTNESS = 1.1f;
 	// リングが当たった瞬間の、火花・すじ・床を照らす光の明るさ（RING_COLOR に掛ける）
-	static constexpr float RING_HIT_SPARK_BRIGHTNESS = 0.45f;
+	// 火花は 0.45 では、小さい粒が白く飽和した点に見えた（0.45 → 0.30）
+	static constexpr float RING_HIT_SPARK_BRIGHTNESS = 0.30f;
+	// リングが当たった瞬間の、まっすぐ飛ぶ火花と、放物線で落ちる火花の数（前は 20 と 8）
+	static constexpr int RING_HIT_SPARK_COUNT = 10;
+	static constexpr int RING_HIT_ARC_COUNT = 5;
 	static constexpr float RING_HIT_STREAK_BRIGHTNESS = 0.32f;
 	static constexpr float RING_HIT_FLASH_BRIGHTNESS = 0.5f;
 	static constexpr float BULLET_HEIGHT = 0.75f;
@@ -681,7 +701,6 @@ private:
 	static constexpr float MARKER_HEIGHT = 0.06f;
 	// （0.55 だと、輪の真ん中が白っぽく飛んで、黒猫の紫が桃色がかった藤色に見えた）
 	static constexpr float MARKER_BRIGHTNESS = 0.45f;
-
 	// --- 爆発・雷 ---
 	// この距離（m）より近くに、自分より新しい同じ部品が MAX_CROWDED_BLAST_COUNT 個あれば、古いほうは描かない
 	static constexpr float BLAST_CROWD_DISTANCE = 3.0f;
@@ -714,11 +733,14 @@ private:
 	static constexpr float STONE_DEBRIS_SIZE = 0.30f;
 	// 破片が回る速さの上限（ラジアン/秒。約 2 回転/秒。速いほど「強くはじかれた」に見える）と、寿命（秒）
 	static constexpr float DEBRIS_MAX_SPIN = 14.0f;
-	static constexpr float JELLY_DEBRIS_MIN_LIFE_SEC = 0.45f;
-	static constexpr float JELLY_DEBRIS_MAX_LIFE_SEC = 0.65f;
+	static constexpr float JELLY_DEBRIS_MIN_LIFE_SEC = 0.55f;
+	static constexpr float JELLY_DEBRIS_MAX_LIFE_SEC = 0.8f;
 	static constexpr float STONE_DEBRIS_MIN_LIFE_SEC = 0.9f;
 	static constexpr float STONE_DEBRIS_MAX_LIFE_SEC = 1.4f;
-	static constexpr float JELLY_DEBRIS_SIZE = 0.13f;
+	static constexpr float JELLY_DEBRIS_SIZE = 0.19f;
+	// 敵のゼリーの体のつや（小さいほどつるつる）。置き物の敵だけ、照り返しで白い玉に見えないよう、つやを抑える
+	static constexpr float JELLY_ROUGHNESS = 0.12f;
+	static constexpr float TURRET_JELLY_ROUGHNESS = 0.45f;
 	// ゼリーのかたまりを自分で光らせる強さ（夜でも敵の色が読めるように。石の色は GameView.cpp の STONE_DEBRIS_COLOR）
 	// （1.4 だと、焦げ茶の敵のかたまりが「くすんだサーモン色の玉」に見え、敵の弾とまぎれた）
 	static constexpr float JELLY_DEBRIS_GLOW = 0.6f;
@@ -733,7 +755,8 @@ private:
 	static constexpr float KILL_SQUASH_WIDTH = 1.4f;
 	// つぶれきった所で、はじける（ヒットストップ 0.07 秒 + つぶれる 0.05 秒）
 	static constexpr float KILL_BURST_DELAY_SEC = ImpactEffects::KILL_BURST_DELAY_SEC;
-	static constexpr int KILL_DEBRIS_COUNT = 10;
+	static constexpr int KILL_DEBRIS_COUNT = 14;
+	static constexpr float KILL_DEBRIS_SPEED = 7.0f;
 	static constexpr float KILL_RING_RADIUS_RATIO = 2.4f;
 	static constexpr float KILL_STAIN_RADIUS_RATIO = 1.7f;
 	static constexpr float KILL_STAIN_LIFE_SEC = 1.3f;
