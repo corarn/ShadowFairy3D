@@ -96,6 +96,9 @@ private:
 	// 予告の火の粉を出すための、たまった時間（フレームの速さで量が変わらないようにする）
 	float m_emberCarrySec = 0.0f;
 
+	// 前のフレームのゲームの経過秒。ゲームの時間が進んだフレームか（ヒットストップで止まっていないか）を見分ける
+	float m_lastGameElapsedSec = -1.0f;
+
 	Pose MakePose(const Boss& boss, const Enemy& body) const;
 	static void ApplyCastPose(Pose& pose, BossAttack attack, int phase, float progress, float timeSec, float castSec);
 	static void ApplyStrikePose(Pose& pose, BossAttack attack, float elapsedSec, float durationSec);

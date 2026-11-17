@@ -271,6 +271,12 @@ void BossView::Update(const Game& game, float deltaSec, ParticleSystem& particle
 {
 	m_timeSec += deltaSec;
 
+	// ゲームの時間が進んだフレームか。ヒットストップの間は Game が止まり（Boss も進まない）、判定が済んだ予告が残ったままになる。
+	// ボスがいないときも更新しておく（ボスが出た最初のフレームを「進んだ」と正しく見分けるため）
+	const float gameElapsedSec = game.GetElapsedSec();
+	const bool hasGameAdvanced = (gameElapsedSec != m_lastGameElapsedSec);
+	m_lastGameElapsedSec = gameElapsedSec;
+
 	const Boss& boss = game.GetBoss();
 	if (!boss.IsActive())
 	{
@@ -304,8 +310,8 @@ void BossView::Update(const Game& game, float deltaSec, ParticleSystem& particle
 		[](const ZoneFlash& flash) { return flash.ageSec >= ZONE_FLASH_SEC; }), m_zoneFlashes.end());
 
 	// 判定が済んだ予告は、形ぜんたいを一瞬強く光らせて、火の粉を上げる。
-	// ゲームが止まっている間（ゲームオーバーなど）は Boss が進まず、同じ結果が残ったままなので、拾わない
-	if (game.GetState() == GameState::Playing && deltaSec > 0.0f)
+	// ゲームが止まっている間（ゲームオーバー・ヒットストップ）は Boss が進まず、同じ結果が残ったままなので、拾わない
+	if (game.GetState() == GameState::Playing && hasGameAdvanced)
 	{
 		for (const BossZone& zone : boss.GetResolvedZones())
 		{
@@ -313,7 +319,10 @@ void BossView::Update(const Game& game, float deltaSec, ParticleSystem& particle
 			const bool isGimmickCleared = (zone.rule != ZoneRule::Danger && zone.wasAvoided);
 			EmitZoneSparks(zone, isGimmickCleared ? CLEARED_COLOR : Scale(ZoneColor(zone), 1.2f), STRIKE_SPARK_COUNT, particles, random);
 		}
+	}
 
+	if (game.GetState() == GameState::Playing && deltaSec > 0.0f)
+	{
 		// 予告が出ている間は、形の中から火の粉を上げ続ける。判定が近づくほど増やして、「もうすぐ来る」と目で分かるようにする
 		m_emberCarrySec = std::min(m_emberCarrySec + deltaSec, EMBER_STEP_SEC * static_cast<float>(MAX_EMBER_STEPS));
 		while (m_emberCarrySec >= EMBER_STEP_SEC)
