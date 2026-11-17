@@ -753,13 +753,13 @@ class CatShape:
     FUR_DEPTH = 0.006
 
     # 毛のかたまり（もこもこ）どうしを、なめらかにつなぐ丸みの大きさ
-    PUFF_BLEND = 0.030
+    PUFF_BLEND = 0.036
 
     # しっぽの芯のまわりに、1周で何個のかたまりを並べるか
     TAIL_PUFFS_PER_RING = 6
 
     # 房の付け根の暗さ（先は 1.0）と、房の色分けを付ける、房の表面からの距離の上限
-    TUFT_ROOT_SHADE = 0.84
+    TUFT_ROOT_SHADE = 0.88
     TUFT_SHADE_REACH = 0.010
 
     # 冠を付ける額の位置（頭を基準にした座標）
@@ -1030,7 +1030,8 @@ class CatShape:
     def colors(self, positions, normals):
         """体の頂点色。毛の色はエンジンの材質で決めるので、白を基本に、くぼみだけ少し暗くする。"""
         occlusion = compute_occlusion(self.body_distance, positions, normals, (0.012, 0.03, 0.06))
-        shade = 0.74 + 0.26 * occlusion
+        # くぼみの暗さは控えめにする（強いと、白い猫で房のあいだが黒いしみに見える）
+        shade = 0.80 + 0.20 * occlusion
         # 房ごとに、付け根を少し暗く・先を明るくする（重なった房の1枚1枚が、毛の流れの向きに読める）
         tuft = np.ones(len(positions), dtype=FLOAT)
         best = np.full(len(positions), self.TUFT_SHADE_REACH, dtype=FLOAT)
@@ -1188,13 +1189,13 @@ class CatShape:
         for index, offset in enumerate(offsets):
             point, radial = self.collar_point(-90.0 + offset)
             ratio = abs(offset) / 80.0
-            leaf_length = 0.190 - 0.080 * ratio ** 1.2
+            leaf_length = 0.210 - 0.080 * ratio ** 1.2
             # 外側の葉ほど外へ開く（扇のように広がって、首飾りの輪から花びらが出ている形にする）
             flare = math.radians(30.0 + 16.0 * ratio)
             direction = -self.collar_axis * math.cos(flare) + radial * math.sin(flare)
             # のど元の葉は、大きい宝石に重ならないよう、付け根を宝石の下の端まで下げる
             root = point - self.collar_axis * (0.016 + 0.044 * math.exp(-(offset / 40.0) ** 2)) - radial * 0.004
-            self.ruff_leaves.append(make_leaf(root, direction, radial, leaf_length, leaf_length * 0.46 + 0.020, 0.0034, curl=0.12))
+            self.ruff_leaves.append(make_leaf(root, direction, radial, leaf_length, leaf_length * 0.50 + 0.022, 0.0034, curl=0.12))
             # となりの葉と明るさを変えて、1枚ずつ見分けられるようにする（左右は同じ明るさ）
             self.ruff_shades.append(1.0 if ((index + 1) // 2) % 2 == 0 else 0.74)
 
