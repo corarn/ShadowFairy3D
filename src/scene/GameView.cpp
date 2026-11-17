@@ -1622,13 +1622,16 @@ void GameView::AddPlayer(const PlayerState& player, int index, bool isFallen, Re
 	// 食らった瞬間は、ほんの一瞬だけ体を白く光らせ（芯）、そのあとは輪郭の光（その猫の色）を強くする。
 	// 前は体ぜんたいを赤く塗っていたので、黒猫が桃色〜肌色に染まり、どちらの猫か分からなくなっていた（ゲームオーバーの絵でも残った）。
 	// 次を食らわない間は、輪郭の光を点滅させる（体の色は変えないので、黒猫は黒・白猫は白のまま）
-	if (player.hurtElapsedSec < HURT_CORE_SEC)
+	// ゲームオーバーの間は、Game が猫を進めないので、食らってからの時間が「食らった瞬間」のまま止まる。
+	// 白い芯の光と輪郭の点滅が出っぱなしになり、黒猫まで白っぽく見えていたので、倒れた後は出さない
+	if (!isFallen && player.hurtElapsedSec < HURT_CORE_SEC)
 	{
 		fur.effectParam = HURT_CORE_FLASH;
 	}
 	const bool isInvincible = (player.hurtElapsedSec < Game::INVINCIBLE_SEC);
 	const bool isBlinkOn = (std::fmod(player.hurtElapsedSec, HURT_BLINK_SEC) < HURT_BLINK_SEC / 2.0f);
-	const float rimBoost = 1.0f + HURT_RIM_BOOST * hurtRemaining * hurtRemaining + ((isInvincible && isBlinkOn) ? HURT_BLINK_RIM_BOOST : 0.0f);
+	const float rimBoost = isFallen ? 1.0f
+		: 1.0f + HURT_RIM_BOOST * hurtRemaining * hurtRemaining + ((isInvincible && isBlinkOn) ? HURT_BLINK_RIM_BOOST : 0.0f);
 	fur.rimColor = Scale(palette.glow, CAT_RIM_STRENGTH * rimBoost);
 	world.AddMesh(&m_catBody, body, fur);
 
