@@ -44,9 +44,27 @@ float3 WhiteHot(float amount)
 //   fillCoord    … 埋まっていく向きの座標（0 = 埋まり始める所、1 = 最後に埋まる所）
 //   fillFront    … いま埋まっている所の先頭（fillCoord がこれより小さい所が「埋まった」所）
 //   progress     … 攻撃までの進み具合（0 = 予告が出た瞬間、1 = 攻撃が出る瞬間）。近づくほど速く・強く脈打たせる
+//   sizeMeters   … 形の面積を、同じ面積の円の半径（m）に直した値。大きな予告ほど面の塗りを薄くするのに使う
 // ふちの線（= 当たり判定のふち）は、いつも細くくっきり描く。形の大きさは変えない
-void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, float progress, float time, float2 worldXZ, out float intensity, out float white)
+// 出る直前の点滅（2 拍）の値
+static const float ZONE_BEAT_START = 0.70f;				// 進み具合のこの割合から、2 拍の点滅を始める
+static const float ZONE_BEAT_GAP_GAIN = 0.55f;			// 拍と拍の間の、外枠の明るさの倍率（暗くして、明るい拍との差を大きくする）
+static const float ZONE_BEAT_ON_GAIN = 2.6f;			// 拍の間の、外枠の明るさの倍率
+static const float ZONE_BEAT_EXTRA_WIDTH_PX = 2.5f;		// 拍の間に、外枠を太くする量（ピクセル）
+static const float ZONE_BEAT_WHITE = 1.2f;				// 拍の間に、外枠に足す白の明るさ
+// 予告の大きさ（同じ面積の円の半径）で、面の塗りを薄くする。小さい円（敵の範囲攻撃 約 2 m・パンチ 2.4 m）はそのまま、
+// のしかかり（6 m）・なぎ払い（片側ぜんぶ）・吠える輪・突進の直線は、面の塗りを ZONE_LARGE_FACE_SCALE 倍にする
+static const float ZONE_SMALL_SIZE = 3.0f;				// これ以下の大きさは、面の塗りを変えない
+static const float ZONE_LARGE_SIZE = 6.0f;				// これ以上の大きさは、面の塗りをいちばん薄くする
+static const float ZONE_LARGE_FACE_SCALE = 0.3f;		// 大きな予告の、面の塗り（うすい色・斜めの縞・出た直後の光）の倍率
+static const float ZONE_LARGE_BAND_SCALE = 0.5f;		// 大きな予告の、満ちた所の先頭の後ろに伸びる明るさの坂の倍率
+static const float ZONE_LARGE_HATCH_SPEED_SCALE = 0.4f;	// 大きな予告の、斜めの縞が流れる速さの倍率（広い面で縞が速く流れると、目がちらつく）
+void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, float progress, float time, float2 worldXZ, float sizeMeters, out float intensity, out float white)
 {
+	// 0 = 小さい予告、1 = 大きな予告
+	const float largeness = smoothstep(ZONE_SMALL_SIZE, ZONE_LARGE_SIZE, sizeMeters);
+	const float faceScale = lerp(1.0f, ZONE_LARGE_FACE_SCALE, largeness);
+
 	// 形の外では、ふちまでの距離が負になる。そのまま exp(-距離) に入れると、遠い所（数百ピクセル以上）であふれて無限大になり、
 	// 「形の外 = 0」と掛けたときに NaN（壊れた値）になる（カメラが寄って予告が大きく映ると、画面の一部が 1 コマ真っ黒に抜けた）。
 	// 形の外は、どのみち inside = 0 で消すので、距離は 0 で止めておく
@@ -67,19 +85,18 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 	const float pulseDepth = lerp(0.10f, 0.35f, urgency);
 	// 出る直前の「今だ」の合図：進み具合の最後の 3 割（BEAT_START～1）を 2 つに分け、それぞれの前半だけ、外枠をはっきり明るく・太くする（2 拍の点滅）。
 	// 渡ってくるのは進み具合（割合）だけなので、秒ではなく割合で決める（敵の小さい円 0.78 秒でも、1 拍が約 0.12 秒あって目で数えられる）
-	const float BEAT_START = 0.70f;
-	const float beatPhase = saturate((progress - BEAT_START) / (1.0f - BEAT_START)) * 2.0f;
-	const float inBeatWindow = step(BEAT_START, progress);
+	const float beatPhase = saturate((progress - ZONE_BEAT_START) / (1.0f - ZONE_BEAT_START)) * 2.0f;
+	const float inBeatWindow = step(ZONE_BEAT_START, progress);
 	const float beat = inBeatWindow * step(beatPhase, 1.999f) * (1.0f - smoothstep(0.40f, 0.60f, frac(beatPhase)));
 	// 拍と拍の間は、外枠を少し暗くする（明るい拍との差を大きくして、2 拍をはっきり数えられるようにする）
-	const float beatGain = lerp(1.0f, lerp(0.55f, 2.6f, beat), inBeatWindow);
+	const float beatGain = lerp(1.0f, lerp(ZONE_BEAT_GAP_GAIN, ZONE_BEAT_ON_GAIN, beat), inBeatWindow);
 
 	// 点滅している間は、細かい脈打ちを止める（2 拍が、24 回/秒のちらつきに埋もれない）
 	const float pulse = lerp(1.0f - pulseDepth * (0.5f + 0.5f * sin(time * pulseSpeed)), 1.0f, beat);
 
 	// 外枠：時間とともに太く・明るくする（1.5 → 4 ピクセル、明るさ 1.6 → 3.0）。「もうすぐ来る」が外枠だけで読める。
 	// 点滅の拍の間は、さらに 2.5 ピクセル太く・2.6 倍明るくする（塗りは変えない。小さい円が「塗りつぶした円」に見えないように）
-	const float outlineWidth = lerp(1.5f, 4.0f, urgency) + beat * 2.5f;
+	const float outlineWidth = lerp(1.5f, 4.0f, urgency) + beat * ZONE_BEAT_EXTRA_WIDTH_PX;
 	const float outline = 1.0f - smoothstep(outlineWidth, outlineWidth + 1.5f, edgePixels);
 	const float outlineStrength = lerp(1.6f, 3.0f, urgency) * beatGain;
 	const float edgeHalo = exp(-min(edgePixels, 200.0f) * 0.08f) * 0.16f;
@@ -89,12 +106,13 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 
 	// 面：うすい塗り（外枠の約 5%）と、斜めの縞（世界の座標で 1 m に約 1 本。予告の大きさに関係なく同じ細かさ）。
 	// 縞は「危ない面」の印。同心円の縞（前の形）は、時間が経っても絵が変わらず、床の模様とも混ざった
-	const float hatchCoord = (worldXZ.x + worldXZ.y) * 1.1f - time * 0.9f;
+	const float hatchCoord = (worldXZ.x + worldXZ.y) * 1.1f - time * 0.9f * lerp(1.0f, ZONE_LARGE_HATCH_SPEED_SCALE, largeness);
 	const float hatchBand = frac(hatchCoord);
 	const float hatchPixels = min(hatchBand, 1.0f - hatchBand) / max(fwidth(hatchCoord), 0.00001f);
 	const float hatch = 1.0f - smoothstep(1.0f, 2.2f, hatchPixels);
 	// （0.08 + 0.10 だと、予告の色が明るい（6～9）ので、面が橙一色に塗られて「塗りつぶした円盤」に戻った。床を暗くする処理と合わせて、面は読める）
-	const float face = 0.025f + 0.05f * hatch + appear * 0.08f;
+	// 大きな予告は、面を faceScale 倍に薄くする（舞台の半分を橙一色に塗りつぶして、中の猫と床が沈んだ）。危ない所は、ふちの線で読ませる
+	const float face = (0.025f + 0.05f * hatch + appear * 0.08f) * faceScale;
 
 	// 満ちていく帯 1 本：中心から外へ、先頭の線と、その後ろに伸びる明るさの坂。満ちた所 = 過ぎた時間、残り = 残り時間
 	const float filled = step(fillCoord, fillFront);
@@ -102,11 +120,11 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 	const float frontPixels = abs(fillCoord - fillFront) * pixelsPerUnit;
 	// 先頭の線は、細く（約 1～2 ピクセル）明るく。「今ここまで来た」をひと目で読ませる
 	const float frontLine = (1.0f - smoothstep(1.0f, 2.2f, frontPixels)) * step(0.001f, fillFront) * step(fillCoord, 0.999f);
-	const float frontBand = filled * smoothstep(fillFront - 0.10f, fillFront, fillCoord) * 0.22f;
-	const float fillBody = filled * 0.02f;
+	const float frontBand = filled * smoothstep(fillFront - 0.10f, fillFront, fillCoord) * 0.22f * lerp(1.0f, ZONE_LARGE_BAND_SCALE, largeness);
+	const float fillBody = filled * 0.02f * faceScale;
 
 	intensity = inside * ((outline * outlineStrength + edgeHalo) * pulse + face + fillBody + frontBand + frontLine * 2.6f);
-	white = inside * (outline * (0.30f * pulse * urgency + beat * 1.2f) + frontLine * 0.8f);
+	white = inside * (outline * (0.30f * pulse * urgency + beat * ZONE_BEAT_WHITE) + frontLine * 0.8f);
 }
 
 // --- 演出の「形の部品」（GLOW_BLAST の中で、phase で選ぶ） ---
@@ -244,6 +262,22 @@ void BlastTail(float2 uv, float strength, out float intensity, out float white)
 	white = 0.0f;
 }
 
+// 板の、uv の 0～1 にあたる世界の長さ（m。x = uv.x の向き、y = uv.y の向き）を返す。
+// uv も世界の位置も板の上で一次の式なので、画面の 1 ピクセルの差どうしの比から、ちょうどの値が出る（カメラの向きに関係しない）
+float2 PlateSizeMeters(float2 uv, float2 worldXZ)
+{
+	const float2 uvX = ddx(uv);
+	const float2 uvY = ddy(uv);
+	const float2 worldX = ddx(worldXZ);
+	const float2 worldY = ddy(worldXZ);
+	// 2x2 の行列 [uvX uvY] の逆を掛けて、uv の 1 あたりの世界の変化を出す。板が真横から見えて行列式が 0 に近いときも、0 で割らない
+	const float determinant = uvX.x * uvY.y - uvY.x * uvX.y;
+	const float safeDeterminant = (abs(determinant) < 1.0e-12f) ? 1.0e-12f : determinant;
+	const float2 perU = (worldX * uvY.y - worldY * uvX.y) / safeDeterminant;
+	const float2 perV = (worldY * uvX.x - worldX * uvY.x) / safeDeterminant;
+	return float2(length(perU), length(perV));
+}
+
 // 光の強さを、色ごと（rgb）に返す。ふつうは3つとも同じ値だが、形の中で色を変えたいときは、ここで変えてよい。
 //   kind  … 光るものの種類（上の GLOW_ の番号）
 //   time  … 時間（秒）
@@ -258,6 +292,11 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 	float white = 0.0f;
 	// 1 ピクセルが radius でいくつぶんか（ふちの線を、形の大きさに関係なく同じ太さで描くのに使う）
 	const float radiusPerPixel = max(fwidth(radius), 0.00001f);
+	// 板の大きさ（m）。ddx / ddy は、種類で枝分かれする前（全ピクセルが同じ道を通る所）で取る
+	const float2 plateSize = PlateSizeMeters(input.uv, input.worldPosition.xz);
+	const float plateRadius = 0.5f * min(plateSize.x, plateSize.y);
+	// 敵の予告の「形の中」（1 = 中）。舞台の端の切り口の線を、明るさではなく形の判定で出すのに使う
+	float zoneInside = 0.0f;
 
 	if (kind == GLOW_SOFT)
 	{
@@ -282,7 +321,8 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 	{
 		// 外側の輪（= 当たり判定のふち、半径 1）はいつも見せ、内側は時間とともに外へ向かって埋まっていく（埋まりきったら爆発）
 		const float inside = step(radius, 1.0f);
-		ZoneGlow(inside, (1.0f - radius) / radiusPerPixel, radius, param, param, time, input.worldPosition.xz, intensity, white);
+		zoneInside = inside;
+		ZoneGlow(inside, (1.0f - radius) / radiusPerPixel, radius, param, param, time, input.worldPosition.xz, plateRadius, intensity, white);
 	}
 	else if (kind == GLOW_WING)
 	{
@@ -406,7 +446,10 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		const float toArc = (1.0f - radius) / radiusPerPixel;
 		const float toSide = (phase - angle) * radius / radiusPerPixel;
 		const float edgePixels = (phase >= PI - 0.01f) ? toArc : min(toArc, toSide);
-		ZoneGlow(inside, edgePixels, radius, param, param, time, input.worldPosition.xz, intensity, white);
+		zoneInside = inside;
+		// 大きさは、扇と同じ面積の円の半径（開きの半分の角度 phase が π なら、板の円そのもの）
+		const float sectorSize = plateRadius * sqrt(saturate(phase / PI));
+		ZoneGlow(inside, edgePixels, radius, param, param, time, input.worldPosition.xz, sectorSize, intensity, white);
 
 		// 外側の弧だけを二重線にする（まっすぐな辺と見分けがつき、扇の「丸い先」が読める。辺だけの外枠だと四角形に見えた）
 		const float arcInner = 1.0f - smoothstep(1.0f, 2.5f, abs(max(toArc, 0.0f) - 7.0f));
@@ -419,13 +462,19 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		const float edgePixels = min(radius - phase, 1.0f - radius) / radiusPerPixel;
 		// 埋まる向きの座標を、穴のふち = 0、外のふち = 1 にそろえる
 		const float fillCoord = saturate((radius - phase) / max(1.0f - phase, 0.001f));
-		ZoneGlow(inside, edgePixels, fillCoord, param, param, time, input.worldPosition.xz, intensity, white);
+		zoneInside = inside;
+		// 大きさは、輪と同じ面積の円の半径
+		const float donutSize = plateRadius * sqrt(saturate(1.0f - phase * phase));
+		ZoneGlow(inside, edgePixels, fillCoord, param, param, time, input.worldPosition.xz, donutSize, intensity, white);
 	}
 	else if (kind == GLOW_RECT)
 	{
 		// 直線（長方形）。板そのものが形。板の手前側（uv.y が 1 の側）がボスの位置で、奥へ向かって埋まる
 		const float2 toEdge = (0.5f - abs(input.uv - 0.5f)) / max(fwidth(input.uv), 0.00001f);
-		ZoneGlow(1.0f, min(toEdge.x, toEdge.y), 1.0f - input.uv.y, param, param, time, input.worldPosition.xz, intensity, white);
+		zoneInside = 1.0f;
+		// 大きさは、長方形と同じ面積の円の半径
+		const float rectSize = sqrt(plateSize.x * plateSize.y / PI);
+		ZoneGlow(1.0f, min(toEdge.x, toEdge.y), 1.0f - input.uv.y, param, param, time, input.worldPosition.xz, rectSize, intensity, white);
 	}
 
 	else if (kind == GLOW_STAR)
@@ -563,10 +612,11 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		// 切り口は、ふちの手前 STAGE_CLIP_SOFT_M（m）で、なめらかに 0 まで落とす（ぎざぎざにしない）
 		const float STAGE_CLIP_SOFT_M = 0.1f;
 		const float onStage = 1.0f - smoothstep(ARENA_RADIUS - STAGE_CLIP_SOFT_M, ARENA_RADIUS, fromCenter);
-		// 切り口に、円弧に沿った細い線を引く（「舞台の端までが範囲」と読める）。範囲の中（光が少しでもある所）で、攻撃の前（param が 0 以上）だけ
+		// 切り口に、円弧に沿った細い線を引く（「舞台の端までが範囲」と読める）。形の中で、攻撃の前（param が 0 以上）だけ。
+		// 条件は形の判定（zoneInside）で付ける（前は「光が少しでもある所」で、面の塗りが薄い大きな予告では、縞のすき間で線が途切れるおそれがあった）
 		const float metersPerPixel = max(fwidth(fromCenter), 0.00001f);
 		const float cutPixels = abs(fromCenter - (ARENA_RADIUS - STAGE_CLIP_SOFT_M * 1.5f)) / metersPerPixel;
-		const float cutLine = (1.0f - smoothstep(1.0f, 2.2f, cutPixels)) * step(1.0e-4f, intensity) * step(0.0f, param);
+		const float cutLine = (1.0f - smoothstep(1.0f, 2.2f, cutPixels)) * zoneInside * step(0.0f, param);
 		intensity = intensity * onStage + cutLine * 1.2f;
 		white *= onStage;
 	}
