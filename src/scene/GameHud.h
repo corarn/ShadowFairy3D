@@ -13,6 +13,9 @@
 // ゲームの状態を見て、画面の上に重ねる表示を HudRenderer にためる。
 // 英語の見出し（SHADOW FAIRY・STAGE・SCORE・Good ! など）と数字は、Cool Text で作った画像（HudImages）で出す。
 // 日本語の説明文は画像にできないので、パソコンのフォントで出す。
+// 書体の決まり：本文・説明・操作の案内・ボタン・カードの名前 = ゴシック（TextStyle::Body）。
+// 明朝（TextStyle::Heading）は、英字の飾り書体と並ぶ大きな見出し（画面の題・ボスや敵の名前・ボスの攻撃名・大きな知らせの帯）だけに使う。
+// 本文の中で強調したい語（キーの名前など）は、書体や空白ではなく、色（金）で見せる。
 // いつも出すもの：HP・ステージ・スコア・敵の HP バー。
 // 場面ごとに出すもの：操作の説明（最初だけ）・強化の選択・ゲームオーバー・クリア。
 class GameHud
@@ -144,6 +147,8 @@ private:
 	static constexpr float UPGRADE_MEDALLION_Y = 56.0f;
 	static constexpr float UPGRADE_MEDALLION_RADIUS = 38.0f;
 	static constexpr float UPGRADE_ICON_SIZE = 86.0f;
+	// 強化のカードの内側の細い金の線（二重の枠）を、外のふちからどれだけ内へ入れるか（ピクセル。縦 720 のとき）
+	static constexpr float UPGRADE_INNER_FRAME_INSET = 7.0f;
 	static constexpr float RESULT_FADE_SEC = 1.2f;
 	static constexpr float RETRY_HINT_DELAY_SEC = 1.5f;
 };

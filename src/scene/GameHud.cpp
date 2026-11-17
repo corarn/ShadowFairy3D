@@ -169,6 +169,30 @@ namespace
 	// 控室の題・出発の帯と、チュートリアルの指示の、文字の大きさ（出す所と、起動時に先に作る所で、同じ値を使う）
 	constexpr float LOBBY_HEADING_SIZE = 28.0f;
 	constexpr float TUTORIAL_INSTRUCTION_SIZE = 30.0f;
+	constexpr float TUTORIAL_HINT_SIZE = 18.0f;
+	// 指示の文と、金で見せるキーの名前の間（ひし形の飾りを置く。ピクセル。縦 720 のとき）
+	constexpr float TUTORIAL_KEY_GAP = 30.0f;
+
+	// チュートリアルの手順ごとの文。並び順は TutorialStep と同じにすること。
+	// 指示は「すること（白）」と「使うキー（金）」に分けて 1 行に並べる（前は語の間に空白を入れて強調していて、間延びしていた）。
+	// keysShift は、2 つを合わせた行が真ん中に来るように、境目を右へずらす量（ピクセル。縦 720 のとき）。
+	// HudRenderer には文字の幅を測る関数が無いので、撮った絵で 2 つの文の幅を測り、(すること の幅 − キーの幅) ÷ 2 にした
+	struct TutorialStepText
+	{
+		const wchar_t* lead;
+		const wchar_t* keys;	// キーを出さない手順は nullptr
+		const wchar_t* hint;
+		float keysShift;
+	};
+	const TutorialStepText TUTORIAL_STEP_TEXTS[] =
+	{
+		{ L"1P（黒猫）を動かそう", L"WASD ／ 左スティック", L"まずは左手だけ。ゲージがいっぱいになるまで動かしてみよう", 0.0f },
+		{ L"2P（白猫）を動かそう", L"矢印キー ／ 右スティック", L"こんどは右手だけ。カメラは、黒猫が左・白猫が右に見えるように回り込む", 0.0f },
+		{ L"2体で敵をはさんで、リングを当てよう", nullptr, L"リングは、2体の間をいつも往復している。4回当てると倒せる", 0.0f },
+		{ L"赤い円は攻撃の予告。埋まる前に外へ逃げよう", nullptr, L"逃げながら、リングを当てて倒そう（練習中は HP が減らない）", 0.0f },
+		{ L"遠い敵には弾を撃とう", L"1P 左 Shift / L1 ・ 2P 右 Shift / R1", L"弾は、いちばん近い敵へ自動で飛ぶ（足元の三角が狙っている向き）。リングでも倒せる", 0.0f },
+		{ L"準備完了！", nullptr, L"Enter ／ ×：本番をはじめる　　　Esc ／ OPTIONS：タイトルへもどる", 0.0f },
+	};
 	constexpr float RESULT_KEY_SIZE = 17.0f;
 	constexpr float RESULT_LABEL_SIZE = 22.0f;
 
@@ -448,7 +472,7 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 	hud.PrepareText(UPGRADE_CURSOR_TEXT, ToPixels(UPGRADE_CURSOR_SIZE, scale));
 	for (const UpgradeLabel& label : UPGRADE_LABELS)
 	{
-		hud.PrepareText(label.name, ToPixels(UPGRADE_NAME_SIZE, scale), TextStyle::Heading);
+		hud.PrepareText(label.name, ToPixels(UPGRADE_NAME_SIZE, scale));
 		hud.PrepareText(label.description, ToPixels(UPGRADE_DESCRIPTION_SIZE, scale));
 	}
 
@@ -458,10 +482,19 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 		hud.PrepareText(caption.description, ToPixels(CAPTION_DESCRIPTION_SIZE, scale));
 	}
 
-	// 控室の題と出発の帯。チュートリアルの指示は、文が場面ごとに違うので、書体（その大きさのフォント）だけを先に作っておく
+	// 控室の題と出発の帯
 	hud.PrepareText(LOBBY_TITLE_TEXT, ToPixels(LOBBY_HEADING_SIZE, scale), TextStyle::Heading);
 	hud.PrepareText(LOBBY_DEPART_TEXT, ToPixels(LOBBY_HEADING_SIZE, scale), TextStyle::Heading);
-	hud.PrepareText(L"あ", ToPixels(TUTORIAL_INSTRUCTION_SIZE, scale), TextStyle::Heading);
+	// チュートリアルの文（指示を「すること」と「キー」に分けたので、手順が変わった瞬間に作ると遅れる）
+	for (const TutorialStepText& step : TUTORIAL_STEP_TEXTS)
+	{
+		hud.PrepareText(step.lead, ToPixels(TUTORIAL_INSTRUCTION_SIZE, scale));
+		if (step.keys != nullptr)
+		{
+			hud.PrepareText(step.keys, ToPixels(TUTORIAL_INSTRUCTION_SIZE, scale));
+		}
+		hud.PrepareText(step.hint, ToPixels(TUTORIAL_HINT_SIZE, scale));
+	}
 
 	hud.PrepareText(FUSION_LABEL_TEXT, ToPixels(FUSION_LABEL_SIZE, scale));
 	hud.PrepareText(FUSION_ACTIVE_TEXT, ToPixels(FUSION_LABEL_SIZE, scale));
@@ -649,23 +682,8 @@ void GameHud::BuildTitle(const HudImages& images, HudRenderer& hud, uint32_t scr
 
 void GameHud::AddTutorial(const Tutorial& tutorial, const HudImages& images, HudRenderer& hud, float width, float height, float scale)
 {
-	// 手順ごとの説明。並び順は TutorialStep と同じにすること
-	struct StepText
-	{
-		const wchar_t* instruction;
-		const wchar_t* hint;
-	};
-	static const StepText STEP_TEXTS[] =
-	{
-		{ L"1P（黒猫）を W A S D か 左スティック で動かそう", L"まずは左手だけ。ゲージがいっぱいになるまで動かしてみよう" },
-		{ L"2P（白猫）を 矢印キー か 右スティック で動かそう", L"こんどは右手だけ。カメラは、黒猫が左・白猫が右に見えるように回り込む" },
-		{ L"2体で敵をはさんで、リングを当てよう", L"リングは、2体の間をいつも往復している。4回当てると倒せる" },
-		{ L"赤い円は攻撃の予告。埋まる前に外へ逃げよう", L"逃げながら、リングを当てて倒そう（練習中は HP が減らない）" },
-		{ L"遠い敵には弾。左 Shift / L1（1P）・右 Shift / R1（2P）", L"弾は、いちばん近い敵へ自動で飛ぶ（足元の三角が狙っている向き）。リングでも倒せる" },
-		{ L"準備完了！", L"Enter ／ ×：本番をはじめる　　　Esc ／ OPTIONS：タイトルへもどる" },
-	};
 	const int stepIndex = static_cast<int>(tutorial.GetStep());
-	const StepText& stepText = STEP_TEXTS[stepIndex];
+	const TutorialStepText& stepText = TUTORIAL_STEP_TEXTS[stepIndex];
 	const float centerX = width / 2.0f;
 
 	const float panelWidth = 860.0f * scale;
@@ -683,9 +701,24 @@ void GameHud::AddTutorial(const Tutorial& tutorial, const HudImages& images, Hud
 	}
 	else
 	{
-		hud.AddText(stepText.instruction, centerX, top + 32.0f * scale, ToPixels(TUTORIAL_INSTRUCTION_SIZE, scale), WHITE, TextAlign::Center, TextStyle::Heading);
+		// 指示は本文なのでゴシック。キーがある手順は、境目にひし形を置いて、左に「すること」（白）、右に「使うキー」（金）を並べる
+		const int fontPx = ToPixels(TUTORIAL_INSTRUCTION_SIZE, scale);
+		const float rowTop = top + 32.0f * scale;
+		if (stepText.keys == nullptr)
+		{
+			hud.AddText(stepText.lead, centerX, rowTop, fontPx, WHITE, TextAlign::Center);
+		}
+		else
+		{
+			const float anchorX = centerX + stepText.keysShift * scale;
+			const float halfGap = TUTORIAL_KEY_GAP * scale / 2.0f;
+			const float diamondSize = 10.0f * scale;
+			hud.AddText(stepText.lead, anchorX - halfGap, rowTop, fontPx, WHITE, TextAlign::Right);
+			hud.AddDiamond(anchorX, rowTop + static_cast<float>(fontPx) * 0.62f, diamondSize, diamondSize, GOLD, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f), 0.0f);
+			hud.AddText(stepText.keys, anchorX + halfGap, rowTop, fontPx, GOLD, TextAlign::Left);
+		}
 	}
-	hud.AddText(stepText.hint, centerX, top + 76.0f * scale, ToPixels(18.0f, scale), SOFT_WHITE, TextAlign::Center);
+	hud.AddText(stepText.hint, centerX, top + 76.0f * scale, ToPixels(TUTORIAL_HINT_SIZE, scale), SOFT_WHITE, TextAlign::Center);
 
 	// 進み具合のゲージ。できたら緑にして「できた！」と出す
 	if (!tutorial.IsFinished())
@@ -1183,6 +1216,27 @@ void GameHud::AddUpgradeChoice(const Game& game, const HudImages& images, HudRen
 			isSelected ? XMFLOAT4(0.11f, 0.085f, 0.05f, 0.96f * cardAlpha) : WithAlpha(PANEL_FILL, 1.1f * cardAlpha),
 			WithAlpha(isSelected ? PANEL_BORDER_STRONG : PANEL_BORDER, pulse * cardAlpha * (isSelected ? 1.0f : 1.4f)),
 			12.0f * scale, border * 0.6f, PANEL_SHADOW_PX * scale);
+		// 内側の細い金の線（二重の枠）と、その 4 つの角の小さなひし形。HUD の金の縁の板と同じ作法で、平たい板を「札」に見せる。
+		// 選んでいないカードは線を薄くして、選んでいるカードとの差を保つ
+		{
+			const float inset = UPGRADE_INNER_FRAME_INSET * scale;
+			const float innerLeft = left + inset;
+			const float innerTop = cardTop + cardRise + inset;
+			const float innerWidth = cardWidth - inset * 2.0f;
+			const float innerHeight = cardHeight - inset * 2.0f;
+			const float frameAlpha = (isSelected ? 0.55f * pulse : 0.22f) * cardAlpha;
+			hud.AddPanel(innerLeft, innerTop, innerWidth, innerHeight, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f), WithAlpha(PANEL_BORDER_STRONG, frameAlpha),
+				8.0f * scale, std::max(1.0f * scale, 1.0f), 0.0f);
+			const float cornerSize = 7.0f * scale;
+			const XMFLOAT4 cornerColor = WithAlpha(isSelected ? GOLD : PANEL_BORDER, cardAlpha * (isSelected ? 1.0f : 1.6f));
+			for (const float cornerX : { innerLeft, innerLeft + innerWidth })
+			{
+				for (const float cornerY : { innerTop, innerTop + innerHeight })
+				{
+					hud.AddDiamond(cornerX, cornerY, cornerSize, cornerSize, cornerColor, XMFLOAT4(0.02f, 0.01f, 0.03f, cardAlpha), 1.0f * scale);
+				}
+			}
+		}
 		// カードの上のはしに、小さなひし形の飾り
 		hud.AddDiamond(centerX, cardTop + cardRise, 12.0f * scale, 12.0f * scale, WithAlpha(isSelected ? GOLD : PANEL_BORDER, cardAlpha),
 			XMFLOAT4(0.02f, 0.01f, 0.03f, cardAlpha), 1.5f * scale);
@@ -1201,8 +1255,8 @@ void GameHud::AddUpgradeChoice(const Game& game, const HudImages& images, HudRen
 		hud.AddIcon(static_cast<int>(kind), centerX, medallionCenterY, UPGRADE_ICON_SIZE * scale, iconColor,
 			XMFLOAT4(0.02f, 0.01f, 0.03f, 0.9f * cardAlpha), isSelected ? 0.45f * pulse : 0.0f);
 
-		// 名前（見出しの書体）と、区切りの線と、説明
-		hud.AddText(label.name, centerX, textTop + 106.0f * scale, ToPixels(UPGRADE_NAME_SIZE, scale), WithAlpha(WHITE, brightness * cardAlpha), TextAlign::Center, TextStyle::Heading);
+		// 名前と、区切りの線と、説明。名前も本文と同じゴシックにする（明朝の名前とゴシックの説明が 1 枚の中で混ざっていた）
+		hud.AddText(label.name, centerX, textTop + 106.0f * scale, ToPixels(UPGRADE_NAME_SIZE, scale), WithAlpha(WHITE, brightness * cardAlpha), TextAlign::Center);
 		const float dividerWidth = cardWidth * 0.5f;
 		hud.AddRect(centerX - dividerWidth / 2.0f, textTop + 152.0f * scale, dividerWidth, std::max(1.0f * scale, 1.0f), WithAlpha(PANEL_BORDER, cardAlpha * brightness));
 		hud.AddText(label.description, centerX, textTop + 162.0f * scale, ToPixels(UPGRADE_DESCRIPTION_SIZE, scale), WithAlpha(SOFT_WHITE, brightness * cardAlpha), TextAlign::Center);
