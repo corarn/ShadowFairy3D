@@ -262,6 +262,66 @@ void BlastTail(float2 uv, float strength, out float intensity, out float white)
 	white = 0.0f;
 }
 
+// ハートまでの距離（下の先が原点、上のふくらみが高さ 1 あたり。中では負）。Hud.hlsl の HeartDistance と同じ式（Inigo Quilez さんの式）
+float GlowHeartDistance(float2 p)
+{
+	p.x = abs(p.x);
+	if (p.y + p.x > 1.0f)
+	{
+		return length(p - float2(0.25f, 0.75f)) - 0.35355339f;
+	}
+	const float2 toTop = p - float2(0.0f, 1.0f);
+	const float2 toMiddle = p - 0.5f * max(p.x + p.y, 0.0f);
+	return sqrt(min(dot(toTop, toTop), dot(toMiddle, toMiddle))) * sign(p.x - p.y);
+}
+
+// 回復の玉：カメラを向いた板に、ふっくらしたハート。面はうすく、ふちを明るく、まわりにやわらかい光。
+// param は明るさの倍率（消える前の点滅に使う）。白は使わない（白 = 当たった瞬間の芯だけ）
+void BlastHeart(float2 centered, float param, out float intensity)
+{
+	// 板の uv.y = 0 が画面の上なので、上を +y にした座標にする
+	const float2 p = float2(centered.x, -centered.y);
+	const float HEART_SCALE = 0.62f;
+	const float distance = GlowHeartDistance((p + float2(0.0f, 0.58f)) / HEART_SCALE) * HEART_SCALE;
+	const float pixel = max(fwidth(distance), 0.00001f);
+	const float fill = 1.0f - smoothstep(-pixel, pixel, distance);
+	// ふちの内側の明るい線（形を、暗い床の上でもくっきり読ませる）
+	const float edge = (1.0f - smoothstep(pixel, pixel * 3.0f, abs(distance + pixel * 2.0f))) * fill;
+	// 左上に、ふくらみのつや（同じ色を少し強く。白にはしない）
+	const float gloss = (1.0f - smoothstep(0.0f, 0.16f, length(p - float2(-0.20f, 0.30f)))) * fill;
+	const float halo = exp(-min(max(distance, 0.0f), 4.0f) * 9.0f) * 0.35f * saturate(1.0f - length(centered));
+	intensity = (fill * 0.55f + edge * 0.9f + gloss * 0.5f + halo) * param;
+}
+
+// はさみ雷の「たまり具合」の輪（地面）。param は、たまり具合（0～1）。
+// 外の細い輪はいつも見せ、たまった分だけ、12 時の向きから時計回りに太い弧が満ちる。満ちきったら、輪全体が脈打つ（敵を入れれば落ちる）
+void BlastCharge(float2 centered, float radius, float radiusPerPixel, float param, float time, out float intensity)
+{
+	const float RING_RADIUS = 0.94f;
+	const float distanceToRing = abs(radius - RING_RADIUS);
+	const float thin = 1.0f - smoothstep(radiusPerPixel * 0.8f, radiusPerPixel * 1.8f, distanceToRing);
+	const float thick = 1.0f - smoothstep(radiusPerPixel * 3.0f, radiusPerPixel * 4.4f, distanceToRing);
+	// 12 時（板の奥 = -y）から時計回りの角度の割合（0～1）
+	const float turn = frac(SafeAtan2(centered.x, -centered.y) / (2.0f * PI) + 1.0f);
+	const float charged = saturate(param);
+	const float arc = step(turn, charged) * step(0.001f, charged);
+	const float isFull = step(0.999f, charged);
+	const float pulse = 0.75f + 0.25f * sin(time * 9.0f);
+	// 内側のうすい塗りは、満ちたときだけ（落ちる場所を面で示す。ふだんは塗らない）
+	const float face = (1.0f - smoothstep(RING_RADIUS - 0.02f, RING_RADIUS, radius)) * 0.06f * isFull * pulse;
+	// 満ちる先頭に、小さな明るい点（今どこまで来たか）
+	const float headTurn = abs(turn - charged);
+	const float head = (1.0f - smoothstep(0.0f, 0.025f, min(headTurn, 1.0f - headTurn))) * thick * (1.0f - isFull) * step(0.001f, charged);
+	intensity = thin * 0.30f + thick * arc * lerp(1.1f, 1.6f * pulse, isFull) + head * 1.2f + face;
+}
+
+// タイミング打ちの「押しどき」の輪（地面）。param は輪の半径（板の半分を 1 とした割合）。1 本の細い線だけ（うるさくしない）
+void BlastCue(float radius, float radiusPerPixel, float param, out float intensity)
+{
+	const float distanceToRing = abs(radius - param);
+	intensity = 1.0f - smoothstep(radiusPerPixel * 0.7f, radiusPerPixel * 1.7f, distanceToRing);
+}
+
 // 板の、uv の 0～1 にあたる世界の長さ（m。x = uv.x の向き、y = uv.y の向き）を返す。
 // uv も世界の位置も板の上で一次の式なので、画面の 1 ピクセルの差どうしの比から、ちょうどの値が出る（カメラの向きに関係しない）
 float2 PlateSizeMeters(float2 uv, float2 worldXZ)
@@ -389,9 +449,21 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		{
 			BlastTail(input.uv, param, intensity, white);
 		}
-		else
+		else if (style < 6.5f)
 		{
 			BlastSpawnMark(centered, radius, radiusPerPixel, param, intensity);
+		}
+		else if (style < 7.5f)
+		{
+			BlastHeart(centered, param, intensity);
+		}
+		else if (style < 8.5f)
+		{
+			BlastCharge(centered, radius, radiusPerPixel, param, time, intensity);
+		}
+		else
+		{
+			BlastCue(radius, radiusPerPixel, param, intensity);
 		}
 	}
 	else if (kind == GLOW_BOLT)

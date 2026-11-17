@@ -33,6 +33,12 @@ std::vector<float> SoundSynth::Generate(SoundId id)
 	case SoundId::FusionStarted:	return MakeFusionStarted();
 	case SoundId::FusionEnded:		return MakeFusionEnded();
 	case SoundId::Dodged:			return MakeDodged();
+	case SoundId::OrbCollected:		return MakeOrbCollected(0);
+	case SoundId::OrbCollectedStep1:	return MakeOrbCollected(1);
+	case SoundId::OrbCollectedStep2:	return MakeOrbCollected(2);
+	case SoundId::OrbCollectedStep3:	return MakeOrbCollected(3);
+	case SoundId::LevelUp:			return MakeLevelUp();
+	case SoundId::TimingHit:		return MakeTimingHit();
 	default:						return std::vector<float>();
 	}
 }
@@ -81,6 +87,12 @@ const char* SoundSynth::GetName(SoundId id)
 	case SoundId::FusionStarted:	return "fusion_started";
 	case SoundId::FusionEnded:		return "fusion_ended";
 	case SoundId::Dodged:			return "dodged";
+	case SoundId::OrbCollected:		return "orb_collected";
+	case SoundId::OrbCollectedStep1:	return "orb_collected_step1";
+	case SoundId::OrbCollectedStep2:	return "orb_collected_step2";
+	case SoundId::OrbCollectedStep3:	return "orb_collected_step3";
+	case SoundId::LevelUp:			return "level_up";
+	case SoundId::TimingHit:		return "timing_hit";
 	default:						return "unknown";
 	}
 }
@@ -583,6 +595,63 @@ std::vector<float> SoundSynth::MakeShardCollected()
 	AddChime(buffer, 0.045f, NoteFrequency(NOTE_A6) * 1.5f, 0.6f, 0.06f);
 
 	FinishEffect(buffer, SHARD_COLLECTED_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeOrbCollected(int step)
+{
+	std::vector<float> buffer;
+
+	// 小さく短い「ポロン」（ド → ミの 2 音）。かけらの「チリン」（ラ）より低く、やわらかい。
+	// 続けて拾った段だけ、2 音とも全音ずつ高くする（拾い続けると、音が階段のように上がっていく）
+	const int shift = step * ORB_PITCH_SEMITONES_PER_STEP;
+	AddChime(buffer, 0.0f, NoteFrequency(NOTE_C6 + shift), 0.9f, 0.05f);
+	AddChime(buffer, 0.035f, NoteFrequency(NOTE_C6 + 4 + shift), 0.7f, 0.06f);
+
+	FinishEffect(buffer, ORB_COLLECTED_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeLevelUp()
+{
+	std::vector<float> buffer;
+
+	// ド・ミ・ソ・ド・ミ と速く駆け上がり、最後の音を長く伸ばす（ステージクリアの 4 音より高く・速く・1 音多い）
+	static constexpr int NOTES[] = { NOTE_C5, NOTE_C5 + 4, NOTE_G5, NOTE_C6, NOTE_C6 + 4 };
+	constexpr int NOTE_COUNT = static_cast<int>(std::size(NOTES));
+	constexpr float NOTE_INTERVAL_SEC = 0.06f;
+	for (int i = 0; i < NOTE_COUNT; i++)
+	{
+		const bool isLast = (i == NOTE_COUNT - 1);
+		AddChime(buffer, NOTE_INTERVAL_SEC * static_cast<float>(i), NoteFrequency(NOTES[i]), isLast ? 1.0f : 0.75f, isLast ? 0.30f : 0.12f);
+	}
+	// 最後の音の上に、小さなきらめきを 2 つ
+	AddChime(buffer, NOTE_INTERVAL_SEC * static_cast<float>(NOTE_COUNT) + 0.04f, NoteFrequency(NOTE_C6 + 4) * 2.0f, 0.35f, 0.08f);
+	AddChime(buffer, NOTE_INTERVAL_SEC * static_cast<float>(NOTE_COUNT) + 0.10f, NoteFrequency(NOTE_G5) * 4.0f, 0.25f, 0.08f);
+
+	AddEcho(buffer, 0.15f, 0.25f, false);
+	FinishEffect(buffer, LEVEL_UP_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeTimingHit()
+{
+	std::vector<float> buffer;
+
+	// リングの命中と同じ「金属の棒」の鳴り方（整数倍でない倍音）を高めに短く鳴らし、
+	// すぐ後に澄んだ高い音を重ねて「決まった！」と上がって聞こえるようにする
+	static constexpr Partial METAL_BAR[] =
+	{
+		{ 1.000f, 1.00f, 1.00f },
+		{ 2.756f, 0.40f, 0.55f },
+		{ 5.404f, 0.15f, 0.30f },
+	};
+	Tone strike = MakeTone(0.0f, NoteFrequency(NOTE_E5) * 2.0f, 1.0f, 0.06f);
+	strike.attackSec = 0.0005f;
+	AddPartials(buffer, strike, METAL_BAR, std::size(METAL_BAR));
+	AddChime(buffer, 0.03f, NoteFrequency(NOTE_A6) * 1.5f, 0.55f, 0.09f);
+
+	FinishEffect(buffer, TIMING_HIT_PEAK);
 	return buffer;
 }
 

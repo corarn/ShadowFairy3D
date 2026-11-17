@@ -94,6 +94,10 @@ private:
 	static std::vector<float> MakeFusionStarted();
 	static std::vector<float> MakeFusionEnded();
 	static std::vector<float> MakeDodged();
+	// step は、続けて拾った段（0～ORB_PITCH_STEP_COUNT-1）。1 段ごとに全音（半音 2 つ）高くする
+	static std::vector<float> MakeOrbCollected(int step);
+	static std::vector<float> MakeLevelUp();
+	static std::vector<float> MakeTimingHit();
 
 	// BGM の2つのパート。パッド＝長く伸ばす、やわらかい和音。アルペジオ＝和音を1音ずつ順に鳴らすこと
 	static void AddMusicPad(std::vector<float>& buffer);
@@ -182,6 +186,13 @@ private:
 	static constexpr float FUSION_STARTED_PEAK = 0.65f;
 	static constexpr float FUSION_ENDED_PEAK = 0.40f;
 	static constexpr float DODGED_PEAK = 0.34f;
+	// 玉はたくさん拾うので、かけらの音より小さく
+	static constexpr float ORB_COLLECTED_PEAK = 0.26f;
+	static constexpr float LEVEL_UP_PEAK = 0.55f;
+	// タイミング打ちは 0.4～1 秒ごとに決まりうるので、リングの命中の音より小さく
+	static constexpr float TIMING_HIT_PEAK = 0.40f;
+	// 続けて拾った玉の音を、1 段ごとに何半音上げるか
+	static constexpr int   ORB_PITCH_SEMITONES_PER_STEP = 2;
 	static constexpr float MUSIC_PEAK = 0.50f;
 
 	// --- 音の高さ（鍵盤の番号。数字は「何オクターブ目か」で、A4 が 440Hz のラ） ---

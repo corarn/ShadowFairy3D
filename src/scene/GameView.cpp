@@ -66,11 +66,15 @@ namespace
 	const XMFLOAT3 SHARD_COLOR(1.0f, 0.86f, 0.42f);
 	const XMFLOAT3 SHARD_GLOW(2.4f, 1.7f, 0.5f);
 
-	// 【仮の表示】経験値の玉（金 = 得点・強化の役割）と、回復の玉（遊びで使うほかの色と混ざらない、うすい緑）。見た目の担当が磨く
+	// 経験値の玉：金（得点・強化の役割）の小さな結晶。リング（金の輪）・敵の弾（赤い丸い玉）と、形で見分ける。
+	// 結晶の面の色・自分で光る色・まわりの光の色・きらめき（十字の光）の色
 	const XMFLOAT3 EXP_ORB_COLOR(1.0f, 0.80f, 0.32f);
-	const XMFLOAT3 EXP_ORB_GLOW(2.2f, 1.4f, 0.35f);
-	const XMFLOAT3 HEAL_ORB_COLOR(0.45f, 1.0f, 0.55f);
-	const XMFLOAT3 HEAL_ORB_GLOW(0.6f, 2.0f, 0.8f);
+	const XMFLOAT3 EXP_ORB_GLOW(2.4f, 1.45f, 0.30f);
+	const XMFLOAT3 EXP_ORB_HALO_COLOR(2.2f, 1.3f, 0.30f);
+	const XMFLOAT3 EXP_ORB_TWINKLE_COLOR(4.5f, 2.9f, 0.8f);
+	// 回復の玉：桃色がかった白のハート。スライムの緑・置き物の敵の黄緑・攻撃の赤橙・猫の紫と水色・金のどれとも別の色と形にする
+	// （前は大きな黄緑の玉で、スライムの敵と紛れた）
+	const XMFLOAT3 HEAL_ORB_COLOR(2.3f, 1.25f, 1.45f);
 
 
 	// 形の部品の色。土煙（足し算で光るので、暗く・黄土色に寄せる）・土煙の粒・石のかけら（光らない、暗い石の色）・芯の白
@@ -239,7 +243,12 @@ void GameView::Update(const Game& game, float deltaSec)
 	}
 	m_lastGameElapsedSec = game.GetElapsedSec();
 
+	for (float& hopSec : m_timingHopSec)
+	{
+		hopSec = std::min(hopSec + deltaSec, NEVER_TIMING_SEC);
+	}
 	HandleEvents(game);
+	UpdateTimingCue(game, deltaSec);
 	UpdateBulletOwners(game, deltaSec);
 	UpdateDelayedEffects(deltaSec);
 	m_impact.Update(game, deltaSec, m_random);
@@ -1088,18 +1097,37 @@ void GameView::HandleEvents(const Game& game)
 		switch (event.kind)
 		{
 		case GameEventKind::RingHit:
+		{
 			// いちばん気持ちよくしたい瞬間。十字の光（芯）は ImpactEffects が出す。ここでは、尾を引いて外へ飛ぶ金の火花と、短いすじだけ。
 			// 地面には何も塗らない（リングは何度も当たるので、塗ると画面が金色の水たまりになる）
 			// 明るさは、金に見える所まで抑える（前は火花 0.9・0.8 倍、すじ 0.5 倍、床の光 1 倍で、白黄色の光が白猫をおおっていた）
 			// 粒は少なく・大きく・短く（数 20 → 10、大きさ 0.12 → 0.18 m、寿命 0.32 → 0.2 秒）。小さい粒が遅くなるまで残ると、尾の無い 2～3 ピクセルの点になり、
 			// 白く飽和した「白い四角のちらばり」に見えた。速いうちに消えれば、進む向きに尾を引いた金の火花として見える
-			m_particles.EmitBurst(ToWorld(event.position, RING_HIT_SPARK_HEIGHT), Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), RING_HIT_SPARK_COUNT,
-				RING_HIT_SPARK_SPEED, RING_HIT_SPARK_LIFE_SEC, RING_HIT_SPARK_SIZE, m_random);
-			EmitArcBurst(event.position, RING_HIT_SPARK_HEIGHT, Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), RING_HIT_ARC_COUNT,
+			// タイミング打ちで強くなった片道の命中は、火花の数・すじ・床の光を大きくする（強くなったのが手ごたえで分かるように）
+			const float hitScale = game.IsRingBoosted() ? BOOSTED_HIT_SCALE : 1.0f;
+			m_particles.EmitBurst(ToWorld(event.position, RING_HIT_SPARK_HEIGHT), Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS),
+				static_cast<int>(static_cast<float>(RING_HIT_SPARK_COUNT) * hitScale), RING_HIT_SPARK_SPEED * std::sqrt(hitScale), RING_HIT_SPARK_LIFE_SEC, RING_HIT_SPARK_SIZE, m_random);
+			EmitArcBurst(event.position, RING_HIT_SPARK_HEIGHT, Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), static_cast<int>(static_cast<float>(RING_HIT_ARC_COUNT) * hitScale),
 				RING_HIT_ARC_SPEED, RING_HIT_ARC_LIFE_SEC, RING_HIT_ARC_SIZE);
-			AddBlast(event.position, RING_HIT_STREAK_RADIUS, Scale(RING_COLOR, RING_HIT_STREAK_BRIGHTNESS), RING_HIT_STREAK_LIFE_SEC, BlastStyle::Streaks);
-			AddFlash(event.position, RING_HIT_FLASH_HEIGHT, Scale(RING_COLOR, RING_HIT_FLASH_BRIGHTNESS), RING_HIT_FLASH_RADIUS, RING_HIT_FLASH_LIFE_SEC);
+			AddBlast(event.position, RING_HIT_STREAK_RADIUS * hitScale, Scale(RING_COLOR, RING_HIT_STREAK_BRIGHTNESS), RING_HIT_STREAK_LIFE_SEC, BlastStyle::Streaks);
+			AddFlash(event.position, RING_HIT_FLASH_HEIGHT, Scale(RING_COLOR, RING_HIT_FLASH_BRIGHTNESS), RING_HIT_FLASH_RADIUS * hitScale, RING_HIT_FLASH_LIFE_SEC);
 			break;
+		}
+		case GameEventKind::TimingHit:
+		{
+			// タイミング打ちが決まった：その猫の足元から、その猫の色の短い輪と、金の火花（強くなったリングの色）。猫は小さくはねる。
+			// 外したとき・押さなかったときは何も出さない（罰の演出はしない）
+			const int cat = std::clamp(event.value, 0, Game::PLAYER_COUNT - 1);
+			const XMFLOAT3 catColor = (cat == 0) ? BLACK_CAT_MARKER_COLOR : CAT_PALETTES[cat].light;
+			const Vec2 catPosition = game.GetPlayer(cat).position;
+			AddBlast(catPosition, TIMING_RING_RADIUS, Scale(catColor, TIMING_RING_BRIGHTNESS), TIMING_RING_LIFE_SEC, BlastStyle::Ring);
+			m_particles.EmitBurst(ToWorld(catPosition, CAT_HOVER_HEIGHT), Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), TIMING_SPARK_COUNT,
+				TIMING_SPARK_SPEED, TIMING_SPARK_LIFE_SEC, TIMING_SPARK_SIZE, m_random);
+			EmitGroundRing(catPosition, 0.5f, TIMING_RING_RADIUS * 3.0f, Scale(catColor, 0.45f), 18, 0.3f, 0.10f);
+			AddFlash(catPosition, 1.0f, Scale(RING_COLOR, 0.4f), 3.0f, 0.15f);
+			m_timingHopSec[cat] = 0.0f;
+			break;
+		}
 		case GameEventKind::BulletHit:
 		{
 			// 当たった弾の撃ち手の色（前のフレームの弾のうち、いちばん近いもの）。分からなければ、近いほうの猫の色
@@ -1306,6 +1334,21 @@ void GameView::HandleEvents(const Game& game)
 			EmitGroundRing(event.position, 0.8f, event.radius * 2.6f, DUST_PARTICLE_COLOR, 30, 0.55f, 0.16f);
 			break;
 		}
+		case GameEventKind::OrbCollected:
+			// 拾った瞬間：その場に小さなきらめき（十字の光と、少しの粒）。光は画面の上の経験値の棒へ飛ぶ（ImpactEffects・GameHud）。
+			// 玉はたくさん拾うので、小さく短く
+			if (event.detail != 0)
+			{
+				// 回復の玉：桃白の粒が、ふわっと上へ昇る
+				EmitRisingSparks(event.position, 0.4f, Scale(HEAL_ORB_COLOR, 0.9f), 10, 0.10f);
+				AddCore(event.position, ORB_HEIGHT + 0.2f, Scale(HEAL_ORB_COLOR, 1.4f), 1.0f, 0.12f);
+			}
+			else
+			{
+				m_particles.EmitBurst(ToWorld(event.position, ORB_HEIGHT), Scale(EXP_ORB_HALO_COLOR, 0.9f), 6, 3.0f, 0.25f, 0.08f, m_random);
+				AddCore(event.position, ORB_HEIGHT, EXP_ORB_TWINKLE_COLOR, 0.8f, 0.10f);
+			}
+			break;
 		case GameEventKind::Dodged:
 		{
 			// よけた！ よけた猫の色の細い輪と粒を広げて「今のはうまかった」と伝える。足元は塗らない（猫が光に沈まないように）
@@ -1377,6 +1420,24 @@ void GameView::EmitAmbient(const Game& game)
 	EmitCatSparkles(game);
 	EmitBulletTrails(game);
 	EmitAoeEmbers(game);
+	EmitOrbTrails(game);
+	EmitThreadMotes(game);
+}
+
+// 吸い寄せられている玉は、通った所に小さな粒を残す（止めた粒を並べると、猫へ向かう光の尾になる）
+void GameView::EmitOrbTrails(const Game& game)
+{
+	for (const ExpOrb& orb : game.GetExpOrbs())
+	{
+		if (orb.attractedPlayer < 0 || m_random.NextFloat() > ORB_TRAIL_CHANCE)
+		{
+			continue;
+		}
+		const XMFLOAT3 color = orb.isHeal ? Scale(HEAL_ORB_COLOR, 0.8f) : Scale(EXP_ORB_HALO_COLOR, 0.8f);
+		const XMFLOAT3 position(orb.position.x + m_random.NextRange(-0.04f, 0.04f), ORB_HEIGHT + m_random.NextRange(-0.04f, 0.04f),
+			orb.position.y + m_random.NextRange(-0.04f, 0.04f));
+		m_particles.EmitOne(position, XMFLOAT3(0.0f, 0.2f, 0.0f), color, ORB_TRAIL_LIFE_SEC, ORB_TRAIL_SIZE, 0.0f);
+	}
 }
 
 // リングが通った後に、ゆっくり落ちる光の粒を残す。リングの動きの速さと向きが、目で追いやすくなる
@@ -1387,15 +1448,22 @@ void GameView::EmitRingTrail(const Game& game)
 	{
 		return;
 	}
-	const Vec2 ringPosition = game.GetRingPosition();
-	for (int i = 0; i < RING_TRAIL_COUNT; i++)
+	// リングごと（「ふたつ目の輪」の 2 本目にも、同じ尾を付ける）。タイミング打ちで強くなっている片道は、粒を増やして大きく広く散らす
+	const bool isBoosted = game.IsRingBoosted();
+	const int trailCount = RING_TRAIL_COUNT + (isBoosted ? BOOSTED_RING_TRAIL_EXTRA : 0);
+	const float spread = 0.3f * (game.GetRingRadius() / Game::RING_RADIUS);
+	for (int ringIndex = 0; ringIndex < game.GetRingCount(); ringIndex++)
 	{
-		const XMFLOAT3 position(
-			ringPosition.x + m_random.NextRange(-0.3f, 0.3f),
-			RING_HEIGHT + m_random.NextRange(-0.35f, 0.35f),
-			ringPosition.y + m_random.NextRange(-0.3f, 0.3f));
-		const XMFLOAT3 velocity(m_random.NextRange(-0.5f, 0.5f), m_random.NextRange(0.0f, 0.7f), m_random.NextRange(-0.5f, 0.5f));
-		m_particles.EmitOne(position, velocity, Scale(RING_COLOR, 0.55f), m_random.NextRange(0.35f, 0.7f), m_random.NextRange(0.08f, 0.14f), 0.25f);
+		const Vec2 ringPosition = game.GetRingPosition(ringIndex);
+		for (int i = 0; i < trailCount; i++)
+		{
+			const XMFLOAT3 position(
+				ringPosition.x + m_random.NextRange(-spread, spread),
+				RING_HEIGHT + m_random.NextRange(-0.35f, 0.35f),
+				ringPosition.y + m_random.NextRange(-spread, spread));
+			const XMFLOAT3 velocity(m_random.NextRange(-0.5f, 0.5f), m_random.NextRange(0.0f, 0.7f), m_random.NextRange(-0.5f, 0.5f));
+			m_particles.EmitOne(position, velocity, Scale(RING_COLOR, 0.55f), m_random.NextRange(0.35f, 0.7f), m_random.NextRange(0.08f, 0.14f), 0.25f);
+		}
 	}
 }
 
@@ -1573,6 +1641,7 @@ void GameView::AddToWorld(const Game& game, RenderWorld& world, const Camera& ca
 			}
 		}
 	}
+	AddTimingCue(game, world);
 	AddShards(game, world, camera);
 	AddExpOrbs(game, world, camera);
 	AddPincerMarker(game, world);
@@ -1616,10 +1685,13 @@ void GameView::AddPlayer(const PlayerState& player, int index, bool isFallen, Re
 	const float catScale = (m_cameraMode == CameraMode::Title) ? TITLE_CAT_SCALE : CAT_SCALE;
 	const float wide = catScale * (1.0f + 0.14f * hurtArc);
 	const float tall = catScale * (1.0f - 0.20f * hurtArc);
+	// タイミング打ちが決まった直後は、小さくはねる（山なり 1 回）
+	const float timingHopProgress = std::min(m_timingHopSec[index] / TIMING_HOP_SEC, 1.0f);
+	const float timingHop = TIMING_HOP_HEIGHT * std::sin(timingHopProgress * XM_PI);
 	const XMMATRIX body = XMMatrixScaling(wide, tall, wide)
 		* XMMatrixRotationX(speedRatio * 0.28f - HURT_LEAN_RAD * hurtArc + fallenLean)
 		* XMMatrixRotationY(YawFromDirection(player.facing) + hurtSpin)
-		* XMMatrixTranslation(player.position.x, CAT_HOVER_HEIGHT - fallenDrop + bob + HURT_HOP_HEIGHT * hurtArc, player.position.y);
+		* XMMatrixTranslation(player.position.x, CAT_HOVER_HEIGHT - fallenDrop + bob + HURT_HOP_HEIGHT * hurtArc + timingHop, player.position.y);
 
 	const CatPalette& palette = CAT_PALETTES[index];
 
@@ -1855,61 +1927,169 @@ void GameView::AddShards(const Game& game, RenderWorld& world, const Camera& cam
 	}
 }
 
-// 【仮の表示】経験値の玉・回復の玉。浮いて上下に揺れる小さな玉と、まわりの光。消える前の ORB_BLINK_SEC は点滅する。
-// 見た目の担当が磨く（今ある部品 = 球のモデルと光の板だけで、「何が落ちているか」が分かる所まで）
+// 経験値の玉・回復の玉。
+//   経験値の玉 … 金の小さな結晶（かけらのモデルを小さく）。ゆっくり回って、ときどき十字にきらめく。経験値の量（1 / 2 / 3）で少し大きくなる
+//   回復の玉   … 桃色がかった白のハート（カメラを向けた板）。ゆっくり左右に揺れる
+// 落ちた瞬間は小さく 2 回はねる。消える前の ORB_BLINK_SEC は、だんだん速く点滅しながら小さくなる（赤くはしない。色の役割を壊さない）。
+// 吸い寄せられている間は点滅せず、尾（EmitOrbTrails）を引いて猫へ飛ぶ
 void GameView::AddExpOrbs(const Game& game, RenderWorld& world, const Camera& camera) const
 {
-	constexpr float BLINK_PERIOD_SEC = 0.25f;
-	constexpr float APPEAR_SEC = 0.2f;
-	constexpr float ORB_HEIGHT = 0.45f;
-	constexpr float BOB_HEIGHT = 0.08f;
-	constexpr float BOB_SPEED = 4.0f;
-	constexpr float HEAL_SIZE_SCALE = 1.35f;
-	constexpr float GLOW_SIZE_RATIO = 5.0f;	// まわりの光の大きさ（玉の半径に対する倍率）
-	constexpr float GLOW_BRIGHTNESS = 0.35f;
-
 	for (const ExpOrb& orb : game.GetExpOrbs())
 	{
 		const float remainingSec = Game::GetOrbRemainingSec(orb);
-		if (remainingSec < Game::ORB_BLINK_SEC && orb.attractedPlayer < 0 && std::fmod(remainingSec, BLINK_PERIOD_SEC) < BLINK_PERIOD_SEC / 2.0f)
+		const float phase = orb.position.x * 1.3f + orb.position.y * 0.7f + static_cast<float>(orb.value) * 0.9f;
+
+		// 消える前の点滅：残りが減るほど速く（周期 ORB_BLINK_SLOW_SEC → ORB_BLINK_FAST_SEC）。消えている半分は、小さく暗く残す（場所は見失わない）
+		bool isBlinkOff = false;
+		float fadeScale = 1.0f;
+		if (remainingSec < Game::ORB_BLINK_SEC && orb.attractedPlayer < 0)
 		{
+			const float urgency = 1.0f - std::max(remainingSec, 0.0f) / Game::ORB_BLINK_SEC;
+			const float period = ORB_BLINK_SLOW_SEC + (ORB_BLINK_FAST_SEC - ORB_BLINK_SLOW_SEC) * urgency;
+			isBlinkOff = std::fmod(remainingSec, period) < period * 0.5f;
+			fadeScale = 1.0f - ORB_BLINK_SHRINK * urgency;
+		}
+
+		// 出てきた瞬間：小さい所からふくらみ、2 回はねて着く（はねる高さは 1 回ごとに半分）
+		const float appear = std::min(orb.ageSec / ORB_APPEAR_SEC, 1.0f);
+		const float bounceProgress = orb.ageSec / ORB_BOUNCE_SEC;
+		float bounce = 0.0f;
+		if (bounceProgress < 1.0f)
+		{
+			const float hop = bounceProgress * 2.0f;
+			const float hopIndex = std::floor(hop);
+			bounce = ORB_BOUNCE_HEIGHT * std::pow(0.45f, hopIndex) * std::sin((hop - hopIndex) * XM_PI);
+		}
+		const float bob = std::sin(m_timeSec * ORB_BOB_SPEED + phase) * ORB_BOB_HEIGHT;
+		const float height = ORB_HEIGHT + bob + bounce;
+		const XMFLOAT3 position(orb.position.x, height, orb.position.y);
+		const float dim = isBlinkOff ? ORB_BLINK_DIM : 1.0f;
+
+		if (orb.isHeal)
+		{
+			// ハートは、カメラを向けた板。ゆっくり左右に傾いて揺れる（止まった絵でも「物」に見える）
+			const float heartSize = ORB_HEART_SIZE * appear * fadeScale;
+			const XMMATRIX tilt = XMMatrixRotationY(std::sin(m_timeSec * 2.2f + phase) * 0.25f);
+			AddShape(world, tilt * MakeBillboard(position, heartSize, heartSize, camera), HEAL_ORB_COLOR, BlastStyle::Heart, dim);
 			continue;
 		}
 
-		// 経験値が多い玉（Tank・Turret）は少し大きく。出てきた瞬間は小さい所からふくらむ
-		const float valueScale = 1.0f + 0.15f * static_cast<float>(orb.value - 1);
-		const float size = Game::ORB_RADIUS * (orb.isHeal ? HEAL_SIZE_SCALE : valueScale) * std::min(orb.ageSec / APPEAR_SEC, 1.0f);
-		const float phase = orb.position.x * 1.3f + orb.position.y * 0.7f;
-		const XMFLOAT3 position(orb.position.x, ORB_HEIGHT + std::sin(m_timeSec * BOB_SPEED + phase) * BOB_HEIGHT, orb.position.y);
-
-		Material material;
-		material.baseColor = orb.isHeal ? HEAL_ORB_COLOR : EXP_ORB_COLOR;
-		material.metallic = 0.2f;
-		material.roughness = 0.3f;
-		material.emissive = orb.isHeal ? HEAL_ORB_GLOW : EXP_ORB_GLOW;
-		world.AddMesh(&m_sphere, XMMatrixScaling(size, size, size) * XMMatrixTranslation(position.x, position.y, position.z), material, false);
-		const float glowSize = size * GLOW_SIZE_RATIO;
-		world.AddGlow(&m_quad, MakeBillboard(position, glowSize, glowSize, camera),
-			Scale(orb.isHeal ? HEAL_ORB_GLOW : EXP_ORB_GLOW, GLOW_BRIGHTNESS), MaterialKind::GlowSoft);
+		// 経験値の玉：金の結晶。量が多いほど少し大きい
+		const float valueScale = 1.0f + ORB_VALUE_SIZE_STEP * static_cast<float>(std::clamp(orb.value, 1, 3) - 1);
+		const float crystalScale = ORB_CRYSTAL_SCALE * valueScale * appear * fadeScale;
+		Material crystal;
+		crystal.baseColor = EXP_ORB_COLOR;
+		crystal.metallic = 0.7f;
+		crystal.roughness = 0.2f;
+		crystal.emissive = Scale(EXP_ORB_GLOW, dim);
+		world.AddMesh(&m_shard, XMMatrixScaling(crystalScale, crystalScale, crystalScale) * XMMatrixRotationX(0.35f)
+			* XMMatrixRotationY(m_timeSec * ORB_SPIN_SPEED + phase) * XMMatrixTranslation(position.x, position.y, position.z), crystal, false);
+		if (isBlinkOff)
+		{
+			continue;
+		}
+		// まわりの小さな光（大きな光の玉にしない。結晶の形を見せる）
+		const float haloSize = ORB_HALO_SIZE * valueScale * appear;
+		world.AddGlow(&m_quad, MakeBillboard(position, haloSize, haloSize, camera), Scale(EXP_ORB_HALO_COLOR, ORB_HALO_BRIGHTNESS), MaterialKind::GlowSoft);
+		// ときどき十字にきらめく（玉ごとに時刻をずらす）。きらめいていない間は板を足さない（重くしない）
+		const float twinkleWave = std::sin(m_timeSec * ORB_TWINKLE_SPEED + phase * 2.3f);
+		if (twinkleWave > ORB_TWINKLE_THRESHOLD)
+		{
+			const float twinkle = (twinkleWave - ORB_TWINKLE_THRESHOLD) / (1.0f - ORB_TWINKLE_THRESHOLD);
+			const float starSize = ORB_TWINKLE_SIZE * valueScale * (0.6f + 0.4f * twinkle);
+			world.AddGlow(&m_quad, XMMatrixRotationY(phase) * MakeBillboard(XMFLOAT3(position.x, position.y + 0.05f, position.z), starSize, starSize, camera),
+				EXP_ORB_TWINKLE_COLOR, MaterialKind::GlowStar, twinkle * twinkle);
+		}
 	}
 }
 
-// 【仮の表示】はさみ雷の落ちる所：2 体の真ん中の地面に、金の輪。たまるほど明るくなる（敵をこの輪に入れると雷が落ちる）。
-// 見た目の担当が磨く（かけらの地面の輪と同じ部品を使い回している）
+bool GameView::IsTimingCueAllowed(const Game& game, int index)
+{
+	// 今は「遊んでいる最中で、合体していない」だけ。index は、ルールの側に猫ごとの「使えるか」が足されたときに使う
+	(void)index;
+	return game.GetState() == GameState::Playing && !game.IsFused();
+}
+
+void GameView::UpdateTimingCue(const Game& game, float deltaSec)
+{
+	for (int i = 0; i < Game::PLAYER_COUNT; i++)
+	{
+		// 1 本目のリング（タイミング打ちが効くリング）から猫までの距離。前のフレームより縮んでいれば、こちらへ向かっている
+		const float distance = Vec2::Distance(game.GetRingPosition(0), game.GetPlayer(i).position);
+		const float moved = m_lastRingDistance[i] - distance;
+		if (std::abs(moved) > CUE_MIN_MOVE && deltaSec > 0.0f)
+		{
+			m_isRingApproaching[i] = (moved > 0.0f);
+			// 着いて折り返した瞬間は距離の変化が大きく跳ぶので、速さは近づいている間だけ測る
+			if (moved > 0.0f)
+			{
+				m_ringSpeedEstimate = moved / deltaSec;
+			}
+		}
+		m_lastRingDistance[i] = distance;
+		m_cueArrivalSec[i] = (m_isRingApproaching[i] && m_ringSpeedEstimate > 0.0f) ? distance / m_ringSpeedEstimate : -1.0f;
+	}
+}
+
+// 押しどきの手がかり：リングが猫に近づくにつれて、足元の輪の外から、その猫の色の細い輪が足元の輪へ縮む（音ゲームの判定の輪と同じ読み方）。
+// ふだんはうすく、押せば決まる間（着く 0.12 秒前から）だけ少し明るくする。決まったときの派手な演出は TimingHit で出す
+void GameView::AddTimingCue(const Game& game, RenderWorld& world) const
+{
+	if (m_cameraMode == CameraMode::Title)
+	{
+		return;
+	}
+	const float markerRingRadius = MARKER_SIZE * 0.5f * MARKER_RING_RATIO;
+	const float plateRadius = markerRingRadius * CUE_START_SCALE;
+	for (int i = 0; i < Game::PLAYER_COUNT; i++)
+	{
+		const float arrivalSec = m_cueArrivalSec[i];
+		if (!IsTimingCueAllowed(game, i) || arrivalSec < 0.0f || arrivalSec > CUE_LEAD_SEC)
+		{
+			continue;
+		}
+		const float remaining = arrivalSec / CUE_LEAD_SEC;
+		const float radius = markerRingRadius + (plateRadius - markerRingRadius) * remaining;
+		// 出始めは、すっと現れる（いきなり大きな輪が出ないように）
+		const float fadeIn = std::clamp((1.0f - remaining) / 0.3f, 0.0f, 1.0f);
+		const float brightness = (arrivalSec <= CUE_WINDOW_SEC) ? CUE_WINDOW_BRIGHTNESS : CUE_BRIGHTNESS * fadeIn;
+		const XMFLOAT3 catColor = (i == 0) ? BLACK_CAT_MARKER_COLOR : CAT_PALETTES[i].light;
+		const Vec2 position = game.GetPlayer(i).position;
+		const float diameter = plateRadius * 2.0f;
+		AddShape(world, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(position.x, MARKER_HEIGHT + 0.005f, position.y),
+			Scale(catColor, brightness), BlastStyle::Cue, radius / plateRadius);
+	}
+}
+
+void GameView::AddShape(RenderWorld& world, const XMMATRIX& matrix, const XMFLOAT3& color, BlastStyle style, float progress) const
+{
+	world.AddGlow(&m_quad, matrix, color, MaterialKind::GlowBlast, progress, static_cast<float>(style) * BLAST_STYLE_STRIDE);
+}
+
+// はさみ雷の落ちる所：2 体の真ん中の地面に、淡い金の細い輪。たまるほど、12 時から時計回りに太い弧が満ちる。
+// 満ちきったら輪全体が脈打ち、中がうすく光る（「敵をこの輪に入れれば落ちる」）。落ちる瞬間の雷は LightningStruck の演出
+// （前は、敵の予告と同じ GlowAoe の板を淡い金で塗っていて、明るさが変わるだけで「たまっている」が読めなかった）
 void GameView::AddPincerMarker(const Game& game, RenderWorld& world) const
 {
 	if (game.GetUpgradeLevel(UpgradeKind::PincerLightning) <= 0 || game.GetState() == GameState::GameOver)
 	{
 		return;
 	}
-	constexpr float IDLE_BRIGHTNESS = 0.12f;
-	constexpr float CHARGED_BRIGHTNESS = 0.40f;
-	const float charge = game.GetPincerCharge();
-	const float brightness = IDLE_BRIGHTNESS + (CHARGED_BRIGHTNESS - IDLE_BRIGHTNESS) * charge * charge;
+	const float charge = std::clamp(game.GetPincerCharge(), 0.0f, 1.0f);
 	const Vec2 center = game.GetPincerCenter();
 	const float diameter = Game::PINCER_RADIUS * 2.0f;
-	world.AddGlow(&m_quad, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(center.x, GROUND_DECAL_HEIGHT, center.y),
-		Scale(LIGHTNING_COLOR, brightness), MaterialKind::GlowAoe, 0.0f);
+	AddShape(world, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(center.x, GROUND_DECAL_HEIGHT, center.y),
+		Scale(LIGHTNING_COLOR, PINCER_MARK_BRIGHTNESS), BlastStyle::Charge, charge);
+}
+
+float GameView::GetTensionAmount(const Game& game) const
+{
+	if (game.GetUpgradeLevel(UpgradeKind::Tension) <= 0 || game.IsFused())
+	{
+		return 0.0f;
+	}
+	const float distance = Vec2::Distance(game.GetPlayer(0).position, game.GetPlayer(1).position);
+	return std::clamp((distance - TENSION_VIEW_NEAR) / (TENSION_VIEW_FAR - TENSION_VIEW_NEAR), 0.0f, 1.0f);
 }
 
 // 猫の真下の地面に出す目印。輪が「体のある場所」、三角が「弾の飛ぶ向き」を示す。
@@ -2051,18 +2231,65 @@ void GameView::AddRing(const Game& game, RenderWorld& world, const Camera& camer
 		// 糸の幅の向きは、糸にもカメラへの向きにも垂直に取る（どこから見ても、糸の面がこちらを向く）
 		const XMVECTOR across = XMVector3Normalize(XMVector3Cross(along, toCamera));
 		constexpr float BEAM_WIDTH = 0.22f;
-		// 【仮の表示】結びの糸（線に触れた敵が遅くなるスキル）を持っていたら、糸を太く・明るくして「線そのものが武器」と見せる。見た目の担当が磨く
-		constexpr float THREAD_WIDTH_STEP = 0.10f;
-		constexpr float THREAD_BRIGHTNESS_STEP = 0.15f;
-		const float threadLevel = static_cast<float>(game.GetUpgradeLevel(UpgradeKind::BindingThread));
-		const float beamWidth = BEAM_WIDTH + THREAD_WIDTH_STEP * threadLevel;
+		// 張りつめ：離れるほど、糸を明るく・少し太くする（「離れると強い」を絵で見せる）
+		const float tension = GetTensionAmount(game);
 		XMMATRIX beam;
 		beam.r[0] = along;
 		beam.r[1] = XMVectorSetW(toCamera, 0.0f);
-		beam.r[2] = XMVectorSetW(across * beamWidth, 0.0f);
+		beam.r[2] = XMVectorSetW(across * (BEAM_WIDTH * (1.0f + TENSION_BEAM_WIDEN * tension)), 0.0f);
 		beam.r[3] = XMVectorSet(middle.x, middle.y, middle.z, 1.0f);
-		world.AddGlow(&m_quad, beam, Scale(RING_COLOR, 0.35f + THREAD_BRIGHTNESS_STEP * threadLevel), MaterialKind::GlowBeam, 0.0f, lineLength);
+		world.AddGlow(&m_quad, beam, Scale(RING_COLOR, 0.35f * (1.0f + TENSION_BEAM_BRIGHTEN * tension)), MaterialKind::GlowBeam, 0.0f, lineLength);
+
+		// 結びの糸：ふだんの光の糸のまわりに、両はしの猫の色から真ん中の金へ移る、太めのうすい 2 本の帯（半分ずつ）を重ねる。
+		// 糸に沿って流れる粒（EmitThreadMotes）と合わせて、「ふだんの糸」と見分ける。赤にはしない
+		if (game.GetUpgradeLevel(UpgradeKind::BindingThread) > 0 && !game.IsFused())
+		{
+			for (int half = 0; half < Game::PLAYER_COUNT; half++)
+			{
+				const Vec2 from = (half == 0) ? position1 : position2;
+				const XMFLOAT3 halfMiddle = ToWorld(Vec2::Lerp(from, Vec2::Lerp(position1, position2, 0.5f), 0.5f), RING_HEIGHT);
+				const XMVECTOR halfAlong = along * 0.5f;
+				XMMATRIX band;
+				band.r[0] = halfAlong;
+				band.r[1] = XMVectorSetW(toCamera, 0.0f);
+				band.r[2] = XMVectorSetW(across * THREAD_BAND_WIDTH, 0.0f);
+				band.r[3] = XMVectorSet(halfMiddle.x, halfMiddle.y, halfMiddle.z, 1.0f);
+				const XMFLOAT3 catColor = (half == 0) ? BLACK_CAT_MARKER_COLOR : CAT_PALETTES[half].light;
+				world.AddGlow(&m_quad, band, Scale(catColor, THREAD_BAND_BRIGHTNESS), MaterialKind::GlowBeam, 0.0f, lineLength * 0.5f + static_cast<float>(half) * 7.0f);
+			}
+		}
 	}
+}
+
+// 結びの糸に沿って、両はしの猫から真ん中へ流れていく粒（猫の色 → 金）。糸が「生きている」ように見せる
+void GameView::EmitThreadMotes(const Game& game)
+{
+	if (game.GetUpgradeLevel(UpgradeKind::BindingThread) <= 0 || game.IsFused() || game.GetState() != GameState::Playing)
+	{
+		return;
+	}
+	if (m_random.NextFloat() > THREAD_MOTE_CHANCE)
+	{
+		return;
+	}
+	const Vec2 position1 = game.GetPlayer(0).position;
+	const Vec2 position2 = game.GetPlayer(1).position;
+	const Vec2 line = position2 - position1;
+	if (line.LengthSquared() < 0.01f)
+	{
+		return;
+	}
+	// どちらの猫の側から出すか、と、その猫からの距離の割合（はしの近く）。真ん中へ向かって流す
+	const int side = (m_random.NextFloat() < 0.5f) ? 0 : 1;
+	const float startRatio = m_random.NextRange(0.05f, 0.2f);
+	const float ratio = (side == 0) ? startRatio : 1.0f - startRatio;
+	const Vec2 start = position1 + line * ratio;
+	const Vec2 toMiddle = (Vec2::Lerp(position1, position2, 0.5f) - start).Normalized();
+	const XMFLOAT3 catColor = (side == 0) ? BLACK_CAT_MARKER_COLOR : CAT_PALETTES[side].light;
+	// 猫の色と金を半々に混ぜた色（はしは猫の色、真ん中は金に見える）
+	const XMFLOAT3 moteColor = LerpPoint(Scale(catColor, 0.55f), Scale(RING_COLOR, 0.45f), m_random.NextFloat());
+	const XMFLOAT3 velocity(toMiddle.x * THREAD_MOTE_SPEED, 0.0f, toMiddle.y * THREAD_MOTE_SPEED);
+	m_particles.EmitOne(ToWorld(start, RING_HEIGHT + m_random.NextRange(-0.05f, 0.05f)), velocity, moteColor, THREAD_MOTE_LIFE_SEC, THREAD_MOTE_SIZE, 0.0f);
 }
 
 // リングの輪 1 本（モデルと、まわりの光）。ringIndex は Game::GetRingPosition と同じ番号
@@ -2112,7 +2339,9 @@ void GameView::AddRingModel(const Game& game, int ringIndex, RenderWorld& world,
 	ringMaterial.metallic = 1.0f;
 	ringMaterial.roughness = 0.22f;
 	// 輪の面の光は、金に見える明るさに抑える（RING_COLOR のままだと、トーンマップで白く飛んで白い棒に見えた）
-	ringMaterial.emissive = RING_SURFACE_COLOR;
+	// タイミング打ちで強くなっている片道は、金を濃く（大きさはルールが 1.3 倍にしている）
+	const bool isBoosted = game.IsRingBoosted();
+	ringMaterial.emissive = isBoosted ? Scale(RING_SURFACE_COLOR, BOOSTED_RING_SURFACE_SCALE) : RING_SURFACE_COLOR;
 
 	// 強化で当たり判定が大きくなったら、見た目も同じ割合で大きくする（モデルは元の大きさで作ってある）
 	const float sizeRatio = game.GetRingRadius() / Game::RING_RADIUS;
@@ -2126,7 +2355,9 @@ void GameView::AddRingModel(const Game& game, int ringIndex, RenderWorld& world,
 	// 輪のまわりのぼんやりした光と、地面を照らす光
 	const float pulse = 0.9f + 0.1f * std::sin(m_timeSec * 11.0f);
 	const float glowSize = 2.6f * sizeRatio;
-	world.AddGlow(&m_quad, MakeBillboard(ringWorld, glowSize, glowSize, camera), Scale(RING_COLOR, RING_HALO_BRIGHTNESS * pulse), MaterialKind::GlowSoft);
+	// 張りつめを持っていれば、離れるほどリングのまわりの光も強くする
+	const float haloScale = (isBoosted ? BOOSTED_RING_HALO_SCALE : 1.0f) * (1.0f + TENSION_HALO_BRIGHTEN * GetTensionAmount(game));
+	world.AddGlow(&m_quad, MakeBillboard(ringWorld, glowSize, glowSize, camera), Scale(RING_COLOR, RING_HALO_BRIGHTNESS * pulse * haloScale), MaterialKind::GlowSoft);
 	world.AddPointLight(ringWorld, 5.5f, Scale(RING_COLOR, RING_LIGHT_BRIGHTNESS * pulse));
 }
 

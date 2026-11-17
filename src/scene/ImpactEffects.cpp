@@ -32,6 +32,8 @@ namespace
 	// GameHud が数字の下端をこの高さにそろえ、上へだけ広げるので、いちばん大きい敵（HP の棒が 1.6 m）より少し上にする（2.1 → 1.85）。
 	// 2.1 m では、数字が敵から離れすぎて、どの敵の数字か分かりにくかった
 	constexpr float HIT_HEIGHT = 0.8f;
+	// 拾った玉の光が飛び立つ高さ（玉の浮いている高さあたり）
+	constexpr float ORB_GAIN_HEIGHT = 0.5f;
 	constexpr float POPUP_HEIGHT = 1.85f;
 }
 
@@ -67,6 +69,28 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 	m_scoreGains.erase(std::remove_if(m_scoreGains.begin(), m_scoreGains.end(),
 		[](const ScoreGain& gain) { return gain.ageSec >= SCORE_FLY_SEC + SCORE_SHOW_SEC; }), m_scoreGains.end());
 
+	// 玉の光：着いたら、行き先の板を光らせて消す
+	m_expBarFlashRemainingSec = std::max(m_expBarFlashRemainingSec - deltaSec, 0.0f);
+	m_levelUpFlashRemainingSec = std::max(m_levelUpFlashRemainingSec - deltaSec, 0.0f);
+	m_healFlashRemainingSec = std::max(m_healFlashRemainingSec - deltaSec, 0.0f);
+	for (OrbGain& gain : m_orbGains)
+	{
+		gain.ageSec += deltaSec;
+		if (gain.ageSec >= ORB_FLY_SEC)
+		{
+			if (gain.isHeal)
+			{
+				m_healFlashRemainingSec = HEAL_FLASH_SEC;
+			}
+			else
+			{
+				m_expBarFlashRemainingSec = EXP_BAR_FLASH_SEC;
+			}
+		}
+	}
+	m_orbGains.erase(std::remove_if(m_orbGains.begin(), m_orbGains.end(),
+		[](const OrbGain& gain) { return gain.ageSec >= ORB_FLY_SEC; }), m_orbGains.end());
+
 	// ボスの登場の演出の最中は、数字を出さない（演出の絵に数字がかぶっていた）。
 	// ボスへの数字は、背の高いボスの上の HUD まで上がらないよう、胸の高さに出して上がる距離を半分にするので、ボスの位置を覚えておく
 	const Enemy* bossBody = game.GetBossEnemy();
@@ -84,7 +108,9 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 			Shake(SHAKE_RING);
 			// 十字の芯は「小さく・鋭く・一瞬」（直径 3.6 → 2.2 m、寿命 0.2 → 0.1 秒、白黄色 → 金）。大きく白い十字が、白猫をおおっていた
 			AddSpark(event.position, HIT_HEIGHT, RING_HIT_CORE_COLOR, RING_HIT_CORE_SIZE, random, RING_HIT_CORE_LIFE_SEC);
-			AddMergedPopup(event.position, event.value, RING_POPUP_TINT, RING_POPUP_SCALE, true, MERGE_GROUP_RING, RING_POPUP_LIFE_SEC, random);
+			// タイミング打ちで強くなった片道の命中は、数字も大きくする（強くなったのが数字でも分かるように）
+			AddMergedPopup(event.position, event.value, RING_POPUP_TINT, RING_POPUP_SCALE * (game.IsRingBoosted() ? BOOSTED_RING_POPUP_SCALE : 1.0f),
+				true, MERGE_GROUP_RING, RING_POPUP_LIFE_SEC, random);
 			break;
 
 		case GameEventKind::BulletHit:
@@ -127,6 +153,19 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 			// よけた瞬間。ゲームは止めない（よけた流れを切らないため）。水色の星と、入った得点だけ出す
 			AddSpark(event.position, 1.0f, DODGE_SPARK_COLOR, 4.2f, random);
 			AddScoreGain(event.position, 1.0f, event.value);
+			break;
+
+		case GameEventKind::OrbCollected:
+			// 拾った玉の光を、行き先（経験値の棒・HP の板）へ飛ばす。多すぎるときは、いちばん古い光を着いたことにする
+			if (m_orbGains.size() >= MAX_ORB_GAIN_COUNT)
+			{
+				m_orbGains.erase(m_orbGains.begin());
+			}
+			m_orbGains.push_back({ XMFLOAT3(event.position.x, ORB_GAIN_HEIGHT, event.position.y), event.detail != 0, 0.0f });
+			break;
+
+		case GameEventKind::LevelUp:
+			m_levelUpFlashRemainingSec = LEVEL_UP_FLASH_SEC;
 			break;
 
 		case GameEventKind::ShardCollected:
@@ -192,6 +231,26 @@ bool ImpactEffects::IsFreezingGame() const
 float ImpactEffects::GetShakeAmplitude() const
 {
 	return m_shakeAmplitude * (m_shakeRemainingSec / SHAKE_SEC);
+}
+
+const std::vector<OrbGain>& ImpactEffects::GetOrbGains() const
+{
+	return m_orbGains;
+}
+
+float ImpactEffects::GetExpBarFlash() const
+{
+	return m_expBarFlashRemainingSec / EXP_BAR_FLASH_SEC;
+}
+
+float ImpactEffects::GetLevelUpFlash() const
+{
+	return m_levelUpFlashRemainingSec / LEVEL_UP_FLASH_SEC;
+}
+
+float ImpactEffects::GetHealFlash() const
+{
+	return m_healFlashRemainingSec / HEAL_FLASH_SEC;
 }
 
 float ImpactEffects::GetHurtFlash() const

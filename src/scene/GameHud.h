@@ -43,6 +43,8 @@ private:
 	static void AddStatus(const Game& game, const GameView& view, const HudImages& images, HudRenderer& hud, float width, float scale, float hurtFlash);
 	// 得点の光を、倒した場所から右上の SCORE へ飛ばす
 	static void AddScoreOrbs(const GameView& view, const Camera& camera, HudRenderer& hud, float width, float height, float scale);
+	// 拾った玉の光を、拾った場所から経験値の棒（回復の玉は HP の板）へ飛ばす
+	static void AddOrbLights(const Game& game, const GameView& view, const Camera& camera, HudRenderer& hud, float width, float height, float scale);
 	static void AddCutscene(const GameView& view, HudRenderer& hud, float width, float height, float scale);
 	static void AddBossIntro(const Game& game, const GameView& view, HudRenderer& hud, float width, float height, float scale);
 	static void AddHitPopups(const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
@@ -73,8 +75,17 @@ private:
 	static constexpr float EXP_BAR_HEIGHT = 8.0f;
 	static constexpr float EXP_BAR_GAP = 4.0f;
 
-	// 「持っているスキル」の一覧の、行の高さ（縦 720 のとき）
-	static constexpr float SKILL_LINE_HEIGHT = 20.0f;
+	// 「持っているスキル」の札の列（HP の板の下に横 1 段）：1 つぶんの幅・板の高さ・左右の余白・HP の板とのすき間（縦 720 のとき）・板の濃さ
+	static constexpr float SKILL_SLOT_WIDTH = 40.0f;
+	static constexpr float SKILL_ROW_HEIGHT = 44.0f;
+	static constexpr float SKILL_ROW_PADDING = 4.0f;
+	static constexpr float SKILL_ROW_GAP = 6.0f;
+	static constexpr float SKILL_ROW_ALPHA = 0.85f;
+	// 記号の大きさ・光の強さ、段階の点（ひし形）の大きさとすき間（縦 720 のとき）
+	static constexpr float SKILL_ICON_SIZE = 32.0f;
+	static constexpr float SKILL_ICON_GLOW = 0.25f;
+	static constexpr float SKILL_PIP_SIZE = 7.0f;
+	static constexpr float SKILL_PIP_GAP = 2.5f;
 
 	// 結果の板の、レベルの欄の幅（縦 720 のとき）
 	static constexpr float RESULT_LEVEL_WIDTH = 150.0f;
@@ -85,6 +96,8 @@ private:
 	static constexpr float HP_SEGMENT_WIDTH = 22.0f;
 	static constexpr float HP_SEGMENT_HEIGHT = 16.0f;
 	static constexpr float HP_SEGMENT_GAP = 4.0f;
+	// 回復の玉の光が飛んでいく先（HP の板の左のふちからの横の位置。HP のマスの左寄り）
+	static constexpr float HP_HEAL_TARGET_X = 110.0f;
 	// 残り HP が少ないときに、板とマスが脈打つ速さ（ラジアン／秒。だいたい 1 秒に 1.5 回）
 	static constexpr float LOW_HP_PULSE_SPEED = 9.5f;
 	static constexpr float ENEMY_BAR_WIDTH = 52.0f;
@@ -100,8 +113,11 @@ private:
 	static constexpr float BOSS_BANNER_Y_RATIO = 0.72f;
 	// ブレイクの帯を出す高さ。0.72 だと、手前の金の円（かけら）とボスの尾に重なったので、合体ゲージ（下端から 70px）のすぐ上へ
 	static constexpr float BOSS_BREAK_BANNER_Y_RATIO = 0.815f;
-	// 「ボスが来る」の予告の帯を出す高さ（画面の高さに対する割合）。上の HUD と猫の間
-	static constexpr float BOSS_INCOMING_BANNER_Y_RATIO = 0.20f;
+	// 「ボスが来る」の予告の帯を出す高さ（画面の高さに対する割合）。
+	// 0.20（上の HUD と猫の間）では、敵の頭の上に出る命中の数字と重なったので、画面の下（猫より下、合体ゲージはボス戦だけ）へ移した
+	static constexpr float BOSS_INCOMING_BANNER_Y_RATIO = 0.77f;
+	// 帯の下の説明の文の、帯の上端からの位置（ピクセル。縦 720 のとき。帯の板の高さ 58 の下）
+	static constexpr float BOSS_INCOMING_SUB_OFFSET = 58.0f;
 	// 知らせの帯が広がって出てくるまでの秒数
 	static constexpr float BANNER_APPEAR_SEC = 0.15f;
 	// 左右の列の数字の、内側の端を、真ん中からどれだけ離すか（ピクセル。縦 720 のとき）。
