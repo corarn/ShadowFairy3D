@@ -29,6 +29,14 @@ enum class SoundId
 	FusionStarted,	// 合体した。下から駆け上がる音と、明るい和音
 	FusionEnded,	// 合体が解けた。下がっていく2音
 	Dodged,			// 攻撃を、中から逃げきってよけた。風を切る音と、小さなきらめき
+	// 経験値の玉を拾った。小さく短い「ポロン」。続けて拾うほど 1 段ずつ高くする（この型の定番）。
+	// 何段目を鳴らすかは鳴らす側（App）が決める：1 つ目は OrbCollected、続けて拾ったら Step1 → Step2 → Step3（Step3 で止める）
+	OrbCollected,
+	OrbCollectedStep1,
+	OrbCollectedStep2,
+	OrbCollectedStep3,
+	LevelUp,		// レベルが上がった。きらめきながら駆け上がる 5 音（ステージクリアの音より高く・速く）
+	TimingHit,		// タイミング打ちが決まった。金属の澄んだ「キィン」に、短く上がる音を重ねる
 
 	Count,			// 音の種類の数。配列の大きさを決めるための印で、鳴らす音ではない
 };
