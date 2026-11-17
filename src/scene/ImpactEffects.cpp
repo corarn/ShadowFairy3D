@@ -24,9 +24,11 @@ namespace
 	const XMFLOAT3 BULLET_POPUP_TINT(0.74f, 0.76f, 0.82f);
 
 	// 敵の頭の少し上（火花を出す高さ）と、数字を出す高さ。
-	// 数字は、敵の HP の棒より上に出す（1.5 m だと、数字が HP の棒と重なって読めなかった）
+	// 数字は、敵の HP の棒より上に出す（1.5 m だと、数字が HP の棒と重なって読めなかった）。
+	// GameHud が数字の下端をこの高さにそろえ、上へだけ広げるので、いちばん大きい敵（HP の棒が 1.6 m）より少し上にする（2.1 → 1.85）。
+	// 2.1 m では、数字が敵から離れすぎて、どの敵の数字か分かりにくかった
 	constexpr float HIT_HEIGHT = 0.8f;
-	constexpr float POPUP_HEIGHT = 2.1f;
+	constexpr float POPUP_HEIGHT = 1.85f;
 }
 
 void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
@@ -48,7 +50,7 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 		popup.ageSec += deltaSec;
 		popup.totalSec += deltaSec;
 		popup.bounceSec += deltaSec;
-		popup.position.y += popup.riseSpeed * deltaSec;
+		// 上へ流れるのは、画面のピクセルで GameHud が動かす（ボスの数字も、ふつうの数字も、同じ速さで流れて見えるように）
 	}
 	m_popups.erase(std::remove_if(m_popups.begin(), m_popups.end(),
 		[](const HitPopup& popup) { return popup.ageSec >= popup.lifeSec; }), m_popups.end());
@@ -77,7 +79,7 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 			HitStop(HIT_STOP_RING_SEC);
 			Shake(SHAKE_RING);
 			AddSpark(event.position, HIT_HEIGHT, RING_SPARK_COLOR, 3.6f, random);
-			AddMergedPopup(event.position, event.value, RING_POPUP_TINT, RING_POPUP_SCALE, true, MERGE_GROUP_RING, random);
+			AddMergedPopup(event.position, event.value, RING_POPUP_TINT, RING_POPUP_SCALE, true, MERGE_GROUP_RING, RING_POPUP_LIFE_SEC, random);
 			break;
 
 		case GameEventKind::BulletHit:
@@ -86,18 +88,18 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 			AddSpark(event.position, HIT_HEIGHT, BULLET_SPARK_COLOR, 1.3f, random);
 			if (event.value >= BIG_HIT_MIN_DAMAGE)
 			{
-				AddMergedPopup(event.position, event.value, SHOCKWAVE_POPUP_TINT, SHOCKWAVE_POPUP_SCALE, false, MERGE_GROUP_SKILL, random);
+				AddMergedPopup(event.position, event.value, SHOCKWAVE_POPUP_TINT, SHOCKWAVE_POPUP_SCALE, false, MERGE_GROUP_SKILL, SKILL_POPUP_LIFE_SEC, random);
 			}
 			else
 			{
-				AddMergedPopup(event.position, event.value, BULLET_POPUP_TINT, BULLET_POPUP_SCALE, false, MERGE_GROUP_SKILL, random);
+				AddMergedPopup(event.position, event.value, BULLET_POPUP_TINT, BULLET_POPUP_SCALE, false, MERGE_GROUP_SKILL, BULLET_POPUP_LIFE_SEC, random);
 			}
 			break;
 
 		case GameEventKind::LightningStruck:
 			Shake(SHAKE_RING);
 			AddSpark(event.position, HIT_HEIGHT, LIGHTNING_SPARK_COLOR, 3.6f, random);
-			AddMergedPopup(event.position, event.value, LIGHTNING_POPUP_TINT, LIGHTNING_POPUP_SCALE, true, MERGE_GROUP_SKILL, random);
+			AddMergedPopup(event.position, event.value, LIGHTNING_POPUP_TINT, LIGHTNING_POPUP_SCALE, true, MERGE_GROUP_SKILL, SKILL_POPUP_LIFE_SEC, random);
 			break;
 
 		case GameEventKind::EnemyKilled:
@@ -246,7 +248,6 @@ bool ImpactEffects::AddPopup(const Vec2& position, float height, int value, cons
 	popup.source = position;
 	popup.bounceStrength = 1.0f;
 	popup.popStartScale = POP_START_SCALE;
-	popup.riseSpeed = POPUP_RISE_SPEED * (isOnBoss ? BOSS_RISE_RATIO : 1.0f);
 	popup.isOnBoss = isOnBoss;
 	// リングとかけらは金の数字のまま、それ以外（色を掛けるもの）は白い数字の画像を使う
 	popup.isTinted = (tint.x != 1.0f || tint.y != 1.0f || tint.z != 1.0f);
@@ -308,7 +309,7 @@ const std::vector<ScoreGain>& ImpactEffects::GetScoreGains() const
 	return m_scoreGains;
 }
 
-void ImpactEffects::AddMergedPopup(const Vec2& position, int value, const XMFLOAT3& tint, float sizeScale, bool isBig, int mergeGroup, Random& random)
+void ImpactEffects::AddMergedPopup(const Vec2& position, int value, const XMFLOAT3& tint, float sizeScale, bool isBig, int mergeGroup, float lifeSec, Random& random)
 {
 	// 同じ相手に、少し前に当てた同じ仲間の数字があれば、そこへ足す。位置はそのままで、少し弾ませて「増えた」と分かるようにする。
 	// 種類がまざったときは、大きいほう（雷・衝撃波）の色と大きさにする
@@ -316,13 +317,14 @@ void ImpactEffects::AddMergedPopup(const Vec2& position, int value, const XMFLOA
 	{
 		const Vec2 offset = popup.source - position;
 		const bool isSameTarget = offset.Length() <= MERGE_DISTANCE;
-		// リングは、前の数字が見えている間（消え始める前）なら足す（同じ相手に続けて当たると「25」が 2 つ並んでいた）
-		const float mergeSec = (mergeGroup == MERGE_GROUP_RING) ? RING_MERGE_SEC : MERGE_SEC;
-		if (popup.isMergeable && popup.mergeGroup == mergeGroup && isSameTarget && popup.ageSec <= mergeSec && popup.totalSec <= MAX_MERGE_TOTAL_SEC)
+		// 前の数字がまだ見えている間なら足す（消えかけの数字の横に、新しい数字が並ばないように）
+		if (popup.isMergeable && popup.mergeGroup == mergeGroup && isSameTarget && popup.ageSec < popup.lifeSec && popup.totalSec <= MAX_MERGE_TOTAL_SEC)
 		{
 			popup.value += value;
 			popup.source = position;
 			popup.ageSec = 0.0f;
+			// 長く出す種類（雷・衝撃波）が足されたら、長いほうの寿命にする
+			popup.lifeSec = std::max(popup.lifeSec, lifeSec);
 			popup.bounceSec = 0.0f;
 			popup.bounceStrength = MERGE_BOUNCE_STRENGTH;
 			if (sizeScale > popup.sizeScale)
@@ -338,7 +340,7 @@ void ImpactEffects::AddMergedPopup(const Vec2& position, int value, const XMFLOA
 	}
 
 	// 新しく出す（出さなかったとき＝ 0 以下・演出中は、何もしない）
-	if (!AddPopup(position, POPUP_HEIGHT, value, tint, sizeScale, MERGED_POPUP_LIFE_SEC, random))
+	if (!AddPopup(position, POPUP_HEIGHT, value, tint, sizeScale, lifeSec, random))
 	{
 		return;
 	}
@@ -347,5 +349,4 @@ void ImpactEffects::AddMergedPopup(const Vec2& position, int value, const XMFLOA
 	added.mergeGroup = mergeGroup;
 	added.isBig = isBig;
 	added.popStartScale = isBig ? BIG_POP_START_SCALE : POP_START_SCALE;
-	added.riseSpeed = MERGED_POPUP_RISE_SPEED * (added.isOnBoss ? BOSS_RISE_RATIO : 1.0f);
 }
