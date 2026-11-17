@@ -81,10 +81,11 @@ private:
 	// ゲームと同じ、猫が浮いている高さ
 	static constexpr float CAT_HOVER_HEIGHT = 0.78f;
 
-	// 羽の付け根を置く場所（猫の体の座標。左の羽は X の符号を逆にする）。make_models.py がログに出す値
-	static constexpr float WING_ROOT_X = 0.040f;
-	static constexpr float WING_ROOT_Y = 0.137f;
-	static constexpr float WING_ROOT_Z = 0.031f;
+	// 羽の付け根を置く場所（猫の体の座標。左の羽は X の符号を逆にする）。make_models.py の ENGINE_WING_ROOT と同じ値。
+	// 肩甲骨の後ろ・背中の上。前は肩の上（Z = 0.031）だったので、羽ばたいて上がった前の葉が耳・頭の後ろに刺さっていた
+	static constexpr float WING_ROOT_X = 0.050f;
+	static constexpr float WING_ROOT_Y = 0.165f;
+	static constexpr float WING_ROOT_Z = -0.030f;
 
 	// 羽の角度。水平から少し持ち上げた所を中心に、上下に羽ばたく
 	static constexpr float WING_REST_ANGLE_RAD = 0.42f;

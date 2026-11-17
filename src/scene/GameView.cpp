@@ -32,8 +32,9 @@ namespace
 	constexpr float RUFF_GLOW = 0.75f;
 	constexpr float WING_GLOW = 1.5f;
 
-	// 羽の付け根の位置（体のモデルの座標）。肩の少し後ろ、背骨のすぐ横
-	const XMFLOAT3 WING_ROOT(0.040f, 0.137f, 0.031f);
+	// 羽の付け根の位置（体のモデルの座標）。肩甲骨の後ろ、背骨のすぐ横。make_models.py の ENGINE_WING_ROOT と同じ値
+	// （前の 0.031 は前すぎて、羽ばたいて上がった前の葉が耳・頭の後ろに刺さっていた）
+	const XMFLOAT3 WING_ROOT(0.050f, 0.165f, -0.030f);
 
 	// 羽の角度（ラジアン）。0 で水平、大きいほど先が上がる。この角度を中心に上下へ羽ばたく
 	constexpr float WING_REST_ANGLE = 0.42f;
