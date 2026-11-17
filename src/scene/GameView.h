@@ -688,8 +688,10 @@ private:
 	static constexpr float BOOSTED_HIT_SCALE = 1.7f;
 
 	// --- 2 体の位置関係で効くスキルの見た目 ---
-	// はさみ雷のたまり具合の輪の明るさ（LIGHTNING_COLOR に掛ける）
-	static constexpr float PINCER_MARK_BRIGHTNESS = 0.45f;
+	// はさみ雷の「たまりきった」輪の明るさ（LIGHTNING_COLOR に掛ける）。赤い予告より目立たない所まで落とす（0.45 では予告の外枠と同じ強さだった）
+	static constexpr float PINCER_MARK_BRIGHTNESS = 0.22f;
+	// たまりきったとみなす値（GetPincerCharge が 1 で「真ん中に敵が来たら落ちる」。小数の誤差で 1 にわずかに届かない場合も含める）
+	static constexpr float PINCER_FULL_CHARGE = 0.999f;
 	// 張りつめがいちばん効いたときに、光の糸を太くする割合・明るくする割合・リングのまわりの光を明るくする割合
 	// （明るさ 1.6 倍では、糸の芯が白く飛んだ。白は「当たった瞬間の芯」だけなので、金に見える所までにする）
 	static constexpr float TENSION_BEAM_WIDEN = 0.8f;

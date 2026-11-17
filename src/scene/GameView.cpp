@@ -2310,8 +2310,8 @@ void GameView::AddSlashes(RenderWorld& world, const Camera& camera) const
 	}
 }
 
-// はさみ雷の落ちる所：2 体の真ん中の地面に、淡い金の細い輪。たまるほど、12 時から時計回りに太い弧が満ちる。
-// 満ちきったら輪全体が脈打ち、中がうすく光る（「敵をこの輪に入れれば落ちる」）。落ちる瞬間の雷は LightningStruck の演出
+// はさみ雷の落ちる所：たまりきった間だけ、2 体の真ん中の地面に淡い金の輪を出し、脈打たせる（「敵をこの輪に入れれば落ちる」）。
+// たまっている途中は出さない。落ちる瞬間の雷は LightningStruck の演出
 // （前は、敵の予告と同じ GlowAoe の板を淡い金で塗っていて、明るさが変わるだけで「たまっている」が読めなかった）
 void GameView::AddPincerMarker(const Game& game, RenderWorld& world) const
 {
@@ -2319,7 +2319,13 @@ void GameView::AddPincerMarker(const Game& game, RenderWorld& world) const
 	{
 		return;
 	}
+	// たまっている途中は出さない（2 体の真ん中 = はさんだ敵の赤い予告と同じ所に、金の輪が重なって「赤 = 危ない」が崩れていた）。
+	// たまりきって「真ん中に敵が来たら落ちる」間だけ、脈打つ輪を出す
 	const float charge = std::clamp(game.GetPincerCharge(), 0.0f, 1.0f);
+	if (charge < PINCER_FULL_CHARGE)
+	{
+		return;
+	}
 	const Vec2 center = game.GetPincerCenter();
 	const float diameter = Game::PINCER_RADIUS * 2.0f;
 	AddShape(world, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(center.x, GROUND_DECAL_HEIGHT, center.y),
