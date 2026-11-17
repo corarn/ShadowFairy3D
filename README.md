@@ -261,6 +261,7 @@ python tools\update_project.py
 .\shot.ps1 game -View normal        # 途中の情報を表示（albedo / normal / roughness / ao / shadow / metallic）
 .\shot.ps1 game_powers -Time 14     # はさみ雷 2・衝撃波・結びの糸・ふたつ目の輪・張りつめを最初から持たせた画面
 .\shot.ps1 game_orbs -Time 2        # 経験値の玉・回復の玉を猫のまわりに並べた画面（猫は動かない。-Time 8 で消える前の点滅）
+.\shot.ps1 game_pinch -Time 1.5     # 弾を撃つ敵を、2 体を結ぶ線のすぐ横に 2 体（はさまれて撃てない）・離れた所に 3 体（構えて撃つ）置いた画面（猫は動かない。1.5 秒で構え、1.8 秒で撃つ）
 .\shot.ps1 game -Time 254.5         # ボスが来る予告の帯（自動操縦の game 系の場面は HP が減らない設定で撮る）
 .\shot.ps1 game_boss -Time 18.4     # ボス戦を自動操縦で 18.4 秒進めた所（HP が減らない設定で撮る）
 .\shot.ps1 game -Time 30 -Difficulty hard   # むずかしさを変えて撮る（easy / normal / hard）
@@ -298,7 +299,7 @@ python tools\check_audio.py captures\audio                    # 書き出した 
 シェーダーは最初に使うときにコンパイルされるので、条件が合ったフレームでしか使わないもの（予告の範囲の床を暗くする処理など）は、
 起動時にまとめてコンパイルしています（`SceneRenderer::PrecompileConditionalShaders`）。新しいシェーダーの入口を足したら、ここにも足します。
 
-撮影できる画面：`title` `tutorial` `game` `game_close` `game_wide` `lobby` `lobby_wide` `lobby_portal` `game_powers` `game_fusion` `game_fusion_close` `game_fusion_front` `game_boss` `game_boss_over` `game_boss_retry` `game_bullets` `game_orbs` `game_upgrade` `game_over` `arena` `arena_low` `materials` `floorA` `floorB` `wallA` `wallB`
+撮影できる画面：`title` `tutorial` `game` `game_close` `game_wide` `lobby` `lobby_wide` `lobby_portal` `game_powers` `game_fusion` `game_fusion_close` `game_fusion_front` `game_boss` `game_boss_over` `game_boss_retry` `game_bullets` `game_orbs` `game_pinch` `game_upgrade` `game_over` `arena` `arena_low` `materials` `floorA` `floorB` `wallA` `wallB`
 
 ## ボットに通しで遊ばせる（むずかしさを数字で確かめる）
 
