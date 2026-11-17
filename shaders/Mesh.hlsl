@@ -1135,8 +1135,8 @@ static const float ZONE_SHADE_COLOR_GAIN = 0.5f;		// 予告の色の明るさが
 // 出てからこの割合までで、なめらかに暗くなりきる（出た瞬間に床が急に暗くならない）
 static const float ZONE_SHADE_FADE_IN_END = 0.15f;
 // 敵の予告は、攻撃が出ると板ごと消えるので、最後のこの割合で、なめらかに元の明るさへ戻しておく（消えた瞬間に床が急に明るく戻らない）。
-// ただし進み具合がちょうど 1 の板（BossView::AddZones・GameView::AddAoeWarnings が std::min で 1 に止めた板。ロビーのポータルの光も、進み具合が 1 になれば同じ）は、
-// 下の fadeOut の枝で戻さずに暗いままにする（この枝は今も使われる）。
+// 進み具合がちょうど 1 の板（BossView::AddZones・GameView::AddAoeWarnings が std::min で 1 に止めた板）も、暗さ 0 のまま（戻りきった明るさ）。
+// （前は 1 ちょうどだけ暗さをいっぱいに戻す枝があり、消えかけた暗さが 1 フレームだけ跳ね返っていた）
 // ボスの攻撃が出た後の「当たった範囲の光」（BossView の m_zoneFlashes）は、進み具合を -1（ZONE_OUTLINE_ONLY = 外枠だけ）で渡すので、
 // fadeIn が 0 になり、床は暗くならない
 static const float ZONE_SHADE_FADE_OUT_START = 0.95f;
@@ -1149,7 +1149,7 @@ float4 PSGlowShade(VSOutput input) : SV_Target
 	const float coverage = (max(glow.r, max(glow.g, glow.b)) > ZONE_SHADE_MIN_GLOW) ? 1.0f : 0.0f;
 	const float strength = saturate(max(g_emissive.r, max(g_emissive.g, g_emissive.b)) * ZONE_SHADE_COLOR_GAIN);
 	const float fadeIn = smoothstep(0.0f, ZONE_SHADE_FADE_IN_END, progress);
-	const float fadeOut = (progress < 1.0f) ? 1.0f - smoothstep(ZONE_SHADE_FADE_OUT_START, 1.0f, progress) : 1.0f;
+	const float fadeOut = 1.0f - smoothstep(ZONE_SHADE_FADE_OUT_START, 1.0f, progress);
 	const float fade = fadeIn * fadeOut;
 	const float amount = coverage * strength * fade;
 	return float4(amount, amount, amount, amount);
