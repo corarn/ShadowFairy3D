@@ -17,6 +17,12 @@ struct LightingSettings
 	static constexpr float GROUND_BLOB_RADIUS_SCALE = 0.7f;
 	static constexpr float GROUND_BLOB_MIN_RADIUS = 0.3f;
 	static constexpr float GROUND_BLOB_MAX_RADIUS = 1.6f;
+	// 丸い影を作る高さの範囲。体のいちばん下が、床（高さ 0）よりこれ以上下（床に座っている敵・ボス）か、これ以上上の物は作らない
+	// （光の計算は、床より 0.2 m 以上下の物の丸い影を描かず、3.5 m 上で消しきる。Lighting.hlsl の GROUND_SHADOW_ABOVE_TOLERANCE・GROUND_SHADOW_FADE_END と合わせる。
+	// 描かれない影で 16 の枠を使わないため）
+	static constexpr float GROUND_BLOB_FLOOR_HEIGHT = 0.0f;
+	static constexpr float GROUND_BLOB_BELOW_FLOOR_LIMIT = 0.2f;
+	static constexpr float GROUND_BLOB_ABOVE_FLOOR_LIMIT = 3.5f;
 
 	// くぼみの暗さ（SSAO）：画面の何分の1の大きさで計算するか・調べる半径（m）・暗くする強さ
 	static constexpr uint32_t AMBIENT_OCCLUSION_DOWNSCALE = 2;
