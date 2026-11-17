@@ -45,9 +45,12 @@ COLOR_PURPLE = (0.38, 0.11, 0.84)           # 黒猫の色（目・宝石・胸�
 COLOR_BLUE = (0.09, 0.46, 0.80)             # 白猫の色（目・宝石・胸の飾りの右側）
 COLOR_CENTER_GEM = (1.00, 0.85, 0.45)       # 真ん中の宝石（額と、のど元）。白っぽい金色
 
-# 羽の付け方（付け根（エンジンの座標 x, 高さ, 前後）, ふだんの羽の何倍の大きさか, 基本の角度）。上の組・下の組の順。
-# GameView.cpp の FUSION_WINGS と同じ値にすること（羽のすき間の検査に使う）
-FUSION_WINGS = (((0.055, 0.185, -0.090), 1.15, 0.45), ((0.060, 0.150, -0.185), 0.78, 0.12))
+# 羽の付け方（付け根（エンジンの座標 x, 高さ, 前後）, ふだんの羽の何倍の大きさか, 基本の角度, 後ろへ流す角度, 羽ばたきのずれ）。
+# 上の組・下の組の順。GameView.cpp の FUSION_WINGS と同じ値にすること（羽のすき間の検査に使う）。
+# 上の組は高く・少しだけ後ろへ、下の組は低く・大きく後ろへ流して、真上から見て「X」の形に 4 枚が分かれて見えるようにする。
+# 羽ばたきのずれは小さくして、上の組と下の組が羽ばたきの途中で交差しないようにする
+# （前は 上 0.45 / 下 0.12、ずれ 1.4 rad で、遊ぶ画面で 2 組が重なって、めり込んで見えた）
+FUSION_WINGS = (((0.055, 0.185, -0.090), 1.15, 0.36, 0.35, 0.0), ((0.060, 0.150, -0.185), 0.80, 0.0, 0.70, 0.5))
 
 # 顔の中心の位置（前後と高さ。Blender の座標）。色の境目を、ここで体の真ん中に通す
 FACE_Y = 0.44
@@ -82,6 +85,9 @@ class FusionShape(mm.CatShape):
 
     # 冠を、ふだんの猫の何倍の大きさにするか
     CROWN_SCALE = 1.4
+
+    # 首飾りを届かせる範囲。広がった胸と毛束の表面まで帯を届かせる（細い首用の範囲だと、輪が途中で切れる）
+    COLLAR_REACH = 0.30
 
     def __init__(self, seed):
         super().__init__(seed)
@@ -150,7 +156,7 @@ class FusionShape(mm.CatShape):
         """完成後の毛に首飾りを沿わせる。位置が収束したら次の飾りへ進む。"""
         angle = math.radians(angle_deg)
         radial = vec(math.cos(angle), 0.0, 0.0) + self.collar_up * math.sin(angle)
-        center = vec(*self.COLLAR_CENTER)
+        center = vec(*self.COLLAR_CENTER) + self.collar_axis * self.collar_shift(math.cos(angle))
         reach = 0.02
         for _ in range(40):
             distance = float(self.body_distance((center + radial * reach)[None, :])[0])
@@ -168,8 +174,8 @@ class FusionShape(mm.CatShape):
         # 親クラスの準備の途中（まだ2本の尻尾を作る前）に呼ばれたときは、ふだんの猫の尻尾のまま返す
         if not hasattr(self, "tails"):
             return super().tail_distance(points)
-        right = sd_chain(points, self.tails[0], self.tail_radii, 0.02)
-        left = sd_chain(points, self.tails[1], self.tail_radii, 0.02)
+        right = sd_chain(points, self.tails[0], self.tail_radii * self.TAIL_CORE_SCALE, 0.02)
+        left = sd_chain(points, self.tails[1], self.tail_radii * self.TAIL_CORE_SCALE, 0.02)
         return smooth_union(right, left, 0.02)
 
     def crown_shapes(self, points):
@@ -177,11 +183,8 @@ class FusionShape(mm.CatShape):
         a, b, c = frame_coordinates(points, self.crown_frame)
         a = a / self.CROWN_SCALE
         b = b / self.CROWN_SCALE
-        frame = np.maximum(sd_rhombus(a, b, 0.044, 0.062), -sd_rhombus(a, b, 0.028, 0.042))
-        arms = np.minimum(sd_bar(np.abs(a), b, (0.034, -0.004), (0.104, 0.026), 0.0085, 0.0045),
-                          sd_rhombus(np.abs(a) - 0.110, b - 0.030, 0.012, 0.017))
-        gem = sd_rhombus(a, b, 0.029, 0.043)
-        return np.minimum(frame, arms) * self.CROWN_SCALE, gem * self.CROWN_SCALE, a, b, c
+        outline, gem = self.crown_outline(a, b)
+        return outline * self.CROWN_SCALE, gem * self.CROWN_SCALE, a, b, c
 
     def royal_crown_fields(self, points):
         """額の枠から立ち上がる3本の飾り。体表に貼らず、厚みのある金の板として作る。"""
@@ -202,11 +205,6 @@ class FusionShape(mm.CatShape):
 
     def gold_distance(self, points):
         return np.minimum(super().gold_distance(points), self.royal_crown_fields(points)[0])
-
-    def collar_band(self, points):
-        # 広がった胸と毛束の表面まで帯を届かせる。細い首用の範囲で輪が途中で切れないようにする
-        offset = points - vec(*self.COLLAR_CENTER)
-        return np.maximum(np.abs(offset @ self.collar_axis) - self.COLLAR_HALF_WIDTH, mm.length(offset) - 0.30)
 
     def gems_distance(self, points):
         return np.minimum(super().gems_distance(points), self.royal_crown_fields(points)[1])
@@ -308,6 +306,8 @@ def build_fusion_ruff(seed):
     set_colors(obj.data, cat.ruff_colors(get_positions(obj.data)))
     # 4 枚の羽が、羽ばたきの全部の角度で、頭・耳・冠・たてがみ・しっぽに刺さっていないかを数字で確かめる（ログに出す）
     mm.report_wing_clearance(cat, FUSION_WINGS, label="fusion wing clearance")
+    # 上の組と下の組の羽どうしも、羽ばたきの 1 回の間ずっと重ならないことを確かめる
+    mm.report_wing_pair_clearance(FUSION_WINGS, label="fusion wing pair clearance")
     return obj
 
 
