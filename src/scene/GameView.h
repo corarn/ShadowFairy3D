@@ -736,6 +736,9 @@ private:
 	static constexpr float STONE_DEBRIS_MIN_LIFE_SEC = 0.9f;
 	static constexpr float STONE_DEBRIS_MAX_LIFE_SEC = 1.4f;
 	static constexpr float JELLY_DEBRIS_SIZE = 0.19f;
+	// 敵のゼリーの体のつや（小さいほどつるつる）。置き物の敵だけ、照り返しで白い玉に見えないよう、つやを抑える
+	static constexpr float JELLY_ROUGHNESS = 0.12f;
+	static constexpr float TURRET_JELLY_ROUGHNESS = 0.45f;
 	// ゼリーのかたまりを自分で光らせる強さ（夜でも敵の色が読めるように。石の色は GameView.cpp の STONE_DEBRIS_COLOR）
 	// （1.4 だと、焦げ茶の敵のかたまりが「くすんだサーモン色の玉」に見え、敵の弾とまぎれた）
 	static constexpr float JELLY_DEBRIS_GLOW = 0.6f;

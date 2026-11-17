@@ -113,8 +113,9 @@ namespace
 	// 色の役割：赤・橙は敵の攻撃（予告と弾）だけ、金はリング・得点・強化だけ。だから体には使わない。
 	// 体は中間の明るさのくすんだ色にして、明るく彩度の高い予告の色と分ける。
 	// 赤い敵（Tank）は焦げ茶の体にし、赤は「攻撃の部品」の背中の水晶のトゲだけに残す。
-	// 黄色い敵（Turret）は金に見えないよう、明るさと彩度を落とした、くすんだ琥珀（土の色）にする。
-	// （生成り (0.70, 0.67, 0.56) は、夜の舞台では白く光って見え、白猫や「当たった瞬間の白」とまぎれた）
+	// 置き物の敵（Turret）は、暗くくすんだ青緑（苔むした銅の色）にする。
+	// （生成り (0.70, 0.67, 0.56) とくすんだ琥珀 (0.48, 0.42, 0.30) は、夜の舞台で白い真珠に見え、白猫や「当たった瞬間の白」とまぎれた。
+	//  オリーブ (0.30, 0.26, 0.11) は、灯籠の暖かい光の下で金の玉（リングの色）に見えた。藤色 (0.34, 0.20, 0.30) は黒猫の紫・桃色に近かった）
 	// よろいの敵（Tank）の背中のトゲは、ふだんは光らない骨色にし、範囲攻撃の予告の間だけ赤橙に光らせる（橙 = 敵の攻撃。色に意味を持たせる）。
 	// 弾を撃つ敵（Ranged）は、白猫の水色と近かった青 (0.08, 0.28, 0.90) を、暗めの藍色にする（黒猫の紫にも寄せない）。
 	// 置き物の敵（Turret）の石の台は、石畳・手すりに溶けないよう 1 段暗くする
@@ -127,7 +128,7 @@ namespace
 		{ L"/enemy_ranged_body.sfm", L"/enemy_ranged_face.sfm", nullptr, L"/enemy_ranged_crystal.sfm", 0.80f, 0.26f,
 			XMFLOAT3(0.09f, 0.11f, 0.46f), XMFLOAT3(0.12f, 0.15f, 0.62f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
 		{ L"/enemy_turret_body.sfm", L"/enemy_turret_face.sfm", L"/enemy_turret_stone.sfm", nullptr, 1.00f, 0.28f,
-			XMFLOAT3(0.48f, 0.42f, 0.30f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 0.6f },
+			XMFLOAT3(0.09f, 0.23f, 0.22f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 0.6f },
 	};
 
 	// 敵の輪郭の光（月明かりの青白。紫・水色・赤・金にしない。猫の輪郭の光よりずっと弱く）。置き物の敵が石畳・手すりに溶けないように
@@ -2063,7 +2064,8 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		// ゼリーの体。emissive には、光る核の場所と明るさを入れる（Mesh.hlsl の ShadeSlimeJelly が読む）
 		Material jelly = part;
 		jelly.baseColor = bodyColor;
-		jelly.roughness = 0.12f;
+		// 置き物の敵だけ、つやを抑える（つるつるだと、月明かりの照り返しで白い真珠・金の玉に見えた）
+		jelly.roughness = (enemy.GetKind() == EnemyKind::Turret) ? TURRET_JELLY_ROUGHNESS : JELLY_ROUGHNESS;
 		jelly.textureScale = SLIME_PART_JELLY;
 		jelly.emissive = XMFLOAT3(ENEMY_LOOKS[look].coreHeight, ENEMY_LOOKS[look].coreRadius, ENEMY_CORE_BRIGHTNESS * ENEMY_LOOKS[look].coreGlowScale);
 		world.AddMesh(&m_enemyBody[look], placement, jelly);
