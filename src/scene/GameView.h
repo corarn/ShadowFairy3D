@@ -369,8 +369,7 @@ private:
 	void UpdateTimingCue(const Game& game, float deltaSec);
 	// 押しどきの輪を描く
 	void AddTimingCue(const Game& game, RenderWorld& world) const;
-	// 猫 index の足元に、押しどきの輪を出してよいか。条件はここ 1 か所にまとめる
-	// （ルールの側に「今タイミング打ちが使えるか」の関数が足されたら、ここだけを差し替える）
+	// 猫 index の足元に、押しどきの輪を出してよいか。条件はここ 1 か所にまとめる（遊んでいる最中で、Game::IsTimingReady の間だけ）
 	static bool IsTimingCueAllowed(const Game& game, int index);
 	// 吸い寄せられている玉の尾・結びの糸に沿って流れる粒
 	void EmitOrbTrails(const Game& game);

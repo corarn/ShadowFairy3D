@@ -2005,9 +2005,10 @@ void GameView::AddExpOrbs(const Game& game, RenderWorld& world, const Camera& ca
 
 bool GameView::IsTimingCueAllowed(const Game& game, int index)
 {
-	// 今は「遊んでいる最中で、合体していない」だけ。index は、ルールの側に猫ごとの「使えるか」が足されたときに使う
+	// 遊んでいる最中で、タイミング打ちが使える間だけ（IsTimingReady は合体中・強くなっている 1 往復・その後の待ち 2 秒で false）。
+	// 使えない間に押しどきの輪を出すと「押せば決まる」と読めてしまう。index は、ルールの側に猫ごとの「使えるか」が足されたときに使う
 	(void)index;
-	return game.GetState() == GameState::Playing && !game.IsFused();
+	return game.GetState() == GameState::Playing && game.IsTimingReady();
 }
 
 void GameView::UpdateTimingCue(const Game& game, float deltaSec)
