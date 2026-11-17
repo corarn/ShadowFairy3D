@@ -53,6 +53,17 @@ bool ModelBinary::WriteToFile(const ModelData& model, const std::filesystem::pat
 
 bool ModelBinary::ReadFromFile(const std::filesystem::path& path, ModelData& model, std::string& error)
 {
+	const VertexDestination toModel = [&model](uint32_t vertexCount) -> void*
+	{
+		model.vertices.resize(vertexCount);
+		return model.vertices.data();
+	};
+	return ReadFromFile(path, toModel, model.indices, model.subsets, error);
+}
+
+bool ModelBinary::ReadFromFile(const std::filesystem::path& path, const VertexDestination& vertexDestination,
+	std::vector<uint32_t>& indices, std::vector<ModelSubset>& subsets, std::string& error)
+{
 	const std::string name = ToUtf8(path);
 
 	// 末尾に置いて開くと、今の位置がそのままファイルの大きさになる
@@ -147,14 +158,19 @@ bool ModelBinary::ReadFromFile(const std::filesystem::path& path, ModelData& mod
 			const std::streamsize byteCount = static_cast<std::streamsize>(static_cast<uint64_t>(count) * stride);
 			if (isVertices)
 			{
-				model.vertices.resize(count);
-				file.read(reinterpret_cast<char*>(model.vertices.data()), byteCount);
+				void* destination = vertexDestination(count);
+				if (destination == nullptr && count > 0)
+				{
+					error = name + ": no place to read vertices";
+					return false;
+				}
+				file.read(static_cast<char*>(destination), byteCount);
 				hasVertices = true;
 			}
 			else
 			{
-				model.indices.resize(count);
-				file.read(reinterpret_cast<char*>(model.indices.data()), byteCount);
+				indices.resize(count);
+				file.read(reinterpret_cast<char*>(indices.data()), byteCount);
 				hasIndices = true;
 			}
 		}
@@ -167,7 +183,7 @@ bool ModelBinary::ReadFromFile(const std::filesystem::path& path, ModelData& mod
 			}
 			std::vector<uint8_t> payload(static_cast<size_t>(payloadByteCount));
 			file.read(reinterpret_cast<char*>(payload.data()), static_cast<std::streamsize>(payloadByteCount));
-			if (!file || !ParseSubsets(payload, model.subsets, error))
+			if (!file || !ParseSubsets(payload, subsets, error))
 			{
 				error = name + ": chunk SUBS: " + (error.empty() ? std::string("read failed") : error);
 				return false;

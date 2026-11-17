@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""合体した猫（2体の妖精猫が1つになった姿）と、ドロップアイテム「合体のかけら」を作って、独自形式 .sfm に書き出す。
+"""合体した猫（2体の妖精猫が1つになった姿）と、ドロップアイテム「合体のかけら」を作って、FBX（assets/models_src）に書き出す。
 
 使い方（ShadowFairy3D フォルダで。ウィンドウは出ない）:
     blender -b -P tools/blender/make_fusion.py
@@ -14,7 +14,7 @@
 原点と座標の決まりは、ふだんの猫と同じ（エンジンは、ふだんの猫と同じ行列の組み立て方で置ける）。
 羽は作らない。エンジンが、ふだんの猫の羽を大きさを変えて4枚付ける。
 
-座標は Blender のもの（X = 左右、Y = 前、Z = 上）で書く。エンジン（Y が上、+Z が前）への変換は export_sfm がやる。
+座標は Blender のもの（X = 左右、Y = 前、Z = 上）で書く。エンジン（Y が上、+Z が前）への変換は、FBX の書き出し（export_fbx）とコンバーターがやる。
 """
 import math
 import os
@@ -29,7 +29,7 @@ import numpy as np
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import make_models as mm
-from make_models import (FLOAT, build_object, compute_occlusion, export_sfm, frame_coordinates, get_positions,
+from make_models import (FLOAT, build_object, compute_occlusion, export_fbx, frame_coordinates, get_positions,
                          get_vertex_normals, leaf_shade, normalized, sd_bar, sd_chain, sd_rhombus, set_colors,
                          smooth_union, smoothstep, vec)
 
@@ -385,7 +385,7 @@ def main():
         start = time.time()
         print(f"[build] {name} start", flush=True)
         obj = builder([FUSION_SEED, 0])
-        export_sfm(obj.data, os.path.join(mm.MODEL_DIR, name + ".sfm"))
+        export_fbx(obj.data, os.path.join(mm.MODEL_SOURCE_DIR, name + ".fbx"))
         low = get_positions(obj.data).min(axis=0)
         high = get_positions(obj.data).max(axis=0)
         # 大きさは、エンジンの座標（x, 高さ, 前後）の順で出す

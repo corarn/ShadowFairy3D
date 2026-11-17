@@ -1,12 +1,20 @@
 #include "render/ModelLoader.h"
+#include <cstddef>
 #include <cstring>
+#include <cwctype>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include "core/FrameTimer.h"
+#include "model/ModelBinary.h"
 
-// ファイルの頂点をそのまま MeshVertex の配列へ読み込むので、大きさが変わったらすぐ気づけるようにする
+// ファイルの頂点をそのまま MeshVertex の配列へ読み込むので、大きさや並びが変わったらすぐ気づけるようにする
 static_assert(sizeof(MeshVertex) == 48, "MeshVertex must match the .sfm vertex layout (48 bytes)");
+static_assert(sizeof(MeshVertex) == sizeof(ModelVertex), "MeshVertex must match the .gmdl vertex layout");
+static_assert(offsetof(MeshVertex, position) == offsetof(ModelVertex, position), "position offset differs");
+static_assert(offsetof(MeshVertex, normal) == offsetof(ModelVertex, normal), "normal offset differs");
+static_assert(offsetof(MeshVertex, uv) == offsetof(ModelVertex, uv), "uv offset differs");
+static_assert(offsetof(MeshVertex, color) == offsetof(ModelVertex, color), "color offset differs");
 
 bool ModelLoader::Load(ID3D11Device* device, const std::wstring& path, Mesh& mesh)
 {
@@ -14,7 +22,8 @@ bool ModelLoader::Load(ID3D11Device* device, const std::wstring& path, Mesh& mes
 	const uint64_t startUs = FrameTimer::GetNowUs();
 	std::vector<MeshVertex> vertices;
 	std::vector<uint32_t> indices;
-	if (!ReadFile(path, vertices, indices))
+	const bool isRead = IsGmdlPath(path) ? ReadGmdlFile(path, vertices, indices) : ReadFile(path, vertices, indices);
+	if (!isRead)
 	{
 		return false;
 	}
@@ -104,6 +113,46 @@ bool ModelLoader::ReadFile(const std::wstring& path, std::vector<MeshVertex>& ve
 		}
 	}
 	return true;
+}
+
+bool ModelLoader::ReadGmdlFile(const std::wstring& path, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices)
+{
+	const std::string name = GetFileNameForLog(path);
+
+	// 頂点は MeshVertex と同じ並びなので、ファイルから MeshVertex の配列へ直接読む（作り変えも、写し直しもしない）
+	const ModelBinary::VertexDestination toMeshVertices = [&vertices](uint32_t vertexCount) -> void*
+	{
+		vertices.resize(vertexCount);
+		return vertices.data();
+	};
+	std::vector<ModelSubset> subsets;
+	std::string error;
+	if (!ModelBinary::ReadFromFile(std::filesystem::path(path), toMeshVertices, indices, subsets, error))
+	{
+		// error にはフルパスが入るので、ログには英数字のファイル名だけを出す
+		std::cout << "[model] " << name << ": cannot read .gmdl" << std::endl;
+		return false;
+	}
+
+	// 入口の検査（NaN・法線の長さ・範囲の外を指すインデックス・部品の範囲）。壊れたモデルは GPU に渡さない
+	std::vector<std::string> problems;
+	if (!ModelFormat::ValidateVertices(vertices.data(), vertices.size(), problems)
+		|| !ModelFormat::ValidateTopology(vertices.size(), indices, subsets, problems))
+	{
+		std::cout << "[model] " << name << ": invalid .gmdl (" << problems.front() << ")" << std::endl;
+		return false;
+	}
+	return true;
+}
+
+bool ModelLoader::IsGmdlPath(const std::wstring& path)
+{
+	std::wstring extension = std::filesystem::path(path).extension().wstring();
+	for (wchar_t& character : extension)
+	{
+		character = static_cast<wchar_t>(std::towlower(character));
+	}
+	return extension == L".gmdl";
 }
 
 std::string ModelLoader::GetFileNameForLog(const std::wstring& path)

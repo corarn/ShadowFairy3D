@@ -92,6 +92,8 @@
     <ClCompile Include="src\game\Tutorial.cpp" />
     <ClCompile Include="src\game\Vec2.cpp" />
     <ClCompile Include="src\Main.cpp" />
+    <ClCompile Include="src\model\ModelBinary.cpp" />
+    <ClCompile Include="src\model\ModelFormat.cpp" />
     <ClCompile Include="src\render\Camera.cpp" />
     <ClCompile Include="src\render\ConstantBuffer.cpp" />
     <ClCompile Include="src\render\DepthOfFieldPass.cpp" />
@@ -148,6 +150,8 @@
     <ClInclude Include="src\game\Random.h" />
     <ClInclude Include="src\game\Tutorial.h" />
     <ClInclude Include="src\game\Vec2.h" />
+    <ClInclude Include="src\model\ModelBinary.h" />
+    <ClInclude Include="src\model\ModelFormat.h" />
     <ClInclude Include="src\render\Camera.h" />
     <ClInclude Include="src\render\ConstantBuffer.h" />
     <ClInclude Include="src\render\DepthOfFieldPass.h" />

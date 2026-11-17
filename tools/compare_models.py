@@ -153,8 +153,11 @@ def main():
         return 2
     a, b = sys.argv[1], sys.argv[2]
     if os.path.isdir(a):
-        names_a = {os.path.splitext(n)[0]: os.path.join(a, n) for n in os.listdir(a) if n.endswith((".sfm", ".gmdl"))}
-        names_b = {os.path.splitext(n)[0]: os.path.join(b, n) for n in os.listdir(b) if n.endswith((".sfm", ".gmdl"))}
+        # 1 つ目のフォルダは .sfm を、2 つ目のフォルダは .gmdl を優先する（同じ名前の両方があるとき）
+        names_a = {os.path.splitext(n)[0]: os.path.join(a, n) for n in sorted(os.listdir(a), key=lambda n: n.endswith(".sfm"))
+                   if n.endswith((".sfm", ".gmdl"))}
+        names_b = {os.path.splitext(n)[0]: os.path.join(b, n) for n in sorted(os.listdir(b), key=lambda n: n.endswith(".gmdl"))
+                   if n.endswith((".sfm", ".gmdl"))}
         pairs = [(name, names_a[name], names_b[name]) for name in sorted(names_a) if name in names_b]
     else:
         pairs = [(os.path.basename(a), a, b)]

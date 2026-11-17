@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 #include "model/ModelFormat.h"
@@ -43,6 +44,12 @@ public:
 
 	// ファイルを読んで model に入れる。失敗したら false を返し、理由を error に入れる（model は途中までかもしれない）
 	static bool ReadFromFile(const std::filesystem::path& path, ModelData& model, std::string& error);
+
+	// 頂点の書き込み先を、呼ぶ側が用意する読み方。vertexDestination(頂点の数) は、48 バイト × 頂点の数の置き場所を返す。
+	// ゲームは MeshVertex の配列を渡して、ファイルから GPU に渡す配列へ直接読む（間で写し直さないため）
+	using VertexDestination = std::function<void*(uint32_t vertexCount)>;
+	static bool ReadFromFile(const std::filesystem::path& path, const VertexDestination& vertexDestination,
+		std::vector<uint32_t>& indices, std::vector<ModelSubset>& subsets, std::string& error);
 
 	// 拡張子（.gmdl）
 	static constexpr const char* FILE_EXTENSION = ".gmdl";

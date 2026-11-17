@@ -57,8 +57,19 @@ def convert(name):
     # 同じ位置の頂点を 1 つにまとめる（法線・色・UV は角ごとに持つので、まとめても失われない）
     unique_positions, welded = np.unique(position_blender, axis=0, return_inverse=True)
     welded = welded.ravel()
+    triangles = welded[corner_vertex].reshape(-1, 3)
 
-    mm.write_fbx(name, unique_positions, welded[corner_vertex].reshape(-1, 3),
+    # 面積 0 の三角形（2 つの角が同じ位置）は、まとめると同じ頂点を 2 回使う形になり、Blender に消されてしまう。
+    # 三角形の数を変えないため、その三角形の角だけは、まとめずに別の頂点にする
+    degenerate = np.where((triangles[:, 0] == triangles[:, 1]) | (triangles[:, 1] == triangles[:, 2])
+                          | (triangles[:, 0] == triangles[:, 2]))[0]
+    if len(degenerate) > 0:
+        extra_positions = position_blender[corner_vertex.reshape(-1, 3)[degenerate].ravel()]
+        triangles[degenerate] = (len(unique_positions) + np.arange(len(degenerate) * 3)).reshape(-1, 3)
+        unique_positions = np.vstack([unique_positions, extra_positions])
+        print(f"[sfm_to_fbx] {name}: {len(degenerate)} zero-area triangles kept with separate vertices")
+
+    mm.write_fbx(name, unique_positions, triangles,
                  normal_blender[corner_vertex], vertices[corner_vertex, 8:12], vertices[corner_vertex, 6:8],
                  os.path.join(mm.MODEL_SOURCE_DIR, name + ".fbx"))
 

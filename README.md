@@ -270,15 +270,74 @@ python tools\check_audio.py captures\audio                    # 書き出した 
 **読み方の注意**：ボットは人ではありません。画面を一瞬で全部読み、あわてず、いつも理想の位置に立ちます。
 「ふつうで 100%」は「人も必ずクリアできる」という意味ではありません。信じてよいのは、同じ腕前どうしで比べた、難しさによる差だけです。
 
+## モデルの流れ（FBX → コンバーター → .gmdl）
+
+授業（鈴木先生の modelconverter）と同じ考え方で、重い変換はゲームの外で 1 回だけ済ませ、ゲームは「もう並んでいるデータ」をそのまま使う。
+
+```
+オフライン（ゲームの外・モデルを変えたときに 1 回）
+    Blender のスクリプト（tools/blender/make_*.py）
+        → FBX（assets/models_src/<名前>.fbx）            … 元データ。Maya や Blender でそのまま開ける
+        → tools/modelconverter（中で assimp）            … tools/convert_models.ps1 でまとめて
+        → 自前形式 .gmdl（assets/models/<名前>.gmdl）    … git に入れる
+ランタイム（ゲームを動かすたび）
+    .gmdl を読む（src/render/ModelLoader）
+        → 頂点（48 バイト = MeshVertex と同じ並び）とインデックスが、もう GPU に渡す並びになっている
+        → 作り変えずに、そのまま頂点バッファ・インデックスバッファにする → 描画
+```
+
+- **ゲームは assimp を使わない**（`ShadowFairy3D.vcxproj` の外部ライブラリは DirectXMath と XAudio2 だけのまま）。assimp を使うのはコンバーターだけ。
+  `.gmdl` はコミットしてあるので、コンバーターが無くてもゲームはビルドでき、`遊ぶ.bat` もそのまま動く。
+- **形式の入れ物は 1 つ**: `src/model/ModelFormat.h`（中身の形と検査）・`src/model/ModelBinary.h`（ファイルの並びと読み書き）。assimp にも DirectX にも依存しないので、ゲームとコンバーターが同じソースを使う。ファイルの並びは `ModelBinary.h` の先頭に書いてある。
+  - 先頭に目印 `SF3DGMDL` と版の番号。中身は「かたまり（チャンク）」の列（`VERT` 頂点・`INDX` インデックス・`SUBS` 部品）。知らないかたまりは読み飛ばすので、ボーン・アニメーション・材質などは、後からかたまりを足せる。
+  - 頂点とインデックスはモデル全体で 1 本。部品（サブセット）は範囲で切り出す（`DrawIndexed(indexCount, indexOffset, 0)` で描ける）。
+  - 壊れたファイル・途中で切れたファイルは読み進めない。中身の検査（`ModelFormat::Validate`：範囲の外を指すインデックス・NaN・法線の長さ・部品の範囲）を、コンバーターの出口とゲームの入口の両方で呼ぶ。
+  - **拡張子は授業と同じ `.gmdl` だが、中身は授業の形式とは違う**（目印も違う。互換は取っていない）。
+- **座標**: Blender（右手系・Z が上）→ FBX（書き出しで「Y が上・-Z が前」に直して形に焼き込む。単位は m）→ assimp の `aiProcess_MakeLeftHanded`（Z を反転）と `aiProcess_FlipWindingOrder`（三角形の向きを逆に）→ ゲーム（左手系・Y が上・+Z が前・時計回りが表）。前の `.sfm` の `(x, y, z) → (x, z, y)` と同じ結果になる。
+- **控室だけは、作り直しが済むまで `.sfm` のまま**（`assets/models/lobby_*.sfm` と `tools/blender/make_lobby.py`。持ち主が作り直している最中）。`ModelLoader` は拡張子で見分けて `.sfm` も読める。`make_models.py` の `export_sfm` と `MODEL_DIR` も、控室のために残してある。
+
+| 場所 | 中身 |
+|---|---|
+| `assets/models_src/*.fbx` | 元データ（FBX）。頂点の色 `Col`（線形の値。a は部位のマスク）・角ごとの法線・UV が入っている |
+| `assets/models/*.gmdl` | ゲームが読む形（コンバーターが作る） |
+| `assets/models/lobby_*.sfm` | 控室の部品（前の形式のまま） |
+| `src/model/` | 形式の入れ物と読み書き（ゲームとコンバーターで共有） |
+| `tools/modelconverter/` | コンバーター（`ModelConverter.vcxproj`・`build.ps1`・`src/`） |
+| `tools/convert_models.ps1` | `models_src` の FBX を全部 `.gmdl` にして、全部を検査する |
+| `tools/compare_models.py` | 2 つのモデル（`.sfm` / `.gmdl`）が同じ形かを、並び順を無視して比べる |
+| `tools/blender/sfm_to_fbx.py` | 前の `.sfm` を同じ形の FBX に移す（乗り換えのときに 1 回使った道具） |
+
+### assimp
+
+- このパソコンでは `C:\assimp\6.0.5`（`include` と `lib\assimp-vc145-mtd.lib`。Debug 用の lib だけなので、コンバーターは Debug|x64 でビルドする）。
+- DLL（`assimp-vc145-mtd.dll`）は `C:\assimp\6.0.5` の下には無く、授業の資料のフォルダー
+  `C:\HAL\2026\2.     後期\2. GM12     鈴木先生\学習記録\2026_10\20261022\20261017-GM31-02-modelconverter ver3.0 DDS対応(BC7)  完成\20261017-GM31-02-modelconverter ver3.0 DDS対応(BC7)  完成\` にある。
+  `tools\modelconverter\build.ps1` が、`C:\assimp\6.0.5` の下 → 上の授業のフォルダーの順に探して、exe の隣（git に入らない `bin`）へ写す。別の場所にあるときは `-AssimpDll <パス>` で渡す。DLL はリポジトリに入れない。
+
+### コンバーターの使い方
+
+```powershell
+.\tools\modelconverter\build.ps1                       # ビルド（tools\modelconverter\bin\Debug\ModelConverter.exe）と、DLL を写す
+.\tools\convert_models.ps1                             # assets\models_src の FBX を全部 .gmdl に（-Only cat_body,pillar で一部だけ）
+$c = ".\tools\modelconverter\bin\Debug\ModelConverter.exe"
+& $c assets\models_src\pillar.fbx -o assets\models\pillar.gmdl   # 1 つだけ変換（-o を省くと FBX の隣に書く。--scale 倍率、--dump 要約も出す）
+& $c --info assets\models\pillar.gmdl                  # 中身の要約（頂点・三角形・包む箱・部品）と検査
+& $c --test                                            # 書いて読んで同じになるか・壊れたファイルを断るか、の試験
+python tools\compare_models.py <前のフォルダ> assets\models   # 前と同じ形か（.sfm と .gmdl を名前で組にして比べる）
+```
+
 ## モデルを作り直す
+
+手順は「スクリプト → FBX → コンバーター → .gmdl」。スクリプトは `assets\models_src` に FBX を書くだけなので、最後に必ず `.\tools\convert_models.ps1` を動かす。
 
 ```powershell
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_models.py   # 猫・舞台
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_enemies.py  # 敵4種類（しずく形のスライム・角と甲羅のタンク・砲身の長いシューター・石の祭壇に乗ったタレット。上から見た輪郭で見分けられる）
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_rat.py      # ボスのネズミとチーズ
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_fusion.py   # 合体した猫と、合体のかけら
-& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_lobby.py    # 控室の小物（ランタン・アーチ・本棚など 19 個）
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_lobby.py    # 控室の小物（ランタン・アーチ・本棚など 19 個。これだけは今も .sfm を直接書く）
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b -P tools\blender\make_stage.py    # 戦う舞台（円い広場の崖・庭・浮き島・松・塔・アーチ・橋・石段・門柱・花・あずまや・遺跡・がれき・大きな水晶・城など 25 個）
+.\tools\convert_models.ps1                                                                         # 書き出した FBX を .gmdl に（これを忘れると、ゲームの見た目が変わらない）
 ```
 
 猫（`make_models.py`）と合体した猫（`make_fusion.py`）を作り直すと、羽ばたきの全部の角度で、羽が耳・頭・冠・しっぽ・体に刺さっていないか（いちばん近い所のすき間）がログに出ます
@@ -317,7 +376,9 @@ python tools\make_digit_images.py
 | `src/audio` | 効果音と BGM を計算で作って XAudio2 で鳴らす |
 | `src/core` | 起動・ウィンドウ・キーボード・撮影モード |
 | `shaders` | HLSL（起動時に読み込む。模様と空もここで計算して焼き込む） |
-| `assets/models` | Blender で作ったモデル（独自の `.sfm` 形式）。`rat_*.sfm` と `cheese.sfm` はボス用 |
+| `assets/models_src` | Blender で作ったモデルの元データ（FBX） |
+| `assets/models` | 上をコンバーターで変換したもの（自前の `.gmdl` 形式。ゲームが読むのはこちら）。`rat_*` と `cheese` はボス用。控室の `lobby_*.sfm` だけは前の形式 |
+| `src/model` | モデルの形式（`.gmdl`）の入れ物と読み書き。ゲームとコンバーターで共有 |
 | `assets/text_source` | Cool Text で作った文字の画像（PNG。元データ） |
 | `assets/text` | 上を変換したもの（独自の `.sft` 形式。ゲームが読むのはこちら） |
-| `tools` | モデルを作るスクリプト、文字の画像の変換、音の検査、計測 |
+| `tools` | モデルを作るスクリプト、モデルのコンバーター（`tools/modelconverter`）、文字の画像の変換、音の検査、計測 |

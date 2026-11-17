@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
-"""ShadowFairy3D で使う3Dモデルを全部作って、独自形式 .sfm に書き出す。
+"""ShadowFairy3D で使う3Dモデルを全部作って、FBX（assets/models_src）に書き出す。
+
+FBX をゲームで読める形（assets/models の .gmdl）にするのは、tools/convert_models.ps1（中で tools/modelconverter）。
 
 使い方（ShadowFairy3D フォルダで。ウィンドウは出ない）:
     blender -b -P tools/blender/make_models.py
@@ -12,7 +14,8 @@
        球・箱・円すいなどの式を、なめらかにつなぐ（smooth_union）と、継ぎ目のない一体の形になる。
     2. 空間を細かい格子に区切って距離を調べ、プラスとマイナスの境目に面を張る（surface_nets）。
     3. Blender の機能で三角形を減らし（Decimate）、法線を計算する。
-    4. 座標をエンジン用（左手系・Y が上）に直して .sfm に書く（export_sfm）。
+    4. FBX に書く（export_fbx）。エンジン用の座標（左手系・Y が上）には、FBX の書き出しとコンバーターで直す。
+       export_sfm（前の形式 .sfm に書く）は、控室のスクリプト（make_lobby.py）が使うので残してある。
 
 乱数の種は固定してあるので、何度実行しても同じファイルができる。
 """
@@ -614,13 +617,19 @@ def write_fbx(name, positions, triangles, corner_normals, corner_colors, corner_
     mesh.polygons.foreach_set("loop_start", np.arange(0, corner_count, 3, dtype=np.int32))
     mesh.polygons.foreach_set("loop_total", np.full(len(triangles), 3, dtype=np.int32))
     mesh.update(calc_edges=True)
-    mesh.validate(clean_customdata=False)
+    # validate() は使わない（面積 0 の三角形などを消して、三角形の数が変わってしまうため）。代わりに数だけ確かめる
+    if len(mesh.polygons) != len(triangles) or len(mesh.loops) != corner_count:
+        raise RuntimeError(f"{name}: mesh lost faces ({len(mesh.polygons)} of {len(triangles)})")
 
     color = mesh.color_attributes.new("Col", "FLOAT_COLOR", "CORNER")
     color.data.foreach_set("color", np.asarray(corner_colors, dtype=FLOAT).ravel())
     uv_layer = mesh.uv_layers.new(name="UVMap")
     uv_layer.data.foreach_set("uv", np.asarray(corner_uvs, dtype=FLOAT).ravel())
-    mesh.normals_split_custom_set(np.asarray(corner_normals, dtype=FLOAT).reshape(-1, 3).tolist())
+    # 角ごとの法線は、浮動小数の属性 "custom_normal" にそのまま入れる（Blender の「自由な法線」）。
+    # normals_split_custom_set は法線を 16 ビットに縮めて持つので、最大 1e-4 ほどずれる。こちらは 1 ビットも変わらない
+    normal_attribute = mesh.attributes.new("custom_normal", "FLOAT_VECTOR", "CORNER")
+    normal_attribute.data.foreach_set("vector", np.asarray(corner_normals, dtype=FLOAT).ravel())
+    mesh.update()
 
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
@@ -1683,7 +1692,7 @@ def build_cat_wing_trim_left(seed):
 
 # ---------- スライム ----------
 
-# スライム（slime.sfm）と、ほかの敵の部品（enemy_*.sfm）は make_enemies.py で作る。
+# スライム（slime）と、ほかの敵の部品（enemy_*）は make_enemies.py で作る。
 # 下の MODEL_BUILDERS には、乱数の種の番号をずらさないために名前だけ残してある（作る関数は None）
 
 
@@ -2230,7 +2239,7 @@ def main():
         seed_name = SHARED_SEED_NAME if name.startswith(SHARED_SEED_PREFIX) else name
         obj = builder([RANDOM_SEED, names.index(seed_name)])
         built[name] = obj
-        export_sfm(obj.data, os.path.join(MODEL_DIR, name + ".sfm"))
+        export_fbx(obj.data, os.path.join(MODEL_SOURCE_DIR, name + ".fbx"))
         print(f"[build] {name} done in {time.time() - start:.1f} s")
         if preview:
             render_preview([obj], camera, name)

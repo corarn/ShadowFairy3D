@@ -124,13 +124,13 @@ namespace
 	// 置き物の敵（Turret）の石の台は、石畳・手すりに溶けないよう 1 段暗くする
 	const EnemyLook ENEMY_LOOKS[] =
 	{
-		{ L"/slime.sfm", L"/enemy_basic_face.sfm", nullptr, nullptr, 0.55f, 0.30f,
+		{ L"/slime.gmdl", L"/enemy_basic_face.gmdl", nullptr, nullptr, 0.55f, 0.30f,
 			XMFLOAT3(0.10f, 0.70f, 0.14f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
-		{ L"/enemy_tank_body.sfm", L"/enemy_tank_face.sfm", L"/enemy_tank_stone.sfm", L"/enemy_tank_crystal.sfm", 0.42f, 0.32f,
+		{ L"/enemy_tank_body.gmdl", L"/enemy_tank_face.gmdl", L"/enemy_tank_stone.gmdl", L"/enemy_tank_crystal.gmdl", 0.42f, 0.32f,
 			XMFLOAT3(0.30f, 0.11f, 0.07f), XMFLOAT3(0.85f, 0.78f, 0.62f), 0.35f, XMFLOAT3(0.95f, 0.16f, 0.05f), 1.0f },
-		{ L"/enemy_ranged_body.sfm", L"/enemy_ranged_face.sfm", nullptr, L"/enemy_ranged_crystal.sfm", 0.80f, 0.26f,
+		{ L"/enemy_ranged_body.gmdl", L"/enemy_ranged_face.gmdl", nullptr, L"/enemy_ranged_crystal.gmdl", 0.80f, 0.26f,
 			XMFLOAT3(0.09f, 0.11f, 0.46f), XMFLOAT3(0.12f, 0.15f, 0.62f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
-		{ L"/enemy_turret_body.sfm", L"/enemy_turret_face.sfm", L"/enemy_turret_stone.sfm", nullptr, 1.00f, 0.28f,
+		{ L"/enemy_turret_body.gmdl", L"/enemy_turret_face.gmdl", L"/enemy_turret_stone.gmdl", nullptr, 1.00f, 0.28f,
 			XMFLOAT3(0.09f, 0.23f, 0.22f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 0.6f },
 	};
 
@@ -164,8 +164,8 @@ namespace
 bool GameView::Initialize(ID3D11Device* device, const std::wstring& modelDirectory)
 {
 	bool isCreated = true;
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_body.sfm", m_catBody);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_eyes.sfm", m_catEyes);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_body.gmdl", m_catBody);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_eyes.gmdl", m_catEyes);
 	for (int look = 0; look < ENEMY_LOOK_COUNT; look++)
 	{
 		// その種類にない部品は読み込まない（空のまま。描くときに IsValid で飛ばす）
@@ -181,26 +181,26 @@ bool GameView::Initialize(ID3D11Device* device, const std::wstring& modelDirecto
 			isCreated &= ModelLoader::Load(device, modelDirectory + files.crystalFile, m_enemyCrystal[look]);
 		}
 	}
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_skin.sfm", m_catSkin);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_gold.sfm", m_catGold);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_gems.sfm", m_catGems);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_ruff.sfm", m_catRuff);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_whiskers.sfm", m_catWhiskers);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing.sfm", m_catWing[0]);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing_left.sfm", m_catWing[1]);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing_trim.sfm", m_catWingTrim[0]);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing_trim_left.sfm", m_catWingTrim[1]);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_skin.gmdl", m_catSkin);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_gold.gmdl", m_catGold);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_gems.gmdl", m_catGems);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_ruff.gmdl", m_catRuff);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_whiskers.gmdl", m_catWhiskers);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing.gmdl", m_catWing[0]);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing_left.gmdl", m_catWing[1]);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing_trim.gmdl", m_catWingTrim[0]);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing_trim_left.gmdl", m_catWingTrim[1]);
 	isCreated &= MeshFactory::CreatePlane(device, m_quad, 1.0f, 1.0f);
 	isCreated &= MeshFactory::CreateSphere(device, m_sphere, 1.0f, 40, 20);
 	isCreated &= MeshFactory::CreateTorus(device, m_ringMesh, Game::RING_RADIUS, 0.07f, 48, 14);
 	isCreated &= m_bossView.Initialize(device, modelDirectory);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_body.sfm", m_fusionBody);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_skin.sfm", m_fusionSkin);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_eyes.sfm", m_fusionEyes);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_gold.sfm", m_fusionGold);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_gems.sfm", m_fusionGems);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_ruff.sfm", m_fusionRuff);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/shard.sfm", m_shard);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_body.gmdl", m_fusionBody);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_skin.gmdl", m_fusionSkin);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_eyes.gmdl", m_fusionEyes);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_gold.gmdl", m_fusionGold);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_gems.gmdl", m_fusionGems);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_ruff.gmdl", m_fusionRuff);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/shard.gmdl", m_shard);
 	return isCreated;
 }
 

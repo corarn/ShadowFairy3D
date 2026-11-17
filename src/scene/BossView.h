@@ -18,7 +18,7 @@
 class BossView
 {
 public:
-	// modelDirectory は、Blender で作ったモデル（.sfm）の入っているフォルダ
+	// modelDirectory は、Blender で作ったモデル（.gmdl）の入っているフォルダ
 	bool Initialize(ID3D11Device* device, const std::wstring& modelDirectory);
 
 	// 演出を進める。Game を1回進めるたびに、その後で呼ぶ。光の粒は GameView のものに出す

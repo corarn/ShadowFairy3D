@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -88,6 +89,14 @@ public:
 	// 中身が正しいかを調べる。おかしな所があれば problems に説明を足して false を返す。
 	// コンバーターの出口（書く前）と、ゲームの入口（読んだ後）の両方で呼ぶ
 	static bool Validate(const ModelData& model, std::vector<std::string>& problems);
+
+	// Validate の頂点の部分。vertices は ModelVertex と同じ並びの頂点の配列（ゲームは MeshVertex の配列をそのまま渡す）
+	static bool ValidateVertices(const void* vertices, size_t vertexCount, std::vector<std::string>& problems);
+
+	// Validate のインデックスと部品の部分。部品は頂点とインデックスを前から順にすき間なく分け合い、
+	// 部品のインデックスは自分の頂点だけを指すこと
+	static bool ValidateTopology(size_t vertexCount, const std::vector<uint32_t>& indices, const std::vector<ModelSubset>& subsets,
+		std::vector<std::string>& problems);
 
 	// 全部の頂点を包む箱を求める（頂点が無ければ 0 の箱）
 	static ModelBounds ComputeBounds(const ModelData& model);
