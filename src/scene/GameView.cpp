@@ -494,8 +494,9 @@ void GameView::PlayDelayedEffect(const DelayedEffect& effect)
 		const float radius = effect.radius;
 		// 芯：体の中ほどの高さ（0.5 m）に、直径 2.2 m の十字の光を一瞬
 		AddCore(effect.position, 0.5f, CORE_COLOR, 2.2f, CORE_LIFE_SEC);
-		// ゼリーのかたまり（光らない「物」。体の色そのまま）：体の半径の半分の所から、5.5 m/秒で放物線に飛ばす
-		EmitDebris(effect.position, radius * 0.5f, effect.color, KILL_DEBRIS_COUNT, 5.5f, true);
+		// ゼリーのかたまり（光らない「物」。体の色そのまま）：体の半径の半分の所から、放物線に飛ばす。
+		// 遊ぶときの大きさでも読めるよう、数・大きさ・速さを上げた（10 個・0.13 m・5.5 m/秒 → 14 個・0.19 m・7.0 m/秒）
+		EmitDebris(effect.position, radius * 0.5f, effect.color, KILL_DEBRIS_COUNT, KILL_DEBRIS_SPEED, true);
 		// 落ちるしぶき 36 粒（かたまりより速く遠くへ）と、まっすぐ飛ぶ速い火花 24 粒（はじけた勢い）
 		// 光る部品（しぶき・火花・輪・すじ・床の光）は、種類によらず月明かりの青灰にする。体の色を光らせると、
 		// 焦げ茶 → サーモンの橙（敵の攻撃の色）、石色 → 白に近いクリーム（当たった瞬間の芯の色）に見えた。敵の色は、光らないゼリーのかたまりと、しみで見せる
@@ -2015,7 +2016,12 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 				}
 			}
 		}
-		const float popScale = 1.0f - pop * pop;
+		// はじける前に、つぶれた体が丸く戻りながら KILL_SWELL_SCALE 倍までふくらみ（前半）、そこから一気に縮んで消える（後半）。
+		// 前は縮んで消えるだけだったので、遊ぶときの大きさでは「ほぼ消えるだけ」に見えた
+		const float swell = std::min(pop / KILL_SWELL_FRACTION, 1.0f);
+		const float collapse = std::clamp((pop - KILL_SWELL_FRACTION) / (1.0f - KILL_SWELL_FRACTION), 0.0f, 1.0f);
+		const float popScale = (1.0f + (KILL_SWELL_SCALE - 1.0f) * swell) * (1.0f - collapse * collapse);
+		squashAmount *= (1.0f - swell);
 		const float widen = 1.0f + (KILL_SQUASH_WIDTH - 1.0f) * squashAmount;
 		const float size = radius * widen * popScale * spawnScale;
 		const float squash = (1.0f + (KILL_SQUASH_HEIGHT - 1.0f) * squashAmount) / widen;

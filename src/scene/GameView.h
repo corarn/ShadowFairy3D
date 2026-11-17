@@ -587,7 +587,11 @@ private:
 	// 出来事の場所と敵の位置が、この距離（m）より近ければ、同じ敵とみなす（出来事は敵の足元の位置そのものを持っているので、ほぼ 0）
 	static constexpr float SAME_PLACE_DISTANCE = 0.01f;
 	// 撃破：はじける直前の、この秒数で体を縮めて消す（はじけた後に、つぶれた体が残らないように）
-	static constexpr float KILL_POP_SEC = 0.03f;
+	// （0.03 → 0.05。前半でふくらみ、後半で縮む）
+	static constexpr float KILL_POP_SEC = 0.05f;
+	// はじける前にふくらむ大きさ（元の何倍か）と、ふくらむのに使う割合（KILL_POP_SEC のうち）
+	static constexpr float KILL_SWELL_SCALE = 1.25f;
+	static constexpr float KILL_SWELL_FRACTION = 0.6f;
 	// つぶしを覚えておく秒数（本当の時間）。死ぬ動き（ゲームの時間で 0.6 秒）より十分長く
 	static constexpr float KILL_SQUASH_MEMORY_SEC = 1.0f;
 
@@ -727,11 +731,11 @@ private:
 	static constexpr float STONE_DEBRIS_SIZE = 0.30f;
 	// 破片が回る速さの上限（ラジアン/秒。約 2 回転/秒。速いほど「強くはじかれた」に見える）と、寿命（秒）
 	static constexpr float DEBRIS_MAX_SPIN = 14.0f;
-	static constexpr float JELLY_DEBRIS_MIN_LIFE_SEC = 0.45f;
-	static constexpr float JELLY_DEBRIS_MAX_LIFE_SEC = 0.65f;
+	static constexpr float JELLY_DEBRIS_MIN_LIFE_SEC = 0.55f;
+	static constexpr float JELLY_DEBRIS_MAX_LIFE_SEC = 0.8f;
 	static constexpr float STONE_DEBRIS_MIN_LIFE_SEC = 0.9f;
 	static constexpr float STONE_DEBRIS_MAX_LIFE_SEC = 1.4f;
-	static constexpr float JELLY_DEBRIS_SIZE = 0.13f;
+	static constexpr float JELLY_DEBRIS_SIZE = 0.19f;
 	// ゼリーのかたまりを自分で光らせる強さ（夜でも敵の色が読めるように。石の色は GameView.cpp の STONE_DEBRIS_COLOR）
 	// （1.4 だと、焦げ茶の敵のかたまりが「くすんだサーモン色の玉」に見え、敵の弾とまぎれた）
 	static constexpr float JELLY_DEBRIS_GLOW = 0.6f;
@@ -746,7 +750,8 @@ private:
 	static constexpr float KILL_SQUASH_WIDTH = 1.4f;
 	// つぶれきった所で、はじける（ヒットストップ 0.07 秒 + つぶれる 0.05 秒）
 	static constexpr float KILL_BURST_DELAY_SEC = ImpactEffects::KILL_BURST_DELAY_SEC;
-	static constexpr int KILL_DEBRIS_COUNT = 10;
+	static constexpr int KILL_DEBRIS_COUNT = 14;
+	static constexpr float KILL_DEBRIS_SPEED = 7.0f;
 	static constexpr float KILL_RING_RADIUS_RATIO = 2.4f;
 	static constexpr float KILL_STAIN_RADIUS_RATIO = 1.7f;
 	static constexpr float KILL_STAIN_LIFE_SEC = 1.3f;
