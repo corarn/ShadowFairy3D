@@ -81,7 +81,9 @@ namespace
 	const XMFLOAT3 SPAWN_MARK_COLOR(0.15f, 0.16f, 0.28f);
 
 	// 合体した猫に付ける羽（上の組と下の組）。付け根の位置は、合体した猫の体のモデルの座標。
-	// tools/blender/make_fusion.py で作った体に合わせて決めた値
+	// tools/blender/make_fusion.py の FUSION_WINGS と同じ値（そこで、羽ばたきの全部の角度で頭・耳・冠・たてがみに刺さらないことを数字で確かめる）。
+	// 羽は後ろへ流れる扇なので、付け根を背中の後ろへ置き、上の組と下の組の付け根を前後に離して「4 枚羽」と読ませる
+	// （前は付け根が肩の上 (z = 0.040) にあり、上の組が耳・冠を横切っていた）
 	struct FusionWing
 	{
 		XMFLOAT3 root;		// 右の羽の付け根（左は x の符号を逆にする）
@@ -91,8 +93,8 @@ namespace
 	};
 	const FusionWing FUSION_WINGS[] =
 	{
-		{ XMFLOAT3(0.044f, 0.150f, 0.040f), 1.30f, 0.62f, 0.0f },
-		{ XMFLOAT3(0.050f, 0.125f, -0.045f), 0.85f, 0.10f, 1.4f },
+		{ XMFLOAT3(0.055f, 0.185f, -0.090f), 1.15f, 0.45f, 0.0f },
+		{ XMFLOAT3(0.060f, 0.150f, -0.185f), 0.78f, 0.12f, 1.4f },
 	};
 
 	// 敵の種類ごとのモデルのファイル（tools/blender/make_enemies.py で作る）・体の中の光る核の場所・色。並び順は EnemyKind と同じ。

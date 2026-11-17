@@ -744,7 +744,7 @@ class CatShape:
     NOSE_RADII = (0.010, 0.006, 0.007)
 
     # 耳の厚みの半分（頭を基準にした長さ）。厚めにしておくと、遠くから小さく映っても耳が消えない
-    EAR_HALF_THICKNESS = 0.009
+    EAR_HALF_THICKNESS = 0.011
 
     # ひげ1本を何個の節に分けるか（多いほど、しなりがなめらか）
     WHISKER_SEGMENT_COUNT = 8
@@ -753,7 +753,10 @@ class CatShape:
     FUR_DEPTH = 0.006
 
     # 毛のかたまり（もこもこ）どうしを、なめらかにつなぐ丸みの大きさ
-    PUFF_BLEND = 0.036
+    PUFF_BLEND = 0.050
+
+    # 足先のすじの太さ（半径）。浅く見せるため、足先の表面に少しかかるだけの細さにする
+    PAW_GROOVE_RADIUS = 0.0040
 
     # しっぽの芯のまわりに、1周で何個のかたまりを並べるか
     TAIL_PUFFS_PER_RING = 6
@@ -789,11 +792,12 @@ class CatShape:
         # 前足と後ろ足のあいだに腹が見えるすき間を空けると、横・後ろから「4本の足」と読める（前は、ひざとひじがくっついて1つの塊に見えた）
         self.legs = []
         for side, front_shift, hind_shift in ((1.0, 0.012, -0.008), (-1.0, -0.006, 0.010)):
-            front = [vec(side * 0.064, 0.105, -0.045), vec(side * 0.070, 0.118 + front_shift * 0.3, -0.118),
-                     vec(side * 0.068, 0.150 + front_shift, -0.162), vec(side * 0.068, 0.168 + front_shift, -0.196)]
+            # 前足は、横から「足」と分かるように少し長く・太くする（子猫の短い足のまま）
+            front = [vec(side * 0.064, 0.105, -0.045), vec(side * 0.070, 0.120 + front_shift * 0.3, -0.125),
+                     vec(side * 0.068, 0.150 + front_shift, -0.172), vec(side * 0.068, 0.166 + front_shift, -0.208)]
             hind = [vec(side * 0.074, -0.150, -0.045), vec(side * 0.086, -0.118 + hind_shift * 0.5, -0.122),
                     vec(side * 0.082, -0.190 + hind_shift, -0.158), vec(side * 0.082, -0.205 + hind_shift, -0.196)]
-            self.legs.append({"joints": front, "radii": [0.060, 0.042, 0.035, 0.033], "paw": front[3] + vec(0.0, 0.008, -0.010),
+            self.legs.append({"joints": front, "radii": [0.064, 0.048, 0.041, 0.037], "paw": front[3] + vec(0.0, 0.008, -0.010),
                               "paw_radii": (0.040, 0.046, 0.032), "paw_rotation": rotation(-60.0, 0.0, 0.0)})
             self.legs.append({"joints": hind, "radii": [0.088, 0.052, 0.036, 0.033], "paw": hind[3] + vec(0.0, 0.010, -0.010),
                               "paw_radii": (0.040, 0.048, 0.032), "paw_rotation": rotation(-50.0, 0.0, 0.0)})
@@ -812,9 +816,9 @@ class CatShape:
         self.head_puffs = []
         for side in (1.0, -1.0):
             for start, end, radius_start, radius_end in (
-                    ((0.092, 0.018, 0.004), (0.120, 0.000, 0.012), 0.032, 0.017),
-                    ((0.096, 0.018, -0.024), (0.130, 0.000, -0.030), 0.034, 0.016),
-                    ((0.086, 0.022, -0.050), (0.114, 0.006, -0.068), 0.032, 0.016)):
+                    ((0.092, 0.018, 0.004), (0.128, -0.002, 0.012), 0.035, 0.019),
+                    ((0.096, 0.018, -0.024), (0.140, -0.002, -0.032), 0.037, 0.018),
+                    ((0.086, 0.022, -0.050), (0.122, 0.004, -0.072), 0.035, 0.018)):
                 self.head_puffs.append((vec(side * start[0], start[1], start[2]), vec(side * end[0], end[1], end[2]), radius_start, radius_end))
         # 頭の後ろ半分は、丸いかたまりを放射状に並べる（輪郭が雲のようにでこぼこする）。首飾りに当たる下側は空ける
         for ring_y, angles in ((-0.035, (-30.0, 0.0, 30.0, 90.0, 150.0, 180.0, 210.0)), (-0.072, (20.0, 55.0, 90.0, 125.0, 160.0))):
@@ -827,7 +831,7 @@ class CatShape:
                 self.head_puffs.append((start, start + normalized(radial * 0.60 + vec(0.0, -0.80, 0.0)) * 0.012, radius, radius * 0.85))
         # 耳の付け根の外側と後ろにも、毛のふくらみを付ける（耳が頭から生えている感じになり、遠目にも耳の塊が大きく見える）
         for ear in self.ears:
-            for across_shift, back_shift, up_shift, radius in ((0.042, 0.014, 0.004, 0.024), (-0.042, 0.014, 0.004, 0.022), (0.0, 0.022, 0.014, 0.026)):
+            for across_shift, back_shift, up_shift, radius in ((0.042, 0.014, 0.004, 0.028), (-0.042, 0.014, 0.004, 0.025), (0.0, 0.022, 0.014, 0.030)):
                 start = ear["base"] + ear["across"] * across_shift - ear["facing"] * back_shift + ear["up"] * up_shift
                 self.head_puffs.append((start, start + ear["up"] * 0.012, radius, radius * 0.8))
 
@@ -867,7 +871,11 @@ class CatShape:
                 # 背中のてっぺんの、羽の付け根のまわりは空ける（房が台座を埋めないように）
                 if 1 <= ring <= 2 and radial[2] > 0.80:
                     continue
-                start = origin + radial * (self._trace_surface(origin, radial) - radius * 0.62)
+                # おなか側は房を付けない（胸 → おなか → 後ろ足が、なめらかな1本の線で読めるように）
+                if radial[2] < -0.55:
+                    continue
+                # 房は深くうずめて、出っぱりを低くする（房と房のあいだの谷が深いと、上から見て穴のように暗く見えた）
+                start = origin + radial * (self._trace_surface(origin, radial) - radius * 0.80)
                 self.body_puffs.append(self._make_puff(start, radial * 0.22 + backward * 0.97, puff_length, radius, radius * 0.55))
 
         # 胸の前。葉の飾りの下から、ふわっとした毛がのぞく
@@ -877,29 +885,31 @@ class CatShape:
             start = chest + radial * (self._trace_surface(chest, radial) - 0.020)
             self.body_puffs.append(self._make_puff(start, radial * 0.30 + vec(0.0, -0.50, -0.80), 0.030, 0.046, 0.034))
 
-        # ひじ・ひざの後ろ
-        for leg in self.legs:
-            joint = leg["joints"][1]
-            radius = leg["radii"][1] * 0.85
-            self.body_puffs.append(self._make_puff(joint + backward * 0.018, backward * 0.9 + vec(0.0, 0.0, -0.35), 0.022, radius, radius * 0.75))
+        # しっぽの房は最後に足す（合体した猫は、この房だけを取り除いて自分のしっぽに置き換える）
+        tail_puffs = self.make_tail_puffs(self.tail_joints, self.tail_radii, rng)
+        self.tail_puff_count = len(tail_puffs)
+        self.body_puffs.extend(tail_puffs)
 
-        # しっぽ。芯のまわりに、先へ流れる房を、1つおきの節ごとに輪にして並べる（となりの輪とは半分ずらして、瓦のように重ねる）
-        joint_count = len(self.tail_joints)
+    def make_tail_puffs(self, joints, radii, rng):
+        """しっぽの毛の房。芯のまわりに、先へ流れる房を、1つおきの節ごとに輪にして並べる（となりの輪とは半分ずらして、瓦のように重ねる）。"""
+        puffs = []
+        joint_count = len(joints)
         for index in range(1, joint_count, 2):
-            tangent = normalized(self.tail_joints[min(index + 1, joint_count - 1)] - self.tail_joints[index - 1])
+            tangent = normalized(joints[min(index + 1, joint_count - 1)] - joints[index - 1])
             side = normalized(np.cross(tangent, (1.0, 0.0, 0.0)))
             other = np.cross(tangent, side)
-            radius = float(self.tail_radii[index])
+            radius = float(radii[index])
             for step in range(self.TAIL_PUFFS_PER_RING):
                 angle = 2.0 * math.pi * (step + 0.5 * ((index // 2) % 2)) / self.TAIL_PUFFS_PER_RING + rng.uniform(-0.12, 0.12)
                 radial = side * math.cos(angle) + other * math.sin(angle)
                 puff_radius = radius * rng.uniform(0.50, 0.55)
-                start = self.tail_joints[index] + radial * radius * 0.62
-                self.body_puffs.append(self._make_puff(start, radial * 0.25 + tangent * 0.97, radius * 0.95, puff_radius, puff_radius * 0.55))
+                start = joints[index] + radial * radius * 0.62
+                puffs.append(self._make_puff(start, radial * 0.25 + tangent * 0.97, radius * 0.95, puff_radius, puff_radius * 0.55))
         # しっぽの先は、短く太い房にして少しだけとがらせる（先は丸い）
-        tip_direction = normalized(self.tail_joints[-1] - self.tail_joints[-2])
-        tip_radius = float(self.tail_radii[-1])
-        self.body_puffs.append(self._make_puff(self.tail_joints[-1], tip_direction, 0.055, tip_radius * 0.95, 0.020))
+        tip_direction = normalized(joints[-1] - joints[-2])
+        tip_radius = float(radii[-1])
+        puffs.append(self._make_puff(joints[-1], tip_direction, 0.055, tip_radius * 0.95, 0.020))
+        return puffs
 
     @staticmethod
     def _make_puff(start, direction, puff_length, radius_start, radius_end):
@@ -977,16 +987,18 @@ class CatShape:
         d = smooth_union(d, sd_round_cone(points, (0.0, 0.100, 0.040), (0.0, 0.240, 0.090), 0.105, 0.100), 0.04)
         # のどの毛。あごと胸のあいだの深いすき間を埋める（白い猫だと、ここが黒い溝に見えてしまう）
         d = smooth_union(d, sd_sphere(points, (0.0, 0.225, 0.000), 0.098), 0.05)
+        # おなか。胸の下からももの付け根まで、ゆるく下へふくらむ1本の線にする（横から見た胴の下の線をなめらかにつなぐ）
+        d = smooth_union(d, sd_round_cone(points * vec(1.0 / 0.85, 1.0, 1.0), (0.0, 0.110, -0.055), (0.0, -0.150, -0.050), 0.090, 0.098) * 0.85, 0.06)
 
         for leg in self.legs:
             limb = sd_chain(points, leg["joints"], leg["radii"], 0.022)
             paw_local = to_local(points, leg["paw"], leg["paw_rotation"])
             limb = smooth_union(limb, sd_ellipsoid(paw_local, leg["paw_radii"]), 0.016)
-            # 指のふくらみ（4本）
-            for toe in range(4):
-                toe_x = (toe - 1.5) * 0.018
-                toe_y = leg["paw_radii"][1] * 0.72 - abs(toe - 1.5) * 0.006
-                limb = smooth_union(limb, sd_sphere(paw_local, (toe_x, toe_y, -0.004), 0.0135), 0.006)
+            # 足先は丸いミトン形にして、先に浅いすじを2本だけ入れる（指の玉を4つ並べると、遠目に穴だらけのでこぼこに見えた）
+            for groove_x in (-0.0095, 0.0095):
+                groove = sd_round_cone(paw_local, (groove_x, leg["paw_radii"][1] * 0.45, 0.004), (groove_x, leg["paw_radii"][1] * 1.10, -0.002),
+                                       self.PAW_GROOVE_RADIUS, self.PAW_GROOVE_RADIUS)
+                limb = smooth_subtract(limb, groove, 0.004)
             # つなぎ目の丸みを小さめにして、足が胴から「生えている」ことを読ませる
             d = smooth_union(d, limb, 0.024)
 
@@ -1029,6 +1041,10 @@ class CatShape:
 
     def colors(self, positions, normals):
         """体の頂点色。毛の色はエンジンの材質で決めるので、白を基本に、くぼみだけ少し暗くする。"""
+        return np.repeat(self.fur_shade(positions, normals)[:, None], 3, axis=1)
+
+    def fur_shade(self, positions, normals):
+        """毛の明るさ（くぼみの暗さ × 房の付け根の暗さ）。合体した猫も、同じ明るさの付け方を使う。"""
         occlusion = compute_occlusion(self.body_distance, positions, normals, (0.012, 0.03, 0.06))
         # くぼみの暗さは控えめにする（強いと、白い猫で房のあいだが黒いしみに見える）
         shade = 0.80 + 0.20 * occlusion
@@ -1045,8 +1061,7 @@ class CatShape:
             closer = lump < best[near]
             tuft[near[closer]] = self.TUFT_ROOT_SHADE + (1.0 - self.TUFT_ROOT_SHADE) * along[closer]
             best[near[closer]] = lump[closer]
-        shade = shade * tuft
-        return np.repeat(shade[:, None], 3, axis=1)
+        return shade * tuft
 
     # ----- 目 -----
 
@@ -1463,46 +1478,54 @@ def wing_sample_points(side):
     return np.vstack(samples).astype(FLOAT)
 
 
-def wing_to_body(points, side, angle):
+def wing_to_body(points, side, angle, root=None, scale=1.0):
     """羽の座標の点を、体の座標へ運ぶ。GameView::AddPlayer の
     XMMatrixRotationZ(sign * angle) * XMMatrixTranslation(sign * WING_ROOT.x, WING_ROOT.y, WING_ROOT.z) と同じ計算。
+    root・scale を渡すと、合体した猫の羽（AddFusedPlayer の XMMatrixScaling(scale) を先に掛ける形）と同じ計算になる。
 
     エンジンの (x, y, z) は Blender の (x, z, y)。エンジンの Z 軸まわりの回転は、Blender では Y 軸まわりで、X を Z（上）へ倒す向き。
     DirectXMath は「横ベクトル × 行列」なので、x' = x cos a - y sin a、y' = x sin a + y cos a（エンジンの x, y）。
     """
+    root = ENGINE_WING_ROOT if root is None else root
     a = side * angle
-    x = points[:, 0]
-    z = points[:, 2]
+    x = points[:, 0] * scale
+    z = points[:, 2] * scale
     moved = np.empty_like(points)
-    moved[:, 0] = x * math.cos(a) - z * math.sin(a) + side * ENGINE_WING_ROOT[0]
-    moved[:, 1] = points[:, 1] + ENGINE_WING_ROOT[2]
-    moved[:, 2] = x * math.sin(a) + z * math.cos(a) + ENGINE_WING_ROOT[1]
+    moved[:, 0] = x * math.cos(a) - z * math.sin(a) + side * root[0]
+    moved[:, 1] = points[:, 1] * scale + root[2]
+    moved[:, 2] = x * math.sin(a) + z * math.cos(a) + root[1]
     return moved
 
 
-def report_wing_clearance(cat):
+def report_wing_clearance(cat, wings=None, label="wing clearance"):
     """羽ばたきの全部の角度で、羽の葉と、体（頭・耳・冠・首飾り・胸の葉・しっぽ・足）とのいちばん近い距離を出す。
 
+    wings は（付け根（エンジンの座標）, 大きさの倍率, 基本の角度）の並び。省くと、ふだんの猫の羽 1 組。
     距離は「葉の面のまん中」から「相手の表面」まで。葉の厚み（半分で約 0.005 m）と金のふち（0.005 m）より大きければ刺さっていない。
     """
+    if wings is None:
+        wings = ((ENGINE_WING_ROOT, 1.0, ENGINE_WING_REST_ANGLE),)
     parts = (("body", cat.distance), ("ruff", cat.ruff_distance), ("gold", cat.gold_distance))
     worst = (np.inf, 0.0, "", 0.0, None)
-    for side in (1.0, -1.0):
-        local = wing_sample_points(side)
-        far = length(local) > WING_CLEARANCE_ROOT_RADIUS
-        local = local[far]
-        for step in range(WING_CLEARANCE_STEPS):
-            angle = ENGINE_WING_REST_ANGLE + ENGINE_WING_FLAP_ANGLE * (2.0 * step / (WING_CLEARANCE_STEPS - 1) - 1.0)
-            moved = wing_to_body(local, side, angle)
-            for part_name, part_distance in parts:
-                distance = evaluate_in_chunks(part_distance, moved)
-                nearest = int(np.argmin(distance))
-                print(f"[wing clearance] side {side:+.0f} angle {angle:.3f} rad  {part_name:5s} min {float(distance[nearest]):+.4f} m "
-                      f"at body ({moved[nearest, 0]:+.3f}, {moved[nearest, 1]:+.3f}, {moved[nearest, 2]:+.3f})")
-                if distance[nearest] < worst[0]:
-                    worst = (float(distance[nearest]), angle, part_name, side, moved[nearest])
-    print(f"[wing clearance] min distance = {worst[0]:+.4f} m at angle {worst[1]:.3f} rad (side {worst[3]:+.0f}, {worst[2]}, "
-          f"body x,y,z = {worst[4][0]:+.3f}, {worst[4][1]:+.3f}, {worst[4][2]:+.3f}; root {WING_CLEARANCE_ROOT_RADIUS} m excluded)")
+    for wing_index, (root, scale, rest_angle) in enumerate(wings):
+        for side in (1.0, -1.0):
+            local = wing_sample_points(side)
+            # 除く範囲は羽のモデルの座標で測る（羽を大きくして付けるときは、除く範囲も同じ倍率で大きくなる）
+            far = length(local) > WING_CLEARANCE_ROOT_RADIUS
+            local = local[far]
+            for step in range(WING_CLEARANCE_STEPS):
+                angle = rest_angle + ENGINE_WING_FLAP_ANGLE * (2.0 * step / (WING_CLEARANCE_STEPS - 1) - 1.0)
+                moved = wing_to_body(local, side, angle, root, scale)
+                for part_name, part_distance in parts:
+                    distance = evaluate_in_chunks(part_distance, moved)
+                    nearest = int(np.argmin(distance))
+                    print(f"[{label}] wing {wing_index} side {side:+.0f} angle {angle:.3f} rad  {part_name:5s} min {float(distance[nearest]):+.4f} m "
+                          f"at body ({moved[nearest, 0]:+.3f}, {moved[nearest, 1]:+.3f}, {moved[nearest, 2]:+.3f})")
+                    if distance[nearest] < worst[0]:
+                        worst = (float(distance[nearest]), angle, f"wing {wing_index} {part_name}", side, moved[nearest])
+    print(f"[{label}] min distance = {worst[0]:+.4f} m at angle {worst[1]:.3f} rad (side {worst[3]:+.0f}, {worst[2]}, "
+          f"body x,y,z = {worst[4][0]:+.3f}, {worst[4][1]:+.3f}, {worst[4][2]:+.3f}; root {WING_CLEARANCE_ROOT_RADIUS} m x scale excluded)")
+    return worst[0]
 
 
 def build_wing(name, side, target_triangles):
