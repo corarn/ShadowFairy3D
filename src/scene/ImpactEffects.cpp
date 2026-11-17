@@ -136,7 +136,8 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 
 		case GameEventKind::BossBroken:
 			HitStop(HIT_STOP_BREAK_SEC);
-			AddSpark(event.position, 2.4f, RING_SPARK_COLOR, 8.0f, random);
+			// 大きな金の星は、ヒットストップ（0.16 秒）の前半だけで消す（0.2 秒かけて広がると、止まっている間ずっとボスの体を白っぽい金でおおった）
+			AddSpark(event.position, 2.4f, RING_SPARK_COLOR, 8.0f, random, BREAK_SPARK_LIFE_SEC);
 			break;
 
 		case GameEventKind::BossDefeated:
@@ -210,13 +211,13 @@ void ImpactEffects::HitStop(float durationSec)
 	m_hitStopRemainingSec = std::max(m_hitStopRemainingSec, durationSec);
 }
 
-void ImpactEffects::AddSpark(const Vec2& position, float height, const XMFLOAT3& color, float size, Random& random)
+void ImpactEffects::AddSpark(const Vec2& position, float height, const XMFLOAT3& color, float size, Random& random, float lifeSec)
 {
 	if (m_sparks.size() >= MAX_SPARK_COUNT)
 	{
 		m_sparks.erase(m_sparks.begin());
 	}
-	m_sparks.push_back({ XMFLOAT3(position.x, height, position.y), color, size, random.NextRange(0.0f, XM_PIDIV2), 0.0f, SPARK_LIFE_SEC });
+	m_sparks.push_back({ XMFLOAT3(position.x, height, position.y), color, size, random.NextRange(0.0f, XM_PIDIV2), 0.0f, lifeSec });
 }
 
 // （出す場所を乱数でばらすのをやめたので、random は使わない。呼ぶ側を変えないよう、引数だけ残してある）

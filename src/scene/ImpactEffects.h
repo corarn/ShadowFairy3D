@@ -132,7 +132,7 @@ private:
 	Vec2 m_bossPosition;
 
 	void HitStop(float durationSec);
-	void AddSpark(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float size, Random& random);
+	void AddSpark(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float size, Random& random, float lifeSec = SPARK_LIFE_SEC);
 	// 数字を 1 つ足す。出さなかったとき（0 以下・ボスの登場の演出中）は false
 	bool AddPopup(const Vec2& position, float height, int value, const DirectX::XMFLOAT3& tint, float sizeScale, float lifeSec, Random& random);
 
@@ -174,6 +174,8 @@ private:
 
 	// --- 火花・数字・赤い光 ---
 	static constexpr float SPARK_LIFE_SEC = 0.20f;
+	// ブレイクの大きな金の星の寿命（白く飛んで見えるのは 1～2 コマまでにする）
+	static constexpr float BREAK_SPARK_LIFE_SEC = 0.08f;
 	// 食らったときに HP の板がゆれる長さ（0.35 → 0.25）
 	static constexpr float HURT_FLASH_SEC = 0.25f;
 	// 画面のふちの赤の長さ。HP の板のゆれと同じ 0.25 秒だと、赤が残って画面全体が赤っぽく見え、予告（赤・橙）が読みにくかった（0.25 → 0.16）

@@ -310,6 +310,9 @@ private:
 	static constexpr float FUSION_GOLD_DELAY_SEC = 0.25f;
 	// ブレイクで散らす金の粒の数（100 では、よろめくボスと足元の金の円が粒に埋もれた）
 	static constexpr int BREAK_BURST_COUNT = 60;
+	// ブレイクの瞬間の光。強い光（白く飛ぶ）はこの秒数（60fps の約 2 コマ）だけで、その後は RING_COLOR × この明るさの弱い金の光を残す
+	static constexpr float BREAK_WHITE_FLASH_SEC = 0.035f;
+	static constexpr float BREAK_GOLD_LIGHT_BRIGHTNESS = 0.35f;
 
 	// かけらの足元の金の輪と光の柱を、出てからこの秒数（ゲームの時間）待って、この秒数かけて光らせる（ブレイクの帯が出てから光るように）
 	static constexpr float SHARD_MARKER_DELAY_SEC = 0.25f;
@@ -681,7 +684,6 @@ private:
 	static constexpr float MARKER_HEIGHT = 0.06f;
 	// （0.55 だと、輪の真ん中が白っぽく飛んで、黒猫の紫が桃色がかった藤色に見えた）
 	static constexpr float MARKER_BRIGHTNESS = 0.45f;
-
 	// --- 爆発・雷 ---
 	// この距離（m）より近くに、自分より新しい同じ部品が MAX_CROWDED_BLAST_COUNT 個あれば、古いほうは描かない
 	static constexpr float BLAST_CROWD_DISTANCE = 3.0f;

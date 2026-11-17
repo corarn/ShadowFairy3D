@@ -23,6 +23,9 @@ namespace
 		{ XMFLOAT3(0.035f, 0.030f, 0.045f), XMFLOAT3(0.36f, 0.08f, 0.85f), XMFLOAT3(0.38f, 0.11f, 0.84f), XMFLOAT3(1.1f, 0.30f, 4.6f) },
 		{ XMFLOAT3(0.80f, 0.76f, 0.70f), XMFLOAT3(0.06f, 0.46f, 0.92f), XMFLOAT3(0.09f, 0.46f, 0.80f), XMFLOAT3(0.7f, 3.2f, 5.0f) },
 	};
+	// 黒猫の足元の輪の色。light (1.1, 0.30, 4.6) のままでは白猫の水色の輪より暗く見えた。
+	// そのまま 1.6 倍すると、トーンマップで赤が先に伸びて色相が 276 → 282 度（桃色寄り）になったので、赤だけ控えめにして明るくする
+	const XMFLOAT3 BLACK_CAT_MARKER_COLOR(1.35f, 0.46f, 7.4f);
 	const XMFLOAT3 GOLD_COLOR(1.00f, 0.72f, 0.28f);
 	const XMFLOAT3 GOLD_GLOW(0.16f, 0.10f, 0.02f);
 
@@ -1199,7 +1202,10 @@ void GameView::HandleEvents(const Game& game)
 		case GameEventKind::BossBroken:
 			// ため咆哮を止めた。全部を同じ瞬間に出さず「一瞬止まる（ヒットストップ）→ 光と揺れ → 少し遅れて金の粒 → 知らせの帯」の順に見せる。
 			// ここでは光と揺れだけ。金の粒は BREAK_BURST_DELAY_SEC 後、帯は GameHud が BREAK_BANNER_DELAY_SEC 後に出す
-			AddFlash(event.position, 2.5f, Scale(RING_COLOR, 2.0f), 16.0f, 0.5f);
+			// 白く飛ぶのは最初の 1～2 コマ（BREAK_WHITE_FLASH_SEC）だけ。その後は弱い金の光を残して、ボスの毛・マントの色が見えるようにする
+			// （前は RING_COLOR × 2.0 の光が 0.5 秒かけて消えたので、ヒットストップの間ずっとボスがクリーム色〜白っぽい金に飛んで見えた）
+			AddFlash(event.position, 2.5f, Scale(RING_COLOR, 2.0f), 16.0f, BREAK_WHITE_FLASH_SEC);
+			AddFlash(event.position, 2.5f, Scale(RING_COLOR, BREAK_GOLD_LIGHT_BRIGHTNESS), 12.0f, 0.5f);
 			m_impact.Shake(SHAKE_AMPLITUDE);
 			m_delayedEffects.push_back({ DelayedEffectKind::BreakBurst, event.position, BREAK_BURST_DELAY_SEC });
 			m_secondsSinceBossBroken = 0.0f;
@@ -1785,7 +1791,9 @@ void GameView::AddPlayerMarker(const PlayerState& player, int index, RenderWorld
 	const XMMATRIX matrix = XMMatrixScaling(MARKER_SIZE, 1.0f, MARKER_SIZE)
 		* XMMatrixRotationY(YawFromDirection(player.aim))
 		* XMMatrixTranslation(player.position.x, MARKER_HEIGHT, player.position.y);
-	world.AddGlow(&m_quad, matrix, Scale(CAT_PALETTES[index].light, MARKER_BRIGHTNESS), MaterialKind::GlowMarker, 0.0f, static_cast<float>(index) * 2.1f);
+	// 黒猫の青紫は、同じ明るさを掛けても、白猫の水色より暗く・細く見えるので、黒猫の輪だけ明るい色にする（2 体の輪が同じ強さで読めるように）
+	const XMFLOAT3 markerColor = (index == 0) ? BLACK_CAT_MARKER_COLOR : CAT_PALETTES[index].light;
+	world.AddGlow(&m_quad, matrix, Scale(markerColor, MARKER_BRIGHTNESS), MaterialKind::GlowMarker, 0.0f, static_cast<float>(index) * 2.1f);
 }
 
 void GameView::AddBlasts(RenderWorld& world) const
