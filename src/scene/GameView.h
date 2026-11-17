@@ -82,12 +82,12 @@ private:
 	// | 出来事             | 0 秒（その瞬間）                      | 続き                                                    | 色                 |
 	// |--------------------|---------------------------------------|---------------------------------------------------------|--------------------|
 	// | リングの命中       | 十字の光（芯）+ 尾を引く火花 + ③ 短く | ―                                                       | 金（リングの色）   |
-	// | 撃破               | 止める 0.07 秒 → 敵を 0.05 秒つぶす    | 0.12 秒で ① 白い芯 0.05 → ④ 敵の色の破片 10 + しぶき → ② 輪 → ③ → ⑤ しみ 1.3 秒 | かたまり・しみは敵の色、光は月明かりの青灰（芯だけ白） |
+	// | 撃破               | 止める 0.07 秒 → 敵を 0.05 秒つぶす    | 0.12 秒で ① 白い芯 0.05 → ④ 敵の色の平たいかたまり 8（0.3 秒）+ しぶき → ② 輪 → ③ → ⑤ うすいしみ 0.6 秒 | かたまり・しみは敵の色、光は月明かりの青灰（芯だけ白） |
 	// | 衝撃波（自分）     | ② 輪が 0.25 秒で半径いっぱい + ほこり  | 0.06 秒で 2 本めの細い輪が追いかける                    | 当てた猫の色       |
 	// | 雷                 | 縦のすじ + ① + ③ + 火花 + ② 小さく    | ―                                                       | 淡い金（白は 1～2 コマ） |
 	// | 敵が出てくる       | 細い破線の輪 2 本が回りながら縮む + うすい粒 | ―（予告と形・色・明るさで別物にする）              | 月明かりの青灰     |
 	// | よけた             | ② 細い輪 + 粒                          | ―                                                       | よけた猫の色       |
-	// | 食らった           | ② 赤い細い輪 + 赤い粒 + 体の一瞬の白   | その猫の色の輪郭の光を強める。画面の赤は四すみだけ 0.25 秒（GameHud に依頼） | 赤（体は白とその猫の色） |
+	// | 食らった           | ② 赤い細い輪 + 赤い粒 + 体の一瞬の白   | その猫の色の輪郭の光を強める。画面の赤はふちだけ（外側 14%）0.16 秒（GameHud が出す） | 赤（体は白とその猫の色） |
 	// | 敵の範囲攻撃の爆発 | ② 範囲のふちまで走る輪 + ③ + 火の粉    | ―                                                       | 赤・橙             |
 	// | ボスの攻撃の着弾   | 予告の外の輪だけ 0.15 秒 + ⑥ 土煙 + ④ 石の破片 | ―                                              | 予告の色・土・石   |
 	// | ボスの着地         | ⑥ 土煙 + ④ 石の破片 20 + 揺れ          | 0.08 秒で 2 本めの土煙                                  | 土・石             |
@@ -401,7 +401,11 @@ private:
 	// 範囲の中のあちこちから、上へ昇る火の粉を出す（「この範囲全部が攻撃された」と見て分かるように）
 	void EmitRisingSparks(const Vec2& center, float radius, const DirectX::XMFLOAT3& color, int count, float size = RISING_SPARK_SIZE);
 
-	void AddPlayer(const PlayerState& player, int index, RenderWorld& world) const;
+	// isFallen が true なら、ゲームオーバーの「力が抜けた」姿（低く沈めて、前へうなだれる）で描く
+	void AddPlayer(const PlayerState& player, int index, bool isFallen, RenderWorld& world) const;
+
+	// 猫 index に、どちらの猫の見た目（色）を使うか。タイトルだけ入れ替える（タイトルのカメラは正面から見るので、そのままだと 1P が右に映る）
+	int TitleLookIndex(int index) const;
 	void AddPlayerMarker(const PlayerState& player, int index, RenderWorld& world) const;
 	void AddFusedPlayer(const Game& game, RenderWorld& world, const Camera& camera) const;
 	void AddShards(const Game& game, RenderWorld& world, const Camera& camera) const;
@@ -569,7 +573,16 @@ private:
 	static constexpr float HURT_BLINK_RIM_BOOST = 1.2f;
 
 	// 敵が出てくる印：出している秒数と、立ち昇る粒の色の鮮やかさ（敵の体の色を、この割合だけ残して灰色に寄せる）
-	static constexpr float SPAWN_MARK_LIFE_SEC = 0.7f;
+	// 輪が縮みきるのと、敵が跳ねて着地するのを合わせる（0.7 → 0.5 秒。敵の出てくる動きは Enemy の 0.45 秒）
+	static constexpr float SPAWN_MARK_LIFE_SEC = 0.5f;
+	// 輪の最初の半径（敵の半径の何倍か。2.6 → 3.4。小さいと気づかなかった）
+	static constexpr float SPAWN_MARK_RADIUS_RATIO = 3.4f;
+	// 出てくる敵の動き：出てくる動き（0～1）のうち、この割合までで地面から縦に伸び上がり、残りで小さく跳ねて着地する
+	static constexpr float SPAWN_RISE_FRACTION = 0.55f;
+	// 伸び上がるときに縦へ伸ばす割合・跳ねる高さ（m）・着地でつぶれる割合
+	static constexpr float SPAWN_STRETCH = 0.3f;
+	static constexpr float SPAWN_HOP_HEIGHT = 0.35f;
+	static constexpr float SPAWN_LAND_SQUASH = 0.18f;
 	static constexpr float SPAWN_MOTE_SATURATION = 0.35f;
 
 	// 敵の弾：赤い殻の玉の半径（m）・その手前に出す黄橙の芯の半径（m）・下に敷く暗い縁取りの円盤の半径（m）。
@@ -641,6 +654,13 @@ private:
 	// 当たり判定は変えていない（足元の輪が判定の大きさを示す）
 	static constexpr float CAT_SCALE = 1.6f;
 
+	// ゲームオーバーの見せ方：2 体を見た目だけ離しておく最小の間（m。猫の描く大きさ 約 1.2 m より少し広く）・沈める高さ（m）・
+	// 前へうなだれる角度（ラジアン。約 20 度）・ふわふわ揺れる大きさの割合
+	static constexpr float GAME_OVER_MIN_SEPARATION = 1.8f;
+	static constexpr float GAME_OVER_SINK_HEIGHT = 0.4f;
+	static constexpr float GAME_OVER_LEAN_RAD = 0.35f;
+	static constexpr float GAME_OVER_BOB_RATIO = 0.3f;
+
 	// タイトル画面の猫の大きさ（タイトルのカメラとメニューの配置は、この大きさに合わせて決めてある）
 	static constexpr float TITLE_CAT_SCALE = 1.35f;
 
@@ -659,6 +679,9 @@ private:
 
 	// 顔の光の点・虹彩を、少しだけ自分で光らせる強さ（夜の暗さでも目が見えるように）
 	static constexpr float ENEMY_FACE_GLOW = 0.25f;
+
+	// 弾を撃つ敵（暗い灰緑の体）だけ、輪郭の光（月明かりの青白）を強める倍率。夜の床に溶けないように
+	static constexpr float RANGED_RIM_BOOST = 2.0f;
 
 	// 水晶が光る強さ（その敵の色に掛ける）
 	static constexpr float ENEMY_CRYSTAL_GLOW = 4.0f;
@@ -689,6 +712,23 @@ private:
 	static constexpr int RING_HIT_ARC_COUNT = 5;
 	static constexpr float RING_HIT_STREAK_BRIGHTNESS = 0.32f;
 	static constexpr float RING_HIT_FLASH_BRIGHTNESS = 0.5f;
+	// リングが当たった瞬間の火花を出す高さ（m。リングの輪の高さあたり）
+	static constexpr float RING_HIT_SPARK_HEIGHT = 0.7f;
+	// まっすぐ飛ぶ火花の速さ（m/秒）・寿命（秒）・大きさ（m）。速いうちに消えて、尾を引いた金の火花に見えるように
+	static constexpr float RING_HIT_SPARK_SPEED = 11.0f;
+	static constexpr float RING_HIT_SPARK_LIFE_SEC = 0.2f;
+	static constexpr float RING_HIT_SPARK_SIZE = 0.18f;
+	// 放物線で落ちる火花の速さ（m/秒）・寿命（秒）・大きさ（m）
+	static constexpr float RING_HIT_ARC_SPEED = 6.0f;
+	static constexpr float RING_HIT_ARC_LIFE_SEC = 0.3f;
+	static constexpr float RING_HIT_ARC_SIZE = 0.16f;
+	// 地面の短いすじの半径（m）と寿命（秒）
+	static constexpr float RING_HIT_STREAK_RADIUS = 1.7f;
+	static constexpr float RING_HIT_STREAK_LIFE_SEC = 0.18f;
+	// 床を照らす一瞬の光の高さ（m）・届く半径（m）・寿命（秒）
+	static constexpr float RING_HIT_FLASH_HEIGHT = 0.8f;
+	static constexpr float RING_HIT_FLASH_RADIUS = 3.0f;
+	static constexpr float RING_HIT_FLASH_LIFE_SEC = 0.12f;
 	static constexpr float BULLET_HEIGHT = 0.75f;
 	static constexpr float GROUND_DECAL_HEIGHT = 0.04f;
 
@@ -733,17 +773,31 @@ private:
 	static constexpr float STONE_DEBRIS_SIZE = 0.30f;
 	// 破片が回る速さの上限（ラジアン/秒。約 2 回転/秒。速いほど「強くはじかれた」に見える）と、寿命（秒）
 	static constexpr float DEBRIS_MAX_SPIN = 14.0f;
-	static constexpr float JELLY_DEBRIS_MIN_LIFE_SEC = 0.55f;
-	static constexpr float JELLY_DEBRIS_MAX_LIFE_SEC = 0.8f;
+	// ゼリーのかたまりは短く（0.55～0.8 → 0.25～0.35 秒）。長く残ると「スライムが増えた」「茶色い豆の弾」に見えた
+	static constexpr float JELLY_DEBRIS_MIN_LIFE_SEC = 0.25f;
+	static constexpr float JELLY_DEBRIS_MAX_LIFE_SEC = 0.35f;
+	// ゼリーは寿命の 4 割を過ぎたら縮め始める（石は DEBRIS_SHRINK_FRACTION のまま）。最後は縮んで消える
+	static constexpr float JELLY_DEBRIS_SHRINK_FRACTION = 0.4f;
+	// ゼリーのかたまりの形（size に掛ける 横・縦・奥）。丸い玉（弾に見える）ではなく、平たくちぎれた形にする
+	static constexpr float JELLY_DEBRIS_STRETCH_X = 1.35f;
+	static constexpr float JELLY_DEBRIS_STRETCH_Y = 0.42f;
+	static constexpr float JELLY_DEBRIS_STRETCH_Z = 0.85f;
+	// ゼリーのかたまりの色：体の色を灰色へ寄せる割合（1 = そのまま）と、暗くする倍率。敵そのもの・敵の弾とまぎれないように
+	static constexpr float JELLY_DEBRIS_SATURATION = 0.6f;
+	static constexpr float JELLY_DEBRIS_SHADE = 0.6f;
+	// つやを消す（0.15 だと、照り返しでつやつやの豆・玉に見えた）
+	static constexpr float JELLY_DEBRIS_ROUGHNESS = 0.6f;
 	static constexpr float STONE_DEBRIS_MIN_LIFE_SEC = 0.9f;
 	static constexpr float STONE_DEBRIS_MAX_LIFE_SEC = 1.4f;
-	static constexpr float JELLY_DEBRIS_SIZE = 0.19f;
+	// （0.19 → 0.11。大きいと、ひとつひとつが弾や小さい敵に見えた）
+	static constexpr float JELLY_DEBRIS_SIZE = 0.11f;
 	// 敵のゼリーの体のつや（小さいほどつるつる）。置き物の敵だけ、照り返しで白い玉に見えないよう、つやを抑える
 	static constexpr float JELLY_ROUGHNESS = 0.12f;
 	static constexpr float TURRET_JELLY_ROUGHNESS = 0.45f;
 	// ゼリーのかたまりを自分で光らせる強さ（夜でも敵の色が読めるように。石の色は GameView.cpp の STONE_DEBRIS_COLOR）
 	// （1.4 だと、焦げ茶の敵のかたまりが「くすんだサーモン色の玉」に見え、敵の弾とまぎれた）
-	static constexpr float JELLY_DEBRIS_GLOW = 0.6f;
+	// （0.6 → 0.25。光るかたまりは、それ自体が弾に見えた）
+	static constexpr float JELLY_DEBRIS_GLOW = 0.25f;
 
 	// 撃破：最後の 1 発のあと、敵をつぶす割合（死ぬ動きの 0～1 のうち、この所まで）と、つぶれたあと消えきるまで
 	// （死ぬ動きは 0.6 秒なので、0.083 で 0.05 秒、0.2 で 0.12 秒）
@@ -755,11 +809,13 @@ private:
 	static constexpr float KILL_SQUASH_WIDTH = 1.4f;
 	// つぶれきった所で、はじける（ヒットストップ 0.07 秒 + つぶれる 0.05 秒）
 	static constexpr float KILL_BURST_DELAY_SEC = ImpactEffects::KILL_BURST_DELAY_SEC;
-	static constexpr int KILL_DEBRIS_COUNT = 14;
-	static constexpr float KILL_DEBRIS_SPEED = 7.0f;
+	// かたまりの数と速さ（14 個・7.0 m/秒 → 8 個・5.0 m/秒。遠くへ散らばると、敵が増えたように見えた）
+	static constexpr int KILL_DEBRIS_COUNT = 8;
+	static constexpr float KILL_DEBRIS_SPEED = 5.0f;
 	static constexpr float KILL_RING_RADIUS_RATIO = 2.4f;
 	static constexpr float KILL_STAIN_RADIUS_RATIO = 1.7f;
-	static constexpr float KILL_STAIN_LIFE_SEC = 1.3f;
+	// しみは短く（1.3 → 0.6 秒）・うすく（KILL_STAIN_BRIGHTNESS）。長く濃いと、敵が出てくる予告に見えた
+	static constexpr float KILL_STAIN_LIFE_SEC = 0.6f;
 	// 倒したときの光の色の鮮やかさ（1 = 体の色のまま、0 = 灰色）と、部品ごとの明るさ（いちばん強い成分の値）。
 	// 白（芯）・橙（敵の攻撃）・金（得点）に見えないよう、明るさは芯より十分下にする
 	static constexpr float KILL_GLOW_SATURATION = 0.7f;
@@ -770,7 +826,7 @@ private:
 	static constexpr float KILL_SPARK_BRIGHTNESS = 1.6f;
 	static constexpr float KILL_RING_BRIGHTNESS = 1.2f;
 	static constexpr float KILL_STREAK_BRIGHTNESS = 1.0f;
-	static constexpr float KILL_STAIN_BRIGHTNESS = 0.8f;
+	static constexpr float KILL_STAIN_BRIGHTNESS = 0.45f;
 	static constexpr float KILL_FLASH_BRIGHTNESS = 1.8f;
 
 	// 衝撃波の輪：半径いっぱいまで広がる秒数（輪の進み方は 3 乗で止まるので、寿命はその約 1.3 倍）と、2 本めが遅れる秒数
