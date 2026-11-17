@@ -25,6 +25,11 @@
 // 猫は 1 のままなので、猫の見た目は変わらない（BossView.cpp の BOSS_FUR_STYLE と合わせること）
 #define BOSS_FUR_STYLE_THRESHOLD 1.5f
 
+// 猫の毛：毛すじの明暗の暗い側（1 = 明暗なし）と、毛の中で回り込む光の色（毛の色に掛けて足す）・月の側にも残す割合
+static const float CAT_FUR_STRAND_DARK = 0.84f;
+static const float3 CAT_FUR_SCATTER_COLOR = float3(0.13f, 0.095f, 0.075f);
+static const float CAT_FUR_SCATTER_FLOOR = 0.3f;
+
 // SceneRenderer.h の ObjectConstants と同じ並びにすること
 cbuffer ObjectConstants : register(b1)
 {
@@ -1044,10 +1049,17 @@ GBufferOutput PSGBuffer(VSOutput input)
 		else
 		{
 			// 毛の流れに沿った細かい明暗と凹凸
+			// （7 回目の講評：白猫の影の側が、灰色～薄紫のまだらに沈んで汚れて見えた。暗い側の明暗の幅 0.72 ～ 1.12 を 0.84 ～ 1.10 に狭めた）
 			const float strand = Fbm3(input.localPosition * float3(60.0f, 14.0f, 60.0f), 3);
-			albedo *= lerp(0.72f, 1.12f, strand);
+			albedo *= lerp(CAT_FUR_STRAND_DARK, 1.10f, strand);
 			roughness = lerp(roughness, 1.0f, strand * 0.4f);
 			normal = normalize(normal + (strand - 0.5f) * 0.35f * float3(0.7f, 0.0f, 0.7f));
+
+			// 毛の中で光が回り込む分（毛は、光が毛の間で散って、影の側まで少し明るく暖かくなる）。
+			// 夜の環境光は青紫だけなので、白い毛の影の側が「汚れた灰色」になっていた。月と反対を向く所ほど、毛の色 × 暖かい色を足す。
+			// 毛の色を掛けるので、黒猫（色が暗い）にはほとんど効かず、黒は黒のまま。影の地図の影の中でも、下限として少し残す
+			const float awayFromMoon = saturate(0.5f - 0.5f * dot(normal, g_sunDirection.xyz));
+			emissive += albedo * CAT_FUR_SCATTER_COLOR * lerp(CAT_FUR_SCATTER_FLOOR, 1.0f, awayFromMoon);
 		}
 	}
 
