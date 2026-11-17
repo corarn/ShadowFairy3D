@@ -82,8 +82,14 @@ bool AssimpImporter::Import(const std::filesystem::path& path, float scale, Mode
 		{
 			ModelVertex vertex;
 			const aiVector3D& position = mesh->mVertices[v];
+			// 長さがほぼ 1 の法線は、そのまま運ぶ（正規化し直すと最後の 1 ビットが変わり、絵がわずかに変わるため）。
+			// 大きくずれているものだけ、長さを 1 に直す
+			constexpr float NORMAL_RENORMALIZE_TOLERANCE = 1e-4f;
 			aiVector3D normal = mesh->mNormals[v];
-			normal.Normalize();
+			if (std::fabs(normal.SquareLength() - 1.0f) > NORMAL_RENORMALIZE_TOLERANCE)
+			{
+				normal.Normalize();
+			}
 			vertex.position[0] = position.x;
 			vertex.position[1] = position.y;
 			vertex.position[2] = position.z;
