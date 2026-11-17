@@ -10,18 +10,20 @@ namespace
 	// 人の反応（見てから指が動くまで）は、速い人で 0.2 秒くらい。2体を同時に動かすぶん、もっと遅れる
 	const BotSkill SKILLS[BotPlayer::SKILL_COUNT] =
 	{
-		// 名前       気づくまで  決め直す間隔  読み違い  動き続ける度合い
-		{ "beginner", 0.45f, 0.28f, 0.35f, 0.0f },
-		{ "average",  0.30f, 0.18f, 0.20f, 0.5f },
-		{ "skilled",  0.18f, 0.10f, 0.08f, 1.0f },
+		// 名前       気づくまで  決め直す間隔  読み違い  動き続ける度合い  タイミング打ちの成功率
+		{ "beginner", 0.45f, 0.28f, 0.35f, 0.0f, 0.2f },
+		{ "average",  0.30f, 0.18f, 0.20f, 0.5f, 0.5f },
+		{ "skilled",  0.18f, 0.10f, 0.08f, 1.0f, 0.8f },
 	};
 
-	// 強化を選ぶ順番（先に書いたものほど優先）。勝手に攻撃してくれるものを先に取り、次にリングを強くする
+	// 強化を選ぶ順番（先に書いたものほど優先）。人がよく取りそうな順（攻撃が増えるもの → リングを強くするもの → 守り）。
+	// いつもこの順だと、後ろのスキルの数字（取ったときのクリア率）が取れないので、UPGRADE_RANDOM_CHANCE の割合で、出ている 3 つからでたらめに選ぶ
 	const UpgradeKind UPGRADE_PRIORITY[] =
 	{
-		UpgradeKind::Lightning, UpgradeKind::Shockwave, UpgradeKind::RingSpeed,
-		UpgradeKind::MaxHp, UpgradeKind::RingSize, UpgradeKind::MoveSpeed,
+		UpgradeKind::PincerLightning, UpgradeKind::SecondRing, UpgradeKind::Shockwave, UpgradeKind::RingSpeed,
+		UpgradeKind::Tension, UpgradeKind::BindingThread, UpgradeKind::RingSize, UpgradeKind::MaxHp,
 	};
+	constexpr float UPGRADE_RANDOM_CHANCE = 0.3f;
 
 	// ボスの予告のまわりに余白を取るとき、ずらして調べる8方向
 	constexpr int MARGIN_DIRECTION_COUNT = 8;
@@ -57,11 +59,17 @@ GameInput BotPlayer::MakeInput(const Game& game, float deltaSec)
 
 	if (game.GetState() == GameState::UpgradeChoice)
 	{
-		// 次のステージは、置き直された場所から考え直す
+		// どれを選ぶかは、選ぶ画面に入った最初の 1 回だけ決める（毎フレーム決め直すと、でたらめに選ぶ分がぶれる）
+		if (!m_isChoosing)
+		{
+			m_isChoosing = true;
+			m_wantedUpgradeIndex = DecideUpgrade(game);
+		}
 		ChooseUpgrade(game, input);
 		m_hasGoals = false;
 		return input;
 	}
+	m_isChoosing = false;
 	if (game.GetState() != GameState::Playing)
 	{
 		return input;
@@ -112,7 +120,6 @@ GameInput BotPlayer::MakeInput(const Game& game, float deltaSec)
 		m_hazards.clear();
 	}
 
-	const bool hasEnemy = (FindTarget(game) != nullptr);
 	for (int i = 0; i < Game::PLAYER_COUNT; i++)
 	{
 		const Vec2 toGoal = m_goals[i] - game.GetPlayer(i).position;
@@ -120,7 +127,21 @@ GameInput BotPlayer::MakeInput(const Game& game, float deltaSec)
 		{
 			input.players[i].move = toGoal.Normalized();
 		}
-		input.players[i].isFiring = hasEnemy;
+
+		// タイミング打ち：窓が開いた瞬間に、腕前ごとの割合で「押せる」かを決め、押せるなら窓の間だけ押す。押せないなら押さない（外して待たされることもしない）
+		const bool isWindowOpen = game.IsTimingWindowOpen(i);
+		if (isWindowOpen && !m_wasWindowOpen[i])
+		{
+			m_willHitTiming[i] = (m_random.NextFloat() < m_skill.timingSuccessRate);
+		}
+		m_wasWindowOpen[i] = isWindowOpen;
+		input.players[i].isFiring = isWindowOpen && m_willHitTiming[i];
+
+		// 合体している間は、弾のボタンで 3 方向の弾を撃てる（押しっぱなしでよい）
+		if (game.IsFused())
+		{
+			input.players[i].isFiring = (FindTarget(game) != nullptr);
+		}
 	}
 
 	// 合体は「押した瞬間」しか効かないので、押す・離すをくり返す
@@ -128,12 +149,16 @@ GameInput BotPlayer::MakeInput(const Game& game, float deltaSec)
 	return input;
 }
 
-void BotPlayer::ChooseUpgrade(const Game& game, GameInput& input) const
+int BotPlayer::DecideUpgrade(const Game& game)
 {
+	// たまに、出ている 3 つからでたらめに選ぶ（ボットの乱数を使うので、毎回同じに進む）
+	const bool isRandomPick = (m_random.NextFloat() < UPGRADE_RANDOM_CHANCE);
+	const int randomIndex = static_cast<int>(m_random.NextIndex(Game::UPGRADE_CHOICE_COUNT));
+
 	// 出ている3つのうち、優先の順でいちばん先のものを選ぶ
-	int wantedIndex = 0;
+	int wantedIndex = isRandomPick ? randomIndex : 0;
 	int bestRank = static_cast<int>(std::size(UPGRADE_PRIORITY));
-	for (int i = 0; i < Game::UPGRADE_CHOICE_COUNT; i++)
+	for (int i = 0; i < Game::UPGRADE_CHOICE_COUNT && !isRandomPick; i++)
 	{
 		for (int rank = 0; rank < bestRank; rank++)
 		{
@@ -156,10 +181,15 @@ void BotPlayer::ChooseUpgrade(const Game& game, GameInput& input) const
 			}
 		}
 	}
+	return wantedIndex;
+}
 
+void BotPlayer::ChooseUpgrade(const Game& game, GameInput& input) const
+{
 	// 人と同じ手順で選ぶ：カーソルを合わせてから、決定を押す。「押した瞬間」しか効かないので、押す・離すをくり返す
 	const bool isPressing = std::fmod(game.GetStateElapsedSec(), PRESS_CYCLE_SEC) < PRESS_CYCLE_SEC / 2.0f;
 	const int cursor = game.GetUpgradeCursor();
+	const int wantedIndex = m_wantedUpgradeIndex;
 	if (cursor != wantedIndex)
 	{
 		const int direction = (cursor < wantedIndex) ? GameInput::MENU_RIGHT : GameInput::MENU_LEFT;
@@ -341,6 +371,18 @@ Vec2 BotPlayer::PlanGoal(const Game& game, int cat, float speed) const
 	// 今の行き先のまま
 	consider(m_goals[cat]);
 
+	// 近くの玉の場所そのもの
+	if (!game.IsFused())
+	{
+		for (const ExpOrb& orb : game.GetExpOrbs())
+		{
+			if (orb.attractedPlayer < 0 && Vec2::Distance(orb.position, position) < ORB_SEEK_DISTANCE)
+			{
+				consider(orb.position);
+			}
+		}
+	}
+
 	// 狙った敵を、相手の猫とはさむ場所そのもの（敵をはさんで、相手の猫の反対側）
 	if (target != nullptr && !game.IsFused())
 	{
@@ -349,9 +391,19 @@ Vec2 BotPlayer::PlanGoal(const Game& game, int cat, float speed) const
 		{
 			away = Vec2(1.0f, 0.0f);
 		}
-		consider(target->GetPosition() + away * (target->GetSpec().radius + Game::PLAYER_RADIUS + FLANK_GAP));
+		consider(target->GetPosition() + away * GetFlankDistance(*target));
 	}
 	return best;
+}
+
+float BotPlayer::GetFlankDistance(const Enemy& target)
+{
+	// 弾を撃つ敵は、離れてはさむ（近いと、撃たれた弾が気づく前に届く。離れていれば、弾が届くまでに横へよけられる）
+	if (target.GetSpec().attack == EnemyAttack::BulletAtNearestPlayer)
+	{
+		return SHOOTER_FLANK_DISTANCE;
+	}
+	return target.GetSpec().radius + Game::PLAYER_RADIUS + FLANK_GAP;
 }
 
 float BotPlayer::ScoreGoal(const Game& game, int cat, const Vec2& candidate, const Enemy* target, float speed) const
@@ -388,6 +440,13 @@ float BotPlayer::ScoreGoal(const Game& game, int cat, const Vec2& candidate, con
 		}
 	}
 
+	// 玉：自分のほうが近い玉へ寄る。ただし、敵をはさむ線（下の加点）を捨てるほど強くはしない
+	// （人も「広がって倒す → 寄って拾う」をくり返す。拾いに行く間も、もう片方の猫は敵を見ている）
+	if (!isFused)
+	{
+		score += ScoreOrbs(game, cat, candidate, speed);
+	}
+
 	if (nearestShard != nullptr)
 	{
 		score += 70.0f - 14.0f * Vec2::Distance(candidate, nearestShard->position);
@@ -417,7 +476,7 @@ float BotPlayer::ScoreGoal(const Game& game, int cat, const Vec2& candidate, con
 			score += line;
 
 			// 敵から離れすぎると、リングの往復に時間がかかる。近すぎると、敵の足元の範囲攻撃に入る
-			score -= 8.0f * std::abs(distanceToTarget - (targetRadius + Game::PLAYER_RADIUS + FLANK_GAP));
+			score -= 8.0f * std::abs(distanceToTarget - GetFlankDistance(*target));
 
 			// ほかの敵も同じ線の上にいれば、まとめて当たる
 			constexpr int MAX_EXTRA_COUNT = 3;
@@ -503,6 +562,37 @@ float BotPlayer::ScoreGoal(const Game& game, int cat, const Vec2& candidate, con
 	return score;
 }
 
+float BotPlayer::ScoreOrbs(const Game& game, int cat, const Vec2& candidate, float speed) const
+{
+	const Vec2 position = game.GetPlayer(cat).position;
+	const Vec2 otherPosition = game.GetPlayer(1 - cat).position;
+	const bool isHurt = game.GetPartyHp() < game.GetPartyMaxHp();
+	float total = 0.0f;
+	for (const ExpOrb& orb : game.GetExpOrbs())
+	{
+		// もう吸い寄せられている玉・相手の猫のほうが近い玉は、相手に任せる
+		if (orb.attractedPlayer >= 0 || Vec2::Distance(orb.position, otherPosition) < Vec2::Distance(orb.position, position))
+		{
+			continue;
+		}
+
+		// 着く前に消える玉は追わない
+		const float reachDistance = std::max(Vec2::Distance(position, orb.position) - Game::ORB_ATTRACT_RADIUS, 0.0f);
+		if (reachDistance / speed > Game::GetOrbRemainingSec(orb))
+		{
+			continue;
+		}
+
+		// 回復の玉は、HP が減っているときだけ追う（減っていないときに取っても、何も起きない）
+		const float worth = orb.isHeal ? (isHurt ? HEAL_ORB_SCORE : 0.0f) : ORB_SCORE_PER_EXP * static_cast<float>(orb.value);
+
+		// 吸い寄せられる距離に入れば取れたのと同じ。そこから遠いほど、点数を下げる
+		const float gap = std::max(Vec2::Distance(candidate, orb.position) - Game::ORB_ATTRACT_RADIUS * ORB_REACH_RATIO, 0.0f);
+		total += worth * std::clamp(1.0f - gap / ORB_SEEK_DISTANCE, 0.0f, 1.0f);
+	}
+	return std::min(total, ORB_SCORE_CAP);
+}
+
 float BotPlayer::GetGimmickPenalty(const Game& game, int cat, const Vec2& candidate) const
 {
 	const Vec2 position = game.GetPlayer(cat).position;
@@ -556,20 +646,22 @@ float BotPlayer::GetGimmickPenalty(const Game& game, int cat, const Vec2& candid
 
 const Enemy* BotPlayer::FindTarget(const Game& game)
 {
-	// 2体の真ん中にいちばん近い、生きている敵を狙う
+	// 2体の真ん中にいちばん近い、生きている敵を狙う。
+	// ただし弾を撃つ敵は、少し遠くても先に狙う（離れたまま撃ち続けるので、放っておくと弾が増え続ける。人も先に片づける）
 	const Vec2 middle = Vec2::Lerp(game.GetPlayer(0).position, game.GetPlayer(1).position, 0.5f);
 	const Enemy* target = nullptr;
-	float nearestDistanceSq = 0.0f;
+	float bestDistance = 0.0f;
 	for (const Enemy& enemy : game.GetEnemies())
 	{
 		if (enemy.IsDying())
 		{
 			continue;
 		}
-		const float distanceSq = (enemy.GetPosition() - middle).LengthSquared();
-		if (target == nullptr || distanceSq < nearestDistanceSq)
+		const bool isShooter = (enemy.GetSpec().attack == EnemyAttack::BulletAtNearestPlayer);
+		const float distance = Vec2::Distance(enemy.GetPosition(), middle) - (isShooter ? SHOOTER_PRIORITY_DISTANCE : 0.0f);
+		if (target == nullptr || distance < bestDistance)
 		{
-			nearestDistanceSq = distanceSq;
+			bestDistance = distance;
 			target = &enemy;
 		}
 	}

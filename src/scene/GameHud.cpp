@@ -77,23 +77,38 @@ namespace
 	}
 
 	// 強化の選択肢。並び順は UpgradeKind と同じにすること
+	// icon は、Hud.hlsl の記号の番号（0 = ハート・1 = 速さの矢印・2 = 速いリング・3 = 大きいリング・4 = 雷・5 = 衝撃波）。
+	// 【仮】新しいスキルの記号は、シェーダーを触れないので、近い意味の記号を使い回している（見た目の担当が描き足す）
 	struct UpgradeLabel
 	{
 		const wchar_t* name;
 		const wchar_t* description;
+		const wchar_t* shortName;	// 画面の左の「持っているスキル」の一覧に出す、短い名前
+		int icon;
 	};
 	const UpgradeLabel UPGRADE_LABELS[Game::UPGRADE_KIND_COUNT] =
 	{
-		{ L"最大HP +3", L"受けられるダメージが増える" },
-		{ L"移動 +15%", L"2体とも速く動ける" },
-		{ L"リング速度 +25%", L"リングが速く往復する" },
-		{ L"リング拡大 +35%", L"リングが大きくなり、当てやすい" },
-		{ L"雷", L"近くの敵に、自動で雷が落ちる" },
-		{ L"衝撃波", L"リングが猫に届くたび、まわりの敵を攻撃" },
+		{ L"最大HP +3", L"受けられるダメージが増える", L"最大HP", 0 },
+		{ L"リング速度 +25%", L"リングが速く往復する", L"リング速度", 2 },
+		{ L"リング拡大 +35%", L"リングが大きくなり、当てやすい", L"リング拡大", 3 },
+		{ L"衝撃波", L"リングが猫に届くたび、まわりの敵を攻撃", L"衝撃波", 5 },
+		{ L"はさみ雷", L"2体の真ん中に、雷が落ちる。敵をはさもう", L"はさみ雷", 4 },
+		{ L"結びの糸", L"2体を結ぶ線にふれた敵は、遅くなる", L"結びの糸", 1 },
+		{ L"ふたつ目の輪", L"逆向きに走るリングが、もう1本ふえる", L"ふたつ目の輪", 2 },
+		{ L"張りつめ", L"2体がはなれているほど、リングが強い", L"張りつめ", 3 },
 	};
+
+	// 「持っているスキル」の一覧の 1 行（「はさみ雷 Lv2」）
+	std::wstring MakeSkillLineText(UpgradeKind kind, int level)
+	{
+		return std::wstring(UPGRADE_LABELS[static_cast<int>(kind)].shortName) + L" Lv" + std::to_wstring(level);
+	}
+	constexpr float SKILL_LINE_SIZE = 16.0f;
 
 	// 強化の選択画面の文字と大きさ。起動時に先に作っておく（Prewarm）ので、出す所と同じものを使えるよう、ここにまとめてある
 	const wchar_t* const UPGRADE_TITLE_TEXT = L"強化を1つ選ぼう";
+	const wchar_t* const LEVEL_UP_TEXT = L"レベルアップ！";
+	constexpr float LEVEL_UP_SIZE = 64.0f;
 	const wchar_t* const UPGRADE_HINT_TEXT = L"← →（A / D ・十字キー・スティック）：えらぶ　　　Enter / ×：決定";
 	const wchar_t* const UPGRADE_NEW_TEXT = L"NEW";
 	const wchar_t* const UPGRADE_CURSOR_TEXT = L"▼";
@@ -151,6 +166,7 @@ namespace
 	const wchar_t* const BOSS_NAME_TEXT = L"おおネズミ王";
 	const wchar_t* const BOSS_INTRO_TEXT = L"おおネズミ王が あらわれた！";
 	const wchar_t* const BOSS_BREAK_TEXT = L"ブレイク！　今がチャンス";
+	const wchar_t* const BOSS_INCOMING_TEXT = L"おおネズミ王が 来る！";
 	constexpr float BOSS_NAME_SIZE = 20.0f;
 	// ボスの HP の棒の色（深い紅。攻撃の赤橙とは色みを変える）
 	const XMFLOAT4 BOSS_HP_COLOR(0.66f, 0.05f, 0.17f, 1.0f);
@@ -192,7 +208,7 @@ namespace
 		{ L"2P（白猫）を動かそう", L"矢印キー ／ 右スティック", L"こんどは右手だけ。カメラは、黒猫が左・白猫が右に見えるように回り込む", -5.0f },
 		{ L"2体で敵をはさんで、リングを当てよう", nullptr, L"リングは、2体の間をいつも往復している。4回当てると倒せる", 0.0f },
 		{ L"赤い円は攻撃の予告。埋まる前に外へ逃げよう", nullptr, L"逃げながら、リングを当てて倒そう（練習中は HP が減らない）", 0.0f },
-		{ L"遠い敵には弾を撃とう", L"1P 左 Shift / L1 ・ 2P 右 Shift / R1", L"弾は、いちばん近い敵へ自動で飛ぶ（足元の三角が狙っている向き）。リングでも倒せる", -84.0f },
+		{ L"玉を拾おう", nullptr, L"倒した敵は玉を落とす。猫が近づくと吸い寄せられる。たまるとレベルアップ（緑の玉は HP 回復）", 0.0f },
 		{ L"準備完了！", nullptr, L"Enter ／ ×：本番をはじめる　　　Esc ／ OPTIONS：タイトルへもどる", 0.0f },
 	};
 	constexpr float RESULT_KEY_SIZE = 17.0f;
@@ -231,6 +247,14 @@ namespace
 	{
 		return L"Lv " + std::to_wstring(level) + L" → " + std::to_wstring(level + 1);
 	}
+
+	// 猫たちのレベル（「Lv 3 / 8」）。8 回上がるとボス戦
+	std::wstring MakePlayerLevelText(int level)
+	{
+		return L"Lv " + std::to_wstring(level) + L" / " + std::to_wstring(Game::MAX_LEVEL);
+	}
+	constexpr float PLAYER_LEVEL_SIZE = 28.0f;
+	constexpr float RESULT_LEVEL_SIZE = 32.0f;
 
 	// 大きな知らせ（ボスの登場・ブレイク）：横に長い板に、両わきの飾りを付けて出す。
 	// appear（0～1）に合わせて、横に広がりながら出てくる
@@ -295,12 +319,19 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 	{
 		AddBossStatus(game, view, hud, width, height, scale);
 		AddFusionGauge(game, hud, width, height, scale);
+
+		// 【仮の表示】「ボスが来る」の予告の帯（今ある帯の部品を使い回している。見た目の担当が磨く）。出た瞬間に横へ広がる
+		if (game.IsBossIncoming())
+		{
+			const float sinceSec = Game::BOSS_INCOMING_SEC - game.GetBossIncomingRemainingSec();
+			AddBanner(hud, BOSS_INCOMING_TEXT, width / 2.0f, height * BOSS_INCOMING_BANNER_Y_RATIO, scale, EaseOut(sinceSec / BANNER_APPEAR_SEC), GOLD);
+		}
 	}
 
 	switch (game.GetState())
 	{
 	case GameState::UpgradeChoice:
-		AddUpgradeChoice(game, images, hud, width, height, scale);
+		AddUpgradeChoice(game, hud, width, height, scale);
 		break;
 	case GameState::Cleared:
 		AddResult(game, images, hud, width, height, scale, true);
@@ -469,6 +500,7 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 {
 	const float scale = static_cast<float>(screenHeight) / REFERENCE_HEIGHT;
 	hud.PrepareText(UPGRADE_TITLE_TEXT, ToPixels(UPGRADE_TITLE_SIZE, scale), TextStyle::Heading);
+	hud.PrepareText(LEVEL_UP_TEXT, ToPixels(LEVEL_UP_SIZE, scale), TextStyle::Heading);
 	hud.PrepareText(UPGRADE_HINT_TEXT, ToPixels(UPGRADE_HINT_SIZE, scale));
 	hud.PrepareText(UPGRADE_NEW_TEXT, ToPixels(UPGRADE_LEVEL_SIZE, scale));
 	hud.PrepareText(UPGRADE_CURSOR_TEXT, ToPixels(UPGRADE_CURSOR_SIZE, scale));
@@ -506,6 +538,7 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 	hud.PrepareText(BOSS_NAME_TEXT, ToPixels(BOSS_NAME_SIZE, scale), TextStyle::Heading);
 	hud.PrepareText(BOSS_INTRO_TEXT, ToPixels(BOSS_INTRO_SIZE, scale), TextStyle::Heading);
 	hud.PrepareText(BOSS_BREAK_TEXT, ToPixels(BOSS_BANNER_SIZE, scale), TextStyle::Heading);
+	hud.PrepareText(BOSS_INCOMING_TEXT, ToPixels(BOSS_BANNER_SIZE, scale), TextStyle::Heading);
 	// ゲームオーバー・クリアの札の文字
 	for (const wchar_t* const text : { RESULT_RETRY_TEXT, RESULT_BOSS_RETRY_TEXT, RESULT_TITLE_TEXT })
 	{
@@ -526,10 +559,26 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 		hud.PrepareText(MakeBarrierText(remaining), ToPixels(BOSS_HINT_SIZE, scale));
 	}
 
-	// 「Lv 1 → 2」のような段階の表示。ステージは 5 までなので、選べる回数ぶんだけ用意すれば足りる
-	for (int level = 1; level < Game::CLEAR_STAGE; level++)
+	// 「Lv 1 → 2」のような段階の表示。強化を選べるのは MAX_LEVEL 回までなので、その数だけ用意すれば足りる
+	for (int level = 1; level < Game::MAX_LEVEL; level++)
 	{
 		hud.PrepareText(MakeLevelText(level), ToPixels(UPGRADE_LEVEL_SIZE, scale));
+	}
+
+	// 「持っているスキル」の一覧の行（全部の種類 × 全部の段階）
+	for (int kind = 0; kind < Game::UPGRADE_KIND_COUNT; kind++)
+	{
+		for (int level = 1; level <= Game::GetUpgradeCap(static_cast<UpgradeKind>(kind)); level++)
+		{
+			hud.PrepareText(MakeSkillLineText(static_cast<UpgradeKind>(kind), level), ToPixels(SKILL_LINE_SIZE, scale));
+		}
+	}
+
+	// 画面の上の「Lv 3 / 8」と、結果の板の「Lv 3 / 8」
+	for (int level = 0; level <= Game::MAX_LEVEL; level++)
+	{
+		hud.PrepareText(MakePlayerLevelText(level), ToPixels(PLAYER_LEVEL_SIZE, scale), TextStyle::Heading);
+		hud.PrepareText(MakePlayerLevelText(level), ToPixels(RESULT_LEVEL_SIZE, scale), TextStyle::Heading);
 	}
 }
 
@@ -795,19 +844,53 @@ void GameHud::AddStatus(const Game& game, const GameView& view, const HudImages&
 		}
 	}
 
+	// 【仮の表示】HP の板の下に、持っているスキルの一覧（「はさみ雷 Lv2」）。取った順ではなく、種類の順に並べる。
+	// 板を敷くと遊ぶ場所を隠すので、影を付けた小さな文字だけにする（見た目の担当が磨く）
+	{
+		const int fontPx = ToPixels(SKILL_LINE_SIZE, scale);
+		const float lineHeight = SKILL_LINE_HEIGHT * scale;
+		const float left = margin + 10.0f * scale;
+		float top = margin + panelHeight + 8.0f * scale;
+		const XMFLOAT4 shadow(0.0f, 0.0f, 0.02f, 0.85f);
+		const float offset = 1.2f * scale;
+		for (int kind = 0; kind < Game::UPGRADE_KIND_COUNT; kind++)
+		{
+			const int level = game.GetUpgradeLevel(static_cast<UpgradeKind>(kind));
+			if (level <= 0)
+			{
+				continue;
+			}
+			const std::wstring text = MakeSkillLineText(static_cast<UpgradeKind>(kind), level);
+			hud.AddText(text, left + offset, top + offset, fontPx, shadow, TextAlign::Left);
+			hud.AddText(text, left, top, fontPx, SOFT_WHITE, TextAlign::Left);
+			top += lineHeight;
+		}
+	}
+
 	// 明るい床の上でも文字が沈まないよう、ステージとスコアの後ろにも HP と同じ暗い板を敷く
 	const float statusHeight = STATUS_TEXT_HEIGHT * scale;
 	const float statusTop = margin - 2.0f * scale;
 	const float platePadding = 14.0f * scale;
 	const float plateHeight = SCORE_PLATE_HEIGHT * scale;
 
-	// 真ん中上：ステージ。ボス戦では、同じ場所にボスの HP を出すので、こちらは出さない
+	// 真ん中上：レベル（「Lv 3 / 8」）。ボス戦では、同じ場所にボスの HP を出すので、こちらは出さない
+	// 【仮の表示】文字の画像（Cool Text）に「Lv」が無いので、パソコンの書体で出している。見た目の担当が磨く
 	if (!game.IsBossStage())
 	{
-		const int stage = std::min(game.GetStage(), Game::CLEAR_STAGE);
-		const float stageWidth = images.MeasureLine(&images.GetStage(), stage, Game::CLEAR_STAGE, statusHeight);
-		AddStyledPanel(hud, (width - stageWidth) / 2.0f - platePadding, margin, stageWidth + platePadding * 2.0f, plateHeight, scale, 1.0f);
-		images.AddLine(hud, &images.GetStage(), stage, Game::CLEAR_STAGE, width / 2.0f, statusTop, statusHeight, WHITE, TextAlign::Center);
+		const float levelPlateWidth = LEVEL_PLATE_WIDTH * scale;
+		AddStyledPanel(hud, (width - levelPlateWidth) / 2.0f, margin, levelPlateWidth, plateHeight, scale, 1.0f);
+		hud.AddText(MakePlayerLevelText(game.GetLevel()), width / 2.0f, margin + 4.0f * scale, ToPixels(PLAYER_LEVEL_SIZE, scale), WHITE,
+			TextAlign::Center, TextStyle::Heading);
+
+		// 板のすぐ下に、次のレベルまでの経験値の棒（金 = 強化の役割）。上がりきったら満タン
+		const float barTop = margin + plateHeight + EXP_BAR_GAP * scale;
+		const float barHeight = EXP_BAR_HEIGHT * scale;
+		const float barLeft = (width - levelPlateWidth) / 2.0f;
+		const float ratio = (game.GetExpToNext() > 0)
+			? std::clamp(static_cast<float>(game.GetExp()) / static_cast<float>(game.GetExpToNext()), 0.0f, 1.0f) : 1.0f;
+		hud.AddRect(barLeft - 1.0f, barTop - 1.0f, levelPlateWidth + 2.0f, barHeight + 2.0f, WithAlpha(PANEL_BORDER, 0.9f), barHeight * 0.5f);
+		hud.AddRect(barLeft, barTop, levelPlateWidth, barHeight, SLOT_COLOR, barHeight * 0.5f);
+		hud.AddBar(barLeft, barTop, levelPlateWidth * ratio, barHeight, GOLD, barHeight * 0.5f);
 	}
 
 	// 右上：スコア。入った得点は、倒した場所から光が飛んできて着いた瞬間に足す（光と数字の増え方がつながって見えるように）。
@@ -1149,7 +1232,7 @@ void GameHud::AddControlsHint(const Game& game, HudRenderer& hud, float width, f
 {
 	// 最初のステージの始めだけ出して、だんだん消す
 	const float elapsedSec = game.GetElapsedSec();
-	if (game.GetStage() > 1 || elapsedSec >= CONTROLS_HINT_SEC)
+	if (game.GetLevel() > 0 || elapsedSec >= CONTROLS_HINT_SEC)
 	{
 		return;
 	}
@@ -1157,7 +1240,7 @@ void GameHud::AddControlsHint(const Game& game, HudRenderer& hud, float width, f
 
 	// 大きな板（幅 1010px）は、遊ぶ場所の下の 1 割を隠していた。板をやめて、影を付けた 1 行の文字にする。
 	// 影は、少しずらした暗い文字を先に重ねて作る（明るい床の上でも読めるように、上下左右にも薄く敷く）
-	const wchar_t* const text = L"1P（黒猫）：W A S D・弾は左 Shift　　2P（白猫）：矢印・弾は右 Shift　　リングを敵に当てて倒そう";
+	const wchar_t* const text = L"1P：W A S D・左 Shift　　2P：矢印・右 Shift　　敵をはさんでリングを当てよう（リングが着く瞬間に Shift で強くなる）";
 	const int fontPx = ToPixels(18.0f, scale);
 	const float top = height - 34.0f * scale - MARGIN * scale;
 	const float centerX = width / 2.0f;
@@ -1170,14 +1253,15 @@ void GameHud::AddControlsHint(const Game& game, HudRenderer& hud, float width, f
 	hud.AddText(text, centerX, top, fontPx, WithAlpha(WHITE, alpha), TextAlign::Center);
 }
 
-void GameHud::AddUpgradeChoice(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale)
+void GameHud::AddUpgradeChoice(const Game& game, HudRenderer& hud, float width, float height, float scale)
 {
 	// 幕がすっと下りるように、少しずつ暗くする
 	const float fade = std::min(game.GetStateElapsedSec() / 0.3f, 1.0f);
 	// （0.55 だと、後ろの床の紋章や予告の線が透けて、カードの文字とまざった。選ぶ間は遊びが止まっているので、しっかり暗くする）
 	hud.AddRect(0.0f, 0.0f, width, height, XMFLOAT4(0.0f, 0.0f, 0.02f, 0.78f * fade));
 
-	images.AddWord(hud, images.GetStageClear(), width / 2.0f, height * 0.14f, 110.0f * scale, WithAlpha(WHITE, fade), TextAlign::Center);
+	// 【仮の表示】見出し「レベルアップ！」。文字の画像（Cool Text）に無いので、明朝で出している。見た目の担当が磨く
+	hud.AddText(LEVEL_UP_TEXT, width / 2.0f, height * 0.17f, ToPixels(LEVEL_UP_SIZE, scale), WithAlpha(GOLD, fade), TextAlign::Center, TextStyle::Heading);
 	AddHeadingOrnament(hud, width / 2.0f, height * 0.32f + 16.0f * scale, 130.0f * scale, 80.0f * scale, scale, WithAlpha(GOLD, fade));
 	hud.AddText(UPGRADE_TITLE_TEXT, width / 2.0f, height * 0.32f, ToPixels(UPGRADE_TITLE_SIZE, scale), WithAlpha(WHITE, fade), TextAlign::Center, TextStyle::Heading);
 
@@ -1261,7 +1345,7 @@ void GameHud::AddUpgradeChoice(const Game& game, const HudImages& images, HudRen
 		hud.AddRect(centerX - medallionRadius, medallionCenterY - medallionRadius, medallionRadius * 2.0f, medallionRadius * 2.0f,
 			isSelected ? XMFLOAT4(0.17f, 0.11f, 0.05f, cardAlpha) : XMFLOAT4(0.03f, 0.025f, 0.05f, cardAlpha), medallionRadius);
 		const XMFLOAT4 iconColor = isSelected ? XMFLOAT4(1.0f, 0.80f, 0.32f, cardAlpha) : XMFLOAT4(0.55f, 0.50f, 0.44f, cardAlpha);
-		hud.AddIcon(static_cast<int>(kind), centerX, medallionCenterY, UPGRADE_ICON_SIZE * scale, iconColor,
+		hud.AddIcon(label.icon, centerX, medallionCenterY, UPGRADE_ICON_SIZE * scale, iconColor,
 			XMFLOAT4(0.02f, 0.01f, 0.03f, 0.9f * cardAlpha), isSelected ? 0.45f * pulse : 0.0f);
 
 		// 名前と、区切りの線と、説明。名前も本文と同じゴシックにする（明朝の名前とゴシックの説明が 1 枚の中で混ざっていた）
@@ -1339,8 +1423,8 @@ void GameHud::AddResult(const Game& game, const HudImages& images, HudRenderer& 
 	const float resultAppear = EaseOut((elapsedSec - 0.4f) / 0.5f) * fade;
 	const float resultRise = (1.0f - resultAppear) * 16.0f * scale;
 	const float lineHeight = 46.0f * scale;
-	const int stage = std::min(game.GetStage(), Game::CLEAR_STAGE);
-	const float stageWidth = images.MeasureLine(&images.GetStage(), stage, Game::CLEAR_STAGE, lineHeight);
+	// 左の欄はレベル（「Lv 3 / 8」）。【仮の表示】文字の画像に「Lv」が無いので、パソコンの書体で出している
+	const float stageWidth = RESULT_LEVEL_WIDTH * scale;
 	const float scoreWidth = images.MeasureLine(&images.GetScore(), game.GetScore(), NO_NUMBER, lineHeight);
 	const float columnGap = 56.0f * scale;
 	const float padding = 34.0f * scale;
@@ -1354,7 +1438,8 @@ void GameHud::AddResult(const Game& game, const HudImages& images, HudRenderer& 
 	hud.AddDiamond(plateLeft, plateTop + plateHeight / 2.0f, 12.0f * scale, 18.0f * scale, WithAlpha(PANEL_BORDER_STRONG, resultAppear), noBorder, 0.0f);
 	hud.AddDiamond(plateLeft + plateWidth, plateTop + plateHeight / 2.0f, 12.0f * scale, 18.0f * scale, WithAlpha(PANEL_BORDER_STRONG, resultAppear), noBorder, 0.0f);
 	const float lineTop = plateTop + (plateHeight - lineHeight) / 2.0f + 2.0f * scale;
-	images.AddLine(hud, &images.GetStage(), stage, Game::CLEAR_STAGE, plateLeft + padding, lineTop, lineHeight, WithAlpha(WHITE, resultAppear * 0.8f), TextAlign::Left);
+	hud.AddText(MakePlayerLevelText(game.GetLevel()), plateLeft + padding + stageWidth / 2.0f, lineTop + 4.0f * scale, ToPixels(RESULT_LEVEL_SIZE, scale),
+		WithAlpha(WHITE, resultAppear * 0.8f), TextAlign::Center, TextStyle::Heading);
 	// 2 つの欄の間の、縦の区切り線
 	hud.AddRect(plateLeft + padding + stageWidth + columnGap / 2.0f, plateTop + 14.0f * scale, std::max(1.0f * scale, 1.0f), plateHeight - 28.0f * scale,
 		WithAlpha(PANEL_BORDER, resultAppear * 1.5f));

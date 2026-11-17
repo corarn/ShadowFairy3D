@@ -23,6 +23,9 @@ struct BotSkill
 	// 弾を撃つ敵に狙われているとき、撃たれる前から横へ動き続ける度合い（0 = 撃たれてからよける、1 = いつも動き続ける）。
 	// 弾は「撃った瞬間に猫がいた場所」へ飛ぶので、動いていれば当たらない。慣れた人ほど、止まらずに動く
 	float strafeWeight;
+
+	// タイミング打ち（リングが猫に着く瞬間にボタンを押す）を決める割合（0～1）
+	float timingSuccessRate;
 };
 
 // ゲームを最初から最後まで遊ぶボット。人の代わりに GameInput を作る。
@@ -81,7 +84,17 @@ private:
 	// 今気づいている危ないもの（決め直すたびに作り直す）
 	std::vector<Hazard> m_hazards;
 
+	// 強化の選ぶ画面に入ったときに、どれ（0～2）を選ぶかを決める
+	int DecideUpgrade(const Game& game);
 	void ChooseUpgrade(const Game& game, GameInput& input) const;
+
+	// 選ぶ画面にいる間 true と、選ぶと決めた番号
+	bool m_isChoosing = false;
+	int m_wantedUpgradeIndex = 0;
+
+	// タイミング打ち：前のフレームで窓が開いていたかと、今の窓で押すと決めたか（猫ごと）
+	bool m_wasWindowOpen[Game::PLAYER_COUNT] = {};
+	bool m_willHitTiming[Game::PLAYER_COUNT] = {};
 	void CollectHazards(const Game& game);
 	bool IsInsideHazard(const Hazard& hazard, const Vec2& point) const;
 
@@ -97,10 +110,16 @@ private:
 	// 行き先の候補1つの点数（大きいほど良い）
 	float ScoreGoal(const Game& game, int cat, const Vec2& candidate, const Enemy* target, float speed) const;
 
+	// その場所へ行くと、どれだけ玉を拾えそうか（加点）
+	float ScoreOrbs(const Game& game, int cat, const Vec2& candidate, float speed) const;
+
 	// ギミック（集合・散開・色あわせ）を、その場所でこなせるか。こなせないほど大きい減点を返す
 	float GetGimmickPenalty(const Game& game, int cat, const Vec2& candidate) const;
 
 	static const Enemy* FindTarget(const Game& game);
+
+	// 狙った敵から、どれだけ離れて立つか（m）
+	static float GetFlankDistance(const Enemy& target);
 	static float GetMoveSpeed(const Game& game);
 	static float DistanceToSegment(const Vec2& point, const Vec2& a, const Vec2& b, float& outRatio);
 
@@ -138,6 +157,23 @@ private:
 	// 弾を撃つ敵に狙われているとき、横へ動く行き先に付ける加点（1m あたり）と、加点が頭打ちになる距離
 	static constexpr float STRAFE_SCORE = 12.0f;
 	static constexpr float STRAFE_FULL_DISTANCE = 1.5f;
+
+	// 弾を撃つ敵を狙うときは、この距離（m）だけ近いものとして扱う（先に片づける）
+	static constexpr float SHOOTER_PRIORITY_DISTANCE = 2.0f;
+
+	// 弾を撃つ敵をはさむときに、敵から立つ距離（m）。詰め寄られている（4 m より近い）間は撃てないので、その内側に立つ。
+	// ただし近すぎると、詰め寄る前に撃たれた弾が、気づく前に届く
+	static constexpr float SHOOTER_FLANK_DISTANCE = 3.4f;
+
+	// --- 玉 ---
+	// 経験値 1 あたりの加点・回復の玉の加点（HP が減っているとき）・合計の上限（敵をはさむ線の加点 100 より小さくする）
+	static constexpr float ORB_SCORE_PER_EXP = 18.0f;
+	static constexpr float HEAL_ORB_SCORE = 45.0f;
+	static constexpr float ORB_SCORE_CAP = 70.0f;
+
+	// この距離より遠い玉は、点数にしない（m）。吸い寄せられる距離の、この割合まで近づけば取れたとみなす
+	static constexpr float ORB_SEEK_DISTANCE = 5.0f;
+	static constexpr float ORB_REACH_RATIO = 0.8f;
 
 	// --- ボタン ---
 	// 「押した瞬間」しか効かないボタンは、この周期で押す・離すをくり返す

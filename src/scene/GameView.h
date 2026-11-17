@@ -409,9 +409,12 @@ private:
 	void AddPlayerMarker(const PlayerState& player, int index, RenderWorld& world) const;
 	void AddFusedPlayer(const Game& game, RenderWorld& world, const Camera& camera) const;
 	void AddShards(const Game& game, RenderWorld& world, const Camera& camera) const;
+	void AddExpOrbs(const Game& game, RenderWorld& world, const Camera& camera) const;
+	void AddPincerMarker(const Game& game, RenderWorld& world) const;
 	void AddBlasts(RenderWorld& world) const;
 	void AddBolts(RenderWorld& world, const Camera& camera) const;
 	void AddRing(const Game& game, RenderWorld& world, const Camera& camera) const;
+	void AddRingModel(const Game& game, int ringIndex, RenderWorld& world, const Camera& camera) const;
 	void AddEnemies(const Game& game, RenderWorld& world) const;
 	void AddBullets(const Game& game, RenderWorld& world, const Camera& camera) const;
 	void AddAoeWarnings(const Game& game, RenderWorld& world) const;

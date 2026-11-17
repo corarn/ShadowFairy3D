@@ -6,7 +6,7 @@ enum class EnemyKind
 	Basic,		// 近いほうを追いかけ、自分の足元に範囲攻撃を出す
 	Tank,		// 遅くて大きく、HP が高い。範囲攻撃も広い
 	Ranged,		// 距離を保って弾を撃ってくる
-	Turret,		// 動かず、近いほうの足元に範囲攻撃を出す
+	Turret,		// 動かず、2 体の真ん中に範囲攻撃を出す（固まるのを罰する）
 	Boss,		// ボス（おおネズミ）。HP と当たり判定だけをここに持ち、動きと攻撃は Boss クラスが決める
 };
 
@@ -14,7 +14,8 @@ enum class EnemyAttack
 {
 	AoeAtSelf,
 	BulletAtNearestPlayer,
-	AoeAtNearestPlayer,
+	// 2 体の真ん中に出す。固まっていると 2 体とも入り、離れると間に落ちる（離れるとリングの往復が遅くなる、という引き換えを作る）
+	AoeAtPlayersMiddle,
 };
 
 // 種類ごとに違う数値。種類が増えても、ここに1行足すだけで済むようにまとめてある
@@ -38,15 +39,25 @@ public:
 	// target は近いほうのプレイヤーの位置、targetRadius はその体の半径
 	void Update(float deltaSec, const Vec2& target, float targetRadius);
 
-	// リングは何フレームも触れ続けるので、触れた瞬間の1回だけダメージにする。ダメージが入ったら true
-	bool NotifyRingTouch(bool isTouchingNow, int damage);
+	// リングは何フレームも触れ続けるので、触れた瞬間の1回だけダメージにする。ダメージが入ったら true。
+	// ringIndex は、どのリングか（強化で 2 本になる。0～MAX_RING_COUNT-1）。リングごとに「触れた瞬間」を見分ける
+	bool NotifyRingTouch(int ringIndex, bool isTouchingNow, int damage);
 	void TakeDamage(int damage);
+
+	// 動く速さに掛ける倍率（1 = ふつう）。結びの糸に触れている間だけ下げる
+	void SetSpeedScale(float scale);
+
+	// 同時に走るリングの数の上限
+	static constexpr int MAX_RING_COUNT = 2;
 
 	// true にすると、動かず攻撃もしない練習台になる（チュートリアルで、リングを当てる練習だけをさせる用）
 	void SetPassive(bool isPassive);
 
 	bool WantsToCast() const;
 	void ResetCastTimer();
+
+	// 撃つ敵が、今、猫に詰め寄られていて撃てないなら true（見た目の側で、撃てないことを見せるのに使える）
+	bool IsPressed() const;
 
 	EnemyKind GetKind() const;
 	const EnemySpec& GetSpec() const;
@@ -69,6 +80,9 @@ public:
 
 	int GetMaxHp() const;
 
+	// 最大 HP を変えて、満タンにする（ボスの HP を、種類の表とは別に決めるため）
+	void SetMaxHp(int maxHp);
+
 	// 同じ形の敵が同じ動きにならないよう、個体ごとに違う値
 	float GetAnimationPhase() const;
 
@@ -78,7 +92,9 @@ private:
 	EnemyKind m_kind;
 	Vec2 m_position;
 	int m_hp = 0;
-	bool m_wasTouchingRing = false;
+	int m_maxHp = 0;
+	bool m_wasTouchingRing[MAX_RING_COUNT] = {};
+	float m_speedScale = 1.0f;
 	float m_castRemainingSec = 0.0f;
 	float m_hurtElapsedSec = HURT_DURATION_SEC;
 	bool m_isDying = false;
@@ -86,6 +102,9 @@ private:
 	float m_animationPhase = 0.0f;
 	float m_ageSec = 0.0f;
 	bool m_isPassive = false;
+
+	// 距離を保つ敵が、猫に詰め寄られている間 true（この間は撃たない）
+	bool m_isPressed = false;
 
 	float GetDeathDurationSec() const;
 
@@ -97,4 +116,7 @@ private:
 	static constexpr float BOSS_DEATH_DURATION_SEC = 3.0f;
 	static constexpr float SPAWN_DURATION_SEC = 0.45f;
 	static constexpr float DISTANCE_TOLERANCE = 0.35f;
+
+	// 距離を保つ敵が「詰め寄られている」とみなす近さ：保ちたい距離から、これだけ近い（m）。Ranged なら 5.5 − 1.5 = 4 m より近い
+	static constexpr float PRESSED_MARGIN = 1.5f;
 };

@@ -368,6 +368,12 @@ void App::PlayEventSounds()
 	// 予告円は敵の数だけ次々に出るので、ほかの音より控えめに鳴らす
 	constexpr float AOE_VOLUME = 0.6f;
 
+	// 経験値の玉は、1 分に何十個も拾うので、かけらの音を小さく鳴らす
+	constexpr float ORB_VOLUME = 0.45f;
+
+	// タイミング打ちは、往復のたびに鳴りうるので、ギミック成功の音を小さめに鳴らす
+	constexpr float TIMING_VOLUME = 0.5f;
+
 	// ボスの攻撃のうち、この半径以上のものは重い音で鳴らす
 	constexpr float BOSS_HEAVY_SOUND_RADIUS = 4.0f;
 
@@ -409,6 +415,13 @@ void App::PlayEventSounds()
 		case GameEventKind::BossDefeated:	m_audio.Play(SoundId::BossRoar); break;
 		case GameEventKind::GameOver:		m_audio.Play(SoundId::GameOver); break;
 		case GameEventKind::GameCleared:	m_audio.Play(SoundId::GameCleared); break;
+		// 玉とレベル：新しい音は作らず、今ある音を割り当てる（玉は何度も拾うので、かけらの音を小さめに）
+		case GameEventKind::OrbDropped:		break;
+		case GameEventKind::OrbCollected:	m_audio.Play(SoundId::ShardCollected, ORB_VOLUME); break;
+		case GameEventKind::OrbExpired:		break;
+		case GameEventKind::LevelUp:		m_audio.Play(SoundId::StageCleared); break;
+		case GameEventKind::BossIncoming:	m_audio.Play(SoundId::BossRoar); break;
+		case GameEventKind::TimingHit:		m_audio.Play(SoundId::GimmickCleared, TIMING_VOLUME); break;
 		}
 	}
 }
@@ -530,6 +543,8 @@ void App::LogShortLivedEvents(float timeSec) const
 		if (event.kind == GameEventKind::EnemySpawned) { name = "enemy spawned"; }
 		if (event.kind == GameEventKind::PlayerHurt) { name = "player hurt"; }
 		if (event.kind == GameEventKind::Dodged) { name = "dodged"; }
+		if (event.kind == GameEventKind::LevelUp) { name = "level up"; }
+		if (event.kind == GameEventKind::BossIncoming) { name = "boss incoming"; }
 		if (event.kind == GameEventKind::ShardsDropped) { name = "shards dropped"; }
 		if (event.kind == GameEventKind::ShardCollected) { name = "shard collected"; }
 		if (event.kind == GameEventKind::FusionStarted) { name = "fusion started"; }
@@ -766,11 +781,7 @@ int App::RunCapture(const CommandLine& commandLine)
 		}
 		if (scene == "game_powers")
 		{
-			m_game.GrantUpgrade(UpgradeKind::Lightning);
-			m_game.GrantUpgrade(UpgradeKind::Lightning);
-			m_game.GrantUpgrade(UpgradeKind::Shockwave);
-			m_game.GrantUpgrade(UpgradeKind::Shockwave);
-			m_game.GrantUpgrade(UpgradeKind::RingSize);
+			GrantShowcasePowers();
 		}
 		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
 		for (uint64_t step = 0; step <= stepCount; step++)
@@ -964,7 +975,7 @@ int App::RunCapture(const CommandLine& commandLine)
 			stepWithHistory(HOLD_STEP_COUNT, stepIdle);
 			const Enemy* bossEnemy = m_game.GetBossEnemy();
 			std::cout << "[capture] after retry: playing " << ((m_game.GetState() == GameState::Playing) ? "yes" : "no")
-				<< ", stage " << m_game.GetStage() << ", party hp " << m_game.GetPartyHp() << " / " << m_game.GetPartyMaxHp()
+				<< ", boss fight " << (m_game.IsBossStage() ? "yes" : "no") << ", level " << m_game.GetLevel() << ", party hp " << m_game.GetPartyHp() << " / " << m_game.GetPartyMaxHp()
 				<< ", boss hp " << ((bossEnemy != nullptr) ? bossEnemy->GetHp() : -1) << std::endl;
 		}
 		RenderGameFrame();
@@ -1028,6 +1039,28 @@ int App::RunCapture(const CommandLine& commandLine)
 		std::cout << "[capture] enemy bullets in flight: " << enemyBulletCount << std::endl;
 		RenderGameFrame();
 	}
+	else if (scene == "game_orbs")
+	{
+		// 経験値の玉・回復の玉の見た目の確認用。練習用の状態（HP が減らない・敵は勝手に出ない）で、猫のまわりに玉を並べ、猫は動かさない。
+		// 猫から ORB_ATTRACT_RADIUS より離して置くので、吸い寄せられずに残る。-Time 8 くらいで、消える前の点滅になる
+		constexpr int ORB_COUNT = 9;
+		constexpr float ORB_RING_RADIUS = 3.2f;
+		constexpr float FULL_TURN_RAD = 6.2831853f;
+		m_game.StartTutorial();
+		m_gameView.SetCameraMode(CameraMode::Follow);
+		m_gameView.SnapCamera();
+		m_renderer.ResetTemporalHistory();
+		for (int i = 0; i < ORB_COUNT; i++)
+		{
+			// 3 個に 1 個は回復の玉。経験値の玉は 1・2・3 を混ぜる（大きさの違いを見る）
+			const float angleRad = FULL_TURN_RAD * static_cast<float>(i) / static_cast<float>(ORB_COUNT);
+			const bool isHeal = (i % 3 == 2);
+			m_game.SpawnOrbAt(Vec2(std::cos(angleRad) * ORB_RING_RADIUS, std::sin(angleRad) * ORB_RING_RADIUS), isHeal ? 1 : 1 + i % 3, isHeal);
+		}
+		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
+		stepWithHistory(stepCount + 1, stepIdle);
+		RenderGameFrame();
+	}
 	else if (scene == "game_fusion_front")
 	{
 		// 合体した姿を、正面の低い位置から見る（顔と色分けの確認用）。敵が出ない練習用の状態で、合体のボタンだけを押す
@@ -1069,6 +1102,10 @@ int App::RunCapture(const CommandLine& commandLine)
 		m_usesOverviewCamera = (scene == "game_wide");
 		m_gameView.SetCameraMode(isCloseUp ? CameraMode::CloseUp : CameraMode::Follow);
 
+		// 自動操縦は攻撃をよけないので、広場が 4 分続くようになってから、2 分もたずに倒れていた。
+		// HP が減らない設定にして、広場の後半（-Time 120 / 200）とボスが来る所まで撮れるようにする（ボス戦の撮影と同じ設定）
+		m_game.SetInvincible(true);
+
 		// 合体した姿の確認用。かけらを持たせておくと、自動操縦がすぐに合体のボタンを押す
 		if (scene == "game_fusion" || scene == "game_fusion_close")
 		{
@@ -1083,14 +1120,10 @@ int App::RunCapture(const CommandLine& commandLine)
 			m_renderer.ResetTemporalHistory();
 		}
 
-		// 雷・衝撃波・大きいリングの見た目を確かめる画面では、最初から強化を持たせておく
+		// スキル（はさみ雷・衝撃波など）の見た目を確かめる画面では、最初から持たせておく
 		if (scene == "game_powers")
 		{
-			m_game.GrantUpgrade(UpgradeKind::Lightning);
-			m_game.GrantUpgrade(UpgradeKind::Lightning);
-			m_game.GrantUpgrade(UpgradeKind::Shockwave);
-			m_game.GrantUpgrade(UpgradeKind::Shockwave);
-			m_game.GrantUpgrade(UpgradeKind::RingSize);
+			GrantShowcasePowers();
 		}
 
 		// 自動操縦で、指定された秒数だけ遊ばせてから撮る
@@ -1173,6 +1206,12 @@ int App::RunBenchmark(const CommandLine& commandLine)
 	{
 		m_game.StartBossFight(true);
 		m_gameView.SnapCamera();
+	}
+
+	// 自動操縦が途中で倒れると、ゲームオーバーの画面を測ってしまうので、HP が減らない設定にする（広場が 4 分続くようになったため）
+	if (commandLine.GetCaptureScene() != "lobby")
+	{
+		m_game.SetInvincible(true);
 	}
 
 	// ゲームを少し進めて、敵や弾が出そろった重い場面から測り始める
@@ -1513,11 +1552,21 @@ std::wstring App::FindProjectRoot()
 	return L"";
 }
 
+void App::GrantShowcasePowers()
+{
+	m_game.GrantUpgrade(UpgradeKind::PincerLightning);
+	m_game.GrantUpgrade(UpgradeKind::PincerLightning);
+	m_game.GrantUpgrade(UpgradeKind::Shockwave);
+	m_game.GrantUpgrade(UpgradeKind::BindingThread);
+	m_game.GrantUpgrade(UpgradeKind::SecondRing);
+	m_game.GrantUpgrade(UpgradeKind::Tension);
+}
+
 bool App::IsGameScene(const std::string& sceneName)
 {
 	return sceneName.empty() || sceneName == "game" || sceneName == "game_upgrade" || sceneName == "game_over" || sceneName == "game_close"
 		|| sceneName == "game_powers" || sceneName == "game_boss" || sceneName == "game_boss_over" || sceneName == "game_boss_retry"
 		|| sceneName == "game_fusion" || sceneName == "game_fusion_close" || sceneName == "game_fusion_front"
 		|| sceneName == "lobby" || sceneName == "lobby_wide" || sceneName == "lobby_portal" || sceneName == "game_wide"
-		|| sceneName == "title" || sceneName == "tutorial" || sceneName == "game_bullets";
+		|| sceneName == "title" || sceneName == "tutorial" || sceneName == "game_bullets" || sceneName == "game_orbs";
 }

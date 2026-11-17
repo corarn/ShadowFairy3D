@@ -9,23 +9,23 @@ namespace
 
 	// 難しさごとの数値。並び順は Difficulty と同じにすること。
 	// 敵の HP は変えない。変えるのは「何体・どう混ざって出るか」「予告を見てから動ける時間」「受けられるダメージ」
+	// 敵の出し方（何体・どう混ざって出るか・出す間隔）は、SpawnDirector が持つ
 	struct DifficultySpec
 	{
 		int startMaxHp;				// 最初の最大 HP
-		int stageEnemyCount;		// ステージ 1～4 で出す、主役の敵の数
-		int extraEnemyCount;		// ステージ 2～4 で、主役に混ぜる「1つ前のステージの敵」の数
-		int mixedBasicCount;		// ステージ 5 の Basic の数
-		int mixedOtherCount;		// ステージ 5 の、ほかの3種類それぞれの数
-		float spawnIntervalSec;		// 敵が出てくる間隔
 		float aoeWarningSec;		// 範囲攻撃の予告の長さ
 		float bossCastScale;		// ボスの予備動作の長さの倍率
 		int bossBarrierHitCount;	// ボスの「ため咆哮」を止めるのに必要な、リングを当てる回数
+
+		// Reset のたびに、乱数を空回しする回数。前の作り（ステージ 1 の敵の順番を、乱数で混ぜていた）と同じ数だけ回す。
+		// ボス戦の撮影（game_boss）は、ボスの動きの検査に使っていて、ボスの乱数の並びが前と同じでないと、同じ時刻で同じ絵にならないため
+		int legacyResetDrawCount;
 	};
 	const DifficultySpec DIFFICULTY_SPECS[static_cast<int>(Difficulty::Count)] =
 	{
-		{ 12, 4, 0, 3, 1, 1.9f, 1.35f, 1.25f, 3 },	// Easy
-		{ 10, 5, 0, 4, 2, 1.5f, 1.00f, 1.00f, 4 },	// Normal
-		{  8, 6, 2, 5, 3, 1.1f, 0.78f, 0.85f, 5 },	// Hard
+		{ 12, 1.35f, 1.25f, 3, 3 },	// Easy
+		{ 10, 1.00f, 1.00f, 4, 4 },	// Normal
+		{  8, 0.78f, 0.85f, 5, 5 },	// Hard
 	};
 
 	const DifficultySpec& GetSpec(Difficulty difficulty)
@@ -66,9 +66,15 @@ void Game::Reset()
 
 	m_partyMaxHp = GetSpec(m_difficulty).startMaxHp;
 	m_partyHp = m_partyMaxHp;
-	m_stage = FIRST_STAGE;
+	m_isBossFight = false;
+	m_isBossIncoming = false;
+	m_bossIncomingRemainingSec = 0.0f;
+	m_isDismissingEnemies = false;
+	m_progression.Reset();
+	m_orbs.clear();
+	m_pendingLevelUps = 0;
+	m_graceRemainingSec = 0.0f;
 	m_score = 0;
-	m_moveSpeedMultiplier = 1.0f;
 	m_ringSpeedMultiplier = 1.0f;
 	m_invincibleRemainingSec = 0.0f;
 	m_playerHalfWidth = ARENA_RADIUS;
@@ -79,6 +85,7 @@ void Game::Reset()
 	}
 	m_upgradeCursor = 0;
 	m_lightningRemainingSec = 0.0f;
+	m_threadTickRemainingSec = THREAD_TICK_SEC;
 	m_shards.clear();
 	m_shardCount = 0;
 	m_fusionRemainingSec = 0.0f;
@@ -89,9 +96,15 @@ void Game::Reset()
 	}
 	m_ringDistanceFromPlayer1 = 0.0f;
 	m_isRingHeadingToPlayer2 = true;
-	m_spawnRemainingSec = 0.0f;
 	m_stateElapsedSec = 0.0f;
 	m_elapsedSec = 0.0f;
+	for (int i = 0; i < PLAYER_COUNT; i++)
+	{
+		m_timingLockSec[i] = 0.0f;
+		m_sinceRingArrivedSec[i] = NEVER_ARRIVED_SEC;
+		m_isBoostQueued[i] = false;
+	}
+	m_isTripBoosted = false;
 
 	// 重なって出てくると2体を結ぶ線の向きが決まらないので、左右に離して置く
 	m_players[0] = PlayerState();
@@ -99,16 +112,18 @@ void Game::Reset()
 	m_players[0].position = Vec2(-PLAYER_SPAWN_OFFSET_X, 0.0f);
 	m_players[1].position = Vec2(PLAYER_SPAWN_OFFSET_X, 0.0f);
 
-	BuildSpawnQueue();
+	m_spawnDirector.Reset(m_difficulty, ARENA_RADIUS);
+	for (int i = 0; i < GetSpec(m_difficulty).legacyResetDrawCount; i++)
+	{
+		m_random.NextIndex(1);
+	}
 }
 
 void Game::StartTutorial()
 {
+	// 敵は Tutorial が1体ずつ出す（広場の敵を出す係は、練習中は動かさない）
 	Reset();
 	m_isTutorial = true;
-
-	// 敵は Tutorial が1体ずつ出すので、ステージ用の出現の予定は空にしておく
-	m_spawnQueue.clear();
 }
 
 bool Game::IsTutorial() const
@@ -130,6 +145,11 @@ void Game::SetRandomSeed(uint32_t seed)
 void Game::GrantUpgrade(UpgradeKind kind)
 {
 	ApplyUpgrade(kind);
+}
+
+void Game::SetInvincible(bool isInvincible)
+{
+	m_isInvincible = isInvincible;
 }
 
 void Game::SetDifficulty(Difficulty difficulty)
@@ -161,6 +181,11 @@ void Game::PlacePlayers(const Vec2& position1, const Vec2& position2)
 	m_isRingHeadingToPlayer2 = true;
 }
 
+void Game::SpawnOrbAt(const Vec2& position, int value, bool isHeal)
+{
+	AddOrb(position, value, isHeal);
+}
+
 void Game::GrantShards(int count)
 {
 	m_shardCount = std::min(m_shardCount + count, SHARD_MAX_COUNT);
@@ -170,8 +195,7 @@ void Game::StartBossFight(bool isInvincible)
 {
 	Reset();
 	m_isInvincible = isInvincible;
-	m_stage = BOSS_STAGE;
-	BuildSpawnQueue();
+	BeginBossFight();
 	m_isBossAppearancePending = true;
 }
 
@@ -214,8 +238,8 @@ void Game::Update(const GameInput& input, uint64_t deltaUs)
 		UpdateBullets(slowDeltaSec);
 		if (input.isRetryPressed && m_stateElapsedSec >= RETRY_ACCEPT_DELAY_SEC)
 		{
-			// ボス戦で倒れたときは、ステージ 1 まで戻さずに、ボス戦の最初からやり直す（強化もそのまま）。
-			// 何度も挑んで攻撃を覚える戦いなので、毎回 5 ステージをやり直させない
+			// ボス戦で倒れたときは、広場まで戻さずに、ボス戦の最初からやり直す（強化もそのまま）。
+			// 何度も挑んで攻撃を覚える戦いなので、毎回 広場の 4 分をやり直させない
 			if (m_state == GameState::GameOver && IsBossStage())
 			{
 				ChangeState(GameState::Playing);
@@ -235,6 +259,10 @@ void Game::Update(const GameInput& input, uint64_t deltaUs)
 	m_previousMenuDirection = input.menuDirection;
 	m_wasConfirmDown = input.isConfirmDown;
 	m_wasFuseDown = input.isFuseDown;
+	for (int i = 0; i < PLAYER_COUNT; i++)
+	{
+		m_wasFiring[i] = input.players[i].isFiring;
+	}
 }
 
 void Game::UpdateUpgradeChoice(const GameInput& input)
@@ -260,10 +288,12 @@ void Game::UpdateUpgradeChoice(const GameInput& input)
 	const bool isConfirmPressed = input.isConfirmDown && !m_wasConfirmDown;
 	if (isConfirmPressed)
 	{
-		ApplyUpgrade(m_upgradeOffers[m_upgradeCursor]);
-		BuildSpawnQueue();
+		const UpgradeKind chosen = m_upgradeOffers[m_upgradeCursor];
+		ApplyUpgrade(chosen);
+		m_pendingLevelUps = std::max(m_pendingLevelUps - 1, 0);
 		ChangeState(GameState::Playing);
-		AddEvent(GameEventKind::UpgradeChosen, Vec2());
+		m_graceRemainingSec = UPGRADE_GRACE_SEC;
+		AddEvent(GameEventKind::UpgradeChosen, Vec2(), 0.0f, static_cast<int>(chosen));
 	}
 }
 
@@ -271,11 +301,15 @@ void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 {
 	m_elapsedSec += deltaSec;
 	m_invincibleRemainingSec = std::max(m_invincibleRemainingSec - deltaSec, 0.0f);
+	m_graceRemainingSec = std::max(m_graceRemainingSec - deltaSec, 0.0f);
 	UpdateFusion(input, deltaSec);
 	UpdatePlayers(input, deltaSec);
+	UpdateOrbs(deltaSec);
 	UpdateShards(deltaSec);
 	UpdateRing(deltaSec);
+	UpdateTimingHits(input, deltaSec);
 	UpdateSpawning(deltaSec);
+	UpdateBindingThread(deltaSec);
 	UpdateEnemies(deltaSec);
 	UpdateBoss(deltaSec);
 	UpdateRingHits();
@@ -291,13 +325,20 @@ void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 	m_enemies.erase(std::remove_if(m_enemies.begin(), m_enemies.end(),
 		[](const Enemy& enemy) { return enemy.IsGone(); }), m_enemies.end());
 
-	// 練習中は、ステージクリアもゲームオーバーも起こさない
+	// 練習中は、レベルもクリアもゲームオーバーも起こさない
 	if (m_isTutorial)
 	{
 		return;
 	}
 
-	CheckStageClear();
+	if (m_isBossFight)
+	{
+		CheckBossCleared();
+	}
+	else
+	{
+		UpdateFieldProgress(deltaSec);
+	}
 
 	if (m_partyHp <= 0 && m_state == GameState::Playing)
 	{
@@ -382,43 +423,141 @@ void Game::UpdateRing(float deltaSec)
 		cooldownSec = std::max(cooldownSec - deltaSec, 0.0f);
 	}
 
-	// 端（猫の所）に届いたら折り返す。衝撃波の強化を持っていれば、届いた猫のまわりに出す
+	// 端（猫の所）に届いたら折り返す。衝撃波の強化を持っていれば、届いた猫のまわりに出す。
+	// 2 本目のリングは 1 本目と逆向きに走るので、同じ瞬間に反対の猫に届く
+	const bool hasSecondRing = (GetRingCount() > 1);
+	for (float& sinceSec : m_sinceRingArrivedSec)
+	{
+		sinceSec += deltaSec;
+	}
 	if (m_isRingHeadingToPlayer2 && m_ringDistanceFromPlayer1 >= lineLength)
 	{
 		m_isRingHeadingToPlayer2 = false;
-		EmitShockwave(1);
+		OnRingArrived(1);
+		if (hasSecondRing)
+		{
+			EmitShockwave(0);
+		}
 	}
 	else if (!m_isRingHeadingToPlayer2 && m_ringDistanceFromPlayer1 <= 0.0f)
 	{
 		m_isRingHeadingToPlayer2 = true;
-		EmitShockwave(0);
+		OnRingArrived(0);
+		if (hasSecondRing)
+		{
+			EmitShockwave(1);
+		}
 	}
 
 	// 端での行き過ぎに加えて、2体が急に近づいて線が縮んだときも、線からはみ出さないように収める
 	m_ringDistanceFromPlayer1 = std::clamp(m_ringDistanceFromPlayer1, 0.0f, lineLength);
 }
 
+void Game::OnRingArrived(int playerIndex)
+{
+	EmitShockwave(playerIndex);
+
+	// 片道が終わった。着く前にタイミング打ちが決まっていれば、折り返しの片道を強くする（決まっていなければ、強さは元に戻る）
+	m_sinceRingArrivedSec[playerIndex] = 0.0f;
+	m_isTripBoosted = m_isBoostQueued[playerIndex];
+	m_isBoostQueued[playerIndex] = false;
+}
+
+void Game::UpdateTimingHits(const GameInput& input, float deltaSec)
+{
+	for (int i = 0; i < PLAYER_COUNT; i++)
+	{
+		m_timingLockSec[i] = std::max(m_timingLockSec[i] - deltaSec, 0.0f);
+
+		// 押した瞬間だけ数える（押しっぱなしは数えない）。合体中は使わない
+		const bool isPressed = input.players[i].isFiring && !m_wasFiring[i];
+		if (!isPressed || IsFused() || m_timingLockSec[i] > 0.0f)
+		{
+			continue;
+		}
+		if (!IsTimingWindowOpen(i))
+		{
+			// 外した：罰は無いが、少しの間は成功しない（連打で当てられないように）
+			m_timingLockSec[i] = TIMING_LOCK_SEC;
+			continue;
+		}
+
+		// 決まった。もう着いた直後なら、今走り出した片道を強くする。着く前なら、着いたときに強くする
+		if (m_sinceRingArrivedSec[i] <= TIMING_AFTER_SEC)
+		{
+			m_isTripBoosted = true;
+		}
+		else
+		{
+			m_isBoostQueued[i] = true;
+		}
+		// 同じ窓の中で 2 回決まらないよう、窓の長さだけ受け付けない
+		m_timingLockSec[i] = TIMING_BEFORE_SEC + TIMING_AFTER_SEC;
+		AddEvent(GameEventKind::TimingHit, m_players[i].position, 0.0f, i);
+	}
+}
+
+bool Game::IsTimingWindowOpen(int playerIndex) const
+{
+	if (IsFused())
+	{
+		return false;
+	}
+
+	// 着いた直後
+	if (m_sinceRingArrivedSec[playerIndex] <= TIMING_AFTER_SEC)
+	{
+		return true;
+	}
+
+	// その猫へ向かっていて、着くまでの時間が短い
+	const bool isHeadingHere = (playerIndex == 1) ? m_isRingHeadingToPlayer2 : !m_isRingHeadingToPlayer2;
+	if (!isHeadingHere)
+	{
+		return false;
+	}
+	const float lineLength = Vec2::Distance(m_players[0].position, m_players[1].position);
+	const float remaining = (playerIndex == 1) ? lineLength - m_ringDistanceFromPlayer1 : m_ringDistanceFromPlayer1;
+	const float speed = RING_SPEED * m_ringSpeedMultiplier;
+	return std::max(remaining, 0.0f) / speed <= TIMING_BEFORE_SEC;
+}
+
+bool Game::IsRingBoosted() const
+{
+	return m_isTripBoosted && !IsFused();
+}
+
 void Game::UpdateSpawning(float deltaSec)
 {
-	if (m_spawnQueue.empty())
+	// 練習中（敵は Tutorial が出す）と、ボス戦では、広場の敵を出さない
+	if (m_isTutorial || m_isBossFight)
 	{
 		return;
 	}
 
-	m_spawnRemainingSec -= deltaSec;
-	if (m_spawnRemainingSec > 0.0f)
+	// 今いる敵の数を、種類ごとに数えて、出す係に渡す
+	int livingByKind[SpawnDirector::FIELD_KIND_COUNT] = {};
+	for (const Enemy& enemy : m_enemies)
 	{
-		return;
+		const int kind = static_cast<int>(enemy.GetKind());
+		if (!enemy.IsDying() && kind < SpawnDirector::FIELD_KIND_COUNT)
+		{
+			livingByKind[kind]++;
+		}
 	}
-	m_spawnRemainingSec = GetSpec(m_difficulty).spawnIntervalSec;
-
-	// 多すぎると画面が埋まるので、上限に達していたら今回は見送る
-	if (CountAliveEnemies() >= ENEMY_MAX_ALIVE)
+	m_spawnOrders.clear();
+	m_spawnDirector.Update(deltaSec, m_elapsedSec, livingByKind, m_players[0].position, m_players[1].position, m_random, m_spawnOrders);
+	for (const SpawnOrder& order : m_spawnOrders)
 	{
-		return;
+		if (order.hasPosition)
+		{
+			SpawnEnemyAtWithEvent(order.kind, order.position);
+		}
+		else
+		{
+			SpawnEnemy(order.kind);
+		}
 	}
-	SpawnEnemy(m_spawnQueue.back());
-	m_spawnQueue.pop_back();
 }
 
 void Game::UpdateEnemies(float deltaSec)
@@ -434,20 +573,51 @@ void Game::UpdateEnemies(float deltaSec)
 
 void Game::UpdateRingHits()
 {
-	const Vec2 ringPosition = GetRingPosition();
-	for (Enemy& enemy : m_enemies)
+	const int damage = GetRingDamage();
+	for (int ring = 0; ring < Enemy::MAX_RING_COUNT; ring++)
 	{
-		const bool isTouching = IsTargetable(enemy) && AreCirclesTouching(ringPosition, GetRingRadius(), enemy.GetPosition(), enemy.GetSpec().radius);
-		if (enemy.NotifyRingTouch(isTouching, IsFused() ? RING_DAMAGE * FUSION_RING_DAMAGE_SCALE : RING_DAMAGE))
+		// 持っていないリング（2 本目）は「触れていない」と伝えて、触れた瞬間の覚えを消しておく
+		const bool isActive = (ring < GetRingCount());
+		const Vec2 ringPosition = GetRingPosition(isActive ? ring : 0);
+		for (Enemy& enemy : m_enemies)
 		{
-			// ボスの「ため咆哮」は、リングを当てた回数で止める
-			if (enemy.GetKind() == EnemyKind::Boss)
+			const bool isTouching = isActive && IsTargetable(enemy) && AreCirclesTouching(ringPosition, GetRingRadius(), enemy.GetPosition(), enemy.GetSpec().radius);
+			if (enemy.NotifyRingTouch(ring, isTouching, damage))
 			{
-				m_boss.NotifyRingHit();
+				// ボスの「ため咆哮」は、リングを当てた回数で止める
+				if (enemy.GetKind() == EnemyKind::Boss)
+				{
+					m_boss.NotifyRingHit();
+				}
+				OnEnemyDamaged(enemy, GameEventKind::RingHit, damage, IsFused() ? DamageSource::FUSION_RING : DamageSource::RING);
 			}
-			OnEnemyDamaged(enemy, GameEventKind::RingHit, IsFused() ? RING_DAMAGE * FUSION_RING_DAMAGE_SCALE : RING_DAMAGE);
 		}
 	}
+}
+
+int Game::GetRingDamage() const
+{
+	if (IsFused())
+	{
+		return RING_DAMAGE * FUSION_RING_DAMAGE_SCALE;
+	}
+
+	// 張りつめ：2 体が離れているほど強い（合体中は距離が無いので、効かない）
+	float scale = 1.0f;
+	const int tensionLevel = m_upgradeLevels[static_cast<int>(UpgradeKind::Tension)];
+	if (tensionLevel > 0)
+	{
+		const float distance = Vec2::Distance(m_players[0].position, m_players[1].position);
+		const float amount = std::clamp((distance - TENSION_NEAR_DISTANCE) / (TENSION_FAR_DISTANCE - TENSION_NEAR_DISTANCE), 0.0f, 1.0f);
+		scale = 1.0f + (TENSION_MAX_SCALES[tensionLevel - 1] - 1.0f) * amount;
+	}
+
+	// タイミング打ちが決まった片道は強い
+	if (IsRingBoosted())
+	{
+		scale *= TIMING_DAMAGE_SCALE;
+	}
+	return static_cast<int>(std::lround(static_cast<float>(RING_DAMAGE) * scale));
 }
 
 // 敵は自分では攻撃を出さない。「出したい」と言っている敵を見て、ここが代わりに出す
@@ -475,7 +645,9 @@ void Game::UpdateEnemyAttacks()
 			continue;
 		}
 
-		const Vec2 center = (spec.attack == EnemyAttack::AoeAtSelf) ? enemy.GetPosition() : target;
+		// 置き物の敵（Turret）は、2 体の真ん中をねらう（合体中は 2 体が同じ場所にいるので、猫の場所になる）
+		const Vec2 center = (spec.attack == EnemyAttack::AoeAtSelf) ? enemy.GetPosition()
+			: Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f);
 		m_aoeWarnings.push_back({ center, spec.castRadius, 0.0f });
 		AddEvent(GameEventKind::AoeStarted, center);
 	}
@@ -501,26 +673,19 @@ void Game::UpdateShooting(const GameInput& input, float deltaSec)
 			const Vec2 direction(
 				player.aim.x * std::cos(angle) - player.aim.y * std::sin(angle),
 				player.aim.x * std::sin(angle) + player.aim.y * std::cos(angle));
-			m_bullets.push_back({ player.position + direction * BULLET_SPAWN_OFFSET, direction, false, FUSION_BULLET_DAMAGE });
+			m_bullets.push_back({ player.position + direction * BULLET_SPAWN_OFFSET, direction, false, FUSION_BULLET_DAMAGE, 0.0f, true });
 		}
 		player.fireCooldownSec = FUSION_FIRE_COOLDOWN_SEC;
 		AddEvent(GameEventKind::PlayerShot, player.position);
 		return;
 	}
 
-	for (int i = 0; i < PLAYER_COUNT; i++)
+	// ふだん（2 体に分かれている間）は、猫は弾を撃たない。
+	// 自動で狙う弾があると、2 体ではさんでリングを当てなくても同じ速さで倒せてしまい、核（2 体の位置関係）を使わなくなるため。
+	// 弾のボタンは、リングのタイミング打ちに使う
+	for (PlayerState& player : m_players)
 	{
-		PlayerState& player = m_players[i];
-		player.fireCooldownSec -= deltaSec;
-		if (player.fireCooldownSec > 0.0f || !input.players[i].isFiring)
-		{
-			continue;
-		}
-
-		// 自分の体と重ならないよう、狙っている方へ少し離した所から撃つ
-		m_bullets.push_back({ player.position + player.aim * BULLET_SPAWN_OFFSET, player.aim, false, PLAYER_BULLET_DAMAGE });
-		player.fireCooldownSec = BULLET_FIRE_COOLDOWN_SEC;
-		AddEvent(GameEventKind::PlayerShot, player.position);
+		player.fireCooldownSec = 0.0f;
 	}
 }
 
@@ -547,56 +712,99 @@ void Game::UpdateAim()
 	}
 }
 
+// はさみ雷：2 体の真ん中（3 つ目の点）の近くにいる敵全部へ落ちる。敵を 2 体ではさむと、ちょうど真ん中に来る
 void Game::UpdateLightning(float deltaSec)
 {
-	const int level = m_upgradeLevels[static_cast<int>(UpgradeKind::Lightning)];
+	const int level = m_upgradeLevels[static_cast<int>(UpgradeKind::PincerLightning)];
 	if (level <= 0)
 	{
 		return;
 	}
 
-	m_lightningRemainingSec -= deltaSec;
+	m_lightningRemainingSec = std::max(m_lightningRemainingSec - deltaSec, 0.0f);
 	if (m_lightningRemainingSec > 0.0f)
 	{
 		return;
 	}
 
-	// どちらかの猫の近くにいる敵を、近い順に並べる
-	struct Candidate
-	{
-		float distanceSq;
-		Enemy* enemy;
-	};
-	std::vector<Candidate> candidates;
+	// 真ん中の円にかかっている敵全部に落とす。1 体もいなければ、時間を巻き戻さずに待つ（敵が入った瞬間に落ちる）
+	const Vec2 center = GetPincerCenter();
+	bool hasStruck = false;
 	for (Enemy& enemy : m_enemies)
 	{
-		if (!IsTargetable(enemy))
+		if (IsTargetable(enemy) && AreCirclesTouching(center, PINCER_RADIUS, enemy.GetPosition(), enemy.GetSpec().radius))
 		{
-			continue;
-		}
-		const float distanceSq = (FindNearestPlayerPosition(enemy.GetPosition()) - enemy.GetPosition()).LengthSquared();
-		if (distanceSq <= LIGHTNING_RANGE * LIGHTNING_RANGE)
-		{
-			candidates.push_back({ distanceSq, &enemy });
+			enemy.TakeDamage(LIGHTNING_DAMAGE);
+			OnEnemyDamaged(enemy, GameEventKind::LightningStruck, LIGHTNING_DAMAGE, DamageSource::LIGHTNING);
+			hasStruck = true;
 		}
 	}
+	if (hasStruck)
+	{
+		m_lightningRemainingSec = LIGHTNING_INTERVAL_SEC - LIGHTNING_INTERVAL_STEP_SEC * static_cast<float>(level - 1);
+	}
+}
 
-	// 近くに敵がいなければ、時間を巻き戻さずに待つ（敵が近づいた瞬間に落ちる）
-	if (candidates.empty())
+// 結びの糸：線に触れている敵を遅くし、THREAD_TICK_SEC ごとに少しずつダメージを与える
+void Game::UpdateBindingThread(float deltaSec)
+{
+	const int level = m_upgradeLevels[static_cast<int>(UpgradeKind::BindingThread)];
+	if (level <= 0)
 	{
 		return;
 	}
-	std::sort(candidates.begin(), candidates.end(),
-		[](const Candidate& a, const Candidate& b) { return a.distanceSq < b.distanceSq; });
-
-	// 段階の数だけ、別々の敵に落とす
-	const size_t strikeCount = std::min(candidates.size(), static_cast<size_t>(level));
-	for (size_t i = 0; i < strikeCount; i++)
+	m_threadTickRemainingSec -= deltaSec;
+	const bool isTick = (m_threadTickRemainingSec <= 0.0f);
+	if (isTick)
 	{
-		candidates[i].enemy->TakeDamage(LIGHTNING_DAMAGE);
-		OnEnemyDamaged(*candidates[i].enemy, GameEventKind::LightningStruck, LIGHTNING_DAMAGE);
+		m_threadTickRemainingSec += THREAD_TICK_SEC;
 	}
-	m_lightningRemainingSec = LIGHTNING_INTERVAL_SEC;
+
+	for (Enemy& enemy : m_enemies)
+	{
+		const bool isOnThread = IsOnThread(enemy);
+
+		// ボスの動きは Boss が決めるので、遅くはしない（ダメージだけ入る）
+		const bool isSlowed = isOnThread && enemy.GetKind() != EnemyKind::Boss;
+		enemy.SetSpeedScale(isSlowed ? 1.0f - THREAD_SLOW_RATIOS[level - 1] : 1.0f);
+		if (isOnThread && isTick && IsTargetable(enemy))
+		{
+			const int damage = THREAD_DAMAGES[level - 1];
+			enemy.TakeDamage(damage);
+			OnEnemyDamaged(enemy, GameEventKind::BulletHit, damage, DamageSource::THREAD);
+		}
+	}
+}
+
+bool Game::IsOnThread(const Enemy& enemy) const
+{
+	if (m_upgradeLevels[static_cast<int>(UpgradeKind::BindingThread)] <= 0 || IsFused())
+	{
+		return false;
+	}
+
+	// 点から線分（1P～2P）までの距離。線分のいちばん近い点を、割合（0～1）で求める
+	const Vec2 line = m_players[1].position - m_players[0].position;
+	const float lengthSq = line.LengthSquared();
+	const float ratio = (lengthSq > 0.0f) ? std::clamp((enemy.GetPosition() - m_players[0].position).Dot(line) / lengthSq, 0.0f, 1.0f) : 0.0f;
+	const float distance = Vec2::Distance(enemy.GetPosition(), m_players[0].position + line * ratio);
+	return distance <= enemy.GetSpec().radius + THREAD_HALF_WIDTH;
+}
+
+Vec2 Game::GetPincerCenter() const
+{
+	return IsFused() ? m_players[0].position : Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f);
+}
+
+float Game::GetPincerCharge() const
+{
+	const int level = m_upgradeLevels[static_cast<int>(UpgradeKind::PincerLightning)];
+	if (level <= 0)
+	{
+		return 0.0f;
+	}
+	const float intervalSec = LIGHTNING_INTERVAL_SEC - LIGHTNING_INTERVAL_STEP_SEC * static_cast<float>(level - 1);
+	return std::clamp(1.0f - m_lightningRemainingSec / intervalSec, 0.0f, 1.0f);
 }
 
 void Game::EmitShockwave(int playerIndex)
@@ -616,7 +824,7 @@ void Game::EmitShockwave(int playerIndex)
 		if (IsTargetable(enemy) && AreCirclesTouching(center, radius, enemy.GetPosition(), enemy.GetSpec().radius))
 		{
 			enemy.TakeDamage(SHOCKWAVE_DAMAGE);
-			OnEnemyDamaged(enemy, GameEventKind::BulletHit, SHOCKWAVE_DAMAGE);
+			OnEnemyDamaged(enemy, GameEventKind::BulletHit, SHOCKWAVE_DAMAGE, DamageSource::SHOCKWAVE);
 			hasHit = true;
 		}
 	}
@@ -659,7 +867,8 @@ void Game::UpdateBullets(float deltaSec)
 				if (IsTargetable(enemy) && AreCirclesTouching(bullet.position, BULLET_RADIUS, enemy.GetPosition(), enemy.GetSpec().radius))
 				{
 					enemy.TakeDamage(bullet.damage);
-					OnEnemyDamaged(enemy, GameEventKind::BulletHit, bullet.damage);
+					OnEnemyDamaged(enemy, GameEventKind::BulletHit, bullet.damage,
+						bullet.isFusionBullet ? DamageSource::FUSION_BULLET : DamageSource::PLAYER_BULLET);
 					isSpent = true;
 					break;
 				}
@@ -890,10 +1099,14 @@ void Game::BeginBossFight()
 	m_enemies.clear();
 	m_bullets.clear();
 	m_aoeWarnings.clear();
-	m_spawnQueue.clear();
 	m_shards.clear();
 	m_shardCount = 0;
 	m_fusionRemainingSec = 0.0f;
+	m_isBossFight = true;
+	m_isBossIncoming = false;
+	m_isDismissingEnemies = false;
+	m_orbs.clear();
+	m_pendingLevelUps = 0;
 
 	// 長い戦いになるので、HP を満タンに戻してから始める
 	m_partyHp = m_partyMaxHp;
@@ -908,6 +1121,14 @@ void Game::BeginBossFight()
 	m_boss.Start(ARENA_RADIUS, GetSpec(m_difficulty).bossCastScale, GetSpec(m_difficulty).bossBarrierHitCount);
 	m_enemies.emplace_back(EnemyKind::Boss, m_boss.GetPosition());
 	m_enemies.back().SetPassive(true);
+
+	// ボスの HP は、ふだんの猫の弾が無くなった分を合わせ直した値にする。
+	// ただし撮影モード（HP が減らない設定）は、前の HP（種類の表の値）のまま：ボスの攻撃の順番は HP の割合で変わるので、
+	// HP を変えると、ボスの動きの検査に使っている撮影（game_boss）の時刻と絵が、前と変わってしまうため
+	if (!m_isInvincible)
+	{
+		m_enemies.back().SetMaxHp(BOSS_MAX_HP);
+	}
 	AddEvent(GameEventKind::BossAppeared, m_boss.GetPosition());
 }
 
@@ -923,71 +1144,199 @@ Enemy* Game::FindBossEnemy()
 	return nullptr;
 }
 
-void Game::CheckStageClear()
+void Game::CheckBossCleared()
 {
-	// しぼんでいる最中の敵も数える。消えきるまで次へ進まない
-	if (!m_spawnQueue.empty() || !m_enemies.empty())
+	// ボスが倒れきったら（倒れる演出が終わって消えたら）クリア
+	if (!m_enemies.empty())
 	{
 		return;
 	}
-
 	const Vec2 center = Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f);
-	// 最後はボス戦。ボスが倒れきったら（倒れる演出が終わって消えたら）クリア
-	if (m_stage >= BOSS_STAGE)
-	{
-		ChangeState(GameState::Cleared);
-		AddEvent(GameEventKind::GameCleared, center);
-		return;
-	}
-
-	// 次のステージの前に、強化を1つ選ばせる
-	m_stage++;
-	m_aoeWarnings.clear();
-	m_bullets.clear();
-	RollUpgradeOffers();
-	ChangeState(GameState::UpgradeChoice);
-	AddEvent(GameEventKind::StageCleared, center);
+	ChangeState(GameState::Cleared);
+	AddEvent(GameEventKind::GameCleared, center);
 }
 
-void Game::BuildSpawnQueue()
+void Game::UpdateFieldProgress(float deltaSec)
 {
-	m_spawnQueue.clear();
-
-	// ふつうのステージを全部終えたら、ボス戦
-	if (m_stage >= BOSS_STAGE)
+	if (m_state != GameState::Playing)
 	{
-		BeginBossFight();
 		return;
 	}
 
-	// ステージ1～4は、その敵の倒し方を覚えてもらうためのステージなので、主役の1種類を出す（順に Basic・Tank・Ranged・Turret）。
-	// 「むずかしい」では、そこへ1つ前のステージの敵を少し混ぜる（覚えたはずの相手を、新しい相手と同時にさばかせる）。
-	// 5 は、今まで出てきた全種類を混ぜる
-	const DifficultySpec& spec = GetSpec(m_difficulty);
-	const EnemyKind stageKinds[] = { EnemyKind::Basic, EnemyKind::Tank, EnemyKind::Ranged, EnemyKind::Turret };
-	constexpr int SINGLE_KIND_STAGE_COUNT = 4;
-	if (m_stage <= SINGLE_KIND_STAGE_COUNT)
+	// 予告が終わって、残っている敵を消している最中：しぼみ終えて全部消えたら、ボス戦
+	if (m_isDismissingEnemies)
 	{
-		m_spawnQueue.assign(static_cast<size_t>(spec.stageEnemyCount), stageKinds[m_stage - 1]);
-		if (m_stage >= 2)
+		if (m_enemies.empty())
 		{
-			m_spawnQueue.insert(m_spawnQueue.end(), static_cast<size_t>(spec.extraEnemyCount), stageKinds[m_stage - 2]);
+			BeginBossFight();
 		}
-	}
-	else
-	{
-		m_spawnQueue.insert(m_spawnQueue.end(), static_cast<size_t>(spec.mixedBasicCount), EnemyKind::Basic);
-		m_spawnQueue.insert(m_spawnQueue.end(), static_cast<size_t>(spec.mixedOtherCount), EnemyKind::Tank);
-		m_spawnQueue.insert(m_spawnQueue.end(), static_cast<size_t>(spec.mixedOtherCount), EnemyKind::Ranged);
-		m_spawnQueue.insert(m_spawnQueue.end(), static_cast<size_t>(spec.mixedOtherCount), EnemyKind::Turret);
+		return;
 	}
 
-	// 同じ種類が固まって出てこないよう、順番を混ぜる（後ろから順に、でたらめに選んだ相手と入れ替える）
-	for (size_t i = m_spawnQueue.size(); i > 1; i--)
+	// レベルが上がった分だけ、1 つずつ強化を選ばせる（選んだら、UpdateUpgradeChoice が 1 つ減らす）
+	if (m_pendingLevelUps > 0)
 	{
-		std::swap(m_spawnQueue[i - 1], m_spawnQueue[m_random.NextIndex(static_cast<uint32_t>(i))]);
+		RollUpgradeOffers();
+		ChangeState(GameState::UpgradeChoice);
+		// 選ぶ画面に入る前の予告と弾は消す（止まっている間、画面に残ると、どれが当たるのか読みにくい。戻った瞬間に当たるのも理不尽）
+		m_aoeWarnings.clear();
+		m_bullets.clear();
+		AddEvent(GameEventKind::LevelUp, Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f), 0.0f,
+			m_progression.GetLevel() - m_pendingLevelUps + 1);
+		return;
 	}
-	m_spawnRemainingSec = spec.spawnIntervalSec * 0.5f;
+
+	// 「ボスが来る」の予告の最中：時間が来たら、残っている敵を消す
+	if (m_isBossIncoming)
+	{
+		m_bossIncomingRemainingSec -= deltaSec;
+		if (m_bossIncomingRemainingSec <= 0.0f)
+		{
+			DismissEnemies();
+		}
+		return;
+	}
+
+	// 育ちきって全部選び終えたか、時間切れなら、ボスが来る予告を始める
+	if (m_progression.IsMaxLevel() || m_elapsedSec >= FIELD_TIME_LIMIT_SEC)
+	{
+		StartBossIncoming();
+	}
+}
+
+void Game::StartBossIncoming()
+{
+	m_isBossIncoming = true;
+	m_bossIncomingRemainingSec = BOSS_INCOMING_SEC;
+	m_spawnDirector.Stop();
+	AddEvent(GameEventKind::BossIncoming, Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f));
+}
+
+void Game::DismissEnemies()
+{
+	// 残っている敵を、倒したときと同じ演出で消す（経験値と得点は入らない。倒したのではないので）
+	for (Enemy& enemy : m_enemies)
+	{
+		if (!enemy.IsDying())
+		{
+			enemy.TakeDamage(enemy.GetHp());
+			AddEvent(GameEventKind::EnemyKilled, enemy.GetPosition(), enemy.GetSpec().radius, 0);
+		}
+	}
+	m_aoeWarnings.clear();
+	m_bullets.clear();
+	m_isBossIncoming = false;
+	m_isDismissingEnemies = true;
+}
+
+void Game::DropOrbs(const Enemy& enemy)
+{
+	int value = ORB_EXP_BASIC;
+	switch (enemy.GetKind())
+	{
+	case EnemyKind::Tank:	value = ORB_EXP_TANK; break;
+	case EnemyKind::Ranged:	value = ORB_EXP_RANGED; break;
+	case EnemyKind::Turret:	value = ORB_EXP_TURRET; break;
+	default:				break;
+	}
+	AddOrb(enemy.GetPosition(), value, false);
+
+	// よろいの敵は、回復の玉も落とす（回復の手段を「倒すこと」につなげる）。経験値の玉と重ならないよう、少しずらす
+	if (enemy.GetKind() == EnemyKind::Tank)
+	{
+		const float angle = m_random.NextRange(0.0f, TWO_PI);
+		AddOrb(enemy.GetPosition() + Vec2(std::cos(angle), std::sin(angle)) * HEAL_ORB_OFFSET, HEAL_ORB_AMOUNT, true);
+	}
+}
+
+void Game::AddOrb(const Vec2& position, int value, bool isHeal)
+{
+	// 多すぎたら、いちばん古いもの（先頭）を拾ったことにして空ける（取りこぼしで損をさせない）
+	if (static_cast<int>(m_orbs.size()) >= ORB_MAX_COUNT)
+	{
+		const ExpOrb oldest = m_orbs.front();
+		m_orbs.erase(m_orbs.begin());
+		CollectOrb(oldest);
+	}
+	ExpOrb orb;
+	orb.position = ClampInsideArena(position, ORB_RADIUS);
+	orb.value = value;
+	orb.isHeal = isHeal;
+	m_orbs.push_back(orb);
+	AddEvent(GameEventKind::OrbDropped, orb.position, 0.0f, value, isHeal ? 1 : 0);
+}
+
+void Game::UpdateOrbs(float deltaSec)
+{
+	const float collectDistance = PLAYER_RADIUS + ORB_RADIUS;
+	for (size_t i = 0; i < m_orbs.size(); )
+	{
+		ExpOrb& orb = m_orbs[i];
+		orb.ageSec += deltaSec;
+
+		// まだ吸い寄せられていなければ、近い猫を探す（合体中は 2 体が同じ場所にいるので、1P だけ見ればよい）。
+		// ボスが来る予告の間は、距離に関係なく、全部を近いほうの猫へ吸い寄せる（ボス戦の前に、取りこぼしを無くす）
+		if (orb.attractedPlayer < 0)
+		{
+			const int playerCount = IsFused() ? 1 : PLAYER_COUNT;
+			float nearestDistance = m_isBossIncoming ? ARENA_RADIUS * 2.0f : ORB_ATTRACT_RADIUS;
+			for (int player = 0; player < playerCount; player++)
+			{
+				const float distance = Vec2::Distance(orb.position, m_players[player].position);
+				if (distance <= nearestDistance)
+				{
+					nearestDistance = distance;
+					orb.attractedPlayer = player;
+				}
+			}
+		}
+
+		bool isCollected = false;
+		if (orb.attractedPlayer >= 0)
+		{
+			// 猫へまっすぐ飛ぶ。触れたら拾う
+			const Vec2 toPlayer = m_players[orb.attractedPlayer].position - orb.position;
+			const float distance = toPlayer.Length();
+			const float step = ORB_ATTRACT_SPEED * deltaSec;
+			if (distance <= collectDistance + step)
+			{
+				isCollected = true;
+			}
+			else
+			{
+				orb.position += toPlayer / distance * step;
+			}
+		}
+
+		// 吸い寄せられている途中の玉は消さない（取ったはずの玉が、目の前で消えるのは理不尽）
+		const bool isExpired = !isCollected && orb.attractedPlayer < 0 && orb.ageSec >= ORB_LIFE_SEC;
+		if (isCollected)
+		{
+			const ExpOrb collected = orb;
+			m_orbs.erase(m_orbs.begin() + static_cast<std::ptrdiff_t>(i));
+			CollectOrb(collected);
+		}
+		else if (isExpired)
+		{
+			AddEvent(GameEventKind::OrbExpired, orb.position, 0.0f, orb.value, orb.isHeal ? 1 : 0);
+			m_orbs.erase(m_orbs.begin() + static_cast<std::ptrdiff_t>(i));
+		}
+		else
+		{
+			i++;
+		}
+	}
+}
+
+void Game::CollectOrb(const ExpOrb& orb)
+{
+	AddEvent(GameEventKind::OrbCollected, orb.position, 0.0f, orb.value, orb.isHeal ? 1 : 0);
+	if (orb.isHeal)
+	{
+		m_partyHp = std::min(m_partyHp + orb.value, m_partyMaxHp);
+		return;
+	}
+	m_pendingLevelUps += m_progression.AddExp(orb.value);
 }
 
 void Game::SpawnEnemy(EnemyKind kind)
@@ -1001,25 +1350,43 @@ void Game::SpawnEnemy(EnemyKind kind)
 	const float distance = m_random.NextRange(minDistance, maxDistance);
 	const Vec2 center = Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f);
 	const Vec2 offset(std::cos(angle) * distance, std::sin(angle) * distance);
+	SpawnEnemyAtWithEvent(kind, center + offset);
+}
 
-	// 壁ぎわに埋まると弾が届かなくなるので、少し内側に出す
-	m_enemies.emplace_back(kind, ClampInsideArena(center + offset, ENEMY_SPAWN_WALL_MARGIN));
+void Game::SpawnEnemyAtWithEvent(EnemyKind kind, const Vec2& position)
+{
+	// 壁ぎわに埋まると、リングの線が届きにくくなるので、少し内側に出す
+	m_enemies.emplace_back(kind, ClampInsideArena(position, ENEMY_SPAWN_WALL_MARGIN));
 	const Enemy& spawned = m_enemies.back();
 	AddEvent(GameEventKind::EnemySpawned, spawned.GetPosition(), spawned.GetSpec().radius, static_cast<int>(kind));
 }
 
 void Game::RollUpgradeOffers()
 {
-	// 全部の種類を並べて、前から順に「残りの中からでたらめに1つ」と入れ替えていく。
-	// 先頭の3つを使えば、同じものが2つ出ることのない3つが選べる
+	// まだ上限まで取っていない種類を並べて、前から順に「残りの中からでたらめに1つ」と入れ替えていく。
+	// 先頭の3つを使えば、同じものが2つ出ることのない3つが選べる。
+	// （8 回選んでも、上限に達する種類は多くて 3～4 つなので、ふつうは 3 つ以上残る。足りないときだけ、上限に達したものも混ぜる）
 	UpgradeKind pool[UPGRADE_KIND_COUNT];
+	int poolCount = 0;
 	for (int i = 0; i < UPGRADE_KIND_COUNT; i++)
 	{
-		pool[i] = static_cast<UpgradeKind>(i);
+		if (m_upgradeLevels[i] < UPGRADE_CAPS[i])
+		{
+			pool[poolCount] = static_cast<UpgradeKind>(i);
+			poolCount++;
+		}
+	}
+	for (int i = 0; i < UPGRADE_KIND_COUNT && poolCount < UPGRADE_CHOICE_COUNT; i++)
+	{
+		if (m_upgradeLevels[i] >= UPGRADE_CAPS[i])
+		{
+			pool[poolCount] = static_cast<UpgradeKind>(i);
+			poolCount++;
+		}
 	}
 	for (int i = 0; i < UPGRADE_CHOICE_COUNT; i++)
 	{
-		const int pick = i + static_cast<int>(m_random.NextIndex(static_cast<uint32_t>(UPGRADE_KIND_COUNT - i)));
+		const int pick = i + static_cast<int>(m_random.NextIndex(static_cast<uint32_t>(poolCount - i)));
 		std::swap(pool[i], pool[pick]);
 		m_upgradeOffers[i] = pool[i];
 	}
@@ -1039,9 +1406,6 @@ void Game::ApplyUpgrade(UpgradeKind kind)
 		m_partyMaxHp += UPGRADE_MAX_HP_AMOUNT;
 		m_partyHp += UPGRADE_MAX_HP_AMOUNT;
 		break;
-	case UpgradeKind::MoveSpeed:
-		m_moveSpeedMultiplier += UPGRADE_MOVE_SPEED_STEP;
-		break;
 	case UpgradeKind::RingSpeed:
 		m_ringSpeedMultiplier += UPGRADE_RING_SPEED_STEP;
 		break;
@@ -1055,7 +1419,8 @@ void Game::DamageParty(int amount, const Vec2& position, int hurtDetail)
 {
 	// 合体している間と、食らった直後は、食らわない。
 	// （食らった直後：同じ瞬間に重なった攻撃（チーズが2つ落ちてきた、など）で何度も減るのを防ぐ）
-	if (IsFused() || m_invincibleRemainingSec > 0.0f)
+	// （強化を選んで戻った直後：選ぶ画面から戻った瞬間に食らうのは理不尽なため）
+	if (IsFused() || m_invincibleRemainingSec > 0.0f || m_graceRemainingSec > 0.0f)
 	{
 		return;
 	}
@@ -1088,9 +1453,9 @@ void Game::DamageParty(int amount, const Vec2& position, int hurtDetail)
 	AddEvent(GameEventKind::PlayerHurt, position, 0.0f, amount, hurtDetail);
 }
 
-void Game::OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage)
+void Game::OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage, int source)
 {
-	AddEvent(hitKind, enemy.GetPosition(), 0.0f, damage);
+	AddEvent(hitKind, enemy.GetPosition(), 0.0f, damage, source);
 	if (!enemy.IsDying())
 	{
 		return;
@@ -1106,6 +1471,12 @@ void Game::OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage)
 	}
 	m_score += SCORE_PER_KILL;
 	AddEvent(GameEventKind::EnemyKilled, enemy.GetPosition(), enemy.GetSpec().radius, SCORE_PER_KILL);
+
+	// 広場（と練習）では、倒した場所に玉を落とす。ボス戦では落とさない（ボス戦では、もう育たない）
+	if (!m_isBossFight)
+	{
+		DropOrbs(enemy);
+	}
 }
 
 void Game::AddEvent(GameEventKind kind, const Vec2& position, float radius, int value, int detail)
@@ -1152,11 +1523,6 @@ bool Game::IsTargetable(const Enemy& enemy) const
 	return !enemy.IsDying() && !isAirborneBoss;
 }
 
-int Game::CountAliveEnemies() const
-{
-	return static_cast<int>(m_enemies.size());
-}
-
 Vec2 Game::ClampInsideArena(const Vec2& position, float margin)
 {
 	// 円の外に出ていたら、中心からの向きはそのままで、円の上（margin ぶん内側）まで引き戻す
@@ -1172,7 +1538,7 @@ bool Game::IsOutsideArena(const Vec2& position)
 
 float Game::GetPlayerMoveSpeed() const
 {
-	return PLAYER_MOVE_SPEED * m_moveSpeedMultiplier * (IsFused() ? FUSION_SPEED_SCALE : 1.0f);
+	return PLAYER_MOVE_SPEED * (IsFused() ? FUSION_SPEED_SCALE : 1.0f);
 }
 
 GameState Game::GetState() const
@@ -1185,12 +1551,17 @@ const PlayerState& Game::GetPlayer(int index) const
 	return m_players[index];
 }
 
-Vec2 Game::GetRingPosition() const
+Vec2 Game::GetRingPosition(int ringIndex) const
 {
+	// 2 本目のリングは、1 本目と逆向きに走る（合体中は、猫をはさんで反対側を回る）
+	const bool isSecond = (ringIndex == 1);
+
 	// 合体している間は、猫のまわりを回っている
 	if (IsFused())
 	{
-		const Vec2 orbit(std::cos(m_fusionRingAngleRad) * FUSION_RING_ORBIT_RADIUS, std::sin(m_fusionRingAngleRad) * FUSION_RING_ORBIT_RADIUS);
+		constexpr float HALF_TURN_RAD = TWO_PI / 2.0f;
+		const float angle = m_fusionRingAngleRad + (isSecond ? HALF_TURN_RAD : 0.0f);
+		const Vec2 orbit(std::cos(angle) * FUSION_RING_ORBIT_RADIUS, std::sin(angle) * FUSION_RING_ORBIT_RADIUS);
 		return m_players[0].position + orbit;
 	}
 
@@ -1200,13 +1571,23 @@ Vec2 Game::GetRingPosition() const
 	{
 		return m_players[0].position;
 	}
-	return Vec2::Lerp(m_players[0].position, m_players[1].position, m_ringDistanceFromPlayer1 / lineLength);
+	const float ratio = m_ringDistanceFromPlayer1 / lineLength;
+	return Vec2::Lerp(m_players[0].position, m_players[1].position, isSecond ? 1.0f - ratio : ratio);
+}
+
+int Game::GetRingCount() const
+{
+	return (m_upgradeLevels[static_cast<int>(UpgradeKind::SecondRing)] > 0) ? 2 : 1;
 }
 
 float Game::GetRingRadius() const
 {
 	const float upgraded = RING_RADIUS * (1.0f + UPGRADE_RING_SIZE_STEP * static_cast<float>(m_upgradeLevels[static_cast<int>(UpgradeKind::RingSize)]));
-	return IsFused() ? upgraded * FUSION_RING_SIZE_SCALE : upgraded;
+	if (IsFused())
+	{
+		return upgraded * FUSION_RING_SIZE_SCALE;
+	}
+	return IsRingBoosted() ? upgraded * TIMING_SIZE_SCALE : upgraded;
 }
 
 const std::vector<FusionShard>& Game::GetShards() const
@@ -1254,6 +1635,11 @@ int Game::GetUpgradeLevel(UpgradeKind kind) const
 	return m_upgradeLevels[static_cast<int>(kind)];
 }
 
+int Game::GetUpgradeCap(UpgradeKind kind)
+{
+	return UPGRADE_CAPS[static_cast<int>(kind)];
+}
+
 const std::vector<Enemy>& Game::GetEnemies() const
 {
 	return m_enemies;
@@ -1293,7 +1679,17 @@ const Enemy* Game::GetBossEnemy() const
 
 bool Game::IsBossStage() const
 {
-	return m_stage >= BOSS_STAGE;
+	return m_isBossFight;
+}
+
+bool Game::IsBossIncoming() const
+{
+	return m_isBossIncoming || m_isDismissingEnemies;
+}
+
+float Game::GetBossIncomingRemainingSec() const
+{
+	return m_isBossIncoming ? m_bossIncomingRemainingSec : 0.0f;
 }
 
 int Game::GetPartyHp() const
@@ -1306,9 +1702,34 @@ int Game::GetPartyMaxHp() const
 	return m_partyMaxHp;
 }
 
-int Game::GetStage() const
+int Game::GetLevel() const
 {
-	return m_stage;
+	return m_progression.GetLevel();
+}
+
+int Game::GetExp() const
+{
+	return m_progression.GetExp();
+}
+
+int Game::GetExpToNext() const
+{
+	return m_progression.GetExpToNext();
+}
+
+const std::vector<ExpOrb>& Game::GetExpOrbs() const
+{
+	return m_orbs;
+}
+
+float Game::GetOrbRemainingSec(const ExpOrb& orb)
+{
+	return std::max(ORB_LIFE_SEC - orb.ageSec, 0.0f);
+}
+
+int Game::GetPhase() const
+{
+	return m_spawnDirector.GetPhase();
 }
 
 int Game::GetScore() const

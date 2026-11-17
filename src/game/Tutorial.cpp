@@ -1,12 +1,16 @@
 #include "game/Tutorial.h"
 #include <algorithm>
+#include <iterator>
 
 namespace
 {
 	// 練習用の敵を出す場所。2体が最初にいる真ん中あたりから、少し奥へ離してある
 	const Vec2 DUMMY_POSITION(0.0f, 3.0f);
 	const Vec2 CHASER_POSITION(0.0f, 5.5f);
-	const Vec2 SHOOTER_POSITION(7.0f, 4.5f);
+
+	// 玉を拾う手順：練習台（倒すと玉を落とす）と、最初から置いておく玉の場所（2 体の外側。どちらの猫が取りに行くかを決めさせる）
+	const Vec2 ORB_DUMMY_POSITION(0.0f, 3.5f);
+	const Vec2 TUTORIAL_ORB_POSITIONS[] = { Vec2(-4.5f, -1.5f), Vec2(4.5f, -1.5f) };
 }
 
 void Tutorial::Start(Game& game)
@@ -44,6 +48,9 @@ void Tutorial::Update(Game& game, float deltaSec)
 		break;
 	case TutorialStep::MovePlayer2:
 		isDone = UpdateMoveStep(game, 1);
+		break;
+	case TutorialStep::CollectOrbs:
+		isDone = UpdateCollectStep(game);
 		break;
 	default:
 		isDone = UpdateEnemyStep(game);
@@ -97,8 +104,11 @@ void Tutorial::BeginStep(Game& game)
 	case TutorialStep::DodgeAoe:
 		game.SpawnEnemyAt(EnemyKind::Basic, CHASER_POSITION, false);
 		break;
-	case TutorialStep::Shoot:
-		game.SpawnEnemyAt(EnemyKind::Ranged, SHOOTER_POSITION, false);
+	case TutorialStep::CollectOrbs:
+		// 動かない練習台（倒すと玉を落とす）と、最初から落ちている玉
+		m_collectedOrbCount = 0;
+		game.SpawnEnemyAt(EnemyKind::Basic, ORB_DUMMY_POSITION, true);
+		PlaceTutorialOrbs(game, static_cast<int>(std::size(TUTORIAL_ORB_POSITIONS)));
 		break;
 	case TutorialStep::Finished:
 		break;
@@ -114,6 +124,40 @@ bool Tutorial::UpdateMoveStep(const Game& game, int playerIndex)
 
 	m_progress = std::min(m_movedDistance / REQUIRED_MOVE_DISTANCE, 1.0f);
 	return m_movedDistance >= REQUIRED_MOVE_DISTANCE;
+}
+
+bool Tutorial::UpdateCollectStep(Game& game)
+{
+	// 経験値の玉を拾った数を数える
+	for (const GameEvent& event : game.GetEvents())
+	{
+		if (event.kind == GameEventKind::OrbCollected && event.detail == 0)
+		{
+			m_collectedOrbCount++;
+		}
+	}
+	m_progress = std::min(static_cast<float>(m_collectedOrbCount) / static_cast<float>(REQUIRED_ORB_COUNT), 1.0f);
+	if (m_collectedOrbCount >= REQUIRED_ORB_COUNT)
+	{
+		return true;
+	}
+
+	// 玉も練習台も無くなったのに足りない（拾う前に消えた）なら、足りない分を置き直す。この手順で詰まらないように
+	if (game.GetExpOrbs().empty() && game.GetEnemies().empty())
+	{
+		PlaceTutorialOrbs(game, REQUIRED_ORB_COUNT - m_collectedOrbCount);
+	}
+	return false;
+}
+
+void Tutorial::PlaceTutorialOrbs(Game& game, int count) const
+{
+	constexpr int ORB_VALUE = 1;
+	const int positionCount = static_cast<int>(std::size(TUTORIAL_ORB_POSITIONS));
+	for (int i = 0; i < count; i++)
+	{
+		game.SpawnOrbAt(TUTORIAL_ORB_POSITIONS[i % positionCount], ORB_VALUE, false);
+	}
 }
 
 bool Tutorial::UpdateEnemyStep(const Game& game)

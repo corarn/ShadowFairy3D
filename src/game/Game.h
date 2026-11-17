@@ -2,41 +2,37 @@
 #include <cstdint>
 #include <vector>
 #include "game/Boss.h"
+#include "game/Difficulty.h"
 #include "game/Enemy.h"
 #include "game/GameEvent.h"
 #include "game/GameInput.h"
+#include "game/Progression.h"
 #include "game/Random.h"
+#include "game/SpawnDirector.h"
 #include "game/Vec2.h"
-
-// 難しさ。敵の HP は変えずに、「敵の数と混ざり方」「予告を見てから動ける時間」「受けられるダメージ」で変える
-enum class Difficulty
-{
-	Easy,
-	Normal,
-	Hard,
-
-	Count,	// 種類の数。配列の大きさを決めるための印
-};
 
 enum class GameState
 {
 	Playing,
-	UpgradeChoice,	// ステージの合間。強化を1つ選ぶまで時間を止める
+	UpgradeChoice,	// レベルが上がった。強化を1つ選ぶまで時間を止める
 	Cleared,
 	GameOver,
 };
 
-// 強化の種類。ステージの合間に、この中からでたらめに選ばれた3つが出てくる
+// 強化（スキル）の種類。レベルが上がるたびに、この中からでたらめに選ばれた3つが出てくる（上限まで取ったものは出ない）。
+// 足すのは「2 体の位置関係で効くもの」だけ。移動速度は、数字が増えるだけでよけが簡単になり緊張が減るので、やめた
 enum class UpgradeKind
 {
-	MaxHp,		// 最大 HP を増やす
-	MoveSpeed,	// 2体とも速く動ける
-	RingSpeed,	// リングが速く往復する
-	RingSize,	// リングが大きくなる
-	Lightning,	// 近くの敵に、勝手に雷が落ちる
-	Shockwave,	// リングが猫に届くたびに、その猫のまわりへ衝撃波が出る
+	MaxHp,				// 最大 HP を増やす（唯一の守りの選択肢）
+	RingSpeed,			// リングが速く往復する
+	RingSize,			// リングが大きくなる
+	Shockwave,			// リングが猫に届くたびに、その猫のまわりへ衝撃波が出る（出る場所が、猫の立ち位置で決まる）
+	PincerLightning,	// はさみ雷：2 体の真ん中の近くに敵がいると、そこへ雷が落ちる（敵を 2 体ではさむと落ちる）
+	BindingThread,		// 結びの糸：2 体を結ぶ線に触れている敵は、遅くなり、少しずつダメージを受ける（線そのものが武器）
+	SecondRing,			// ふたつ目の輪：逆向きに走る 2 本目のリング（線の上に敵をそろえる価値が倍）
+	Tension,			// 張りつめ：2 体が離れているほど、リングのダメージが増える（離れるほど強いが、守りにくく往復も遅い）
 
-	Count,		// 種類の数。配列の大きさを決めるための印で、選べる強化ではない
+	Count,				// 種類の数。配列の大きさを決めるための印で、選べる強化ではない
 };
 
 struct PlayerState
@@ -70,6 +66,9 @@ struct Bullet
 
 	// 撃たれてからの秒数（ボットが「出てから気づくまでの遅れ」をまねるのに使う）
 	float ageSec = 0.0f;
+
+	// 合体中に撃った弾なら true（ダメージの出どころを数え分けるため）
+	bool isFusionBullet = false;
 };
 
 // ボスが動けなくなったときに落とす「合体のかけら」1つ。猫が触れると拾える。しばらくすると消える
@@ -77,6 +76,19 @@ struct FusionShard
 {
 	Vec2 position;
 	float ageSec = 0.0f;
+};
+
+// 倒した敵が落とす玉。猫が近づくと吸い寄せられて、触れたら拾う。しばらくすると消える。
+// 経験値の玉（value の分だけ経験値が入る）と、回復の玉（HP が 1 回復する）がある
+struct ExpOrb
+{
+	Vec2 position;
+	int value = 0;
+	bool isHeal = false;
+	float ageSec = 0.0f;
+
+	// 吸い寄せている猫の番号。まだ吸い寄せられていなければ -1
+	int attractedPlayer = -1;
 };
 
 // 敵の範囲攻撃の予告。しばらく地面に円を見せてから、中にいるプレイヤーにダメージを与える
@@ -90,8 +102,8 @@ struct AoeWarning
 	bool hadPlayerInside = false;
 };
 
-// ゲームのルール全部。2体でリングを往復させて、ステージごとに出てくる敵を全部倒す。
-// 5ステージ目を倒しきったらクリア、2体で共有する HP が尽きたらゲームオーバー。
+// ゲームのルール全部。2体でリングを往復させて、月の広場に続けて出てくる敵を倒す。
+// 倒して育ち（強化を選ぶ）、MAX_LEVEL 回育ったら（または FIELD_TIME_LIMIT_SEC たったら）ボス戦。ボスを倒したらクリア、2体で共有する HP が尽きたらゲームオーバー。
 // 描画・音・キーボードのことは一切知らない（操作は GameInput で受け取り、結果は状態と GameEvent で返す）。
 class Game
 {
@@ -116,6 +128,9 @@ public:
 	// isInvincible が true なら HP が減らない（撮影モードで、自動操縦が倒されずに最後まで撮れるように）
 	void StartBossFight(bool isInvincible);
 
+	// true にすると HP が減らない（撮影モード・計測モードで、自動操縦が倒されずに広場の最後まで撮れるように）。Reset で false に戻る
+	void SetInvincible(bool isInvincible);
+
 	// 難しさを選ぶ。次に Reset・StartTutorial・StartBossFight したときから効く
 	void SetDifficulty(Difficulty difficulty);
 	Difficulty GetDifficulty() const;
@@ -129,6 +144,9 @@ public:
 	// 2体を、指定した場所に置き直す
 	void PlacePlayers(const Vec2& position1, const Vec2& position2);
 
+	// 指定した場所に玉を 1 個落とす（チュートリアルの「玉を拾う」と、撮影モードで玉の見た目を確かめる用）
+	void SpawnOrbAt(const Vec2& position, int value, bool isHeal);
+
 	// 「合体のかけら」を、拾ったことにして増やす（撮影モードで、合体の見た目を確かめる用）
 	void GrantShards(int count);
 
@@ -138,7 +156,10 @@ public:
 
 	GameState GetState() const;
 	const PlayerState& GetPlayer(int index) const;
-	Vec2 GetRingPosition() const;
+
+	// リングの場所。ringIndex は 0～GetRingCount()-1（「ふたつ目の輪」を持つと 2 本になる。2 本目は 1 本目と逆向きに走る）
+	Vec2 GetRingPosition(int ringIndex = 0) const;
+	int GetRingCount() const;
 
 	// 猫が今、全速で動いたときの速さ（m/秒）。強化と合体で変わる
 	float GetPlayerMoveSpeed() const;
@@ -152,6 +173,22 @@ public:
 
 	// その強化を今まで何回選んだか
 	int GetUpgradeLevel(UpgradeKind kind) const;
+
+	// その強化を何回まで選べるか
+	static int GetUpgradeCap(UpgradeKind kind);
+
+	// --- タイミング打ち ---
+	// 今、猫 playerIndex のボタンを押せば、タイミング打ちが決まるか（リングがその猫に着く少し前～着いた直後。合体中は false）。
+	// 画面に見えている「リングが猫に近づいている」と同じことなので、ボット・自動操縦が使ってよい
+	bool IsTimingWindowOpen(int playerIndex) const;
+
+	// 今走っているリングの片道が、タイミング打ちで強くなっているか
+	bool IsRingBoosted() const;
+
+	// --- はさみ雷 ---
+	// 雷が落ちる場所（2 体の真ん中。合体中は猫の場所）と、たまり具合（0～1。1 で、近くに敵が来たらすぐ落ちる）
+	Vec2 GetPincerCenter() const;
+	float GetPincerCharge() const;
 	const std::vector<Enemy>& GetEnemies() const;
 	const std::vector<Bullet>& GetBullets() const;
 	const std::vector<AoeWarning>& GetAoeWarnings() const;
@@ -173,10 +210,30 @@ public:
 	// ボスの頭脳（今の攻撃・予告・向き）と、ボスの体（HP・位置）。体は、ボス戦でなければ nullptr
 	const Boss& GetBoss() const;
 	const Enemy* GetBossEnemy() const;
+	// ボス戦の最中なら true（広場の戦いを終えた後）
 	bool IsBossStage() const;
+
+	// 「ボスが来る」の予告の最中なら true と、ボス戦になるまでの残り秒数（残っている敵が消える間も含む）
+	bool IsBossIncoming() const;
+	float GetBossIncomingRemainingSec() const;
 	int GetPartyHp() const;
 	int GetPartyMaxHp() const;
-	int GetStage() const;
+
+	// 今のレベル（0～MAX_LEVEL）。レベルが 1 上がるたびに、強化を 1 つ選ぶ
+	int GetLevel() const;
+
+	// 今のレベルで、たまっている経験値と、次のレベルまでに要る量（上がりきっていたら 0）
+	int GetExp() const;
+	int GetExpToNext() const;
+
+	// 落ちている玉（経験値・回復）
+	const std::vector<ExpOrb>& GetExpOrbs() const;
+
+	// 玉が消えるまでの残り秒数（ORB_BLINK_SEC を下回ったら、見た目の側で点滅させる）
+	static float GetOrbRemainingSec(const ExpOrb& orb);
+
+	// 広場の、敵の出方の段階（1～SpawnDirector::PHASE_COUNT）
+	int GetPhase() const;
 	int GetScore() const;
 
 	// 今の状態（強化の選択・クリア・ゲームオーバー）になってからの秒数。画面の演出に使う
@@ -194,13 +251,34 @@ public:
 	// 強化の選択画面が出てから、この秒数は操作を受け付けない。
 	// 直前まで動かしていたスティックやボタンで、読む前に決まってしまうのを防ぐ
 	static constexpr float UPGRADE_ACCEPT_DELAY_SEC = 0.5f;
-	static constexpr int CLEAR_STAGE = 5;
 
-	// ふつうのステージを全部終えた後の、ボス戦のステージ番号
-	static constexpr int BOSS_STAGE = CLEAR_STAGE + 1;
+	// この回数レベルが上がったら、ボス戦へ進む
+	static constexpr int MAX_LEVEL = Progression::MAX_LEVEL;
+
+	// --- 経験値の玉 ---
+	// 玉の大きさ・消えるまでの秒数・点滅を始める残り秒数
+	static constexpr float ORB_RADIUS = 0.22f;
+	static constexpr float ORB_LIFE_SEC = 10.0f;
+	static constexpr float ORB_BLINK_SEC = 3.0f;
+
+	// 猫からこの距離に入ると、その猫へ吸い寄せられる（m）。吸い寄せる速さ（m/秒）
+	static constexpr float ORB_ATTRACT_RADIUS = 1.5f;
+	static constexpr float ORB_ATTRACT_SPEED = 9.0f;
+
+	// 同時に落ちていてよい数。超えたら、いちばん古いものを自動で拾ったことにする
+	static constexpr int ORB_MAX_COUNT = 60;
+
+	// 広場で、この秒数たったら、レベルが足りなくてもボス戦へ進む（進めなくなる人を出さない。完成させ切る）
+	static constexpr float FIELD_TIME_LIMIT_SEC = 300.0f;
+
+	// 「ボスが来る」の予告の秒数。この間、新しい敵は出ず、落ちている玉は全部近いほうの猫へ吸い寄せられる
+	static constexpr float BOSS_INCOMING_SEC = 5.0f;
 	static constexpr float PLAYER_RADIUS = 0.50f;
 	static constexpr float RING_RADIUS = 0.42f;
 	static constexpr float BULLET_RADIUS = 0.22f;
+
+	// はさみ雷が落ちる円の半径（2 体の真ん中から）
+	static constexpr float PINCER_RADIUS = 1.8f;
 
 	// 弾の速さ（m/秒）。猫の弾も敵の弾も同じ
 	static constexpr float BULLET_SPEED = 11.5f;
@@ -232,14 +310,31 @@ private:
 	std::vector<Bullet> m_bullets;
 	std::vector<AoeWarning> m_aoeWarnings;
 	std::vector<GameEvent> m_events;
-	std::vector<EnemyKind> m_spawnQueue;
 	Random m_random;
+
+	// 広場で敵を出す係と、その係が「出して」と言った敵（毎フレーム使い回す入れ物）
+	SpawnDirector m_spawnDirector;
+	std::vector<SpawnOrder> m_spawnOrders;
+
+	// ボス戦の最中なら true
+	bool m_isBossFight = false;
+
+	// 「ボスが来る」の予告：始まっていれば true と、残り秒数。予告が終わって、残っている敵を消している間は m_isDismissingEnemies
+	bool m_isBossIncoming = false;
+	float m_bossIncomingRemainingSec = 0.0f;
+	bool m_isDismissingEnemies = false;
 
 	int m_partyHp = START_MAX_HP;
 	int m_partyMaxHp = START_MAX_HP;
-	int m_stage = FIRST_STAGE;
+
+	// 経験値とレベル・落ちている玉・まだ選んでいない強化の数（1 回で 2 つ上がったときなど）
+	Progression m_progression;
+	std::vector<ExpOrb> m_orbs;
+	int m_pendingLevelUps = 0;
+
+	// 強化を選んで戦いに戻った直後の、攻撃を食らわない残り時間（選ぶ画面から戻った瞬間に食らうのは理不尽なため）
+	float m_graceRemainingSec = 0.0f;
 	int m_score = 0;
-	float m_moveSpeedMultiplier = 1.0f;
 	float m_ringSpeedMultiplier = 1.0f;
 
 	// 食らった直後の、次を食らわない残り時間
@@ -266,22 +361,40 @@ private:
 	int m_upgradeLevels[UPGRADE_KIND_COUNT] = {};
 
 	// 強化の選択画面に出している3つと、カーソルの位置
-	UpgradeKind m_upgradeOffers[UPGRADE_CHOICE_COUNT] = { UpgradeKind::MaxHp, UpgradeKind::MoveSpeed, UpgradeKind::RingSpeed };
+	UpgradeKind m_upgradeOffers[UPGRADE_CHOICE_COUNT] = { UpgradeKind::MaxHp, UpgradeKind::RingSpeed, UpgradeKind::RingSize };
 	int m_upgradeCursor = 0;
 
 	// 前のフレームのメニュー操作。「押した瞬間」を見分けるために覚えておく
 	int m_previousMenuDirection = GameInput::MENU_NONE;
 	bool m_wasConfirmDown = false;
 
-	// 次の雷までの秒数と、猫ごとの「次に衝撃波を出せるまで」の秒数
+	// 次のはさみ雷が落とせるまでの秒数と、猫ごとの「次に衝撃波を出せるまで」の秒数
 	float m_lightningRemainingSec = 0.0f;
 	float m_shockwaveCooldownSec[PLAYER_COUNT] = {};
+
+	// 結びの糸の、次のダメージまでの秒数
+	float m_threadTickRemainingSec = 0.0f;
+
+	// --- タイミング打ち ---
+	// 前のフレームでボタンを押していたか（押した瞬間だけ数える。押しっぱなしは数えない）
+	bool m_wasFiring[PLAYER_COUNT] = {};
+
+	// 外したあとの、成功しない残り秒数（連打で当たらないように）
+	float m_timingLockSec[PLAYER_COUNT] = {};
+
+	// リングがその猫に最後に着いてからの秒数
+	float m_sinceRingArrivedSec[PLAYER_COUNT] = { NEVER_ARRIVED_SEC, NEVER_ARRIVED_SEC };
+
+	// 着く前に決まったタイミング打ち：その猫に着いたら、折り返しの片道を強くする
+	bool m_isBoostQueued[PLAYER_COUNT] = {};
+
+	// 今走っている片道が強くなっているか
+	bool m_isTripBoosted = false;
 
 	// リングが 1P からどれだけ進んだ所にいるか（m）と、どちらへ向かっているか
 	float m_ringDistanceFromPlayer1 = 0.0f;
 	bool m_isRingHeadingToPlayer2 = true;
 
-	float m_spawnRemainingSec = 0.0f;
 	float m_stateElapsedSec = 0.0f;
 	float m_elapsedSec = 0.0f;
 
@@ -306,24 +419,51 @@ private:
 	Enemy* FindBossEnemy();
 	void UpdateAim();
 	void UpdateLightning(float deltaSec);
-	void UpdateUpgradeChoice(const GameInput& input);
-	void CheckStageClear();
+	void UpdateBindingThread(float deltaSec);
 
-	void BuildSpawnQueue();
+	// 今、リングが敵に当たったときのダメージ（合体・張りつめ・タイミング打ちで変わる）
+	int GetRingDamage() const;
+
+	// リングが猫 playerIndex に着いた（折り返した）
+	void OnRingArrived(int playerIndex);
+
+	// タイミング打ち：ボタンを押した瞬間を見て、決まったか・外したかを決める
+	void UpdateTimingHits(const GameInput& input, float deltaSec);
+
+	// 敵が、2 体を結ぶ線（結びの糸）に触れているか。合体中・糸を持っていないときは false
+	bool IsOnThread(const Enemy& enemy) const;
+	void UpdateUpgradeChoice(const GameInput& input);
+
+	// 広場の進み（レベルが上がったら強化を選ばせる・ボス戦へ進む）と、ボス戦のクリア
+	void UpdateFieldProgress(float deltaSec);
+
+	// 「ボスが来る」の予告を始める・予告が終わったら残っている敵を消す
+	void StartBossIncoming();
+	void DismissEnemies();
+	void CheckBossCleared();
 	void SpawnEnemy(EnemyKind kind);
+
+	// 決まった場所に敵を 1 体出す（出てきた出来事も出す）
+	void SpawnEnemyAtWithEvent(EnemyKind kind, const Vec2& position);
+
+	// 玉を落とす・動かす（吸い寄せる・拾う・消す）・拾ったことにする
+	void DropOrbs(const Enemy& enemy);
+	void AddOrb(const Vec2& position, int value, bool isHeal);
+	void UpdateOrbs(float deltaSec);
+	void CollectOrb(const ExpOrb& orb);
 	void RollUpgradeOffers();
 	void ApplyUpgrade(UpgradeKind kind);
 	void EmitShockwave(int playerIndex);
 	// hurtDetail は、食らった原因（HurtDetail）
 	void DamageParty(int amount, const Vec2& position, int hurtDetail);
-	void OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage);
+	// source は、ダメージの出どころ（DamageSource）
+	void OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage, int source);
 	void AddEvent(GameEventKind kind, const Vec2& position, float radius = 0.0f, int value = 0, int detail = 0);
 	void ChangeState(GameState state);
 	const Vec2& FindNearestPlayerPosition(const Vec2& from) const;
 
 	// from にいちばん近い、生きている敵。maxDistance より遠い敵は数えない。いなければ nullptr
 	Enemy* FindNearestEnemy(const Vec2& from, float maxDistance);
-	int CountAliveEnemies() const;
 
 	// 攻撃を当てられる敵か。倒れかけの敵と、空中にいるボス（まだ落ちてきていない・跳んでいる）には当たらない
 	bool IsTargetable(const Enemy& enemy) const;
@@ -346,22 +486,21 @@ private:
 	static constexpr float RING_SPEED = 10.0f;
 
 	// --- 弾 ---
-	// 弾は自動で敵を狙うので、必ず当たる。強くしすぎると「2体でリングを当てる」より
-	// 「撃ちっぱなし」のほうが強くなってしまうため、リング（25）よりずっと弱くして、あくまで補助にする
-	static constexpr int   PLAYER_BULLET_DAMAGE = 8;
+	// ふだんの猫の弾は無くした（自動で狙う弾は、リングと同じくらい強く、核を使わなくても勝ててしまったため）。
+	// 猫が撃つのは、合体している間の 3 方向の弾だけ
 	static constexpr int   ENEMY_BULLET_DAMAGE = 1;
-	static constexpr float BULLET_FIRE_COOLDOWN_SEC = 0.3f;
 	static constexpr float BULLET_SPAWN_OFFSET = 0.7f;
 
 	// --- 敵 ---
-	static constexpr int   FIRST_STAGE = 1;
-	static constexpr int   ENEMY_MAX_ALIVE = 15;
 	static constexpr int   AOE_DAMAGE = 1;
 	static constexpr int   SCORE_PER_KILL = 100;
 
 	// 予告の中から、攻撃が出る前に逃げきったときの得点
 	static constexpr int   DODGE_SCORE = 50;
 	static constexpr int   SCORE_PER_BOSS = 5000;
+
+	// ボスの HP（遊ぶとき）。ボットのふつうの腕前で、ボス戦が 90～120 秒になるように合わせた
+	static constexpr int   BOSS_MAX_HP = 19000;
 	static constexpr float MELEE_SPAWN_MIN_DISTANCE = 5.0f;
 	static constexpr float MELEE_SPAWN_MAX_DISTANCE = 8.0f;
 	static constexpr float RANGED_SPAWN_MIN_DISTANCE = 9.0f;
@@ -370,7 +509,6 @@ private:
 
 	// --- 強化 ---
 	static constexpr int   UPGRADE_MAX_HP_AMOUNT = 3;
-	static constexpr float UPGRADE_MOVE_SPEED_STEP = 0.15f;
 	static constexpr float UPGRADE_RING_SPEED_STEP = 0.25f;
 	static constexpr float UPGRADE_RING_SIZE_STEP = 0.35f;
 
@@ -399,10 +537,11 @@ private:
 	static constexpr float FUSION_SPLIT_OFFSET = 1.4f;
 
 	// --- 自動で出る攻撃（強化で手に入る） ---
-	// 雷：一定の間隔で、猫の近くにいる敵へ落ちる。段階が上がると、1回に落ちる本数が増える
+	// はさみ雷：2 体の真ん中の PINCER_RADIUS の中にいる敵全部へ落ちる。段階が上がると、間隔が短くなる（2.2 → 1.8 → 1.4 秒）。
+	// 真ん中の近くに敵がいなければ、ためて待つ（敵が入った瞬間に落ちる）
 	static constexpr int   LIGHTNING_DAMAGE = 30;
 	static constexpr float LIGHTNING_INTERVAL_SEC = 2.2f;
-	static constexpr float LIGHTNING_RANGE = 9.0f;
+	static constexpr float LIGHTNING_INTERVAL_STEP_SEC = 0.4f;
 
 	// 衝撃波：リングが猫に届いた瞬間に、その猫のまわりの敵へダメージ。段階が上がると広くなる
 	static constexpr int   SHOCKWAVE_DAMAGE = 15;
@@ -412,8 +551,23 @@ private:
 	// 2体が近いとリングがすぐ往復するので、続けて出すぎないように間を空ける
 	static constexpr float SHOCKWAVE_COOLDOWN_SEC = 0.9f;
 
-	// 弾は、この距離までにいる敵を自動で狙う
+	// 合体中の弾は、この距離までにいる敵を自動で狙う
 	static constexpr float AIM_RANGE = 30.0f;
+
+	// 強化ごとの、選べる回数の上限（並び順は UpgradeKind と同じ）
+	static constexpr int UPGRADE_CAPS[UPGRADE_KIND_COUNT] = { 3, 3, 3, 3, 3, 3, 1, 2 };
+
+	// 張りつめ：2 体の距離がこれ以下なら倍率 1、これ以上なら段階ごとの最大の倍率。その間はまっすぐ増える
+	static constexpr float TENSION_NEAR_DISTANCE = 3.0f;
+	static constexpr float TENSION_FAR_DISTANCE = 9.0f;
+	static constexpr float TENSION_MAX_SCALES[2] = { 1.4f, 1.8f };
+
+	// 結びの糸：線の太さの半分（敵の体にこれを足した距離まで、線に触れているとみなす）・ダメージの間隔。
+	// 段階ごとの遅さ（動く速さを減らす割合）とダメージ。リングを当てる手助けにとどめるよう、弱くしてある
+	static constexpr float THREAD_HALF_WIDTH = 0.12f;
+	static constexpr float THREAD_TICK_SEC = 0.5f;
+	static constexpr float THREAD_SLOW_RATIOS[3] = { 0.40f, 0.50f, 0.60f };
+	static constexpr int   THREAD_DAMAGES[3] = { 3, 5, 7 };
 
 	// --- 進行 ---
 	// 処理落ちで時間が大きく飛んでも、物が壁や敵をすり抜けないようにする上限
@@ -422,4 +576,28 @@ private:
 	// クリア・ゲームオーバーの直後は、世界をゆっくり動かして余韻を見せる
 	static constexpr float END_SLOW_TIME_SCALE = 0.25f;
 	static constexpr float RETRY_ACCEPT_DELAY_SEC = 1.5f;
+
+	// 強化を選んで戦いに戻った直後の、攻撃を食らわない秒数
+	static constexpr float UPGRADE_GRACE_SEC = 1.0f;
+
+	// --- タイミング打ち ---
+	// リングが猫に着く TIMING_BEFORE_SEC 前から、着いた TIMING_AFTER_SEC 後までに押せば成功。
+	// 成功すると、次の片道だけ、リングのダメージ × TIMING_DAMAGE_SCALE・大きさ × TIMING_SIZE_SCALE。外すと TIMING_LOCK_SEC の間は成功しない
+	static constexpr float TIMING_BEFORE_SEC = 0.12f;
+	static constexpr float TIMING_AFTER_SEC = 0.06f;
+	static constexpr float TIMING_DAMAGE_SCALE = 1.6f;
+	static constexpr float TIMING_SIZE_SCALE = 1.3f;
+	static constexpr float TIMING_LOCK_SEC = 0.3f;
+	static constexpr float NEVER_ARRIVED_SEC = 1000.0f;
+
+	// --- 経験値の玉 ---
+	// 敵の種類ごとの経験値（Basic・Tank・Ranged・Turret の順）
+	static constexpr int ORB_EXP_BASIC = 1;
+	static constexpr int ORB_EXP_TANK = 3;
+	static constexpr int ORB_EXP_RANGED = 1;
+	static constexpr int ORB_EXP_TURRET = 2;
+
+	// 回復の玉で戻る HP。経験値の玉と重ならないよう、少し離して落とす（m）
+	static constexpr int   HEAL_ORB_AMOUNT = 1;
+	static constexpr float HEAL_ORB_OFFSET = 0.6f;
 };

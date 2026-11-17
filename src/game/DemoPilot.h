@@ -17,6 +17,9 @@ private:
 	static constexpr float ORBIT_SPEED = 0.55f;
 	static constexpr float ARRIVE_DISTANCE = 0.15f;
 
+	// 白猫が拾いに行く、経験値の玉までの距離の上限（m）
+	static constexpr float ORB_SEEK_DISTANCE = 4.0f;
+
 	// 強化の選択で、ボタンを「押す → 離す」1回ぶんにかける秒数
 	static constexpr float PRESS_CYCLE_SEC = 0.2f;
 };

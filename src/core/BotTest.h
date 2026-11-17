@@ -7,9 +7,12 @@
 // ウィンドウも音も使わず、ルール（Game）だけを 1/60 秒ずつ進めるので、1回が 1 秒もかからない。
 //
 // 「難しさ 3 種 × 腕前 3 種」の 9 通りを、それぞれ同じ回数だけ遊ばせて、
-//   ・クリアできた割合、ボスまで行けた割合、どのステージで倒れたか
-//   ・何で食らったか（敵の弾・敵の範囲攻撃・ボスのどの攻撃か）
-// を std::cout に出す。難しさの付け方が狙いどおりかを、数字で確かめるための道具。
+//   ・クリアできた割合、ボスまで行けた割合、いつ・何で倒れたか
+//   ・与えたダメージのうち、リング（2 体ではさむ攻撃）からの割合
+//   ・敵が 0 体だった秒数、同時にいた敵の数、1 分あたりに倒した数、2 体の距離
+//   ・強化を選んだ間隔、強化ごとの選ばれた割合とクリア率
+// を std::cout に出す。「核を使わないと勝てないか」「何もしない時間が減ったか」「難しさの順番が狙いどおりか」を、数字で確かめるための道具。
+// 面白さは測れない。
 class BotTest
 {
 public:
@@ -17,12 +20,20 @@ public:
 	static bool Run(uint32_t gamesPerCell);
 
 private:
-	// ステージの数（ふつうのステージ 5 つ + ボス戦）
-	static constexpr int STAGE_COUNT = Game::BOSS_STAGE;
-
 	// 食らった原因の種類の数：敵の弾・敵の範囲攻撃・ボスの攻撃（BossAttack の数だけ）
 	static constexpr int ENEMY_CAUSE_COUNT = 2;
 	static constexpr int CAUSE_COUNT = ENEMY_CAUSE_COUNT + static_cast<int>(BossAttack::Count);
+
+	// 広場（ボスの前）とボス戦を、別々に数える
+	static constexpr int PHASE_FIELD = 0;
+	static constexpr int PHASE_BOSS = 1;
+	static constexpr int PHASE_COUNT = 2;
+
+	// 倒れた時刻を、1 分ごとに数える（最後の欄は「それより後」）
+	static constexpr int DEATH_MINUTE_COUNT = 7;
+
+	// 敵が 0 体の秒数は、始まってからこの秒数の後だけ数える（最初の敵が出るまでの間は数えない）
+	static constexpr float EMPTY_IGNORE_SEC = 10.0f;
 
 	// 組み合わせ1つぶんの、数えた結果
 	struct CellResult
@@ -31,25 +42,65 @@ private:
 		uint32_t clearCount = 0;
 		uint32_t bossReachedCount = 0;
 		uint32_t timeoutCount = 0;
-
-		// 倒れたステージごとの回数（[0] がステージ 1。[STAGE_COUNT - 1] がボス戦）
-		uint32_t deathCountByStage[STAGE_COUNT] = {};
-
-		// 食らった回数（原因ごと）と、失った HP（ステージごと）
-		uint32_t hurtCountByCause[CAUSE_COUNT] = {};
-		uint32_t lostHpByStage[STAGE_COUNT] = {};
-
-		// そのステージまで来られた回数（ステージごとの「失った HP の平均」を出すときの分母）
-		uint32_t reachedCountByStage[STAGE_COUNT] = {};
 		uint32_t dodgeCount = 0;
+		uint32_t timingHitCount = 0;
 
-		// そのステージを終えた回の、かかった秒数の合計と、終えた回数
-		float finishedSecByStage[STAGE_COUNT] = {};
-		uint32_t finishedCountByStage[STAGE_COUNT] = {};
+		// 倒れた回数（広場で、時刻の 1 分ごと）と、ボス戦で倒れた回数
+		uint32_t fieldDeathByMinute[DEATH_MINUTE_COUNT] = {};
+		uint32_t bossDeathCount = 0;
+
+		// 食らった回数（原因ごと）と、倒れる決め手になった原因（最後に食らったもの）
+		uint32_t hurtCountByCause[CAUSE_COUNT] = {};
+		uint32_t deathCountByCause[CAUSE_COUNT] = {};
+
+		// 失った HP（広場・ボス戦）
+		uint32_t lostHp[PHASE_COUNT] = {};
+
+		// 敵に与えたダメージ（広場・ボス戦 × 出どころ）
+		float damageBySource[PHASE_COUNT][DamageSource::COUNT] = {};
+
+		// 広場で遊んだ秒数・敵が 0 体だった秒数（最初の EMPTY_IGNORE_SEC を除く）・倒した数
+		float fieldSec = 0.0f;
+		float emptySec = 0.0f;
+		uint32_t fieldKillCount = 0;
+
+		// 同時にいた敵の数（広場。1 フレームごとに足す）と、いちばん多かったとき
+		float aliveEnemySum = 0.0f;
+		uint32_t aliveSampleCount = 0;
+		int aliveEnemyMax = 0;
+
+		// 2 体の距離（広場。合体していない間）。平均とばらつき（標準偏差）を出すため、合計と 2 乗の合計を持つ
+		float separationSum = 0.0f;
+		float separationSqSum = 0.0f;
+		uint32_t separationSampleCount = 0;
+
+		// 玉の数（経験値の玉・回復の玉）：落ちた・拾った・消えた
+		uint32_t expOrbDropped = 0;
+		uint32_t expOrbCollected = 0;
+		uint32_t expOrbExpired = 0;
+		uint32_t healOrbDropped = 0;
+		uint32_t healOrbCollected = 0;
+
+		// 強化を選んだ間隔（前の選択、または始まりから）の合計と回数
+		float upgradeIntervalSum = 0.0f;
+		uint32_t upgradeIntervalCount = 0;
+		uint32_t firstUpgradeCount = 0;
+		float firstUpgradeSecSum = 0.0f;
+
+		// ボスが出た時刻と、ボス戦にかかった秒数（倒せた回だけ）
+		float bossStartSecSum = 0.0f;
+		float bossFightSecSum = 0.0f;
+		uint32_t bossFightCount = 0;
 
 		// クリアできた回の、かかった秒数と残り HP の合計
 		float clearSecTotal = 0.0f;
 		uint32_t clearHpTotal = 0;
+
+		// 強化ごと：選択肢に出た回数・選ばれた回数・1 回でも取った遊びの数・そのうちクリアした数
+		uint32_t offeredCount[Game::UPGRADE_KIND_COUNT] = {};
+		uint32_t chosenCount[Game::UPGRADE_KIND_COUNT] = {};
+		uint32_t gamesWithUpgrade[Game::UPGRADE_KIND_COUNT] = {};
+		uint32_t clearsWithUpgrade[Game::UPGRADE_KIND_COUNT] = {};
 	};
 
 	static void PlayCell(Difficulty difficulty, const BotSkill& skill, uint32_t gamesPerCell, CellResult* result);

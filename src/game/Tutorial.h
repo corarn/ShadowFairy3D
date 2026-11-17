@@ -9,12 +9,12 @@ enum class TutorialStep
 	MovePlayer2,	// 2P だけを動かしてみる
 	RingHit,		// 動かない敵をはさんで、リングを当てる
 	DodgeAoe,		// 予告円を避けながら倒す
-	Shoot,			// 遠くから撃ってくる敵を、弾かリングで倒す
+	CollectOrbs,	// 倒した敵が落とす玉を、猫を近づけて拾う
 	Finished,		// 全部終わった。本番へ進むのを待つ
 };
 
 // チュートリアルの進行役。「1つのことだけを、できるまで練習する」を5つ順番に並べる。
-// いきなり全部を同時にやると難しいので、移動 → リング → 避ける → 弾 と、1つずつ足していく。
+// いきなり全部を同時にやると難しいので、移動 → リング → 避ける → 玉を拾う と、1つずつ足していく。
 // 敵を出す・手順を進めるといった決まりだけを持ち、説明の文や見た目は知らない（文は GameHud が出す）。
 class Tutorial
 {
@@ -48,11 +48,21 @@ private:
 	// 「できた！」を見せる残り時間。0 になったら次の手順へ進む
 	float m_clearedRemainingSec = 0.0f;
 
+	// 玉を拾う手順で、拾った数
+	int m_collectedOrbCount = 0;
+
 	void BeginStep(Game& game);
 	bool UpdateMoveStep(const Game& game, int playerIndex);
 	bool UpdateEnemyStep(const Game& game);
+	bool UpdateCollectStep(Game& game);
+
+	// 玉を拾う手順で、玉を置き直す（拾い終える前に消えてしまったとき）
+	void PlaceTutorialOrbs(Game& game, int count) const;
 
 	// 移動の手順で、これだけ動いたら「できた」とする（m）
 	static constexpr float REQUIRED_MOVE_DISTANCE = 6.0f;
+
+	// 玉を拾う手順で、これだけ拾ったら「できた」とする（最初に置く玉 + 練習台を倒して落ちる玉）
+	static constexpr int REQUIRED_ORB_COUNT = 3;
 	static constexpr float CLEARED_SHOW_SEC = 1.3f;
 };

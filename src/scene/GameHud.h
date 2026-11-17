@@ -52,7 +52,7 @@ private:
 	static void AddBossStatus(const Game& game, const GameView& view, HudRenderer& hud, float width, float height, float scale);
 	static void AddFusionGauge(const Game& game, HudRenderer& hud, float width, float height, float scale);
 	static void AddControlsHint(const Game& game, HudRenderer& hud, float width, float height, float scale);
-	static void AddUpgradeChoice(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
+	static void AddUpgradeChoice(const Game& game, HudRenderer& hud, float width, float height, float scale);
 	static void AddResult(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale, bool isCleared);
 
 	// 3D 空間の点が、画面のどこ（ピクセル）に映るか。カメラの後ろなら false
@@ -63,8 +63,21 @@ private:
 	// 表示の大きさは、縦 720 ピクセルの画面を基準に決めてある。画面が大きければ同じ割合で大きくする
 	static constexpr float REFERENCE_HEIGHT = 720.0f;
 
-	// 画面の上に並べる「STAGE 2 / 5」「SCORE 300」の、文字の画像の高さ
+	// 画面の上に並べる「SCORE 300」の、文字の画像の高さ
 	static constexpr float STATUS_TEXT_HEIGHT = 44.0f;
+
+	// 画面の上の真ん中の「Lv 3 / 8」の板の幅（縦 720 のとき）
+	static constexpr float LEVEL_PLATE_WIDTH = 150.0f;
+
+	// 「Lv 3 / 8」の板の下の、経験値の棒の高さと、板からのすき間（縦 720 のとき）
+	static constexpr float EXP_BAR_HEIGHT = 8.0f;
+	static constexpr float EXP_BAR_GAP = 4.0f;
+
+	// 「持っているスキル」の一覧の、行の高さ（縦 720 のとき）
+	static constexpr float SKILL_LINE_HEIGHT = 20.0f;
+
+	// 結果の板の、レベルの欄の幅（縦 720 のとき）
+	static constexpr float RESULT_LEVEL_WIDTH = 150.0f;
 
 	// HudImages::AddLine に渡す「この数は出さない」の印
 	static constexpr int NO_NUMBER = -1;
@@ -87,6 +100,8 @@ private:
 	static constexpr float BOSS_BANNER_Y_RATIO = 0.72f;
 	// ブレイクの帯を出す高さ。0.72 だと、手前の金の円（かけら）とボスの尾に重なったので、合体ゲージ（下端から 70px）のすぐ上へ
 	static constexpr float BOSS_BREAK_BANNER_Y_RATIO = 0.815f;
+	// 「ボスが来る」の予告の帯を出す高さ（画面の高さに対する割合）。上の HUD と猫の間
+	static constexpr float BOSS_INCOMING_BANNER_Y_RATIO = 0.20f;
 	// 知らせの帯が広がって出てくるまでの秒数
 	static constexpr float BANNER_APPEAR_SEC = 0.15f;
 	// 左右の列の数字の、内側の端を、真ん中からどれだけ離すか（ピクセル。縦 720 のとき）。

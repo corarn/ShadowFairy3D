@@ -146,6 +146,9 @@ private:
 	// 指定の状態になるまでゲームを進め、その後 holdStepCount 回だけ操作なしで進める（画面の演出が落ち着くのを待つ）
 	void SimulateUntil(GameState state, bool usesPilot, uint64_t holdStepCount);
 
+	// 撮影の場面 game_powers 用：2 体の位置関係で効くスキルを、最初から持たせる（見た目を確かめる用）
+	void GrantShowcasePowers();
+
 	// 一瞬で消える演出（爆発・雷・衝撃波）が起きた時刻をログに出す。
 	// 撮影モードで「その瞬間」を撮りたいときに、--time に何秒を指定すればよいかが分かる
 	void LogShortLivedEvents(float timeSec) const;

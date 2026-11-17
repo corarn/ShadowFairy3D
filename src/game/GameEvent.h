@@ -23,6 +23,14 @@ enum class GameEventKind
 	EnemySpawned,		// 敵が出てきた（value に、敵の種類の番号が入る）
 	Dodged,				// 予告の中にいたのに、攻撃が出る前に外へ逃げきった（value に、入った得点）
 
+	// --- 広場（経験値の玉とレベル） ---
+	OrbDropped,			// 倒した敵が玉を落とした（value に経験値。detail が 1 なら回復の玉）
+	OrbCollected,		// 玉を拾った（value に経験値。detail が 1 なら回復の玉）
+	OrbExpired,			// 玉を拾わないうちに消えた（value に経験値。detail が 1 なら回復の玉）
+	LevelUp,			// レベルが上がった（value に、新しいレベル）。この後、強化を選ぶ画面になる
+	BossIncoming,		// ボスが来る予告が始まった（この後 Game::BOSS_INCOMING_SEC 秒で、残っている敵が消えて、ボス戦になる）
+	TimingHit,			// タイミング打ちが決まった（リングが猫に着く瞬間に、その猫のボタンを押した）。value に猫の番号。次の片道のリングが強くなる
+
 	// --- 合体 ---
 	ShardsDropped,		// ボスが動けなくなって、「合体のかけら」をばらまいた
 	ShardCollected,		// かけらを1つ拾った（value に、今持っている数が入る）
@@ -48,6 +56,20 @@ struct HurtDetail
 	static constexpr int ENEMY_BULLET = 0;
 	static constexpr int ENEMY_AOE = 1;
 	static constexpr int BOSS_ATTACK_BASE = 100;
+};
+
+// 敵に与えたダメージの出どころ。命中の出来事（RingHit・BulletHit・LightningStruck）の detail に、この数が入る。
+// ボットの通しプレイで「ダメージのうち、何割がリング（2 体ではさむ攻撃）からか」を数えるのに使う
+struct DamageSource
+{
+	static constexpr int RING = 0;			// 2 体の間を往復するリング
+	static constexpr int PLAYER_BULLET = 1;	// ふだんの猫の弾
+	static constexpr int SHOCKWAVE = 2;		// 衝撃波（強化）
+	static constexpr int LIGHTNING = 3;		// 雷（強化）
+	static constexpr int FUSION_RING = 4;	// 合体中に、猫のまわりを回るリング
+	static constexpr int FUSION_BULLET = 5;	// 合体中の 3 方向の弾
+	static constexpr int THREAD = 6;		// 結びの糸（2 体を結ぶ線に触れている敵へ、少しずつ）
+	static constexpr int COUNT = 7;
 };
 
 struct GameEvent
