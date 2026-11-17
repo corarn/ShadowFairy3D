@@ -399,7 +399,7 @@ private:
 	void AddDebris(RenderWorld& world) const;
 
 	// 範囲の中のあちこちから、上へ昇る火の粉を出す（「この範囲全部が攻撃された」と見て分かるように）
-	void EmitRisingSparks(const Vec2& center, float radius, const DirectX::XMFLOAT3& color, int count);
+	void EmitRisingSparks(const Vec2& center, float radius, const DirectX::XMFLOAT3& color, int count, float size = RISING_SPARK_SIZE);
 
 	void AddPlayer(const PlayerState& player, int index, RenderWorld& world) const;
 	void AddPlayerMarker(const PlayerState& player, int index, RenderWorld& world) const;
@@ -608,6 +608,13 @@ private:
 	static constexpr float AOE_WARNING_BRIGHTNESS_GAIN = 0.3f;
 	// 範囲攻撃の火の粉（予告のふち・爆発）の明るさ（AOE_COLOR に掛ける。前は 0.9～1.3 倍で、白っぽいサーモン色に飛んだ）
 	static constexpr float AOE_SPARK_BRIGHTNESS = 0.6f;
+	// 範囲攻撃が爆発した瞬間の粒（数・大きさ m・明るさ）。小さい粒が多いと、生まれた直後の白い熱い色で、白い四角のちらばりに見えた
+	static constexpr int AOE_BURST_SPARK_COUNT = 20;
+	static constexpr int AOE_RISING_SPARK_COUNT = 24;
+	static constexpr float AOE_BURST_SPARK_SIZE = 0.22f;
+	static constexpr float AOE_BURST_SPARK_BRIGHTNESS = 0.4f;
+	// 下から上がる火の粉の、ふだんの大きさ（m）
+	static constexpr float RISING_SPARK_SIZE = 0.16f;
 	// 合体の色（明るさ約 9）を、猫の光の色（明るさ約 5）とそろえる割合
 	static constexpr float FUSION_LIGHT_RATIO = 0.5f;
 	// 自分の弾の光（猫の光の色に掛ける）と、弾が当たった火花の明るさ
@@ -669,7 +676,11 @@ private:
 	static constexpr float RING_HALO_BRIGHTNESS = 0.16f;
 	static constexpr float RING_LIGHT_BRIGHTNESS = 1.1f;
 	// リングが当たった瞬間の、火花・すじ・床を照らす光の明るさ（RING_COLOR に掛ける）
-	static constexpr float RING_HIT_SPARK_BRIGHTNESS = 0.45f;
+	// 火花は 0.45 では、小さい粒が白く飽和した点に見えた（0.45 → 0.30）
+	static constexpr float RING_HIT_SPARK_BRIGHTNESS = 0.30f;
+	// リングが当たった瞬間の、まっすぐ飛ぶ火花と、放物線で落ちる火花の数（前は 20 と 8）
+	static constexpr int RING_HIT_SPARK_COUNT = 10;
+	static constexpr int RING_HIT_ARC_COUNT = 5;
 	static constexpr float RING_HIT_STREAK_BRIGHTNESS = 0.32f;
 	static constexpr float RING_HIT_FLASH_BRIGHTNESS = 0.5f;
 	static constexpr float BULLET_HEIGHT = 0.75f;

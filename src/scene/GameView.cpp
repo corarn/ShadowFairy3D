@@ -1062,8 +1062,10 @@ void GameView::HandleEvents(const Game& game)
 			// いちばん気持ちよくしたい瞬間。十字の光（芯）は ImpactEffects が出す。ここでは、尾を引いて外へ飛ぶ金の火花と、短いすじだけ。
 			// 地面には何も塗らない（リングは何度も当たるので、塗ると画面が金色の水たまりになる）
 			// 明るさは、金に見える所まで抑える（前は火花 0.9・0.8 倍、すじ 0.5 倍、床の光 1 倍で、白黄色の光が白猫をおおっていた）
-			m_particles.EmitBurst(ToWorld(event.position, 0.7f), Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), 20, 11.0f, 0.32f, 0.12f, m_random);
-			EmitArcBurst(event.position, 0.7f, Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), 8, 6.0f, 0.45f, 0.10f);
+			// 粒は少なく・大きく・短く（数 20 → 10、大きさ 0.12 → 0.18 m、寿命 0.32 → 0.2 秒）。小さい粒が遅くなるまで残ると、尾の無い 2～3 ピクセルの点になり、
+			// 白く飽和した「白い四角のちらばり」に見えた。速いうちに消えれば、進む向きに尾を引いた金の火花として見える
+			m_particles.EmitBurst(ToWorld(event.position, 0.7f), Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), RING_HIT_SPARK_COUNT, 11.0f, 0.2f, 0.18f, m_random);
+			EmitArcBurst(event.position, 0.7f, Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), RING_HIT_ARC_COUNT, 6.0f, 0.3f, 0.16f);
 			AddBlast(event.position, 1.7f, Scale(RING_COLOR, RING_HIT_STREAK_BRIGHTNESS), 0.18f, BlastStyle::Streaks);
 			AddFlash(event.position, 0.8f, Scale(RING_COLOR, RING_HIT_FLASH_BRIGHTNESS), 3.0f, 0.12f);
 			break;
@@ -1148,8 +1150,10 @@ void GameView::HandleEvents(const Game& game)
 			AddBlast(event.position, event.radius * 1.05f, Scale(AOE_COLOR, 1.1f), 0.3f, BlastStyle::Ring);
 			AddBlast(event.position, event.radius, Scale(AOE_COLOR, 0.6f), 0.25f, BlastStyle::Streaks);
 			// 粒は、白っぽいサーモン色に飛ばない明るさにする（1.2・1.3 倍だと、くすんだサーモン色の玉が漂って見え、敵の弾とまぎれた）
-			m_particles.EmitBurst(ToWorld(event.position, 0.2f), Scale(AOE_COLOR, AOE_SPARK_BRIGHTNESS), 40, 8.0f, 0.45f, 0.15f, m_random);
-			EmitRisingSparks(event.position, event.radius, Scale(AOE_COLOR, AOE_SPARK_BRIGHTNESS), 50);
+			// 粒は生まれた直後の 2 割の時間だけ白く熱い色になるので、小さい粒がたくさんあると、爆発の瞬間に「白い四角のちらばり」に見えた。
+			// 数を減らし（40・50 → 20・24）、1 個を大きく（0.15・0.16 → 0.22 m）、明るさを下げる（0.6 → 0.4）
+			m_particles.EmitBurst(ToWorld(event.position, 0.2f), Scale(AOE_COLOR, AOE_BURST_SPARK_BRIGHTNESS), AOE_BURST_SPARK_COUNT, 8.0f, 0.45f, AOE_BURST_SPARK_SIZE, m_random);
+			EmitRisingSparks(event.position, event.radius, Scale(AOE_COLOR, AOE_BURST_SPARK_BRIGHTNESS), AOE_RISING_SPARK_COUNT, AOE_BURST_SPARK_SIZE);
 			AddFlash(event.position, 0.9f, Scale(AOE_COLOR, 2.0f), event.radius * 2.5f, 0.25f);
 			break;
 		case GameEventKind::LightningStruck:
@@ -1287,7 +1291,7 @@ void GameView::HandleEvents(const Game& game)
 	}
 }
 
-void GameView::EmitRisingSparks(const Vec2& center, float radius, const XMFLOAT3& color, int count)
+void GameView::EmitRisingSparks(const Vec2& center, float radius, const XMFLOAT3& color, int count, float size)
 {
 	for (int i = 0; i < count; i++)
 	{
@@ -1296,7 +1300,7 @@ void GameView::EmitRisingSparks(const Vec2& center, float radius, const XMFLOAT3
 		const float distance = radius * std::sqrt(m_random.NextFloat());
 		const XMFLOAT3 position(center.x + std::cos(angle) * distance, 0.1f, center.y + std::sin(angle) * distance);
 		const XMFLOAT3 velocity(m_random.NextRange(-0.5f, 0.5f), m_random.NextRange(2.5f, 5.5f), m_random.NextRange(-0.5f, 0.5f));
-		m_particles.EmitOne(position, velocity, color, m_random.NextRange(0.4f, 0.8f), 0.16f, 0.4f);
+		m_particles.EmitOne(position, velocity, color, m_random.NextRange(0.4f, 0.8f), size, 0.4f);
 	}
 }
 
