@@ -121,6 +121,8 @@ public:
 	float GetExpBarFlash() const;
 	float GetLevelUpFlash() const;
 	float GetHealFlash() const;
+	// 今選んでいる強化が、何レベル目の強化か（いちばん新しい LevelUp の知らせの value。まだ知らせが無ければ 0）
+	int GetChoosingUpgradeLevel() const;
 
 	// 玉の光が飛ぶ秒数と、着いた後に板を光らせておく秒数
 	static constexpr float ORB_FLY_SEC = 0.45f;
@@ -147,6 +149,7 @@ private:
 	float m_expBarFlashRemainingSec = 0.0f;
 	float m_levelUpFlashRemainingSec = 0.0f;
 	float m_healFlashRemainingSec = 0.0f;
+	int m_choosingUpgradeLevel = 0;
 	// 拾った玉の光の数の上限（まとめて拾っても、光で画面が埋まらないように。あふれたら古いものを、着いたことにして消す）
 	static constexpr size_t MAX_ORB_GAIN_COUNT = 12;
 	float m_hitStopRemainingSec = 0.0f;

@@ -54,7 +54,7 @@ private:
 	static void AddBossStatus(const Game& game, const GameView& view, HudRenderer& hud, float width, float height, float scale);
 	static void AddFusionGauge(const Game& game, HudRenderer& hud, float width, float height, float scale);
 	static void AddControlsHint(const Game& game, HudRenderer& hud, float width, float height, float scale);
-	static void AddUpgradeChoice(const Game& game, HudRenderer& hud, float width, float height, float scale);
+	static void AddUpgradeChoice(const Game& game, const GameView& view, HudRenderer& hud, float width, float height, float scale);
 	static void AddResult(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale, bool isCleared);
 
 	// 3D 空間の点が、画面のどこ（ピクセル）に映るか。カメラの後ろなら false

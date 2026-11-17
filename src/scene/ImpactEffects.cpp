@@ -166,6 +166,8 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 
 		case GameEventKind::LevelUp:
 			m_levelUpFlashRemainingSec = LEVEL_UP_FLASH_SEC;
+			// 選ぶ画面の「あと n 回でボス」に使う（何レベル目の強化を選ぶのか）
+			m_choosingUpgradeLevel = event.value;
 			break;
 
 		case GameEventKind::ShardCollected:
@@ -251,6 +253,11 @@ float ImpactEffects::GetLevelUpFlash() const
 float ImpactEffects::GetHealFlash() const
 {
 	return m_healFlashRemainingSec / HEAL_FLASH_SEC;
+}
+
+int ImpactEffects::GetChoosingUpgradeLevel() const
+{
+	return m_choosingUpgradeLevel;
 }
 
 float ImpactEffects::GetHurtFlash() const
