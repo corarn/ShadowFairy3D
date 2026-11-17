@@ -365,19 +365,19 @@ namespace
 bool BossView::Initialize(ID3D11Device* device, const std::wstring& modelDirectory)
 {
 	bool isCreated = true;
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_body.sfm", m_body);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_head.sfm", m_head);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_eyes.sfm", m_eyes);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_crown.sfm", m_crown);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_cape.sfm", m_cape);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_regalia.sfm", m_regalia);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_regalia_gems.sfm", m_regaliaGems);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_crown_gems.sfm", m_crownGems);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_nose.sfm", m_nose);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_arm_right.sfm", m_arms[0]);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_arm_left.sfm", m_arms[1]);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_tail_segment.sfm", m_tailSegment);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cheese.sfm", m_cheese);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_body.gmdl", m_body);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_head.gmdl", m_head);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_eyes.gmdl", m_eyes);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_crown.gmdl", m_crown);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_cape.gmdl", m_cape);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_regalia.gmdl", m_regalia);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_regalia_gems.gmdl", m_regaliaGems);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_crown_gems.gmdl", m_crownGems);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_nose.gmdl", m_nose);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_arm_right.gmdl", m_arms[0]);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_arm_left.gmdl", m_arms[1]);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/rat_tail_segment.gmdl", m_tailSegment);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cheese.gmdl", m_cheese);
 	isCreated &= MeshFactory::CreatePlane(device, m_quad, 1.0f, 1.0f);
 	return isCreated;
 }

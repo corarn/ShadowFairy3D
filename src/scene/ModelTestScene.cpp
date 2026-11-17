@@ -32,26 +32,26 @@ bool ModelTestScene::Initialize(ID3D11Device* device, const std::wstring& modelD
 
 	// モデルが1つ読めなくても、ゲーム全体は止めない（確認用の画面なので、読めた分だけ見せる）。
 	// 読めなかった理由は ModelLoader がログに出す
-	ModelLoader::Load(device, modelDirectory + L"/cat_body.sfm", m_catBody);
-	ModelLoader::Load(device, modelDirectory + L"/cat_skin.sfm", m_catSkin);
-	ModelLoader::Load(device, modelDirectory + L"/cat_whiskers.sfm", m_catWhiskers);
-	ModelLoader::Load(device, modelDirectory + L"/cat_eyes.sfm", m_catEyes);
-	ModelLoader::Load(device, modelDirectory + L"/cat_gold.sfm", m_catGold);
-	ModelLoader::Load(device, modelDirectory + L"/cat_gems.sfm", m_catGems);
-	ModelLoader::Load(device, modelDirectory + L"/cat_ruff.sfm", m_catRuff);
-	ModelLoader::Load(device, modelDirectory + L"/cat_wing.sfm", m_catWing);
-	ModelLoader::Load(device, modelDirectory + L"/cat_wing_trim.sfm", m_catWingTrim);
-	ModelLoader::Load(device, modelDirectory + L"/cat_wing_left.sfm", m_catWingLeft);
-	ModelLoader::Load(device, modelDirectory + L"/cat_wing_trim_left.sfm", m_catWingTrimLeft);
-	ModelLoader::Load(device, modelDirectory + L"/slime.sfm", m_slime);
-	ModelLoader::Load(device, modelDirectory + L"/pillar.sfm", m_pillar);
-	ModelLoader::Load(device, modelDirectory + L"/brazier.sfm", m_brazier);
-	ModelLoader::Load(device, modelDirectory + L"/brazier_coals.sfm", m_brazierCoals);
-	ModelLoader::Load(device, modelDirectory + L"/rubble_a.sfm", m_rubbleA);
-	ModelLoader::Load(device, modelDirectory + L"/rubble_b.sfm", m_rubbleB);
-	ModelLoader::Load(device, modelDirectory + L"/rubble_c.sfm", m_rubbleC);
-	ModelLoader::Load(device, modelDirectory + L"/broken_column.sfm", m_brokenColumn);
-	ModelLoader::Load(device, modelDirectory + L"/wall_cap.sfm", m_wallCap);
+	ModelLoader::Load(device, modelDirectory + L"/cat_body.gmdl", m_catBody);
+	ModelLoader::Load(device, modelDirectory + L"/cat_skin.gmdl", m_catSkin);
+	ModelLoader::Load(device, modelDirectory + L"/cat_whiskers.gmdl", m_catWhiskers);
+	ModelLoader::Load(device, modelDirectory + L"/cat_eyes.gmdl", m_catEyes);
+	ModelLoader::Load(device, modelDirectory + L"/cat_gold.gmdl", m_catGold);
+	ModelLoader::Load(device, modelDirectory + L"/cat_gems.gmdl", m_catGems);
+	ModelLoader::Load(device, modelDirectory + L"/cat_ruff.gmdl", m_catRuff);
+	ModelLoader::Load(device, modelDirectory + L"/cat_wing.gmdl", m_catWing);
+	ModelLoader::Load(device, modelDirectory + L"/cat_wing_trim.gmdl", m_catWingTrim);
+	ModelLoader::Load(device, modelDirectory + L"/cat_wing_left.gmdl", m_catWingLeft);
+	ModelLoader::Load(device, modelDirectory + L"/cat_wing_trim_left.gmdl", m_catWingTrimLeft);
+	ModelLoader::Load(device, modelDirectory + L"/slime.gmdl", m_slime);
+	ModelLoader::Load(device, modelDirectory + L"/pillar.gmdl", m_pillar);
+	ModelLoader::Load(device, modelDirectory + L"/brazier.gmdl", m_brazier);
+	ModelLoader::Load(device, modelDirectory + L"/brazier_coals.gmdl", m_brazierCoals);
+	ModelLoader::Load(device, modelDirectory + L"/rubble_a.gmdl", m_rubbleA);
+	ModelLoader::Load(device, modelDirectory + L"/rubble_b.gmdl", m_rubbleB);
+	ModelLoader::Load(device, modelDirectory + L"/rubble_c.gmdl", m_rubbleC);
+	ModelLoader::Load(device, modelDirectory + L"/broken_column.gmdl", m_brokenColumn);
+	ModelLoader::Load(device, modelDirectory + L"/wall_cap.gmdl", m_wallCap);
 	return isCreated;
 }
 

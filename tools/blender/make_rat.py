@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""ボス「おおネズミ」の部品モデルと、チーズのモデルを作って、独自形式 .sfm に書き出す。
+"""ボス「おおネズミ」の部品モデルと、チーズのモデルを作って、FBX（assets/models_src）に書き出す。
 
 使い方（ShadowFairy3D フォルダで。ウィンドウは出ない）:
     blender -b -P tools/blender/make_rat.py
     blender -b -P tools/blender/make_rat.py -- --only rat_head,rat_eyes   … 一部だけ作り直す
     blender -b -P tools/blender/make_rat.py -- --preview                  … 確認用の画像も出す（captures/rat/）
 
-形の作り方は make_models.py と同じ（距離の式 → surface nets → 頂点色 → export_sfm）。道具もそこから借りる。
+形の作り方は make_models.py と同じ（距離の式 → surface nets → 頂点色 → export_fbx）。道具もそこから借りる。
 
 ネズミは、エンジンが部品を別々の行列で動かす（腕を振り上げる・頭を引く・尻尾を巻く）。
 だから部品ごとに別のファイルにして、どの部品も「原点 = 関節（回転の中心）」で作ってある。
@@ -19,7 +19,7 @@
 関節には、動く側に「玉」、体の側にそれより少し大きい「受け」を作ってある。
 玉は受けの中で回るだけなので、部品をどの向きへ回しても隙間が見えない。
 
-座標は Blender のもの（X = 左右、Y = 前、Z = 上）で書く。エンジン（Y が上、+Z が前）への変換は export_sfm がやる。
+座標は Blender のもの（X = 左右、Y = 前、Z = 上）で書く。エンジン（Y が上、+Z が前）への変換は、FBX の書き出し（mm.export_fbx）とコンバーターがやる。
 """
 import math
 import os
@@ -35,7 +35,7 @@ from mathutils import Matrix, Vector
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import make_models as mm
-from make_models import (FLOAT, Noise3D, build_object, build_tubes, center_on_ground, compute_occlusion, export_sfm,
+from make_models import (FLOAT, Noise3D, build_object, build_tubes, center_on_ground, compute_occlusion,
                          get_positions, get_vertex_normals, length, normalized, rotation, sd_box, sd_ellipsoid,
                          sd_polygon, sd_round_cone, sd_sphere, set_colors, set_positions, smooth_intersect,
                          smooth_subtract, smooth_union, smoothstep, vec)
@@ -196,37 +196,6 @@ def set_fur_colors(mesh, rgb, fur):
     rgba = get_colors(mesh)
     rgba[:, 3] = np.clip(np.broadcast_to(np.asarray(fur, dtype=FLOAT), (len(rgba),)), 0.0, 1.0)
     mesh.color_attributes["Col"].data.foreach_set("color", rgba.ravel())
-
-
-SFM_HEADER_BYTES = 12
-SFM_VERTEX_FLOATS = 12
-SFM_ALPHA_COLUMN = 11
-# 書き出した頂点と元の頂点を、位置で対応づけるときの丸めの桁
-SFM_MATCH_DECIMALS = 4
-
-
-def export_rat_sfm(mesh, path):
-    """export_sfm で書き出してから、頂点色の a（毛の量）を書き戻す。
-
-    export_sfm は a をいつも 1 にする（猫など、ほかのモデルはそれが前提）ので、ネズミの部品だけここで直す。
-    書き出した頂点は、位置（エンジンの座標 = Blender の Y と Z を入れ替えたもの）で元の頂点と対応づける。
-    """
-    export_sfm(mesh, path)
-    rgba = get_colors(mesh)
-    positions = get_positions(mesh)[:, [0, 2, 1]].astype(np.float32).astype(np.float64)
-    alpha_of = {}
-    for position, alpha in zip(np.round(positions, SFM_MATCH_DECIMALS).tolist(), rgba[:, 3].tolist()):
-        alpha_of[tuple(position)] = alpha
-    with open(path, "rb") as file:
-        data = bytearray(file.read())
-    vertex_count = int(np.frombuffer(bytes(data[4:8]), dtype=np.uint32)[0])
-    end = SFM_HEADER_BYTES + vertex_count * SFM_VERTEX_FLOATS * 4
-    vertices = np.frombuffer(bytes(data[SFM_HEADER_BYTES:end]), dtype=np.float32).reshape(vertex_count, SFM_VERTEX_FLOATS).copy()
-    keys = np.round(vertices[:, 0:3].astype(np.float64), SFM_MATCH_DECIMALS).tolist()
-    vertices[:, SFM_ALPHA_COLUMN] = [alpha_of.get(tuple(key), 1.0) for key in keys]
-    data[SFM_HEADER_BYTES:end] = vertices.tobytes()
-    with open(path, "wb") as file:
-        file.write(data)
 
 
 def join_objects(name, objects):
@@ -1469,7 +1438,8 @@ def main():
         start = time.time()
         obj = builder([RAT_SEED, names.index(SHARED_SEED_NAMES.get(name, name))])
         built[name] = obj
-        export_rat_sfm(obj.data, os.path.join(mm.MODEL_DIR, name + ".sfm"))
+        # 頂点色の a に毛の量が入っているので、a を残して書く（ほかのモデルは a = 1）
+        mm.export_fbx(obj.data, os.path.join(mm.MODEL_SOURCE_DIR, name + ".fbx"), keep_alpha=True)
         print(f"[build] {name} done in {time.time() - start:.1f} s")
 
     if preview:

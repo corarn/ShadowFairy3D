@@ -18,7 +18,7 @@
 class ArenaScene
 {
 public:
-	// modelDirectory は、Blender で作ったモデル（.sfm）の入っているフォルダ
+	// modelDirectory は、Blender で作ったモデル（.gmdl。控室の部品だけ .sfm）の入っているフォルダ
 	bool Initialize(ID3D11Device* device, const std::wstring& modelDirectory);
 
 	// ただよう光の粒を進める

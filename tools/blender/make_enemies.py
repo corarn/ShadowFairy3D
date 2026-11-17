@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""敵（ゼリー状の魔物の一族）4種類のモデルを作って、独自形式 .sfm に書き出す。
+"""敵（ゼリー状の魔物の一族）4種類のモデルを作って、FBX（assets/models_src）に書き出す。
 
 使い方（ShadowFairy3D フォルダで。ウィンドウは出ない）:
     blender -b -P tools/blender/make_enemies.py
     blender -b -P tools/blender/make_enemies.py -- --only tank,ranged   … 一部の種類だけ作り直す
     blender -b -P tools/blender/make_enemies.py -- --preview             … 確認用の画像も出す（captures/enemies/）
 
-形の作り方は make_models.py と同じ（距離の式 → surface nets → 頂点色 → export_sfm）。道具もそこから借りる。
+形の作り方は make_models.py と同じ（距離の式 → surface nets → 頂点色 → export_fbx）。道具もそこから借りる。
 
 4種類は、遊ぶときの見下ろしカメラで「影絵だけで」見分けられるように、形の目印を変えてある。
     basic   … ふつうのスライム。しずく形で、頭の先が後ろへ少し巻く。目2つ
@@ -14,17 +14,17 @@
     ranged  … 縦に細長く、前に弾を撃つ筒（口）が突き出ている。頭の上に光る水晶と輪が浮かぶ。大きな目1つ
     turret  … 石のつぼから生えて、ふちからゼリーがたれている（動かない敵）
 
-1種類は、いくつかの部品（.sfm）でできている。エンジンが材質を部品ごとに変えるため（ゼリー・顔・石・水晶）。
+1種類は、いくつかの部品（FBX → .gmdl）でできている。エンジンが材質を部品ごとに変えるため（ゼリー・顔・石・水晶）。
 どの部品も同じ座標で作ってあるので、エンジンは同じ行列で重ねて置けばよい（ぷるぷる揺れても部品がずれない）。
-    slime.sfm / enemy_<種類>_body.sfm   ゼリーの体（basic の体は、前からある slime.sfm の名前のまま）
-    enemy_<種類>_face.sfm               目・口（頂点色に、黒目・白目・光の点の色が入っている）
-    enemy_<種類>_stone.sfm              石の部品（よろい・角・つぼ）。頂点色に石の色
-    enemy_<種類>_crystal.sfm            光る水晶。頂点色は明るさ（先ほど明るい）
+    slime.fbx / enemy_<種類>_body.fbx   ゼリーの体（basic の体は、前からある slime.fbx の名前のまま）
+    enemy_<種類>_face.fbx               目・口（頂点色に、黒目・白目・光の点の色が入っている）
+    enemy_<種類>_stone.fbx              石の部品（よろい・角・つぼ）。頂点色に石の色
+    enemy_<種類>_crystal.fbx            光る水晶。頂点色は明るさ（先ほど明るい）
 
 大きさの決まり（エンジン側が、この前提で「当たり判定の半径 × 1.18」倍して置く）:
     足元（地面に近い所）の半径がちょうど 1、底が高さ 0、前が +Y（エンジンの +Z）。
 
-座標は Blender のもの（X = 左右、Y = 前、Z = 上）で書く。エンジン（Y が上、+Z が前）への変換は export_sfm がやる。
+座標は Blender のもの（X = 左右、Y = 前、Z = 上）で書く。エンジン（Y が上、+Z が前）への変換は、FBX の書き出し（export_fbx）とコンバーターがやる。
 """
 import math
 import os
@@ -39,7 +39,7 @@ import numpy as np
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import make_models as mm
-from make_models import (FLOAT, Noise3D, build_object, compute_occlusion, export_sfm, get_positions,
+from make_models import (FLOAT, Noise3D, build_object, compute_occlusion, export_fbx, get_positions,
                          get_vertex_normals, length, normalized, numeric_gradient, rotation, sd_box, sd_ellipsoid,
                          sd_round_cone, sd_sphere, set_colors, set_positions, smooth_intersect,
                          smooth_subtract, smooth_union, smoothstep, to_local, vec)
@@ -687,7 +687,7 @@ def main():
         for name, obj in parts.items():
             obj.data.calc_loop_triangles()
             total += len(obj.data.loop_triangles)
-            export_sfm(obj.data, os.path.join(mm.MODEL_DIR, name + ".sfm"))
+            export_fbx(obj.data, os.path.join(mm.MODEL_SOURCE_DIR, name + ".fbx"))
         print(f"[build] {kind}: {total} triangles in all, {time.time() - start:.1f} s")
         if preview:
             mm.render_preview(list(parts.values()), camera, "enemy_" + kind)

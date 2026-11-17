@@ -1,0 +1,71 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!--
+  モデルのコンバーター（FBX → .gmdl）。ゲームの外で動かすオフラインの道具。
+  assimp を使うのはこのプロジェクトだけ（ゲームの ShadowFairy3D.vcxproj には assimp を足さない）。
+  このパソコンの assimp は Debug 用の lib しか無いので、Debug|x64 だけを用意している。
+  ビルドは tools\modelconverter\build.ps1 で（assimp の DLL を、できた exe の隣へ写すところまでやる）。
+-->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{8E2D6F3A-41C7-4B9E-A5D2-6C1F0B7E3A92}</ProjectGuid>
+    <RootNamespace>ModelConverter</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <!-- assimp の場所。別の場所に入れたときは、ビルドのときに /p:AssimpDir=... で変えられる -->
+    <AssimpDir Condition="'$(AssimpDir)'==''">C:\assimp\6.0.5</AssimpDir>
+    <OutDir>$(ProjectDir)bin\$(Configuration)\</OutDir>
+    <IntDir>$(ProjectDir)obj\$(Configuration)\</IntDir>
+    <!-- assimp のヘッダーは「外部のヘッダー」として扱い、その中から出る警告は出さない（自分のコードの警告だけを 0 に保つため） -->
+    <ExternalIncludePath>$(AssimpDir)\include;$(ExternalIncludePath)</ExternalIncludePath>
+    <LibraryPath>$(AssimpDir)\lib;$(LibraryPath)</LibraryPath>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level4</WarningLevel>
+      <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <!-- ゲームと同じ形式のソース（src/model）を、ゲームの src から直接使う -->
+      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)..\..\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <PreprocessorDefinitions>_DEBUG;NOMINMAX;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalDependencies>assimp-vc145-mtd.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="..\..\src\model\ModelBinary.cpp" />
+    <ClCompile Include="..\..\src\model\ModelFormat.cpp" />
+    <ClCompile Include="src\AssimpImporter.cpp" />
+    <ClCompile Include="src\main.cpp" />
+    <ClCompile Include="src\RoundTripTest.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\..\src\model\ModelBinary.h" />
+    <ClInclude Include="..\..\src\model\ModelFormat.h" />
+    <ClInclude Include="src\AssimpImporter.h" />
+    <ClInclude Include="src\RoundTripTest.h" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

@@ -16,6 +16,9 @@
     <Filter Include="src\game">
       <UniqueIdentifier>{f6e49c71-4377-5d19-8d91-fbc0bff6baf9}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\model">
+      <UniqueIdentifier>{876277c6-f406-5f18-aa7b-f3a90f29a90c}</UniqueIdentifier>
+    </Filter>
     <Filter Include="src\render">
       <UniqueIdentifier>{bffcb35f-5345-58d6-a5a0-e559ef9e0eef}</UniqueIdentifier>
     </Filter>
@@ -89,6 +92,12 @@
     </ClCompile>
     <ClCompile Include="src\Main.cpp">
       <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\model\ModelBinary.cpp">
+      <Filter>src\model</Filter>
+    </ClCompile>
+    <ClCompile Include="src\model\ModelFormat.cpp">
+      <Filter>src\model</Filter>
     </ClCompile>
     <ClCompile Include="src\render\Camera.cpp">
       <Filter>src\render</Filter>
@@ -257,6 +266,12 @@
     </ClInclude>
     <ClInclude Include="src\game\Vec2.h">
       <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\model\ModelBinary.h">
+      <Filter>src\model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\model\ModelFormat.h">
+      <Filter>src\model</Filter>
     </ClInclude>
     <ClInclude Include="src\render\Camera.h">
       <Filter>src\render</Filter>

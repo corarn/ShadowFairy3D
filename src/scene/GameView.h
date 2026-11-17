@@ -26,7 +26,7 @@ enum class CameraMode
 class GameView
 {
 public:
-	// modelDirectory は、Blender で作ったモデル（.sfm）の入っているフォルダ
+	// modelDirectory は、Blender で作ったモデル（.gmdl）の入っているフォルダ
 	bool Initialize(ID3D11Device* device, const std::wstring& modelDirectory);
 
 	// 演出（カメラの追いかけ・光の粒・揺れ）を進める。Game を1回進めるたびに、その後で呼ぶ

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""戦いの舞台「月の広場」のまわりに置くモデルを作って、独自形式 .sfm に書き出す。
+"""戦いの舞台「月の広場」のまわりに置くモデルを作って、FBX（assets/models_src）に書き出す。
 
 使い方（ShadowFairy3D フォルダで。ウィンドウは出ない）:
     blender -b -P tools/blender/make_stage.py
@@ -24,7 +24,7 @@
 
 どのモデルも「正面 = 前（Blender の +Y）」「原点 = 地面に置く面の中心」。色は頂点の色に入れる（エンジンの材質は白）。
 道具は make_lobby.py の Parts（箱・回転体・管を1つのモデルにまとめる）を借りる。
-座標は Blender のもの（X = 左右、Y = 前、Z = 上）。エンジン（Y が上、+Z が前）への変換は export_sfm がやる。
+座標は Blender のもの（X = 左右、Y = 前、Z = 上）。エンジン（Y が上、+Z が前）への変換は、FBX の書き出し（mm.export_fbx）とコンバーターがやる。
 """
 import math
 import os
@@ -778,7 +778,7 @@ def main():
         start = time.time()
         obj = builder([STAGE_SEED, index])
         obj.data.calc_loop_triangles()
-        mm.export_sfm(obj.data, os.path.join(mm.MODEL_DIR, name + ".sfm"))
+        mm.export_fbx(obj.data, os.path.join(mm.MODEL_SOURCE_DIR, name + ".fbx"))
         low = mm.get_positions(obj.data).min(axis=0)
         high = mm.get_positions(obj.data).max(axis=0)
         # 大きさは、エンジンの座標（x, 高さ, 前後）の順で出す

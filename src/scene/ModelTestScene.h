@@ -27,7 +27,7 @@ struct CatPalette
 	DirectX::XMFLOAT3 glow;		// 同じ部品が自分で光る色。部品ごとに強さを掛けて使う
 };
 
-// モデルの確認用の画面。Blender で作ったモデル（assets/models/*.sfm）を、床の上に材質付きで全部並べる。
+// モデルの確認用の画面。Blender で作ったモデル（assets/models/*.gmdl）を、床の上に材質付きで全部並べる。
 // 形が裏返っていないか・大きさや原点が合っているか・影が落ちるかを、ゲームに組み込む前にこれで確かめる。
 // 読めなかったモデルは、ログに理由を出して、その1つだけ描かずに続ける。
 //
@@ -36,7 +36,7 @@ struct CatPalette
 class ModelTestScene
 {
 public:
-	// modelDirectory は .sfm のあるフォルダ（最後に / を付けない）
+	// modelDirectory は .gmdl のあるフォルダ（最後に / を付けない）
 	bool Initialize(ID3D11Device* device, const std::wstring& modelDirectory);
 	void Build(RenderWorld& world, Camera& camera, float aspectRatio, float timeSec, ModelTestView view) const;
 
