@@ -274,9 +274,12 @@ namespace
 	// 画面の上の真ん中のレベルの板：「Lv」（ゴシックの金の小さな文字）と、「3 / 8」（数字の画像）。大きさは縦 720 のとき。
 	// 文字の幅を測る関数が無いので、「Lv」の幅は撮った絵で測った値
 	const wchar_t* const LEVEL_LABEL_TEXT = L"Lv";
-	// むずかしいの残り時間の札の「ボスまで」と、串刺しの印の「×」（どちらも、遊ぶ前に Prewarm で文字の画像を作っておく）
+	// むずかしいの残り時間の札の「ボスまで」（遊ぶ前に Prewarm で文字の画像を作っておく）。
+	// 串刺しの印の「×」は、数に合わせて大きさを変えるので、文字の画像ではなく Hud.hlsl の式の記号で描く
 	const wchar_t* const FIELD_TIMER_LABEL_TEXT = L"ボスまで";
-	const wchar_t* const MULTI_KILL_X_TEXT = L"×";
+	// Hud.hlsl の ICON_MULTI_CROSS / ICON_MULTI_CROSS_BACK と同じ番号
+	constexpr int ICON_MULTI_CROSS = 8;
+	constexpr int ICON_MULTI_CROSS_BACK = 9;
 	constexpr float LEVEL_LABEL_SIZE = 20.0f;
 	constexpr float LEVEL_LABEL_WIDTH = 21.0f;
 	constexpr float LEVEL_LABEL_GAP = 6.0f;
@@ -600,18 +603,32 @@ void GameHud::AddMultiKillMarks(const GameView& view, const Camera& camera, cons
 		const float progress = mark.ageSec / ImpactEffects::MULTI_KILL_MARK_SEC;
 		constexpr float FADE_START = 0.65f;
 		const float alpha = (progress < FADE_START) ? 1.0f : std::max(1.0f - (progress - FADE_START) / (1.0f - FADE_START), 0.0f);
-		const float pop = 1.0f + (MULTI_KILL_POP_SCALE - 1.0f) * (1.0f - EaseOut(mark.ageSec / MULTI_KILL_POP_SEC));
-		const float digitHeight = MULTI_KILL_DIGIT_HEIGHT * scale * pop;
+		const float pop = 1.0f + (MULTI_KILL_POP_SCALE - 1.0f) * (1.0f - EaseOut(std::min(mark.ageSec / MULTI_KILL_POP_SEC, 1.0f)));
+		// 数が大きいほど少し大きく（×2 < ×3 < ×4 < ×5 以上）。いちばん小さい ×2 でも、リングのダメージの数字の 1.6 倍以上
+		const int sizeStep = std::clamp(mark.count, MULTI_KILL_MIN_COUNT, MULTI_KILL_MAX_SIZE_COUNT) - MULTI_KILL_MIN_COUNT;
+		const float digitHeight = (MULTI_KILL_DIGIT_HEIGHT + MULTI_KILL_DIGIT_STEP * static_cast<float>(sizeStep)) * scale * pop;
 		const float rise = MULTI_KILL_RISE_PX * scale * EaseOut(progress);
-		const float centerY = screen.y - rise;
-		// 「×」と数を、合わせた幅の真ん中が出た所に来るよう並べる（「×」の幅は、文字の大きさのおよそ 0.8 倍）
-		const int xPx = ToPixels(MULTI_KILL_X_SIZE, scale);
-		const float xWidth = static_cast<float>(xPx) * 0.8f;
+		// 倒れた所（白い閃光の芯）にも、その上に出るダメージの数字にも重ねず、数字の列のさらに上に出す。
+		// 下端をそろえて、出た瞬間に大きくなるときも上へだけ広げる（下のダメージの数字にかぶらない）
+		const float bottom = screen.y - MULTI_KILL_LIFT_PX * scale - rise;
+		const float centerY = bottom - digitHeight * 0.5f;
+		// 「×」（式で描く記号）と数を、合わせた幅の真ん中が出た所に来るよう並べる
+		const float crossSize = digitHeight * MULTI_KILL_CROSS_SIZE_RATIO;
+		const float crossWidth = digitHeight * MULTI_KILL_CROSS_WIDTH_RATIO;
 		const float numberWidth = images.MeasureLine(nullptr, mark.count, NO_NUMBER, digitHeight);
-		const float left = screen.x - (xWidth + numberWidth) * 0.5f;
-		hud.AddText(MULTI_KILL_X_TEXT, left, centerY - static_cast<float>(xPx) * 0.62f, xPx, WithAlpha(GOLD, alpha), TextAlign::Left, TextStyle::Heading);
-		hud.SetImageOutline(3.0f * scale, XMFLOAT4(0.02f, 0.01f, 0.03f, alpha));
-		images.AddLine(hud, nullptr, mark.count, NO_NUMBER, left + xWidth, centerY - digitHeight * 0.55f, digitHeight, WithAlpha(WHITE, alpha), TextAlign::Left);
+		const float left = screen.x - (crossWidth + numberWidth) * 0.5f;
+		const XMFLOAT4 dark(0.02f, 0.01f, 0.03f, alpha);
+		// 「×」：太った暗い下敷きの上に、金の「×」（暗い縁取り付き）
+		const float crossX = left + crossWidth * 0.5f;
+		const float crossY = centerY + digitHeight * MULTI_KILL_CROSS_DROP_RATIO;
+		hud.AddIcon(ICON_MULTI_CROSS_BACK, crossX, crossY, crossSize, dark, dark, 0.0f);
+		hud.AddIcon(ICON_MULTI_CROSS, crossX, crossY, crossSize, WithAlpha(GOLD, alpha), dark, 0.0f);
+		// 数：ずらした影を敷き、太い暗い縁取りを付けた金の数字（白い閃光の上でも形が読める）
+		const float digitTop = centerY - digitHeight * 0.55f;
+		const float shadowOffset = MULTI_KILL_SHADOW_PX * scale;
+		images.AddLine(hud, nullptr, mark.count, NO_NUMBER, left + crossWidth + shadowOffset, digitTop + shadowOffset, digitHeight, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.6f * alpha), TextAlign::Left);
+		hud.SetImageOutline(MULTI_KILL_OUTLINE_PX * scale, dark);
+		images.AddLine(hud, nullptr, mark.count, NO_NUMBER, left + crossWidth, digitTop, digitHeight, WithAlpha(WHITE, alpha), TextAlign::Left);
 		hud.SetImageOutline(0.0f, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f));
 	}
 }
@@ -711,7 +728,6 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 	// 画面の上のレベルの板の「Lv」と、結果の板の「Lv 3 / 8」
 	hud.PrepareText(LEVEL_LABEL_TEXT, ToPixels(LEVEL_LABEL_SIZE, scale));
 	hud.PrepareText(FIELD_TIMER_LABEL_TEXT, ToPixels(FIELD_TIMER_LABEL_SIZE, scale));
-	hud.PrepareText(MULTI_KILL_X_TEXT, ToPixels(MULTI_KILL_X_SIZE, scale), TextStyle::Heading);
 	for (int level = 0; level <= Game::MAX_LEVEL; level++)
 	{
 		hud.PrepareText(MakePlayerLevelText(level), ToPixels(RESULT_LEVEL_SIZE, scale), TextStyle::Heading);

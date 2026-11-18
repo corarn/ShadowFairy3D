@@ -451,12 +451,41 @@ private:
 	// 山なりの高さ = 飛ぶ距離 × この割合（上限 SHELL_MAX_ARC m）。遠いほど高く上がる
 	static constexpr float SHELL_ARC_RATIO = 0.35f;
 	static constexpr float SHELL_MAX_ARC = 4.0f;
-	// 砲弾の殻・芯の大きさ（半径 m）と、尾の長さ・幅、真下の影の大きさ（直径 m）
-	static constexpr float SHELL_SIZE = 0.30f;
-	static constexpr float SHELL_HOT_SIZE = 0.16f;
-	static constexpr float SHELL_TAIL_LENGTH = 1.1f;
-	static constexpr float SHELL_TAIL_WIDTH = 0.36f;
-	static constexpr float SHELL_SHADOW_SIZE = 0.75f;
+	// 砲弾の鉄の玉の大きさ（半径 m。敵の弾 ENEMY_BULLET_SHELL_SIZE 0.29 の約 1.6 倍）と、鉄の金属っぽさ・ざらつき
+	static constexpr float SHELL_SIZE = 0.46f;
+	static constexpr float SHELL_IRON_METALLIC = 0.8f;
+	static constexpr float SHELL_IRON_ROUGHNESS = 0.4f;
+	// 鉄の玉が自分で光る強さ（ふだんは、熾火のようにほんのり。着く直前は 1 まで上げる）と、ふちの橙の光の強さ
+	// （熾火 0.06・ふち 0.55 では、玉ぜんたいが赤茶の銅色に見え、鉄に見えなかった）
+	static constexpr float SHELL_EMBER_GLOW = 0.0f;
+	static constexpr float SHELL_RIM_GLOW = 0.30f;
+	// まわりの橙の光（直径 m と強さ）。着く直前は、この割合だけ大きく・この強さだけ足して明るくする
+	static constexpr float SHELL_HALO_SIZE = 2.6f;
+	static constexpr float SHELL_HALO_GLOW = 0.9f;
+	static constexpr float SHELL_LANDING_HALO_GROW = 0.5f;
+	static constexpr float SHELL_LANDING_HALO_GLOW = 0.45f;
+	// 着く直前の、明るくする秒数
+	static constexpr float SHELL_LANDING_GLOW_SEC = 0.2f;
+	// 後ろの熱の尾（橙の光の板）の長さ・幅・強さ
+	static constexpr float SHELL_TAIL_LENGTH = 1.4f;
+	static constexpr float SHELL_TAIL_WIDTH = 0.55f;
+	static constexpr float SHELL_TAIL_GLOW = 0.40f;
+	// 煙の尾：煙の玉の数・何秒前の位置ごとに置くか・大きさ（砲弾の半径に対する、いちばん前と後ろの倍率）・
+	// 光の板の大きさに掛ける倍率（丸い光は、ふちへ向かって消えるので、見える大きさより板を大きくする）
+	static constexpr int SHELL_SMOKE_COUNT = 8;
+	static constexpr float SHELL_SMOKE_SPACING_SEC = 0.04f;
+	static constexpr float SHELL_SMOKE_START_SCALE = 0.75f;
+	static constexpr float SHELL_SMOKE_END_SCALE = 1.6f;
+	static constexpr float SHELL_SMOKE_GLOW_SPREAD = 1.8f;
+	// 真下のうすい影：直径（m）に掛ける倍率（低い・高い）と濃さ（低い・高い）、飛ぶ向きへの伸ばし
+	static constexpr float SHELL_SHADOW_SIZE = 1.0f;
+	static constexpr float SHELL_SHADOW_LOW_SCALE = 0.9f;
+	static constexpr float SHELL_SHADOW_HIGH_SCALE = 1.9f;
+	static constexpr float SHELL_SHADOW_LOW_DENSITY = 1.0f;
+	static constexpr float SHELL_SHADOW_HIGH_DENSITY = 0.8f;
+	static constexpr float SHELL_SHADOW_STRETCH = 1.25f;
+	// うすい影の印（GlowAoe の animationPhase。Mesh.hlsl の BLOB_SHADOW_PHASE（-0.5）より小さい値）
+	static constexpr float SHELL_SHADOW_PHASE = -1.0f;
 	// 撃った瞬間の口の光（芯の大きさ・寿命）と、反動（沈む深さの割合・沈むまでの秒数・戻るまでの秒数）
 	static constexpr float MUZZLE_FLASH_SIZE = 1.6f;
 	static constexpr float MUZZLE_FLASH_LIFE_SEC = 0.12f;
@@ -464,7 +493,10 @@ private:
 	static constexpr float TURRET_RECOIL_DOWN_SEC = 0.05f;
 	static constexpr float TURRET_RECOIL_BACK_SEC = 0.30f;
 	// 消された予告円が、ほどけて消えるまでの秒数。Mesh の GLOW_AOE に AOE_UNRAVEL_PARAM_BASE + 進み具合（0～1）を渡すと、ほどける絵になる
-	static constexpr float AOE_UNRAVEL_SEC = 0.15f;
+	// 10 回目：0.15 秒・予告のいちばん明るい色（AOE_COLOR × 0.65。トーンマップで白っぽく飛んだ）で、倒した後に灰白の輪が残って見えた。
+	// 0.10 秒に短くし、色は元の赤をうすくしたもの（AOE_COLOR × AOE_UNRAVEL_BRIGHTNESS）にする。白は「当たった芯・倒れた瞬間」だけ
+	static constexpr float AOE_UNRAVEL_SEC = 0.10f;
+	static constexpr float AOE_UNRAVEL_BRIGHTNESS = 0.22f;
 	static constexpr float AOE_UNRAVEL_PARAM_BASE = 2.0f;
 
 	// 結びの糸で切った瞬間の切り傷の光
@@ -513,6 +545,12 @@ private:
 	void UpdateCutscene(const Game& game, float deltaSec);
 	void StartEnemyIntroduction(EnemyKind kind, const Vec2& position, float radius);
 	void AddFlash(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float radius, float lifeSec);
+	// 何度も同時に起きる出来事（敵の範囲攻撃の爆発・よけた）の床を照らす光。近く（FLASH_SHARE_DISTANCE 以内）に、まだ明るい光（寿命の前半）があれば、
+	// その光が同じ所を照らしているので、点光源は足さない（光る板・粒はそのまま出す）。
+	// 10 回目：範囲攻撃 7 つ・よけた 3 つが同じ瞬間に起きて、点光源が上限の 16 個を超え（いちばん多いフレームで 22 個）、遠くの光が点いたり消えたりした
+	void AddSharedFlash(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float radius, float lifeSec);
+	static constexpr float FLASH_SHARE_DISTANCE = 5.0f;
+	static constexpr float FLASH_SHARE_AGE_RATIO = 0.5f;
 
 	// --- 形の部品を出す ---
 	void AddBlast(const Vec2& center, float radius, const DirectX::XMFLOAT3& color, float lifeSec, BlastStyle style);
@@ -1047,10 +1085,12 @@ private:
 	static constexpr int MAX_CROWDED_BLAST_COUNT = 2;
 	static constexpr float BLAST_HEIGHT = 0.07f;
 
-	static constexpr float BOLT_LIFE_SEC = 0.28f;
+	// 雷の柱が光っている秒数と高さ（m）。10 回目：画面の上まで届く白い柱が、どの倒し方より目立っていたので、
+	// 時間を 6 割（0.28 → 0.17 秒）、高さを猫の背（約 1.2 m）の 4〜5 倍（11 → 5.5 m）に抑えた。白さ・太さ・粒は変えない
+	static constexpr float BOLT_LIFE_SEC = 0.17f;
 	// 雷が白く光る秒数（落ちた瞬間の 1～2 コマ。60fps で 1 コマ 0.017 秒）
 	static constexpr float BOLT_WHITE_SEC = 0.035f;
-	static constexpr float BOLT_HEIGHT = 11.0f;
+	static constexpr float BOLT_HEIGHT = 5.5f;
 	static constexpr float BOLT_WIDTH = 2.6f;
 
 	// --- 形の部品 ---
@@ -1108,7 +1148,9 @@ private:
 	// --- 9 回目の撃破の「ため → はじけ」（本当の時間で進む） ---
 	// 止まっている間：体ぜんたいを白く光らせ（KILL_WHITE_FLASH）、少しふくらませ（KILL_CHARGE_SWELL）、横に細かく震わせる。
 	// 止まりが明けた瞬間（KillSquash::burstSec）から KILL_COLLAPSE_SEC で一気に縮めて消し、同じ瞬間に破片・輪がはじける
-	static constexpr float KILL_CHARGE_SWELL = 0.20f;
+	// （10 回目：小さい敵の白い 1 拍が、ふつうの速さで見えなかったので、ふくらみ 0.20 → 0.30、明けた後も白を 0.05 秒残す。止まりの長さは変えない）
+	static constexpr float KILL_CHARGE_SWELL = 0.30f;
+	static constexpr float KILL_WHITE_HOLD_SEC = 0.05f;
 	static constexpr float KILL_TREMBLE_RATIO = 0.07f;		// 震えの幅（体の半径に対する割合）
 	static constexpr float KILL_TREMBLE_SPEED = 190.0f;		// 震えの速さ（ラジアン/秒。約 30 回/秒）
 	static constexpr float KILL_COLLAPSE_SEC = 0.03f;
@@ -1121,6 +1163,8 @@ private:
 	static constexpr int KILL_DEBRIS_COUNT = 8;
 	static constexpr float KILL_DEBRIS_SPEED = 5.0f;
 	static constexpr float KILL_RING_RADIUS_RATIO = 2.4f;
+	static constexpr float KILL_RING_LIFE_SEC = 0.22f;
+	static constexpr float KILL_STREAK_LIFE_SEC = 0.16f;
 	static constexpr float KILL_STAIN_RADIUS_RATIO = 1.7f;
 	// しみは短く（1.3 → 0.6 秒）・うすく（KILL_STAIN_BRIGHTNESS）。長く濃いと、敵が出てくる予告に見えた
 	static constexpr float KILL_STAIN_LIFE_SEC = 0.6f;

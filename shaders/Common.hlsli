@@ -66,10 +66,31 @@ float3 SafeNormalize(float3 value)
 // 光の計算が済んだ絵に、この明るさを掛ける（Mesh.hlsl の PSZoneShadeApply）。映り込み（Reflection.hlsl）も、引く空の量をこれでそろえる
 static const float ZONE_SHADE_BRIGHTNESS = 0.68f;
 
-// 暗くする量（0～1）から、絵に掛ける明るさを出す
+// 10 回目：同じ画像に、砲弾の真下のうすい影（予告より濃い暗さ）も描く。画像（0～1 の 8 ビット）の値の分け方：
+//   0 ～ ZONE_SHADE_WARNING_RANGE … 予告の暗さ（明るさ 1 → ZONE_SHADE_BRIGHTNESS。前の「暗くする量 0～1」をこの範囲に縮めたもの）
+//   ZONE_SHADE_WARNING_RANGE ～ 1 … さらに暗い（ZONE_SHADE_BRIGHTNESS → ZONE_SHADE_DEEPEST）。影の濃い所だけが使う
+// 値が大きいほど暗いので、重なった所は「大きいほうを残す」で、暗いほうが残る（予告の中の影も、影のふちも、つなぎ目が出ない）
+static const float ZONE_SHADE_WARNING_RANGE = 0.6f;
+static const float ZONE_SHADE_DEEPEST = 0.05f;
+
+// 画像の値から、絵に掛ける明るさを出す
 float ZoneShadeFactor(float amount)
 {
-	return lerp(1.0f, ZONE_SHADE_BRIGHTNESS, amount);
+	if (amount <= ZONE_SHADE_WARNING_RANGE)
+	{
+		return lerp(1.0f, ZONE_SHADE_BRIGHTNESS, amount / ZONE_SHADE_WARNING_RANGE);
+	}
+	return lerp(ZONE_SHADE_BRIGHTNESS, ZONE_SHADE_DEEPEST, saturate((amount - ZONE_SHADE_WARNING_RANGE) / (1.0f - ZONE_SHADE_WARNING_RANGE)));
+}
+
+// 絵に掛けたい明るさ（ZONE_SHADE_DEEPEST ～ 1）から、画像に書く値を出す（ZoneShadeFactor の逆）
+float EncodeZoneShade(float brightness)
+{
+	if (brightness >= ZONE_SHADE_BRIGHTNESS)
+	{
+		return (1.0f - brightness) / (1.0f - ZONE_SHADE_BRIGHTNESS) * ZONE_SHADE_WARNING_RANGE;
+	}
+	return ZONE_SHADE_WARNING_RANGE + saturate((ZONE_SHADE_BRIGHTNESS - brightness) / (ZONE_SHADE_BRIGHTNESS - ZONE_SHADE_DEEPEST)) * (1.0f - ZONE_SHADE_WARNING_RANGE);
 }
 
 // 奥行きの画像の値（0～1）を、カメラからの前向きの距離（m。ビュー空間の z）に直す。透視の行列の逆算

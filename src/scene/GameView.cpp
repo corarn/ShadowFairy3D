@@ -55,6 +55,10 @@ namespace
 	const XMFLOAT3 ENEMY_BULLET_HOT_COLOR(2.6f, 0.95f, 0.06f);
 	const XMFLOAT3 ENEMY_BULLET_GROUND_COLOR(1.3f, 0.22f, 0.05f);
 	const XMFLOAT3 AOE_COLOR(7.0f, 0.7f, 0.35f);
+	// 固定砲台の砲弾（10 回目）：暗い鉄の玉の色・ふちと光の橙（敵の攻撃の色の仲間）・煙の灰色・真下のうすい影の色
+	const XMFLOAT3 SHELL_IRON_COLOR(0.06f, 0.055f, 0.06f);
+	const XMFLOAT3 SHELL_HOT_GLOW_COLOR(3.2f, 0.85f, 0.10f);
+	const XMFLOAT3 SHELL_SMOKE_COLOR(0.22f, 0.20f, 0.22f);
 	// 雷は強化（金の役割）なので、淡い金にする（前は青白の (5.0, 7.5, 12.0) で、白い柱が長く残って見えた）。
 	// 白は、落ちた瞬間の 1～2 コマ（BOLT_WHITE_SEC）の BOLT_FLASH_COLOR だけ
 	const XMFLOAT3 LIGHTNING_COLOR(4.2f, 3.0f, 1.0f);
@@ -89,7 +93,8 @@ namespace
 	// （前の (0.75, 0.80, 1.05) は、白い破線の円に見え、「白 = 当たった瞬間の芯」とまぎれた。(0.30, 0.32, 0.50) でもまだ白っぽかったので、
 	// 明るさを約 1/4 に下げ、青紫へ寄せる）
 	// 7 回目：(0.15, 0.16, 0.28) は暗すぎて「薄くて小さい」と言われた。白に飛ばない所まで明るくし、大きさと動き（縮む輪・跳ねて着地）で読ませる
-	const XMFLOAT3 SPAWN_MARK_COLOR(0.24f, 0.27f, 0.44f);
+	// 10 回目：この色をやめ、出てくる敵の体の色の仲間にした（SPAWN_MARK_PEAK）
+	constexpr float SPAWN_MARK_PEAK = 0.44f;
 
 	// 合体した猫に付ける羽（上の組と下の組）。付け根の位置は、合体した猫の体のモデルの座標。
 	// tools/blender/make_fusion.py の FUSION_WINGS と同じ値（そこで、羽ばたきの全部の角度で頭・耳・冠・たてがみに刺さらないことを数字で確かめる）。
@@ -605,12 +610,17 @@ void GameView::PlayDelayedEffect(const DelayedEffect& effect)
 		// 焦げ茶 → サーモンの橙（敵の攻撃の色）、石色 → 白に近いクリーム（当たった瞬間の芯の色）に見えた。敵の色は、光らないゼリーのかたまりと、しみで見せる
 		EmitArcBurst(effect.position, 0.5f, Scale(KILL_LIGHT_COLOR, KILL_SPLASH_BRIGHTNESS), scaledCount(36), 8.5f * std::sqrt(burstScale), 0.6f, 0.16f);
 		m_particles.EmitBurst(ToWorld(effect.position, 0.5f), Scale(KILL_LIGHT_COLOR, KILL_SPARK_BRIGHTNESS), scaledCount(24), 12.0f * std::sqrt(burstScale), 0.3f, 0.12f, m_random);
-		// 輪（0.38 秒）とすじ（輪の 9 割の大きさ、0.24 秒で先に消える）と、しみ
-		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO * burstScale, Scale(KILL_LIGHT_COLOR, KILL_RING_BRIGHTNESS), 0.38f, BlastStyle::Ring);
-		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO * 0.9f * burstScale, Scale(KILL_LIGHT_COLOR, KILL_STREAK_BRIGHTNESS), 0.24f, BlastStyle::Streaks);
+		// 輪とすじ（輪の 9 割の大きさ、輪より先に消える）と、しみ。
+		// 10 回目：輪が 0.38 秒残ると、倒した後に灰白の輪が「まだ何かある」ように見えた。輪 0.38 → 0.22 秒・すじ 0.24 → 0.16 秒に短くする（大きさ・明るさは変えない）
+		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO * burstScale, Scale(KILL_LIGHT_COLOR, KILL_RING_BRIGHTNESS), KILL_RING_LIFE_SEC, BlastStyle::Ring);
+		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO * 0.9f * burstScale, Scale(KILL_LIGHT_COLOR, KILL_STREAK_BRIGHTNESS), KILL_STREAK_LIFE_SEC, BlastStyle::Streaks);
 		AddBlast(effect.position, radius * KILL_STAIN_RADIUS_RATIO, KillGlowColor(effect.color, KILL_STAIN_BRIGHTNESS), KILL_STAIN_LIFE_SEC, BlastStyle::Stain);
-		// 床を照らす光は、短く控えめに（強いと床に白い円盤ができる）
-		AddFlash(effect.position, 0.9f, Scale(KILL_LIGHT_COLOR, KILL_FLASH_BRIGHTNESS), 4.0f * burstScale, 0.18f);
+		// 床を照らす光は、短く控えめに（強いと床に白い円盤ができる）。
+		// 10 回目：小の段（小さい敵 1 体。burstScale = 1）では点光源を足さない（光る板だけ）。続けて倒すと、点光源が上限の 16 個を超えて、遠くの光が点いたり消えたりした
+		if (burstScale > 1.0f)
+		{
+			AddFlash(effect.position, 0.9f, Scale(KILL_LIGHT_COLOR, KILL_FLASH_BRIGHTNESS), 4.0f * burstScale, 0.18f);
+		}
 		break;
 	}
 	case DelayedEffectKind::EchoRing:
@@ -1321,7 +1331,10 @@ void GameView::HandleEvents(const Game& game)
 			const float gray = (bodyColor.x + bodyColor.y + bodyColor.z) / 3.0f;
 			const XMFLOAT3 mutedBody(gray + (bodyColor.x - gray) * SPAWN_MOTE_SATURATION, gray + (bodyColor.y - gray) * SPAWN_MOTE_SATURATION,
 				gray + (bodyColor.z - gray) * SPAWN_MOTE_SATURATION);
-			AddBlast(event.position, event.radius * SPAWN_MARK_RADIUS_RATIO, SPAWN_MARK_COLOR, SPAWN_MARK_LIFE_SEC, BlastStyle::SpawnMark);
+			// 10 回目：月明かりの青灰の破線の輪は、絵では「何か分からない白い点線の円」に見えた。
+			// 色を、出てくる敵の体の色（緑・茶・灰）の仲間（鮮やかさを落とした体の色）にして、白をやめる。明るさ（いちばん強い成分）は前と同じ
+			const float mutedPeak = std::max(std::max(mutedBody.x, mutedBody.y), std::max(mutedBody.z, KILL_GLOW_MIN_PEAK));
+			AddBlast(event.position, event.radius * SPAWN_MARK_RADIUS_RATIO, Scale(mutedBody, SPAWN_MARK_PEAK / mutedPeak), SPAWN_MARK_LIFE_SEC, BlastStyle::SpawnMark);
 			EmitRisingSparks(event.position, event.radius * 1.2f, Scale(mutedBody, 3.0f), 22);
 
 			// 初めて出てくる種類なら、カメラを寄せて紹介する（練習中は、説明の邪魔になるのでやらない）
@@ -1352,7 +1365,7 @@ void GameView::HandleEvents(const Game& game)
 			// 数を減らし（40・50 → 20・24）、1 個を大きく（0.15・0.16 → 0.22 m）、明るさを下げる（0.6 → 0.4）
 			m_particles.EmitBurst(ToWorld(event.position, 0.2f), Scale(AOE_COLOR, AOE_BURST_SPARK_BRIGHTNESS), AOE_BURST_SPARK_COUNT, 8.0f, 0.45f, AOE_BURST_SPARK_SIZE, m_random);
 			EmitRisingSparks(event.position, event.radius, Scale(AOE_COLOR, AOE_BURST_SPARK_BRIGHTNESS), AOE_RISING_SPARK_COUNT, AOE_BURST_SPARK_SIZE);
-			AddFlash(event.position, 0.9f, Scale(AOE_COLOR, 2.0f), event.radius * 2.5f, 0.25f);
+			AddSharedFlash(event.position, 0.9f, Scale(AOE_COLOR, 2.0f), event.radius * 2.5f, 0.25f);
 			break;
 		case GameEventKind::LightningStruck:
 			// 縦のすじ（雷）+ 着地点に一瞬の芯、短い放射状のすじ、尾を引く火花、小さな輪
@@ -1495,7 +1508,7 @@ void GameView::HandleEvents(const Game& game)
 			m_particles.EmitBurst(ToWorld(event.position, 0.9f), Scale(catColor, 1.4f), 30, 8.0f, 0.45f, 0.13f, m_random);
 			EmitFountain(event.position, 0.3f, Scale(catColor, 1.1f), 16, 6.5f);
 			AddBlast(event.position, 1.9f, Scale(catColor, 0.9f), 0.35f, BlastStyle::Ring);
-			AddFlash(event.position, 1.0f, Scale(catColor, 0.8f), 3.0f, 0.25f);
+			AddSharedFlash(event.position, 1.0f, Scale(catColor, 0.8f), 3.0f, 0.25f);
 			break;
 		}
 		default:
@@ -1679,6 +1692,20 @@ void GameView::EmitAoeEmbers(const Game& game)
 void GameView::AddFlash(const Vec2& position, float height, const XMFLOAT3& color, float radius, float lifeSec)
 {
 	m_flashes.push_back({ ToWorld(position, height), color, radius, 0.0f, lifeSec });
+}
+
+void GameView::AddSharedFlash(const Vec2& position, float height, const XMFLOAT3& color, float radius, float lifeSec)
+{
+	const bool hasNearby = std::any_of(m_flashes.begin(), m_flashes.end(), [&](const Flash& flash)
+	{
+		const float dx = flash.position.x - position.x;
+		const float dz = flash.position.z - position.y;
+		return (flash.ageSec < flash.lifeSec * FLASH_SHARE_AGE_RATIO) && (dx * dx + dz * dz < FLASH_SHARE_DISTANCE * FLASH_SHARE_DISTANCE);
+	});
+	if (!hasNearby)
+	{
+		AddFlash(position, height, color, radius, lifeSec);
+	}
 }
 
 void GameView::SetCameraMode(CameraMode mode)
@@ -2816,7 +2843,8 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		if (killMoment != nullptr)
 		{
 			const float charge = std::clamp(killMoment->ageSec / std::max(killMoment->burstSec, 0.001f), 0.0f, 1.0f);
-			const float collapse = std::clamp((killMoment->ageSec - killMoment->burstSec) / KILL_COLLAPSE_SEC, 0.0f, 1.0f);
+			// 止まりが明けて破片がはじけた後も、KILL_WHITE_HOLD_SEC だけ白い影絵のまま残してから縮める（小さい敵の止まりは 3 コマしかなく、白い 1 拍が見えなかった）
+			const float collapse = std::clamp((killMoment->ageSec - killMoment->burstSec - KILL_WHITE_HOLD_SEC) / KILL_COLLAPSE_SEC, 0.0f, 1.0f);
 			// ふくらみは、ための終わりへ向けて強く（Ease）。震えは、ためが進むほど大きく
 			popScale = (1.0f + KILL_CHARGE_SWELL * Ease(charge)) * (1.0f - collapse * collapse);
 			const float tremble = std::sin(killMoment->ageSec * KILL_TREMBLE_SPEED) * radius * KILL_TREMBLE_RATIO * (0.4f + 0.6f * charge) * (1.0f - collapse);
@@ -3041,7 +3069,7 @@ void GameView::AddAoeWarnings(const Game& game, RenderWorld& world) const
 		const float unravel = std::min(fading.ageSec / AOE_UNRAVEL_SEC, 1.0f);
 		const float diameter = fading.radius * 2.0f;
 		world.AddGlow(&m_quad, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(fading.center.x, GROUND_DECAL_HEIGHT, fading.center.y),
-			Scale(AOE_COLOR, AOE_WARNING_BRIGHTNESS + AOE_WARNING_BRIGHTNESS_GAIN), MaterialKind::GlowAoe, AOE_UNRAVEL_PARAM_BASE + unravel, MINOR_AOE_PHASE);
+			Scale(AOE_COLOR, AOE_UNRAVEL_BRIGHTNESS), MaterialKind::GlowAoe, AOE_UNRAVEL_PARAM_BASE + unravel, MINOR_AOE_PHASE);
 	}
 }
 
@@ -3162,19 +3190,37 @@ void GameView::AddShells(const Game& game, RenderWorld& world, const Camera& cam
 		const XMFLOAT3 position = ShellPosition(warning.origin, warning.center, progress);
 		const XMFLOAT3 direction = ShellDirection(warning.origin, warning.center, progress);
 
-		// 殻（赤）と、カメラ側へ顔を出す黄橙の芯（敵の弾と同じ「火の玉」の読み方）
+		// 10 回目：赤い殻＋黄橙の芯は、弾を撃つ敵の弾と同じ形で見分けがつかなかった。
+		// 砲弾は「大きい・丸い・暗い鉄の玉」にして、ふちだけ橙に光らせ、まわりに橙の光、後ろに煙の尾を引く（色は敵の攻撃の赤・橙の仲間のまま）。
+		// 着く直前の SHELL_LANDING_GLOW_SEC 秒は、玉ぜんたいを熱く光らせて、落ちてくるのが分かるようにする
+		const float remainingSec = (1.0f - progress) * game.GetAoeWarningSec();
+		const float landing = 1.0f - std::clamp(remainingSec / SHELL_LANDING_GLOW_SEC, 0.0f, 1.0f);
 		Material shell;
-		shell.baseColor = XMFLOAT3(0.0f, 0.0f, 0.0f);
-		shell.emissive = Scale(ENEMY_BULLET_COLOR, ENEMY_BULLET_SHELL_GLOW);
+		shell.baseColor = SHELL_IRON_COLOR;
+		shell.metallic = SHELL_IRON_METALLIC;
+		shell.roughness = SHELL_IRON_ROUGHNESS;
+		shell.emissive = Scale(SHELL_HOT_GLOW_COLOR, SHELL_EMBER_GLOW + (1.0f - SHELL_EMBER_GLOW) * landing * landing);
+		shell.rimColor = Scale(SHELL_HOT_GLOW_COLOR, SHELL_RIM_GLOW);
 		world.AddMesh(&m_sphere, XMMatrixScaling(SHELL_SIZE, SHELL_SIZE, SHELL_SIZE) * XMMatrixTranslation(position.x, position.y, position.z), shell, false);
-		const XMVECTOR toCameraFromShell = XMVector3Normalize(XMLoadFloat3(&cameraPosition) - XMLoadFloat3(&position));
-		XMFLOAT3 hotPosition;
-		XMStoreFloat3(&hotPosition, XMLoadFloat3(&position) + toCameraFromShell * (SHELL_SIZE - SHELL_HOT_SIZE * 0.55f));
-		Material hot;
-		hot.baseColor = XMFLOAT3(0.0f, 0.0f, 0.0f);
-		hot.emissive = ENEMY_BULLET_HOT_COLOR;
-		world.AddMesh(&m_sphere, XMMatrixScaling(SHELL_HOT_SIZE, SHELL_HOT_SIZE, SHELL_HOT_SIZE) * XMMatrixTranslation(hotPosition.x, hotPosition.y, hotPosition.z), hot, false);
-		world.AddGlow(&m_quad, MakeBillboard(position, BULLET_GLOW_SIZE * 1.2f, BULLET_GLOW_SIZE * 1.2f, camera), Scale(ENEMY_BULLET_COLOR, 0.45f), MaterialKind::GlowSoft);
+		const float haloSize = SHELL_HALO_SIZE * (1.0f + SHELL_LANDING_HALO_GROW * landing);
+		world.AddGlow(&m_quad, MakeBillboard(position, haloSize, haloSize, camera), Scale(SHELL_HOT_GLOW_COLOR, SHELL_HALO_GLOW + SHELL_LANDING_HALO_GLOW * landing), MaterialKind::GlowSoft);
+
+		// 煙の尾：少し前の時刻の位置に、月明かりに照らされたうすい灰色の煙の玉を並べる（後ろほど大きく・うすく）。
+		// 暗い色は光の板では描けないので、夜の床の上で浮いて見える、ごく暗い灰色の光にする（白・金・水色に見えない明るさ）
+		const float smokeStep = SHELL_SMOKE_SPACING_SEC / std::max(game.GetAoeWarningSec(), 0.01f);
+		for (int puff = 1; puff <= SHELL_SMOKE_COUNT; ++puff)
+		{
+			const float puffProgress = progress - smokeStep * static_cast<float>(puff);
+			if (puffProgress <= 0.0f)
+			{
+				break;
+			}
+			const float age = static_cast<float>(puff) / static_cast<float>(SHELL_SMOKE_COUNT);
+			const XMFLOAT3 puffPosition = ShellPosition(warning.origin, warning.center, puffProgress);
+			const float puffRadius = SHELL_SIZE * (SHELL_SMOKE_START_SCALE + (SHELL_SMOKE_END_SCALE - SHELL_SMOKE_START_SCALE) * age);
+			const float puffDiameter = puffRadius * 2.0f * SHELL_SMOKE_GLOW_SPREAD;
+			world.AddGlow(&m_quad, MakeBillboard(puffPosition, puffDiameter, puffDiameter, camera), Scale(SHELL_SMOKE_COLOR, 1.0f - age), MaterialKind::GlowSoft);
+		}
 
 		// 尾：進む向きの後ろへ伸ばした板を、面がカメラを向くように立てる（uv.x = 1 が砲弾の頭）
 		const XMVECTOR along = XMLoadFloat3(&direction);
@@ -3190,16 +3236,19 @@ void GameView::AddShells(const Game& game, RenderWorld& world, const Camera& cam
 			tail.r[1] = XMVectorSetW(toCamera, 0.0f);
 			tail.r[2] = XMVectorSetW(across * SHELL_TAIL_WIDTH, 0.0f);
 			tail.r[3] = XMVectorSet(middle.x, middle.y, middle.z, 1.0f);
-			world.AddGlow(&m_quad, tail, Scale(ENEMY_BULLET_COLOR, 0.55f), MaterialKind::GlowBlast, 1.0f, static_cast<float>(BlastStyle::Tail) * BLAST_STYLE_STRIDE);
+			world.AddGlow(&m_quad, tail, Scale(SHELL_HOT_GLOW_COLOR, SHELL_TAIL_GLOW), MaterialKind::GlowBlast, 1.0f, static_cast<float>(BlastStyle::Tail) * BLAST_STYLE_STRIDE);
 		}
 
-		// 真下の地面に、小さな暗い影（高く飛んでいるほど小さく薄く、着く直前は大きく濃く）。着く場所と、いつ着くかが読める
-		const float lowness = 1.0f - std::clamp(position.y / SHELL_MAX_ARC, 0.0f, 1.0f);
-		const float shadowSize = SHELL_SHADOW_SIZE * (0.5f + 0.5f * lowness);
-		Material shadow;
-		shadow.baseColor = XMFLOAT3(0.01f, 0.008f, 0.01f);
-		shadow.roughness = 1.0f;
-		world.AddMesh(&m_sphere, XMMatrixScaling(shadowSize * 0.5f, 0.01f, shadowSize * 0.5f) * XMMatrixTranslation(position.x, GROUND_DECAL_HEIGHT + 0.01f, position.z), shadow, false);
+		// 真下の地面に、うすい暗い楕円の影。本物の影と同じく、高いほど大きくうすく、低いほど小さく濃い（高さと、いつ着くかが読める）。
+		// 前は不透明な黒い円盤で、床に開いた穴に見えた。楕円は、飛ぶ向きに少し長い（Mesh.hlsl が、ピクセルを間引いて半透明に描く）
+		const float highness = std::clamp(position.y / SHELL_MAX_ARC, 0.0f, 1.0f);
+		const float shadowSize = SHELL_SHADOW_SIZE * (SHELL_SHADOW_LOW_SCALE + (SHELL_SHADOW_HIGH_SCALE - SHELL_SHADOW_LOW_SCALE) * highness);
+		const float shadowDensity = SHELL_SHADOW_LOW_DENSITY + (SHELL_SHADOW_HIGH_DENSITY - SHELL_SHADOW_LOW_DENSITY) * highness;
+		const float groundLength = std::sqrt(direction.x * direction.x + direction.z * direction.z);
+		const float shadowYaw = (groundLength > 1.0e-4f) ? std::atan2(direction.x, direction.z) : 0.0f;
+		// 光は足さず、床を掛け算で暗くする（Mesh.hlsl の PSGlowShade。予告の範囲の床を暗くするのと同じ描き方。色 0・animationPhase が SHELL_SHADOW_PHASE の GlowAoe）
+		world.AddGlow(&m_quad, XMMatrixScaling(shadowSize, 1.0f, shadowSize * SHELL_SHADOW_STRETCH) * XMMatrixRotationY(shadowYaw)
+			* XMMatrixTranslation(position.x, GROUND_DECAL_HEIGHT, position.z), XMFLOAT3(0.0f, 0.0f, 0.0f), MaterialKind::GlowAoe, shadowDensity, SHELL_SHADOW_PHASE);
 	}
 }
 

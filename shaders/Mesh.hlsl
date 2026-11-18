@@ -1188,9 +1188,28 @@ static const float ZONE_SHADE_FADE_IN_END = 0.15f;
 // fadeIn が 0 になり、床は暗くならない
 static const float ZONE_SHADE_FADE_OUT_START = 0.95f;
 
+// うすい影（10 回目。砲弾の真下の楕円。GameView::AddShells）：GlowAoe の板で、animationPhase（g_emissive.a）が BLOB_SHADOW_PHASE より小さいもの。
+// 光は足さず（色 0）、この暗くする描画にだけ、真ん中ほど濃く・ふちへなめらかに消える量を描く（濃さ = effectParam）。
+// 不透明な黒い円盤（前の作り）は、床に開いた穴に見えた。掛け算で床を暗くするので、床の模様が透けて「影」に見える
+static const float BLOB_SHADOW_PHASE = -0.5f;
+static const float BLOB_SHADOW_SOFT_START = 0.2f;	// 半径のこの割合から外へ、なめらかにうすくする
+
+bool IsBlobShadow(int kind)
+{
+	return kind == GLOW_AOE && g_emissive.a < BLOB_SHADOW_PHASE;
+}
+
 float4 PSGlowShade(VSOutput input) : SV_Target
 {
 	const int kind = (int)g_materialParams.z;
+	if (IsBlobShadow(kind))
+	{
+		const float radial = saturate(length(input.uv * 2.0f - 1.0f));
+		const float shadowAmount = saturate(g_baseColor.a) * (1.0f - smoothstep(BLOB_SHADOW_SOFT_START, 1.0f, radial));
+		// 予告の暗さ（いちばん暗くて ZONE_SHADE_BRIGHTNESS）より濃くできるよう、掛ける明るさから、画像に書く値へ直す（Common.hlsli）
+		const float encoded = EncodeZoneShade(lerp(1.0f, ZONE_SHADE_DEEPEST, shadowAmount));
+		return float4(encoded, encoded, encoded, encoded);
+	}
 	const float progress = g_baseColor.a;
 	const float3 glow = ComputeGlow(input, kind, g_cameraPos.w, g_emissive.a, progress);
 	const float coverage = (max(glow.r, max(glow.g, glow.b)) > ZONE_SHADE_MIN_GLOW) ? 1.0f : 0.0f;
@@ -1198,7 +1217,8 @@ float4 PSGlowShade(VSOutput input) : SV_Target
 	const float fadeIn = smoothstep(0.0f, ZONE_SHADE_FADE_IN_END, progress);
 	const float fadeOut = 1.0f - smoothstep(ZONE_SHADE_FADE_OUT_START, 1.0f, progress);
 	const float fade = fadeIn * fadeOut;
-	const float amount = coverage * strength * fade;
+	// 予告の暗さは、画像の値の 0～ZONE_SHADE_WARNING_RANGE に入れる（その上は、うすい影の「もっと暗い」に使う。Common.hlsli）
+	const float amount = coverage * strength * fade * ZONE_SHADE_WARNING_RANGE;
 	return float4(amount, amount, amount, amount);
 }
 
@@ -1222,6 +1242,15 @@ struct GlowOutput
 GlowOutput PSGlow(VSOutput input)
 {
 	const int kind = (int)g_materialParams.z;
+	if (IsBlobShadow(kind))
+	{
+		// うすい影は、床を暗くする描画（PSGlowShade）だけで描く。光は足さない
+		GlowOutput none;
+		none.color = float4(0.0f, 0.0f, 0.0f, 1.0f);
+		none.dynamicMask = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		none.stageGlowMask = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		return none;
+	}
 	const float3 glow = ComputeGlow(input, kind, g_cameraPos.w, g_emissive.a, g_baseColor.a);
 
 	float softFade = 1.0f;

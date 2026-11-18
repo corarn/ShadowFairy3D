@@ -299,7 +299,8 @@ private:
 	static constexpr float KILL_FLASH_BIG_LIFE_SEC = 0.12f;
 	// 串刺しの印を、新しく出さずに数を増やす間（秒）。同じ片道の 2 体目・3 体目は、1 つの印の数を増やす
 	static constexpr float MULTI_KILL_MERGE_SEC = 0.6f;
-	static constexpr float MULTI_KILL_MARK_HEIGHT = 1.4f;
+	// 印を出す高さ（m）。ダメージの数字の下端（ImpactEffects.cpp の POPUP_HEIGHT）と同じにして、GameHud がそこから数字の列の上へずらす
+	static constexpr float MULTI_KILL_MARK_HEIGHT = 1.85f;
 
 	// --- 火花・数字・赤い光 ---
 	static constexpr float SPARK_LIFE_SEC = 0.20f;
