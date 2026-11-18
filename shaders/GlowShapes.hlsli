@@ -66,7 +66,8 @@ static const float ZONE_MINOR_FRONT_LINE_SCALE = 0.55f;
 static const float AOE_UNRAVEL_BASE = 2.0f;
 static const float AOE_UNRAVEL_DASHES = 10.0f;
 //   frontLineScale … 先頭の線の明るさ（白も含む）の倍率。ふつうは 1
-void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, float progress, float time, float2 worldXZ, float sizeMeters, float frontLineScale, out float intensity, out float white)
+//   faceGain       … 面の塗りの倍率。ふつうは 1。雑魚の敵の円が重なったときは、重なった枚数で割った値（足し算で濃くならないように）
+void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, float progress, float time, float2 worldXZ, float sizeMeters, float frontLineScale, float faceGain, out float intensity, out float white)
 {
 	// 0 = 小さい予告、1 = 大きな予告
 	const float largeness = smoothstep(ZONE_SMALL_SIZE, ZONE_LARGE_SIZE, sizeMeters);
@@ -130,7 +131,8 @@ void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, 
 	const float frontBand = filled * smoothstep(fillFront - 0.10f, fillFront, fillCoord) * 0.22f * lerp(1.0f, ZONE_LARGE_BAND_SCALE, largeness);
 	const float fillBody = filled * 0.02f * faceScale;
 
-	intensity = inside * ((outline * outlineStrength + edgeHalo) * pulse + face + fillBody + frontBand + frontLine * 2.6f * frontLineScale);
+	// 面の塗り（内側のにじみ・うすい塗り・満ちた所・帯）には faceGain を掛ける。外枠と先頭の線は、そのまま
+	intensity = inside * ((outline * outlineStrength + edgeHalo * faceGain) * pulse + (face + fillBody + frontBand) * faceGain + frontLine * 2.6f * frontLineScale);
 	white = inside * (outline * (0.30f * pulse * urgency + beat * ZONE_BEAT_WHITE) + frontLine * 0.8f * frontLineScale);
 }
 
@@ -525,6 +527,9 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		zoneInside = inside;
 		// phase が 0.5 より大きいのは、雑魚の敵の予告（GameView::AddAoeWarnings が 1 を入れる）。ボス・控室の円は 0 のまま
 		const float frontLineScale = (phase > 0.5f) ? ZONE_MINOR_FRONT_LINE_SCALE : 1.0f;
+		// 雑魚の敵の円は、phase = 2 - 面の塗りの倍率（1 枚なら 1、n 枚と重なっていれば 2 - 1/n）。
+		// 重なった所の塗りが、何枚重なっても 1 枚ぶんを超えないようにする（GameView::AddAoeWarnings）
+		const float faceGain = (phase > 0.5f) ? saturate(2.0f - phase) : 1.0f;
 		if (param > AOE_UNRAVEL_BASE - 0.5f)
 		{
 			// 持ち主が倒れて消された予告（9 回目。GameView.h の AOE_UNRAVEL_PARAM_BASE と同じ値）：面は塗らず、外枠だけを、
@@ -542,7 +547,7 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		}
 		else
 		{
-			ZoneGlow(inside, (1.0f - radius) / radiusPerPixel, radius, param, param, time, input.worldPosition.xz, plateRadius, frontLineScale, intensity, white);
+			ZoneGlow(inside, (1.0f - radius) / radiusPerPixel, radius, param, param, time, input.worldPosition.xz, plateRadius, frontLineScale, faceGain, intensity, white);
 		}
 	}
 	else if (kind == GLOW_WING)
@@ -703,7 +708,7 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		zoneInside = inside;
 		// 大きさは、扇と同じ面積の円の半径（開きの半分の角度 phase が π なら、板の円そのもの）
 		const float sectorSize = plateRadius * sqrt(saturate(phase / PI));
-		ZoneGlow(inside, edgePixels, radius, param, param, time, input.worldPosition.xz, sectorSize, 1.0f, intensity, white);
+		ZoneGlow(inside, edgePixels, radius, param, param, time, input.worldPosition.xz, sectorSize, 1.0f, 1.0f, intensity, white);
 
 		// 外側の弧だけを二重線にする（まっすぐな辺と見分けがつき、扇の「丸い先」が読める。辺だけの外枠だと四角形に見えた）
 		const float arcInner = 1.0f - smoothstep(1.0f, 2.5f, abs(max(toArc, 0.0f) - 7.0f));
@@ -719,7 +724,7 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		zoneInside = inside;
 		// 大きさは、輪と同じ面積の円の半径
 		const float donutSize = plateRadius * sqrt(saturate(1.0f - phase * phase));
-		ZoneGlow(inside, edgePixels, fillCoord, param, param, time, input.worldPosition.xz, donutSize, 1.0f, intensity, white);
+		ZoneGlow(inside, edgePixels, fillCoord, param, param, time, input.worldPosition.xz, donutSize, 1.0f, 1.0f, intensity, white);
 	}
 	else if (kind == GLOW_RECT)
 	{
@@ -728,7 +733,7 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		zoneInside = 1.0f;
 		// 大きさは、長方形と同じ面積の円の半径
 		const float rectSize = sqrt(plateSize.x * plateSize.y / PI);
-		ZoneGlow(1.0f, min(toEdge.x, toEdge.y), 1.0f - input.uv.y, param, param, time, input.worldPosition.xz, rectSize, 1.0f, intensity, white);
+		ZoneGlow(1.0f, min(toEdge.x, toEdge.y), 1.0f - input.uv.y, param, param, time, input.worldPosition.xz, rectSize, 1.0f, 1.0f, intensity, white);
 	}
 
 	else if (kind == GLOW_STAR)

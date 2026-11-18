@@ -1459,9 +1459,16 @@ void GameHud::AddFusionGauge(const Game& game, HudRenderer& hud, float width, fl
 
 void GameHud::AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer& hud, float width, float height, float scale)
 {
-	const float barWidth = ENEMY_BAR_WIDTH * scale;
-	const float barHeight = ENEMY_BAR_HEIGHT * scale;
-
+	// 出す棒を先に集める（重なりを調べてから、奥の物から描くため）
+	struct EnemyBar
+	{
+		float left;
+		float top;
+		float width;
+		float height;
+		float ratio;
+	};
+	std::vector<EnemyBar> bars;
 	for (const Enemy& enemy : game.GetEnemies())
 	{
 		// 無傷の敵と、倒れかけの敵には出さない（画面がバーだらけになるのを防ぐ）。ボスの HP は、画面の上に大きく出す
@@ -1480,13 +1487,35 @@ void GameHud::AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer
 			continue;
 		}
 
+		// 小さい敵（追いかける敵・弾を撃つ敵）の棒は、細く短くする（固まったとき、棒が積み重なって猫と予告を隠した）
+		const bool isSmall = (enemy.GetKind() == EnemyKind::Basic || enemy.GetKind() == EnemyKind::Ranged);
+		const float barWidth = (isSmall ? ENEMY_SMALL_BAR_WIDTH : ENEMY_BAR_WIDTH) * scale;
+		const float barHeight = (isSmall ? ENEMY_SMALL_BAR_HEIGHT : ENEMY_BAR_HEIGHT) * scale;
+		bars.push_back({ screen.x - barWidth / 2.0f, screen.y, barWidth, barHeight,
+			static_cast<float>(enemy.GetHp()) / static_cast<float>(maxHp) });
+	}
+
+	// 画面の上ほど奥（遊ぶときのカメラは斜め上から見下ろす）。奥の物から描き、手前の棒と重なる奥の棒はうすくする
+	std::sort(bars.begin(), bars.end(), [](const EnemyBar& a, const EnemyBar& b) { return a.top < b.top; });
+	const float frameMargin = 2.0f;
+	for (size_t i = 0; i < bars.size(); i++)
+	{
+		const EnemyBar& bar = bars[i];
+		bool isCovered = false;
+		for (size_t j = i + 1; j < bars.size(); j++)
+		{
+			const EnemyBar& front = bars[j];
+			const bool overlapsX = (bar.left - frameMargin < front.left + front.width + frameMargin) && (front.left - frameMargin < bar.left + bar.width + frameMargin);
+			const bool overlapsY = (bar.top - frameMargin < front.top + front.height + frameMargin) && (front.top - frameMargin < bar.top + bar.height + frameMargin);
+			isCovered |= (overlapsX && overlapsY);
+		}
+		const float alpha = isCovered ? ENEMY_BAR_COVERED_ALPHA : 1.0f;
+
 		// 減っても元の長さが分かるよう、下地はいつも全部の幅で描く
-		const float ratio = static_cast<float>(enemy.GetHp()) / static_cast<float>(maxHp);
-		const float left = screen.x - barWidth / 2.0f;
 		// 暗い受け皿に、細い金色のふちを付けて、ほかの表示と同じ調子にする
-		hud.AddRect(left - 2.0f, screen.y - 2.0f, barWidth + 4.0f, barHeight + 4.0f, WithAlpha(PANEL_BORDER, 0.7f), 4.0f * scale);
-		hud.AddRect(left - 1.0f, screen.y - 1.0f, barWidth + 2.0f, barHeight + 2.0f, SLOT_COLOR, 3.0f * scale);
-		hud.AddBar(left, screen.y, barWidth * ratio, barHeight, XMFLOAT4(1.0f - ratio * 0.8f, 0.25f + ratio * 0.65f, 0.12f, 0.95f), 3.0f * scale);
+		hud.AddRect(bar.left - 2.0f, bar.top - 2.0f, bar.width + 4.0f, bar.height + 4.0f, WithAlpha(PANEL_BORDER, 0.7f * alpha), 4.0f * scale);
+		hud.AddRect(bar.left - 1.0f, bar.top - 1.0f, bar.width + 2.0f, bar.height + 2.0f, WithAlpha(SLOT_COLOR, SLOT_COLOR.w * alpha), 3.0f * scale);
+		hud.AddBar(bar.left, bar.top, bar.width * bar.ratio, bar.height, XMFLOAT4(1.0f - bar.ratio * 0.8f, 0.25f + bar.ratio * 0.65f, 0.12f, 0.95f * alpha), 3.0f * scale);
 	}
 }
 

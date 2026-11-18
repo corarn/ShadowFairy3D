@@ -138,6 +138,11 @@ private:
 	static constexpr float LOW_HP_PULSE_SPEED = 9.5f;
 	static constexpr float ENEMY_BAR_WIDTH = 52.0f;
 	static constexpr float ENEMY_BAR_HEIGHT = 6.0f;
+	// 小さい敵（追いかける敵・弾を撃つ敵）の棒の幅と高さ（ピクセル。基準の高さ 720 のとき）
+	static constexpr float ENEMY_SMALL_BAR_WIDTH = 36.0f;
+	static constexpr float ENEMY_SMALL_BAR_HEIGHT = 4.0f;
+	// 手前の棒と重なる、奥の棒の濃さ（積み重なって読めなくならないよう、うすくする）
+	static constexpr float ENEMY_BAR_COVERED_ALPHA = 0.35f;
 	static constexpr float BOSS_BAR_WIDTH = 520.0f;
 	// 攻撃の進み具合の棒の長さ（名前の右に並べる）
 	static constexpr float BOSS_CAST_BAR_WIDTH = 220.0f;

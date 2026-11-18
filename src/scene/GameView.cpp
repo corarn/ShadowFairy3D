@@ -1833,7 +1833,13 @@ void GameView::AddToWorld(const Game& game, RenderWorld& world, const Camera& ca
 			// タイトル画面は眺めるだけなので、足元の目印は出さない
 			if (m_cameraMode != CameraMode::Title)
 			{
-				AddPlayerMarker(shown[i], i, world);
+				// 敵の予告円の中にいるか（輪を明るくする）
+				bool isInDanger = false;
+				for (const AoeWarning& warning : game.GetAoeWarnings())
+				{
+					isInDanger |= (Vec2::Distance(warning.center, shown[i].position) < warning.radius);
+				}
+				AddPlayerMarker(shown[i], i, isInDanger, world);
 			}
 		}
 	}
@@ -2524,15 +2530,17 @@ float GameView::GetTensionAmount(const Game& game) const
 
 // 猫の真下の地面に出す目印。輪が「体のある場所」、三角が「弾の飛ぶ向き」を示す。
 // 猫は浮いていて影は斜めに落ちるので、これが無いと、予告円の中にいるのか外にいるのかが分かりにくい
-void GameView::AddPlayerMarker(const PlayerState& player, int index, RenderWorld& world) const
+void GameView::AddPlayerMarker(const PlayerState& player, int index, bool isInDanger, RenderWorld& world) const
 {
+	// 光は足し算で重なるので、描く順番では上に出せない。予告円の中にいる間は、輪を明るくして、赤い塗りに負けないようにする
+	const float brightness = MARKER_BRIGHTNESS * (isInDanger ? MARKER_DANGER_BOOST : 1.0f);
 	// 板は奥（+Z）の側に三角が出る。狙っている向きへ Y 軸まわりに回す
 	const XMMATRIX matrix = XMMatrixScaling(MARKER_SIZE, 1.0f, MARKER_SIZE)
 		* XMMatrixRotationY(YawFromDirection(player.aim))
 		* XMMatrixTranslation(player.position.x, MARKER_HEIGHT, player.position.y);
 	// 黒猫の青紫は、同じ明るさを掛けても、白猫の水色より暗く・細く見えるので、黒猫の輪だけ明るい色にする（2 体の輪が同じ強さで読めるように）
 	const XMFLOAT3 markerColor = (index == 0) ? BLACK_CAT_MARKER_COLOR : CAT_PALETTES[index].light;
-	world.AddGlow(&m_quad, matrix, Scale(markerColor, MARKER_BRIGHTNESS), MaterialKind::GlowMarker, 0.0f, static_cast<float>(index) * 2.1f);
+	world.AddGlow(&m_quad, matrix, Scale(markerColor, brightness), MaterialKind::GlowMarker, 0.0f, static_cast<float>(index) * 2.1f);
 }
 
 void GameView::AddBlasts(RenderWorld& world) const
@@ -3078,15 +3086,31 @@ void GameView::AddBullets(const Game& game, RenderWorld& world, const Camera& ca
 
 void GameView::AddAoeWarnings(const Game& game, RenderWorld& world) const
 {
-	for (const AoeWarning& warning : game.GetAoeWarnings())
+	const auto& warnings = game.GetAoeWarnings();
+	for (const AoeWarning& warning : warnings)
 	{
 		// 地面のすぐ上に、円を寝かせて置く。進み具合（0～1）は、内側の埋まり方としてシェーダーへ渡す
 		const float progress = std::min(warning.elapsedSec / game.GetAoeWarningSec(), 1.0f);
 		const float diameter = warning.radius * 2.0f;
+
+		// この円と重なっている円の数（自分を入れて）。面の塗りをその数で割り、光を足し算で重ねても、
+		// 重なった所の塗りが 1 枚ぶんを超えないようにする（敵が固まると、円 4 枚の塗りが足されて、中の白猫が見えなかった）。
+		// 外枠の線は割らない（何枚あるかは、線の数で読める）
+		int overlapCount = 1;
+		for (const AoeWarning& other : warnings)
+		{
+			if (&other != &warning && Vec2::Distance(other.center, warning.center) < other.radius + warning.radius)
+			{
+				overlapCount++;
+			}
+		}
+		// シェーダーへは「MINOR_AOE_PHASE（1）+ (1 - 面の倍率)」で渡す（1 枚なら 1 のまま）
+		const float facePhase = MINOR_AOE_PHASE + (1.0f - 1.0f / static_cast<float>(overlapCount));
+
 		// 明るさは控えめに（0.6～1.2 倍だと、小さな円では太い外枠の光が中までにじんで、桃色に塗った円盤に見えた）。
 		// 外枠が時間とともに太く・明るくなるのは、シェーダー（ZoneGlow）がやる
 		world.AddGlow(&m_quad, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(warning.center.x, GROUND_DECAL_HEIGHT, warning.center.y),
-			Scale(AOE_COLOR, AOE_WARNING_BRIGHTNESS + progress * AOE_WARNING_BRIGHTNESS_GAIN), MaterialKind::GlowAoe, progress, MINOR_AOE_PHASE);
+			Scale(AOE_COLOR, AOE_WARNING_BRIGHTNESS + progress * AOE_WARNING_BRIGHTNESS_GAIN), MaterialKind::GlowAoe, progress, facePhase);
 	}
 
 	// 持ち主が倒れて消された予告円：ぱっと消さず、外枠が切れ切れにほどけながら 0.15 秒で消える（シェーダーの GLOW_AOE がほどけ方を描く）

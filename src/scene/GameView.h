@@ -597,7 +597,10 @@ private:
 
 	// 猫 index に、どちらの猫の見た目（色）を使うか。タイトルだけ入れ替える（タイトルのカメラは正面から見るので、そのままだと 1P が右に映る）
 	int TitleLookIndex(int index) const;
-	void AddPlayerMarker(const PlayerState& player, int index, RenderWorld& world) const;
+	// isInDanger は、猫が敵の予告円の中にいるとき true（輪を明るくして、赤い塗りに負けないようにする）
+	void AddPlayerMarker(const PlayerState& player, int index, bool isInDanger, RenderWorld& world) const;
+	// 足元の目印の明るさの倍率（予告円の中にいるとき）
+	static constexpr float MARKER_DANGER_BOOST = 1.6f;
 	void AddFusedPlayer(const Game& game, RenderWorld& world, const Camera& camera) const;
 	void AddShards(const Game& game, RenderWorld& world, const Camera& camera) const;
 	void AddExpOrbs(const Game& game, RenderWorld& world, const Camera& camera) const;
