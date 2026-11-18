@@ -259,8 +259,13 @@ void GameView::Update(const Game& game, float deltaSec)
 	if (m_wasTimingCoolingDown && game.IsTimingReady())
 	{
 		m_timingReadyFlashSec = 0.0f;
+		// 切り札が戻った：2 体の足元から、金の粒を少しだけ立ち昇らせる（一瞬で消える。地面に輪は残さない）
+		for (int i = 0; i < Game::PLAYER_COUNT; i++)
+		{
+			EmitRisingSparks(game.GetPlayer(i).position, TIMING_ARC_RADIUS, Scale(RING_COLOR, 0.5f), TIMING_READY_SPARK_COUNT, 0.10f);
+		}
 	}
-	m_wasTimingCoolingDown = (game.GetTimingCooldownRemainingSec() > 0.0f);
+	m_wasTimingCoolingDown = IsTimingRecharging(game);
 
 	for (Slash& slash : m_slashes)
 	{
@@ -2116,6 +2121,14 @@ void GameView::AddExpOrbs(const Game& game, RenderWorld& world, const Camera& ca
 	}
 }
 
+bool GameView::IsTimingRecharging(const Game& game)
+{
+	// 「ためている最中」：使えない・強くなっている片道も残っていない・合体していない。
+	// たまりきっている（決まってからリングが着くまでの短い間）は、ためている最中ではない
+	return game.GetState() == GameState::Playing && !game.IsFused() && !game.IsTimingReady()
+		&& game.GetBoostedTripsRemaining() == 0 && game.GetTimingCooldownProgress() < 1.0f;
+}
+
 bool GameView::IsTimingCueAllowed(const Game& game, int index)
 {
 	// 遊んでいる最中で、タイミング打ちが使える間だけ（IsTimingReady は合体中・強くなっている 1 往復・その後の待ち 2 秒で false）。
@@ -2195,21 +2208,24 @@ void GameView::AddTimingArcs(const Game& game, RenderWorld& world) const
 	}
 	float fill = 1.0f;
 	float brightness = 0.0f;
+	float sizeScale = 1.0f;
 	const int boostedTrips = game.GetBoostedTripsRemaining();
-	const float cooldownSec = game.GetTimingCooldownRemainingSec();
 	if (game.IsTimingReady())
 	{
 		// 使える間は弧を出さない（弧が有る = 今は使えない、弧が無い = 使える、の 2 つに絞る）。
-		// 待ちが明けた瞬間の小さな光だけ残す（光って消える = 使えるようになった）
-		const float flash = 1.0f - std::clamp(m_timingReadyFlashSec / TIMING_ARC_FLASH_SEC, 0.0f, 1.0f);
+		// たまりきった瞬間（切り札が戻った）は、満ちた弧を明るく光らせ、少し外へ広げながら消す（目の端でも分かるように）
+		const float age = std::clamp(m_timingReadyFlashSec / TIMING_ARC_FLASH_SEC, 0.0f, 1.0f);
+		const float flash = 1.0f - age;
 		brightness = TIMING_ARC_FLASH_BRIGHTNESS * flash * flash;
+		sizeScale = 1.0f + TIMING_ARC_FLASH_GROW * age;
 		if (brightness <= 0.0f)
 		{
 			return;
 		}
 	}
-	else if (cooldownSec > 0.0f)
+	else if (IsTimingRecharging(game))
 	{
+		// たまり具合（9 回目：敵を倒してためる。0～1）だけで、12 時から時計回りに満ちる弧
 		fill = game.GetTimingCooldownProgress();
 		brightness = TIMING_ARC_COOLDOWN_BRIGHTNESS;
 	}
@@ -2218,7 +2234,7 @@ void GameView::AddTimingArcs(const Game& game, RenderWorld& world) const
 		// 強くなっている間（決まってからリングが着くまでの、強くなる直前も含む）
 		brightness = (boostedTrips == 1) ? TIMING_ARC_BOOSTED_LAST_BRIGHTNESS : TIMING_ARC_BOOSTED_BRIGHTNESS;
 	}
-	const float diameter = TIMING_ARC_RADIUS / TIMING_ARC_PLATE_RATIO * 2.0f;
+	const float diameter = TIMING_ARC_RADIUS / TIMING_ARC_PLATE_RATIO * 2.0f * sizeScale;
 	for (int i = 0; i < Game::PLAYER_COUNT; i++)
 	{
 		const Vec2 position = game.GetPlayer(i).position;

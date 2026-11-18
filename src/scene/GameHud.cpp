@@ -522,6 +522,66 @@ void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const Hud
 	}
 }
 
+// むずかしいの残り時間「ボスまで 1:23」。レベルの板と同じ幅の板に、金の文字と金の数字の画像で出す。
+// 残り 30 秒からは、色を変えずに（赤・橙は敵の攻撃の色）金のまま大きく脈打たせ、残り 10 秒は 1 秒ごとに「どくん」と大きく脈打つ
+void GameHud::AddFieldTimer(const Game& game, const HudImages& images, HudRenderer& hud, float width, float top, float scale)
+{
+	const float remainingSec = std::max(game.GetFieldRemainingSec(), 0.0f);
+	const int shownSec = static_cast<int>(std::ceil(remainingSec));
+	const int minutes = shownSec / 60;
+	const int seconds = shownSec % 60;
+
+	// 脈打ちの強さ（0～1）と、数字を大きくする割合
+	float pulse = 0.0f;
+	float pulseScale = 0.0f;
+	if (remainingSec <= FIELD_TIMER_FINAL_SEC && remainingSec > 0.0f)
+	{
+		// 1 秒の区切り（表示の数が減った瞬間）がいちばん大きく、次の区切りまでにすっと戻る
+		const float withinSecond = remainingSec - std::floor(remainingSec);
+		pulse = withinSecond * withinSecond * withinSecond;
+		pulseScale = FIELD_TIMER_FINAL_PULSE_SCALE;
+	}
+	else if (remainingSec <= FIELD_TIMER_WARN_SEC && remainingSec > 0.0f)
+	{
+		constexpr float WARN_PULSE_SPEED = 6.0f;	// ラジアン/秒（約 1 秒に 1 回）
+		pulse = 0.5f + 0.5f * std::sin(game.GetElapsedSec() * WARN_PULSE_SPEED);
+		pulseScale = FIELD_TIMER_PULSE_SCALE;
+	}
+
+	const float plateWidth = LEVEL_PLATE_WIDTH * scale;
+	const float plateHeight = FIELD_TIMER_PLATE_HEIGHT * scale;
+	const float plateLeft = (width - plateWidth) / 2.0f;
+	if (pulse > 0.0f)
+	{
+		const float spread = 6.0f * scale * (1.0f + pulse);
+		hud.AddRect(plateLeft - spread, top - spread, plateWidth + spread * 2.0f, plateHeight + spread * 2.0f, WithAlpha(GOLD, 0.5f * pulse), 12.0f * scale);
+	}
+	AddStyledPanel(hud, plateLeft, top, plateWidth, plateHeight, scale, 1.0f, LerpColor(PANEL_BORDER, PANEL_BORDER_STRONG, pulse));
+
+	// 「ボスまで」は板の真ん中の左に右ぞろえ、時間は真ん中の右に左ぞろえ（文字の幅を測る関数が無いので、真ん中を境に分ける）
+	const float centerX = width / 2.0f;
+	const int labelPx = ToPixels(FIELD_TIMER_LABEL_SIZE, scale);
+	hud.AddText(FIELD_TIMER_LABEL_TEXT, centerX - 2.0f * scale, top + (plateHeight - static_cast<float>(labelPx)) * 0.5f - 2.0f * scale, labelPx, GOLD, TextAlign::Right);
+
+	// 数字：分・「:」・秒の 10 の位・1 の位を、数字の画像で並べる（「:」の画像は無いので、小さな金の点 2 つ）。脈打つときは、縦の真ん中を保って大きくする
+	const float digitHeight = FIELD_TIMER_DIGIT_HEIGHT * scale * (1.0f + pulseScale * pulse);
+	const float digitTop = top + (plateHeight - digitHeight) * 0.5f;
+	float x = centerX + 4.0f * scale;
+	hud.SetImageOutline(2.0f * scale, XMFLOAT4(0.02f, 0.01f, 0.03f, 1.0f));
+	images.AddLine(hud, nullptr, minutes, NO_NUMBER, x, digitTop, digitHeight, WHITE, TextAlign::Left);
+	x += images.MeasureLine(nullptr, minutes, NO_NUMBER, digitHeight);
+	const float dotSize = std::max(digitHeight * 0.11f, 2.0f);
+	const float colonWidth = digitHeight * 0.28f;
+	const float dotX = x + (colonWidth - dotSize) * 0.5f;
+	hud.AddRect(dotX, digitTop + digitHeight * 0.40f, dotSize, dotSize, GOLD, dotSize * 0.5f);
+	hud.AddRect(dotX, digitTop + digitHeight * 0.66f, dotSize, dotSize, GOLD, dotSize * 0.5f);
+	x += colonWidth;
+	images.AddLine(hud, nullptr, seconds / 10, NO_NUMBER, x, digitTop, digitHeight, WHITE, TextAlign::Left);
+	x += images.MeasureLine(nullptr, seconds / 10, NO_NUMBER, digitHeight);
+	images.AddLine(hud, nullptr, seconds % 10, NO_NUMBER, x, digitTop, digitHeight, WHITE, TextAlign::Left);
+	hud.SetImageOutline(0.0f, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f));
+}
+
 // 串刺し（リングの 1 回の片道で 2 体以上倒した）の数「×2」「×3」を、倒れた所に小さく金で出す。
 // 数は数字の画像（金）、「×」は Prewarm で作っておいた金の文字。出た瞬間は大きく、すっと縮んで、少し上へ流れて消える
 void GameHud::AddMultiKillMarks(const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud, float width, float height, float scale)
@@ -1025,6 +1085,12 @@ void GameHud::AddStatus(const Game& game, const GameView& view, const HudImages&
 		hud.AddRect(barLeft - 1.0f, barTop - 1.0f, levelPlateWidth + 2.0f, barHeight + 2.0f, WithAlpha(PANEL_BORDER, 0.9f), barHeight * 0.5f);
 		hud.AddRect(barLeft, barTop, levelPlateWidth, barHeight, SLOT_COLOR, barHeight * 0.5f);
 		hud.AddBar(barLeft, barTop, levelPlateWidth * ratio, barHeight, LerpColor(GOLD, EXP_BAR_FLASH_COLOR, barFlash), barHeight * 0.5f);
+
+		// むずかしいの広場だけ、経験値の棒のすぐ下に「ボスまで 1:23」（時間切れなら、その時点のスキルでボス戦）
+		if (game.IsFieldTimerShown())
+		{
+			AddFieldTimer(game, images, hud, width, barTop + barHeight + FIELD_TIMER_GAP * scale, scale);
+		}
 	}
 
 	// 右上：スコア。入った得点は、倒した場所から光が飛んできて着いた瞬間に足す（光と数字の増え方がつながって見えるように）。

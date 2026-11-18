@@ -824,8 +824,14 @@ private:
 	static constexpr float TIMING_ARC_BOOSTED_LAST_BRIGHTNESS = 0.18f;
 	// （待ちの間の弧は 0.10 では、寄ったチュートリアルのカメラでも、満ちていく途中がほとんど見えなかった）
 	static constexpr float TIMING_ARC_COOLDOWN_BRIGHTNESS = 0.16f;
-	static constexpr float TIMING_ARC_FLASH_BRIGHTNESS = 0.35f;
-	static constexpr float TIMING_ARC_FLASH_SEC = 0.25f;
+	// 9 回目：タイミング打ちが「敵を倒してためる切り札」になったので、たまりきった瞬間をはっきりさせる
+	// （明るさ 0.35 → 0.6、秒数 0.25 → 0.4、消えながら 1.35 倍まで外へ広がる）
+	static constexpr float TIMING_ARC_FLASH_BRIGHTNESS = 0.6f;
+	static constexpr float TIMING_ARC_FLASH_SEC = 0.4f;
+	static constexpr float TIMING_ARC_FLASH_GROW = 0.35f;
+	static constexpr int TIMING_READY_SPARK_COUNT = 10;
+	// たまっている最中か（使えない・強くなっている片道も無い・合体していない・まだたまりきっていない）
+	static bool IsTimingRecharging(const Game& game);
 
 	// --- 結びの糸で切った瞬間 ---
 	// 切り傷の板の長さ・幅（m）・出している秒数・明るさ（RING_COLOR に掛ける）
