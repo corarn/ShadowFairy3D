@@ -104,6 +104,7 @@ private:
 	static std::vector<float> MakeTurretFire();
 	static std::vector<float> MakeShellFizzle();
 	static std::vector<float> MakeTimingCharged();
+	static std::vector<float> MakeBossBreakHit();
 
 	// BGM の2つのパート。パッド＝長く伸ばす、やわらかい和音。アルペジオ＝和音を1音ずつ順に鳴らすこと
 	static void AddMusicPad(std::vector<float>& buffer);
@@ -209,6 +210,8 @@ private:
 	static constexpr float SHELL_FIZZLE_PEAK = 0.28f;
 	// 切り札がたまった音。何度も鳴るので、経験値の玉の音と同じくらい小さく
 	static constexpr float TIMING_CHARGED_PEAK = 0.28f;
+	// ボスを止めた一撃。BossBreak（0.60）と同時に鳴るので、足して割れないよう BossSlam よりわずかに小さく
+	static constexpr float BOSS_BREAK_HIT_PEAK = 0.58f;
 	// 続けて拾った玉の音を、1 段ごとに何半音上げるか
 	static constexpr int   ORB_PITCH_SEMITONES_PER_STEP = 2;
 	static constexpr float MUSIC_PEAK = 0.50f;

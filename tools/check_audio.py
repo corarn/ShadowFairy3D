@@ -85,6 +85,7 @@ LENGTH_RANGE_MS = {
     "turret_fire": (150, 500),
     "shell_fizzle": (100, 400),
     "timing_charged": (150, 500),        # 何度も鳴るので、短く
+    "boss_break_hit": (500, 1400),       # 長いスロー（0.45 秒）に合う、低い余韻
     MUSIC_NAME: (16000, 32000),
 }
 

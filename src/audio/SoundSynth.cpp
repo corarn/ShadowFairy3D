@@ -47,6 +47,7 @@ std::vector<float> SoundSynth::Generate(SoundId id)
 	case SoundId::TurretFire:		return MakeTurretFire();
 	case SoundId::ShellFizzle:		return MakeShellFizzle();
 	case SoundId::TimingCharged:	return MakeTimingCharged();
+	case SoundId::BossBreakHit:		return MakeBossBreakHit();
 	default:						return std::vector<float>();
 	}
 }
@@ -109,6 +110,7 @@ const char* SoundSynth::GetName(SoundId id)
 	case SoundId::TurretFire:		return "turret_fire";
 	case SoundId::ShellFizzle:		return "shell_fizzle";
 	case SoundId::TimingCharged:	return "timing_charged";
+	case SoundId::BossBreakHit:		return "boss_break_hit";
 	default:						return "unknown";
 	}
 }
@@ -844,6 +846,48 @@ std::vector<float> SoundSynth::MakeTimingCharged()
 	AddChime(buffer, 0.055f, NoteFrequency(NOTE_A6), 1.0f, 0.06f);
 
 	FinishEffect(buffer, TIMING_CHARGED_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeBossBreakHit()
+{
+	std::vector<float> buffer;
+	Random random(NOISE_SEED);
+
+	// 深い「ズドン」。ボスの着地（BossSlam、110→38Hz）よりさらに低い所から落として、いちばん重い一撃にする。
+	// 長いスロー（0.45 秒）の間ずっと低音が残るよう、消える速さをゆっくりにする
+	Tone boom = MakeTone(0.0f, 95.0f, 1.0f, 0.18f);
+	boom.endFrequency = 34.0f;
+	boom.glideSec = 0.3f;
+	boom.attackSec = 0.001f;
+	AddTone(buffer, boom);
+
+	// ノート PC の小さいスピーカーでも「ズドン」が聞こえるよう、1 オクターブ上にも短く重ねる
+	Tone punch = MakeTone(0.0f, 220.0f, 0.55f, 0.05f);
+	punch.endFrequency = 75.0f;
+	punch.glideSec = 0.08f;
+	punch.attackSec = 0.001f;
+	AddTone(buffer, punch);
+
+	// 当たった瞬間の「ガッ」。高い所は BossBreak のガラスの音が受け持つので、こちらは中くらいの高さまでにする
+	Noise impact;
+	impact.amplitude = 0.6f;
+	impact.decaySec = 0.02f;
+	impact.lowpassHz = 3500.0f;
+	impact.highpassHz = 600.0f;
+	AddNoise(buffer, impact, random);
+
+	// 地面と空気がふるえる、こもっていく長いとどろき
+	Noise rumble;
+	rumble.amplitude = 0.45f;
+	rumble.attackSec = 0.01f;
+	rumble.decaySec = 0.14f;
+	rumble.lowpassHz = 1200.0f;
+	rumble.endLowpassHz = 90.0f;
+	AddNoise(buffer, rumble, random);
+
+	SoftClip(buffer, 2.2f);
+	FinishEffect(buffer, BOSS_BREAK_HIT_PEAK);
 	return buffer;
 }
 
