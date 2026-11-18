@@ -2161,7 +2161,7 @@ bool GameView::IsTimingRecharging(const Game& game)
 
 bool GameView::IsTimingCueAllowed(const Game& game, int index)
 {
-	// 遊んでいる最中で、タイミング打ちが使える間だけ（IsTimingReady は合体中・強くなっている 1 往復・その後の待ち 2 秒で false）。
+	// 遊んでいる最中で、タイミング打ちが使える間だけ（IsTimingReady は合体中・強くなっている 1 往復・そのあと敵を 4 体倒すまで（練習は 2 秒）は false）。
 	// 使えない間に押しどきの輪を出すと「押せば決まる」と読めてしまう。index は、ルールの側に猫ごとの「使えるか」が足されたときに使う
 	(void)index;
 	return game.GetState() == GameState::Playing && game.IsTimingReady();
@@ -3093,7 +3093,7 @@ void GameView::UpdateAoeEffects(const Game& game, float deltaSec)
 			// 置き物の敵が撃った：口を赤橙に光らせ（敵の攻撃の色。白にはしない）、火の粉を上へ散らし、砲台を少し沈ませる
 			for (const AoeWarning& warning : game.GetAoeWarnings())
 			{
-				if (!warning.isLobbed || Vec2::Distance(warning.center, event.position) > SAME_PLACE_DISTANCE)
+				if (!warning.isLobbed || warning.ownerId != static_cast<uint32_t>(event.detail))
 				{
 					continue;
 				}
@@ -3111,7 +3111,7 @@ void GameView::UpdateAoeEffects(const Game& game, float deltaSec)
 			m_fadingAoes.push_back({ event.position, event.radius, 0.0f });
 			for (const AoeSnapshot& last : m_lastAoes)
 			{
-				if (!last.isLobbed || Vec2::Distance(last.center, event.position) > SAME_PLACE_DISTANCE || std::abs(last.radius - event.radius) > SAME_PLACE_DISTANCE)
+				if (!last.isLobbed || last.ownerId != static_cast<uint32_t>(event.detail))
 				{
 					continue;
 				}
@@ -3128,7 +3128,7 @@ void GameView::UpdateAoeEffects(const Game& game, float deltaSec)
 	for (const AoeWarning& warning : game.GetAoeWarnings())
 	{
 		const float progress = std::min(warning.elapsedSec / game.GetAoeWarningSec(), 1.0f);
-		m_lastAoes.push_back({ warning.center, warning.radius, warning.origin, progress, warning.isLobbed });
+		m_lastAoes.push_back({ warning.center, warning.radius, warning.origin, progress, warning.isLobbed, warning.ownerId });
 	}
 }
 

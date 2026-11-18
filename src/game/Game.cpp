@@ -45,8 +45,10 @@ namespace
 	const DifficultySpec DIFFICULTY_SPECS[static_cast<int>(Difficulty::Count)] =
 	{
 		{ 12, 1.35f, 1.25f, 3, 3, 1, 300.0f, 100 },	// Easy
-		{  8, 1.10f, 1.00f, 4, 4, 3, 300.0f, 100 },	// Normal
-		{  7, 0.72f, 0.70f, 5, 5, 3, 150.0f, 112 },	// Hard
+		// ふつうの最初の最大 HP は 8 → 10 に戻した（10 回目）。8 は、予告を全部よけるボットのクリア率に合わせて下げた数字で、人には厳しすぎるおそれがある
+		// （人は、見ていない側の猫が食らう。初心者のボットでも、弾を 1 試合 5.5 回食らっている）。予告 1.1 秒・回復はよろい 3 体に 1 回は、そのまま
+		{ 10, 1.10f, 1.00f, 4, 4, 3, 300.0f, 100 },	// Normal
+		{  7, 0.72f, 0.70f, 5, 5, 3, 150.0f, 120 },	// Hard
 	};
 
 	const DifficultySpec& GetSpec(Difficulty difficulty)
@@ -194,6 +196,7 @@ void Game::PlacePlayers(const Vec2& position1, const Vec2& position2)
 	m_players[0].position = ClampInsideArena(position1, PLAYER_RADIUS);
 	m_players[1].position = ClampInsideArena(position2, PLAYER_RADIUS);
 	m_ringDistanceFromPlayer1 = 0.0f;
+	ResetTripKills();
 	m_isRingHeadingToPlayer2 = true;
 }
 
@@ -827,7 +830,9 @@ void Game::UpdateEnemyAttacks()
 		warning.origin = enemy.GetPosition();
 		warning.isLobbed = isLobbed;
 		m_aoeWarnings.push_back(warning);
-		AddEvent(GameEventKind::AoeStarted, center);
+
+		// だれの予告かも出来事に入れる（同じ場所をねらう予告が 2 つ同時に出ても、見た目・音の側が取り違えないように）
+		AddEvent(GameEventKind::AoeStarted, center, spec.castRadius, isLobbed ? 1 : 0, static_cast<int>(enemy.GetId()));
 	}
 }
 
@@ -1266,8 +1271,11 @@ void Game::StartFusion()
 	m_fusionElapsedSec = 0.0f;
 	m_fusionRingAngleRad = 0.0f;
 
-	// 合体中はタイミング打ちを使わないので、強くなっていた片道・待ちも消す
+	// 合体中はタイミング打ちを使わないので、強くなっていた片道は消す。
+	// ただし、ため直しの残り（敵を倒してためる分）は消さない（消すと、合体するだけで「4 体倒すまで使えない」を飛ばせた）
+	const int chargeRemaining = m_timingChargeRemaining;
 	ResetTiming();
+	m_timingChargeRemaining = chargeRemaining;
 
 	// 解けたときに元の並び（1P が左、2P が右）へ戻せるよう、今の並びの向きを覚えておく
 	const Vec2 line = m_players[1].position - m_players[0].position;
@@ -1297,6 +1305,9 @@ void Game::EndFusion()
 	m_players[1].position = ClampInsideArena(center + m_fusionSplitDirection * FUSION_SPLIT_OFFSET, PLAYER_RADIUS);
 	m_ringDistanceFromPlayer1 = 0.0f;
 	m_isRingHeadingToPlayer2 = true;
+
+	// リングを走らせ直すので、合体中の周で倒した数は持ち越さない（残すと、解けた後の 1 体目から「2 体目」と数えた）
+	ResetTripKills();
 	m_invincibleRemainingSec = INVINCIBLE_SEC;
 	AddEvent(GameEventKind::FusionEnded, center);
 }
@@ -1718,7 +1729,8 @@ void Game::CancelAoeWarnings(uint32_t ownerId)
 			i++;
 			continue;
 		}
-		AddEvent(GameEventKind::AoeCancelled, m_aoeWarnings[i].center, m_aoeWarnings[i].radius);
+		AddEvent(GameEventKind::AoeCancelled, m_aoeWarnings[i].center, m_aoeWarnings[i].radius, m_aoeWarnings[i].isLobbed ? 1 : 0,
+			static_cast<int>(ownerId));
 		m_aoeWarnings[i] = m_aoeWarnings.back();
 		m_aoeWarnings.pop_back();
 	}

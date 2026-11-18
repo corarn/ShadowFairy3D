@@ -409,8 +409,9 @@ private:
 	void AddTimingArcs(const Game& game, RenderWorld& world) const;
 
 	// --- 固定砲台（置き物の敵）の砲弾（9 回目の仕様 G） ---
-	// 前のフレームの予告円 1 つ。AoeCancelled（予告が消えた）の出来事は中心と半径しか持たないので、
-	// 砲弾がどこを飛んでいたか・どこから撃ったかは、前のフレームの予告から引く
+	// 前のフレームの予告円 1 つ。AoeCancelled（予告が消えた）の出来事は、消えた予告そのものを持たないので、
+	// 砲弾がどこを飛んでいたか・どこから撃ったかは、前のフレームの予告から、出した敵の番号で引く
+	// （中心で引くと、同じ場所をねらう砲台 2 体の予告を取り違えた）
 	struct AoeSnapshot
 	{
 		Vec2 center;
@@ -418,6 +419,7 @@ private:
 		Vec2 origin;
 		float progress;		// 0～1（予告の進み具合 = 砲弾の飛んだ割合）
 		bool isLobbed;
+		uint32_t ownerId;	// 出した敵の番号（出来事の detail と突き合わせる）
 	};
 	std::vector<AoeSnapshot> m_lastAoes;
 	// 消された予告円（持ち主が倒れた）。0.15 秒で外枠がほどけて消える（「消えた = 安全」と分かるように）

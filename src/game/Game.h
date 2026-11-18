@@ -192,7 +192,7 @@ public:
 	// 画面に見えている「リングが猫に近づいている」と同じことなので、ボット・自動操縦が使ってよい
 	bool IsTimingWindowOpen(int playerIndex) const;
 
-	// タイミング打ちが使える状態か（2 体で共通）。決まってから、強くなった 1 往復が終わり、さらに敵を 4 体倒す（ボス戦はボスにリングを 6 回当てる。
+	// タイミング打ちが使える状態か（2 体で共通）。決まってから、強くなった片道 1 回が終わり、さらに敵を 4 体倒す（ボス戦はボスにリングを 6 回当てる。
 	// 練習中は TIMING_COOLDOWN_SEC たつ）までは false。合体中も false
 	bool IsTimingReady() const;
 
@@ -276,7 +276,7 @@ public:
 	// 広場の、敵の出方の段階（1～SpawnDirector::PHASE_COUNT）
 	int GetPhase() const;
 
-	// 広場で、波と波の間の息つぎ（新しい敵が出ない 2～3 秒）の最中なら true。見た目の側が「次の波が来る」を見せたいとき用
+	// 広場で、波と波の間の息つぎ（新しい敵が出ない 1～2 秒）の最中なら true。見た目の側が「次の波が来る」を見せたいとき用
 	bool IsWaveBreather() const;
 	int GetScore() const;
 
@@ -322,7 +322,7 @@ public:
 	static constexpr float BULLET_RADIUS = 0.22f;
 
 	// はさみ雷が落ちる円の半径（2 体の真ん中から）
-	static constexpr float PINCER_RADIUS = 1.8f;
+	static constexpr float PINCER_RADIUS = 2.4f;	// 1.8 → 2.4（10 回目。必ず取らせたときの自分のダメージの割合が 18% で、「真ん中に誘う型」として弱かった。2.4 で 24%）
 
 	// 猫の弾（合体中の 3 方向の弾）の速さ（m/秒）
 	static constexpr float BULLET_SPEED = 11.5f;
@@ -589,8 +589,10 @@ private:
 
 	// ボスの HP（遊ぶとき）。ボットのふつうの腕前で、ボス戦が 85～95 秒になるように合わせた
 	// （19000 では、ふたつ目の輪とタイミング打ちを弱くした後 約 141 秒。仕様の出発点 16000 でも 120 秒ほどになるため、12500 まで下げた）。
-	// 3 回目の合わせ直し: 合体中の弾を半分にした（FUSION_BULLET_DAMAGE）ぶん、ボス戦が長くならないよう 12500 → 10700
-	static constexpr int   BOSS_MAX_HP = 11500;
+	// 3 回目の合わせ直し: 合体中の弾を半分にした（FUSION_BULLET_DAMAGE）ぶん、ボス戦が長くならないよう 12500 → 10700。
+	// 9 回目: スキルの数字と敵の数を変えたあと、ボス戦が 約 93 秒になるよう 10700 → 11500。
+	// 10 回目: ふたつ目の輪・はさみ雷・タイミング打ちを強くしたあと、ボス戦が 82 秒まで縮んだので、約 91 秒に戻すため 11500 → 12500
+	static constexpr int   BOSS_MAX_HP = 12500;
 	static constexpr float MELEE_SPAWN_MIN_DISTANCE = 5.0f;
 	static constexpr float MELEE_SPAWN_MAX_DISTANCE = 8.0f;
 	static constexpr float RANGED_SPAWN_MIN_DISTANCE = 9.0f;
@@ -630,7 +632,7 @@ private:
 	static constexpr float FUSION_SPLIT_OFFSET = 1.4f;
 
 	// --- 自動で出る攻撃（強化で手に入る） ---
-	// はさみ雷：2 体の真ん中の PINCER_RADIUS の中にいる敵全部へ落ちる。段階が上がると、間隔が短くなる（2.2 → 1.8 → 1.4 秒）。
+	// はさみ雷：2 体の真ん中の PINCER_RADIUS の中にいる敵全部へ落ちる。段階が上がると、間隔が短くなる（3.4 → 3.0 → 2.6 秒）。
 	// 真ん中の近くに敵がいなければ、ためて待つ（敵が入った瞬間に落ちる）
 	// 30 → 45（9 回目。Basic が 1 発で倒れる。「2 体の真ん中に敵を誘う」型の決め手にする）
 	static constexpr int   LIGHTNING_DAMAGE = 45;
@@ -652,7 +654,9 @@ private:
 	static constexpr float AIM_RANGE = 30.0f;
 
 	// 強化ごとの、選べる回数の上限（並び順は UpgradeKind と同じ）
-	static constexpr int UPGRADE_CAPS[UPGRADE_KIND_COUNT] = { 3, 3, 3, 3, 3, 3, 1, 2 };
+	// リング拡大の上限は 3 → 2（10 回目。ボスは大きくて必ず当たるので、ボス戦では効かない。3 段まで取ると、ほかを取る枠をふさいで、
+	// むずかしい・ふつうで必ず取らせたときのクリア率が 30% まで落ちていた。2 段で 44%）
+	static constexpr int UPGRADE_CAPS[UPGRADE_KIND_COUNT] = { 3, 3, 2, 3, 3, 3, 1, 2 };
 
 	// 張りつめ：2 体の距離がこれ以下なら倍率 1、これ以上なら段階ごとの最大の倍率。その間はまっすぐ増える。
 	// 前は 9 m で ×1.4 / ×1.8 だったが、離れるとリングの往復が遅くなる分で損になっていた（9 m で ×1.8 より、4 m で無しのほうが速く倒せた）。
@@ -670,7 +674,9 @@ private:
 	// ふたつ目の輪：持っている間の、リング 1 本ずつのダメージ（2 本で 30 = ふだんの 約 1.2 倍。当たる回数は倍）。
 	// 25 のままだと、取るだけで全体が 約 1.7 倍になり、取らない理由が無かった。
 	// 選択肢に出すのは、このレベル（を選ぶとき）から（序盤から強い形が決まってしまわないように）
-	static constexpr int   SECOND_RING_DAMAGE = 15;
+	// 15 → 20（10 回目。15 だと、タイミング打ち（×2）でも張りつめ（×2）でも Basic（45）が 1 回で倒れず、ほかのスキルと噛み合わなかった。20 なら ×2 = 40 で、まだ 2 回かかるが、
+	// 取ったときの手数がはっきり増える。必ず取らせても、取らないときと数字がほぼ同じだった）
+	static constexpr int   SECOND_RING_DAMAGE = 20;
 	static constexpr int   SECOND_RING_MIN_LEVEL = 4;
 
 	// --- 進行 ---
@@ -686,15 +692,17 @@ private:
 
 	// --- タイミング打ち ---
 	// リングが猫に着く TIMING_BEFORE_SEC 前から、着いた TIMING_AFTER_SEC 後までに押せば成功。
-	// 成功すると、次の TIMING_BOOST_TRIPS 回の片道（1 往復）だけ、リングのダメージ × TIMING_DAMAGE_SCALE・大きさ × TIMING_SIZE_SCALE。
+	// 成功すると、次の TIMING_BOOST_TRIPS 回の片道だけ、リングのダメージ × TIMING_DAMAGE_SCALE・大きさ × TIMING_SIZE_SCALE。
 	// 強い 1 往復が終わったら、TIMING_COOLDOWN_SEC の間は 2 体とも使えない。使える状態で窓の外を押すと、その猫は TIMING_LOCK_SEC の間は成功しない。
 	// 前は「決まれば次の片道 ×1.6・外しても罰 0.3 秒だけ」で、押さない理由が無く、上手なボットが 1 秒に 1.8 回押す作業になっていた。
 	// 回数を絞って 1 回を重くし、「線の上に敵が並んだ時に打つ」という考えどころにした
 	static constexpr float TIMING_BEFORE_SEC = 0.12f;
 	static constexpr float TIMING_AFTER_SEC = 0.06f;
-	static constexpr float TIMING_DAMAGE_SCALE = 1.8f;
+	static constexpr float TIMING_DAMAGE_SCALE = 2.0f;	// 1.8 → 2.0（10 回目。下の TIMING_BOOST_TRIPS と組）
 	static constexpr float TIMING_SIZE_SCALE = 1.4f;
-	static constexpr int   TIMING_BOOST_TRIPS = 2;
+	// 2 → 1（10 回目。強くなるのを 1 往復から片道 1 回だけにした。Basic は、もともと 1 往復（2 回）で倒れるので、1 往復ぶん強くしても倒れる速さが変わらず、
+	// 「たまったらすぐ押す」のと「敵が並ぶまで待つ」のとで結果が同じだった = 作業。片道 1 回・2 倍なら、並んだ敵をその 1 回で倒しきれるかどうかで差が付く）
+	static constexpr int   TIMING_BOOST_TRIPS = 1;
 	static constexpr float TIMING_COOLDOWN_SEC = 2.0f;	// 練習中だけ
 
 	// 9 回目：使ったあとの待ちを、2 秒の時間から「敵を 4 体倒す」に変えた（窓が来るたびに押すのが最善 = 作業、だったため。

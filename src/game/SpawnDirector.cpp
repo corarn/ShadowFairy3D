@@ -156,7 +156,10 @@ void SpawnDirector::SpawnWave(int livingCount, const int livingByKind[], const V
 		return;
 	}
 	const int restCount = size - mainCount;
-	if (canTurretFace && restCount >= 2)
+
+	// 1 つ目の形の中で Turret が選ばれていたら、向かい合わせは足さない（1 つ目を置く前の数だけで決めると、
+	// 1 つ目の Turret に向かい合わせの 2 体が足されて、上限 2 体のはずが 3～4 体になった）
+	if (canTurretFace && counted[static_cast<int>(EnemyKind::Turret)] == 0 && restCount >= 2)
 	{
 		AddFormation(Formation::TurretFace, 2, counted, player1, player2, random, orders);
 		if (restCount > 2)

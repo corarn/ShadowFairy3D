@@ -11,9 +11,9 @@ enum class GameEventKind
 	PlayerHurt,
 	PlayerShot,
 	EnemyShot,
-	AoeStarted,
+	AoeStarted,			// 予告円が出た（radius に半径、value が 1 なら離れた所から飛んで来る攻撃 = 置き物の敵の砲弾、detail に出した敵の番号）
 	AoeExploded,
-	AoeCancelled,		// 予告を出した敵が倒れたので、予告が攻撃にならずに消えた（radius に予告の半径）
+	AoeCancelled,		// 予告を出した敵が倒れたので、予告が攻撃にならずに消えた（radius に予告の半径、value が 1 なら砲弾、detail に出した敵の番号）
 	MultiKill,			// リングの 1 回の片道で、2 体以上倒した（value に、その片道で倒した数。2 体目から、倒すたびに出る）
 	StageCleared,
 	UpgradeCursorMoved,

@@ -179,7 +179,7 @@ namespace
 
 	// 遊び始めの操作の案内（2 行）
 	const wchar_t* const CONTROLS_MOVE_TEXT = L"1P：W A S D　2P：矢印 で動かし、敵を 2 体ではさんで リングを当てよう";
-	const wchar_t* const CONTROLS_TIMING_TEXT = L"リングが猫に着く瞬間に Shift / L1・R1 で、1 往復だけリングが強くなる";
+	const wchar_t* const CONTROLS_TIMING_TEXT = L"リングが猫に着く瞬間に Shift / L1・R1 で、次の 1 回だけリングが 2 倍強くなる";
 	constexpr float CONTROLS_HINT_SIZE = 18.0f;
 	constexpr float CONTROLS_LINE_HEIGHT = 26.0f;
 	constexpr float BOSS_NAME_SIZE = 20.0f;
@@ -221,9 +221,9 @@ namespace
 	{
 		{ L"1P（黒猫）を動かそう", L"WASD ／ 左スティック", L"まずは左手だけ。ゲージがいっぱいになるまで動かしてみよう", 0.0f },
 		{ L"2P（白猫）を動かそう", L"矢印キー ／ 右スティック", L"こんどは右手だけ。カメラは、黒猫が左・白猫が右に見えるように回り込む", -5.0f },
-		{ L"2体で敵をはさんで、リングを当てよう", nullptr, L"リングは、2体の間をいつも往復している。4回当てると倒せる", 0.0f },
+		{ L"2体で敵をはさんで、リングを当てよう", nullptr, L"リングは、2体の間をいつも往復している。2回当てると倒せる", 0.0f },
 		{ L"赤い円は攻撃の予告。埋まる前に外へ逃げよう", nullptr, L"逃げながら、リングを当てて倒そう（練習中は HP が減らない）", 0.0f },
-		{ L"リングが猫に着く瞬間に押そう", L"Shift ／ L1・R1", L"決まると 1 往復だけリングが強い。本番では、敵を 4 体倒すとまた使える（練習は 2 秒）", 0.0f },
+		{ L"リングが猫に着く瞬間に押そう", L"Shift ／ L1・R1", L"決まると、次の 1 回だけリングが 2 倍強い。本番では、敵を 4 体倒すとまた使える（練習は 2 秒）", 0.0f },
 		{ L"玉を拾おう", nullptr, L"倒した敵は玉を落とす。猫が近づくと吸い寄せられる。たまるとレベルアップ（ハートは HP 回復）", 0.0f },
 		{ L"準備完了！", nullptr, L"Enter ／ ×：本番をはじめる　　　Esc ／ OPTIONS：タイトルへもどる", 0.0f },
 	};

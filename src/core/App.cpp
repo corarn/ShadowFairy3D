@@ -1,4 +1,5 @@
 #include "core/App.h"
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <vector>
@@ -383,11 +384,19 @@ void App::PlayEventSounds(float deltaSec)
 	// タイミング打ちは、数秒に 1 回鳴りうるので、少し小さめに鳴らす
 	constexpr float TIMING_VOLUME = 0.7f;
 
-	// 串刺し（1 回の片道で 2 体以上倒した）の音。2 体目の大きさと、1 体増えるごとに足す大きさ（上限まで）。
-	// 新しい音は作らず、ギミック成功の「ピロン」を使う（ボス戦のギミックと、広場の串刺しは、同時には起きない）
-	constexpr float MULTI_KILL_BASE_VOLUME = 0.45f;
-	constexpr float MULTI_KILL_STEP_VOLUME = 0.12f;
-	constexpr float MULTI_KILL_MAX_VOLUME = 0.85f;
+	// 串刺し（1 回の片道で 2 体以上倒した）の音。倒した数が 2・3・4・5 以上で、1 段ずつ高く明るい音になる。
+	// 音そのものが段ごとに大きく作ってあるので、鳴らす大きさは同じにする
+	constexpr SoundId MULTI_KILL_SOUNDS[] = { SoundId::MultiKill2, SoundId::MultiKill3, SoundId::MultiKill4, SoundId::MultiKill5 };
+	constexpr int MULTI_KILL_SOUND_COUNT = static_cast<int>(sizeof(MULTI_KILL_SOUNDS) / sizeof(MULTI_KILL_SOUNDS[0]));
+	constexpr int MULTI_KILL_FIRST_COUNT = 2;	// 出来事が出始める数（2 体目から）
+	constexpr float MULTI_KILL_VOLUME = 0.8f;
+
+	// 倒した敵の半径がこれ以上なら「大きい敵」（よろいの敵 0.62・固定砲台 0.50。小さい敵は 0.42）。重い音で鳴らす
+	constexpr float HEAVY_KILL_RADIUS = 0.48f;
+
+	// 固定砲台が撃った音・切り札がたまった音の大きさ（何度も鳴るので、少し控えめ）
+	constexpr float TURRET_FIRE_VOLUME = 0.8f;
+	constexpr float TIMING_CHARGED_VOLUME = 0.6f;
 
 	m_orbChainRemainingSec = (m_orbChainRemainingSec > deltaSec) ? (m_orbChainRemainingSec - deltaSec) : 0.0f;
 
@@ -400,17 +409,23 @@ void App::PlayEventSounds(float deltaSec)
 		{
 		case GameEventKind::RingHit:		m_audio.Play(SoundId::RingHit); break;
 		case GameEventKind::BulletHit:		m_audio.Play(SoundId::BulletHit); break;
-		case GameEventKind::EnemyKilled:	m_audio.Play(SoundId::EnemyKilled); break;
+		case GameEventKind::EnemyKilled:
+			// 大きい敵は重い音で（見た目の「大」の段 = 長い止まり・スローと合わせる）。得点 0 は「ボスの前に退いた」だけなので、軽い音のまま
+			m_audio.Play((event.value > 0 && event.radius >= HEAVY_KILL_RADIUS) ? SoundId::KillHeavy : SoundId::EnemyKilled);
+			break;
 		case GameEventKind::PlayerHurt:		m_audio.Play(SoundId::PlayerHurt); break;
 		case GameEventKind::PlayerShot:		m_audio.Play(SoundId::PlayerShot); break;
 		case GameEventKind::EnemyShot:		m_audio.Play(SoundId::EnemyShot); break;
-		case GameEventKind::AoeStarted:		m_audio.Play(SoundId::AoeStarted, AOE_VOLUME); break;
+		case GameEventKind::AoeStarted:
+			// value が 1 なら、固定砲台が砲弾を撃った（離れた所から飛んで来る）。足元に出す予告とは別の音にする
+			if (event.value == 1) { m_audio.Play(SoundId::TurretFire, TURRET_FIRE_VOLUME); }
+			else { m_audio.Play(SoundId::AoeStarted, AOE_VOLUME); }
+			break;
 		case GameEventKind::AoeExploded:	m_audio.Play(SoundId::AoeExploded, AOE_VOLUME); break;
-		case GameEventKind::AoeCancelled:	break;
+		case GameEventKind::AoeCancelled:	m_audio.Play(SoundId::ShellFizzle, AOE_VOLUME); break;
 		case GameEventKind::MultiKill:
-			// 倒した数が増えるほど、少しずつ大きく鳴らす（まとめて倒すほど気持ちいい、を音でも伝える）
-			m_audio.Play(SoundId::GimmickCleared,
-				std::min(MULTI_KILL_BASE_VOLUME + MULTI_KILL_STEP_VOLUME * static_cast<float>(event.value - 2), MULTI_KILL_MAX_VOLUME));
+			// 倒した数が増えるほど、1 段ずつ高い音（まとめて倒すほど気持ちいい、を音でも伝える）
+			m_audio.Play(MULTI_KILL_SOUNDS[std::clamp(event.value - MULTI_KILL_FIRST_COUNT, 0, MULTI_KILL_SOUND_COUNT - 1)], MULTI_KILL_VOLUME);
 			break;
 		case GameEventKind::StageCleared:	m_audio.Play(SoundId::StageCleared); break;
 		case GameEventKind::UpgradeCursorMoved:	m_audio.Play(SoundId::CursorMoved); break;
@@ -434,7 +449,11 @@ void App::PlayEventSounds(float deltaSec)
 			else { m_audio.Play(SoundId::AoeExploded, AOE_VOLUME); }
 			break;
 		case GameEventKind::BossGimmickCleared:	m_audio.Play(SoundId::GimmickCleared); break;
-		case GameEventKind::BossBroken:		m_audio.Play(SoundId::BossBreak); break;
+		case GameEventKind::BossBroken:
+			// 割れる音に、深い一撃を重ねる（見た目の「特大」の段 = 長い止まり・スローと合わせる）
+			m_audio.Play(SoundId::BossBreak);
+			m_audio.Play(SoundId::BossBreakHit);
+			break;
 		case GameEventKind::BossDefeated:	m_audio.Play(SoundId::BossRoar); break;
 		case GameEventKind::GameOver:		m_audio.Play(SoundId::GameOver); break;
 		case GameEventKind::GameCleared:	m_audio.Play(SoundId::GameCleared); break;
@@ -451,6 +470,15 @@ void App::PlayEventSounds(float deltaSec)
 		case GameEventKind::TimingHit:		m_audio.Play(SoundId::TimingHit, TIMING_VOLUME); break;
 		}
 	}
+
+	// タイミング打ちの切り札が、またたまった瞬間（使えない → 使える）に鳴らす。目は猫とリングを見ているので、耳で「戻った」と分かるように。
+	// ルールに出来事は無いので、ここで前のフレームと比べる。遊んでいる最中だけ（強化を選ぶ画面・終わった後は鳴らさない）
+	const bool isTimingReady = m_game.IsTimingReady();
+	if (isTimingReady && !m_wasTimingReady && m_game.GetState() == GameState::Playing)
+	{
+		m_audio.Play(SoundId::TimingCharged, TIMING_CHARGED_VOLUME);
+	}
+	m_wasTimingReady = isTimingReady;
 }
 
 void App::BuildGameFrame()
