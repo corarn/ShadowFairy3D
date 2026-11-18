@@ -136,6 +136,8 @@ private:
 	void AddZones(const Game& game, RenderWorld& world, const Camera& camera) const;
 	void AddZoneGlow(const BossZone& zone, float progress, const DirectX::XMFLOAT3& color, RenderWorld& world) const;
 	void AddCheese(const Vec2& center, float height, float squash, float spinRad, RenderWorld& world) const;
+	// スタン（ブレイク）の間、頭の上に、輪になって回る気絶の星を出す。headMatrix は頭の行列（星の輪が頭の動きについて行く）
+	void AddDizzyStars(const Boss& boss, const DirectX::XMMATRIX& headMatrix, RenderWorld& world, const Camera& camera) const;
 	// 形の中の、でたらめな場所から、火の粉を count 個上げる
 	void EmitZoneSparks(const BossZone& zone, const DirectX::XMFLOAT3& color, int count, ParticleSystem& particles, Random& random) const;
 
@@ -198,4 +200,23 @@ private:
 
 	// 攻撃を受けた瞬間に白く光る強さ。弾が当たり続けるので、ごく弱くしてある
 	static constexpr float HURT_FLASH_STRENGTH = 0.04f;
+
+	// --- 気絶の星（スタンの間、頭の上で回る） ---
+	// 星の数・輪の半径（m）・星 1 つの板の大きさ（m。猫の頭くらい）・回る速さ（ラジアン毎秒。ゆっくり）
+	static constexpr int   DIZZY_STAR_COUNT = 5;
+	static constexpr float DIZZY_RING_RADIUS = 1.45f;
+	static constexpr float DIZZY_STAR_SIZE = 1.0f;
+	static constexpr float DIZZY_SPIN_SPEED = 1.8f;
+	// 輪の中心（頭のモデルの座標。冠の底の中心 CROWN_PIVOT より上）。
+	// （2.0 だと、上からのカメラで、手前の星がボスの胸の上に重なった）
+	static constexpr float DIZZY_CENTER_Y = 2.5f;
+	static constexpr float DIZZY_CENTER_Z = 0.30f;
+	// 星の上下のゆれ（m）と速さ（ラジアン毎秒）。星ごとにずらす
+	static constexpr float DIZZY_BOB_HEIGHT = 0.15f;
+	static constexpr float DIZZY_BOB_SPEED = 3.2f;
+	// 出るときに、ぽんと広がる秒数（少し行き過ぎてから戻る）
+	static constexpr float DIZZY_POP_SEC = 0.35f;
+	// スタンの残りがこの秒数を切ったら、星を 1 つずつ消していく（「もうすぐ動き出す」の合図）。1 つが縮んで消える秒数
+	static constexpr float DIZZY_FADE_START_SEC = 1.0f;
+	static constexpr float DIZZY_STAR_VANISH_SEC = 0.15f;
 };

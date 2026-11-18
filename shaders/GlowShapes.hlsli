@@ -424,6 +424,45 @@ void BlastSlash(float2 uv, float param, out float intensity)
 	intensity = shape * segment * pow(saturate(1.0f - progress), 1.5f) * 1.8f;
 }
 
+// ボスの気絶の星（カメラを向けた板）。角の丸い 5 つ角の星を、面＋ふちの内側の明るい線＋まわりのにじみで描く。
+// param は明るさの倍率（1 = ふつう、消えるとき 0 へ）。seed（星の番号）ごとに、ゆっくり自分も回す
+static const float DIZZY_STAR_OUTER = 0.62f;	// 角の先までの半径（板の半分を 1 とした割合）
+static const float DIZZY_STAR_INNER = 0.48f;	// 角のくぼみの深さ（1 に近いほど浅い）
+static const float DIZZY_STAR_ROUND = 0.10f;	// 角を丸める量
+static const float DIZZY_STAR_SPIN = 1.4f;		// 星が自分で回る速さ（ラジアン毎秒）
+// 5 つ角の星までの距離（中は負）。p は上を +y にした座標。r は角の先の半径、innerRatio は角のくぼみの深さ
+float DizzyStarDistance(float2 p, float r, float innerRatio)
+{
+	const float2 k1 = float2(0.809016994f, -0.587785252f);
+	const float2 k2 = float2(-k1.x, k1.y);
+	p.x = abs(p.x);
+	p -= 2.0f * max(dot(k1, p), 0.0f) * k1;
+	p -= 2.0f * max(dot(k2, p), 0.0f) * k2;
+	p.x = abs(p.x);
+	p.y -= r;
+	const float2 ba = innerRatio * float2(-k1.y, k1.x) - float2(0.0f, 1.0f);
+	const float h = clamp(dot(p, ba) / dot(ba, ba), 0.0f, r);
+	return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
+}
+
+void BlastDizzyStar(float2 centered, float param, float seed, float time, out float intensity, out float white)
+{
+	const float angle = time * DIZZY_STAR_SPIN + seed * 1.3f;
+	const float s = sin(angle);
+	const float c = cos(angle);
+	const float2 p = float2(centered.x * c - centered.y * s, -(centered.x * s + centered.y * c));
+	const float distance = DizzyStarDistance(p, DIZZY_STAR_OUTER - DIZZY_STAR_ROUND, DIZZY_STAR_INNER) - DIZZY_STAR_ROUND;
+	const float pixel = max(fwidth(distance), 0.00001f);
+	const float fill = 1.0f - smoothstep(-pixel, pixel, distance);
+	// ふちの内側の明るい線（暗い夜の床や、ボスの毛の上でも形がくっきり読める）
+	const float edge = (1.0f - smoothstep(pixel, pixel * 3.0f, abs(distance + pixel * 2.0f))) * fill;
+	// 真ん中は少し白っぽく（金の星のつや）。まわりに短いにじみ
+	const float core = (1.0f - smoothstep(0.0f, 0.30f, length(centered))) * fill;
+	const float halo = exp(-min(max(distance, 0.0f), 4.0f) * 7.0f) * 0.30f * saturate(1.0f - length(centered));
+	intensity = (fill * 0.60f + edge * 0.9f + halo) * param;
+	white = core * 0.35f * param;
+}
+
 // 板の、uv の 0～1 にあたる世界の長さ（m。x = uv.x の向き、y = uv.y の向き）を返す。
 // uv も世界の位置も板の上で一次の式なので、画面の 1 ピクセルの差どうしの比から、ちょうどの値が出る（カメラの向きに関係しない）
 float2 PlateSizeMeters(float2 uv, float2 worldXZ)
@@ -599,9 +638,13 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		{
 			BlastTimingArc(centered, radius, radiusPerPixel, param, intensity);
 		}
-		else
+		else if (style < 13.5f)
 		{
 			BlastSlash(input.uv, param, intensity);
+		}
+		else
+		{
+			BlastDizzyStar(centered, param, seed, time, intensity, white);
 		}
 	}
 	else if (kind == GLOW_BOLT)
