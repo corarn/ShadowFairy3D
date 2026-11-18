@@ -44,6 +44,7 @@ std::vector<float> SoundSynth::Generate(SoundId id)
 	case SoundId::MultiKill3:		return MakeMultiKill(1);
 	case SoundId::MultiKill4:		return MakeMultiKill(2);
 	case SoundId::MultiKill5:		return MakeMultiKill(3);
+	case SoundId::TurretFire:		return MakeTurretFire();
 	default:						return std::vector<float>();
 	}
 }
@@ -103,6 +104,7 @@ const char* SoundSynth::GetName(SoundId id)
 	case SoundId::MultiKill3:		return "multi_kill_3";
 	case SoundId::MultiKill4:		return "multi_kill_4";
 	case SoundId::MultiKill5:		return "multi_kill_5";
+	case SoundId::TurretFire:		return "turret_fire";
 	default:						return "unknown";
 	}
 }
@@ -760,6 +762,45 @@ std::vector<float> SoundSynth::MakeMultiKill(int step)
 	}
 
 	FinishEffect(buffer, MULTI_KILL_PEAK + MULTI_KILL_PEAK_PER_STEP * level);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeTurretFire()
+{
+	std::vector<float> buffer;
+	Random random(NOISE_SEED);
+
+	// 筒から玉が飛び出す「ポン」。栓を抜いたように、高さが少し上がってからすぐ消える。
+	// 敵の攻撃なので、FM の倍率を半端な数にして、にごった暗い音色にする（敵の弾の音と同じ考え方）
+	Tone pop = MakeTone(0.0f, 140.0f, 1.0f, 0.045f);
+	pop.endFrequency = 200.0f;
+	pop.glideSec = 0.025f;
+	pop.attackSec = 0.002f;
+	pop.fmRatio = 0.71f;
+	pop.fmDepth = 1.2f;
+	pop.fmDecaySec = 0.03f;
+	AddTone(buffer, pop);
+
+	// 筒の中で空気がはじける、こもった短いノイズ
+	Noise burst;
+	burst.amplitude = 0.5f;
+	burst.decaySec = 0.015f;
+	burst.lowpassHz = 1400.0f;
+	burst.endLowpassHz = 500.0f;
+	AddNoise(buffer, burst, random);
+
+	// 玉が飛んでいく短い風切り。こもった所から少しだけ明るくして消す（明るくしすぎると味方の音に聞こえるので、上は 1800Hz まで）
+	Noise whoosh;
+	whoosh.startSec = 0.02f;
+	whoosh.amplitude = 0.28f;
+	whoosh.attackSec = 0.03f;
+	whoosh.decaySec = 0.045f;
+	whoosh.lowpassHz = 900.0f;
+	whoosh.endLowpassHz = 1800.0f;
+	whoosh.highpassHz = 400.0f;
+	AddNoise(buffer, whoosh, random);
+
+	FinishEffect(buffer, TURRET_FIRE_PEAK);
 	return buffer;
 }
 

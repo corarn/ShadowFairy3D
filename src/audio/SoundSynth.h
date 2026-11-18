@@ -101,6 +101,7 @@ private:
 	static std::vector<float> MakeKillHeavy();
 	// step は、まとめて倒した段（0 = 2 体 … MULTI_KILL_STEP_COUNT-1 = 5 体以上）
 	static std::vector<float> MakeMultiKill(int step);
+	static std::vector<float> MakeTurretFire();
 
 	// BGM の2つのパート。パッド＝長く伸ばす、やわらかい和音。アルペジオ＝和音を1音ずつ順に鳴らすこと
 	static void AddMusicPad(std::vector<float>& buffer);
@@ -200,6 +201,8 @@ private:
 	static constexpr int   MULTI_KILL_STEP_COUNT = 4;
 	static constexpr float MULTI_KILL_PEAK = 0.40f;
 	static constexpr float MULTI_KILL_PEAK_PER_STEP = 0.04f;
+	// 砲台が撃った音。敵の弾の音より少しだけ大きく（数が少なく、よけるための合図なので）
+	static constexpr float TURRET_FIRE_PEAK = 0.38f;
 	// 続けて拾った玉の音を、1 段ごとに何半音上げるか
 	static constexpr int   ORB_PITCH_SEMITONES_PER_STEP = 2;
 	static constexpr float MUSIC_PEAK = 0.50f;

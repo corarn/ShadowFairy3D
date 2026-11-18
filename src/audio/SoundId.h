@@ -44,6 +44,7 @@ enum class SoundId
 	MultiKill3,
 	MultiKill4,
 	MultiKill5,
+	TurretFire,		// 固定砲台が砲弾を撃った。筒から玉が飛び出す低い「ポン」と、短い風切り。敵の攻撃なので明るくしない
 
 	Count,			// 音の種類の数。配列の大きさを決めるための印で、鳴らす音ではない
 };
