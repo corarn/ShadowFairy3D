@@ -1616,26 +1616,141 @@ WING_CLEARANCE_ROOT_RADIUS = 0.075
 WING_CLEARANCE_STEPS = 9
 
 
-def make_wing_leaves(side):
-    """片側の羽（葉4枚）。side = 1 が右（+X）、-1 が左。左は右を鏡に映した形。
+# 蝶の羽の 1 枚（前ばね・後ろばね）の形。前から順に
+# （扇の角度[度], 長さ, 前側の幅の半分, 後ろ側の幅の半分, 前側がいちばん広い所, 後ろ側がいちばん広い所, 付け根の前後の位置, 先を持ち上げる角度[度], 反り）。
+# 角度は真横が 0、前がプラス。いちばん広い所は、付け根から先までを 0～1 で表した場所。
+# 11 回目：持ち主の「羽をもっと🦋みたいな形にして大きく見せて」で、葉 4 枚の羽（いちばん長い葉 0.49 m）を、
+# 蝶の 2 枚の羽（前ばね 長さ 0.62 m・幅 0.38 m、後ろばね 長さ 0.36 m・幅 0.31 m。見える広さで約 1.5 倍）に作り直した。
+# 前ばねは、先の外側の角（翅頂）が前寄りに張り出し、後ろ側が大きくふくらむ。後ろばねは丸く、後ろへ垂れる。
+# 前ばねは真横より前へ開きすぎない（前へ開くと、羽ばたいて上がったときに耳・頭に刺さる）。
+# 後ろばねは先を持ち上げ、長さを 0.36 m に抑える（寝かせる・長くすると、羽を下げたときに背中の毛と、
+# 同じ羽を使う合体した猫のしっぽに刺さる。羽のすき間の検査で確かめた）。
+WING_LOBES = (
+    (18.0, 0.620, 0.140, 0.240, 0.82, 0.55, 0.012, 14.0, 0.06),
+    (-40.0, 0.360, 0.170, 0.140, 0.50, 0.50, -0.006, 32.0, 0.05),
+)
+# 羽の輪郭を何点の折れ線で作るか（片側）。多いほど、ふちの丸みがなめらか
+WING_OUTLINE_POINTS = 41
+# 輪郭のふくらみ（半分の幅 = 幅 × sin(π t^q)^この値）。0.5 だと細長い楕円（トンボの羽）に見えたので、小さくして、外のふちが広い蝶の羽にする
+WING_OUTLINE_FULLNESS = 0.38
+# 付け根から、羽の長さのこの割合までを細くしぼる
+WING_ROOT_TAPER = 0.35
+# 羽脈（すじ）。付け根から放射状に出る線の向き（羽の中心線からの角度[ラジアン]。プラスが前側）と、線の太さ（m）
+WING_VEIN_ANGLES = ((-0.40, -0.24, -0.10, 0.04, 0.16), (-0.32, -0.12, 0.08, 0.28))
+WING_VEIN_WIDTH = 0.0070
+# 丸い模様（金の縁取りと同じ材質の、目玉の模様）。羽ごとに（長さに対する場所, 前後の場所[m。プラスが前], 輪の半径, 輪の太さ, 真ん中の点の半径）
+WING_SPOTS = ((0.68, -0.060, 0.055, 0.0065, 0.017), (0.60, 0.005, 0.040, 0.0060, 0.0))
+# 模様と縁取りの、羽の面から出る高さ（厚みの半分）
+WING_SPOT_HALF_HEIGHT = 0.0058
+# ふちの内側を暗くする帯の幅（m）。縁取りの金の内側に「濃い色のふち」が見えるようにする
+WING_EDGE_BAND = 0.030
 
-    妖精の羽のように、上の組（前翅）2枚を大きく、下の組（後翅）2枚を小さくする。
-    扇は真横より少し後ろへ流す（前へ開くと、羽ばたいて上がったときに耳・頭に刺さる）。
+
+def lobe_outline(length, front_width, back_width, front_peak, back_peak, side):
+    """蝶の羽 1 枚の輪郭（羽の座標 a = 付け根から先へ, b = 横）。付け根は細く、先は丸く閉じる。
+
+    半分の幅 = 幅 × sin(π t^q)^WING_OUTLINE_FULLNESS。1 より小さい累乗で、先と付け根が丸くなる（とがらない）。q で、いちばん広い所の場所を決める。
+    b のプラスは、右の羽では前、左の羽では後ろ（羽の座標の向きが左右で鏡になるため）なので、side で入れ替える。
+    """
+    plus_width, minus_width = (front_width, back_width) if side > 0 else (back_width, front_width)
+    plus_peak, minus_peak = (front_peak, back_peak) if side > 0 else (back_peak, front_peak)
+    t = np.linspace(0.0, 1.0, WING_OUTLINE_POINTS)
+
+    def half_width(width, peak):
+        q = math.log(0.5) / math.log(peak)
+        # 付け根の近くだけは細くしぼる（ふくらませたままだと、付け根のまわりが背中の毛に刺さる）
+        root_taper = np.sqrt(smoothstep(0.0, WING_ROOT_TAPER, t))
+        return width * np.sin(np.pi * t ** q) ** WING_OUTLINE_FULLNESS * root_taper
+
+    plus = half_width(plus_width, plus_peak)
+    minus = half_width(minus_width, minus_peak)
+    upper = [(length * t[i], plus[i]) for i in range(len(t))]
+    lower = [(length * t[i], -minus[i]) for i in range(len(t) - 2, 0, -1)]
+    return np.array(upper + lower, dtype=FLOAT)
+
+
+def make_wing_leaves(side):
+    """片側の蝶の羽（前ばね・後ろばねの 2 枚）。side = 1 が右（+X）、-1 が左。左は右を鏡に映した形。
+
+    1 枚ずつの形は make_leaf と同じ入れ物（付け根・向き・輪郭）に入れるので、leaf_fields・leaf_trim_distance がそのまま使える。
     """
     leaves = []
-    # 前から順に（扇の角度, 長さ, 幅, 付け根の前後の位置, 先を持ち上げる角度）。角度は真横が 0、前がプラス
-    # 後ろの組は先を持ち上げる（寝かせると、羽を下げたときに背中の毛に刺さる）
-    for index, (angle_deg, leaf_length, width, root_y, lift_deg) in enumerate((
-            (24.0, 0.490, 0.215, 0.010, 14.0), (0.0, 0.470, 0.205, 0.000, 11.0),
-            (-29.0, 0.340, 0.160, -0.008, 16.0), (-52.0, 0.265, 0.125, -0.014, 24.0))):
+    for index, (angle_deg, lobe_length, front_width, back_width, front_peak, back_peak, root_y, lift_deg, curl) in enumerate(WING_LOBES):
         angle = math.radians(angle_deg)
         lift = math.radians(lift_deg)
         direction = vec(side * math.cos(angle) * math.cos(lift), math.sin(angle) * math.cos(lift), math.sin(lift))
-        # 後ろの葉ほど少し下に重ねる（同じ高さだと、重なった所がちらつく）。葉の面は、前のふちが少し上がるように傾ける
+        # 後ろばねは前ばねの少し下に重ねる（同じ高さだと、重なった所がちらつく）。羽の面は、前のふちが少し上がるように傾ける
         root = vec(side * 0.004, root_y, -WING_LEAF_STEP * index)
         flat_normal = vec(0.0, -0.16, 1.0)
-        leaves.append(make_leaf(root, direction, flat_normal, leaf_length, width, WING_VOXEL * 1.35, curl=0.07, vein_count=6))
+        width = 2.0 * max(front_width, back_width)
+        leaf = make_leaf(root, direction, flat_normal, lobe_length, width, WING_VOXEL * 1.35, curl=curl)
+        leaf["outline"] = lobe_outline(lobe_length, front_width, back_width, front_peak, back_peak, side)
+        leaf["reach"] = max(lobe_length * 1.15, width * 1.3) + 0.03
+        leaf["side"] = side
+        leaf["vein_angles"] = WING_VEIN_ANGLES[index]
+        leaf["spot"] = WING_SPOTS[index]
+        leaves.append(leaf)
     return leaves
+
+
+def lobe_veins(a, b, leaf):
+    """蝶の羽脈の強さ（0～1）。付け根から放射状に出る細い線。付け根のすぐ近くは、線が重なって太るので消す。"""
+    forward_b = b * leaf["side"]
+    vein = np.zeros_like(a)
+    for vein_angle in leaf["vein_angles"]:
+        along = a * math.cos(vein_angle) + forward_b * math.sin(vein_angle)
+        across = -a * math.sin(vein_angle) + forward_b * math.cos(vein_angle)
+        vein = np.maximum(vein, np.exp(-(across / WING_VEIN_WIDTH) ** 2) * (along > 0.0))
+    return vein * smoothstep(0.04, 0.12, a)
+
+
+def lobe_spot_fields(a, b, leaf):
+    """丸い模様の中心からの距離と、模様の大きさ。"""
+    spot_along, spot_forward, ring_radius, ring_width, dot_radius = leaf["spot"]
+    radial = np.sqrt((a - spot_along * leaf["length"]) ** 2 + (b * leaf["side"] - spot_forward) ** 2)
+    return radial, ring_radius, ring_width, dot_radius
+
+
+def wing_lobe_distance(points, leaf):
+    """蝶の羽 1 枚の形。ふちは薄く、真ん中は少し厚い。羽脈は盛り上げる（色だけだと、三角形を減らしたときに消えてしまう）。"""
+    a, b, c, edge = leaf_fields(points, leaf)
+    inside = np.clip(-edge / 0.05, 0.0, 1.0)
+    vein = lobe_veins(a, b, leaf)
+    half_thickness = leaf["half_thickness"] * (1.0 + 0.45 * inside + 0.8 * vein * inside)
+    return smooth_intersect(edge, np.abs(c) - half_thickness, 0.002)
+
+
+def wing_spot_distance(points, leaf):
+    """丸い模様（輪と、真ん中の点）。羽の面の両側に少し盛り上げて、上からも下からも見えるようにする。"""
+    a, b, c, edge = leaf_fields(points, leaf)
+    radial, ring_radius, ring_width, dot_radius = lobe_spot_fields(a, b, leaf)
+    flat = np.abs(radial - ring_radius) - ring_width
+    if dot_radius > 0.0:
+        flat = np.minimum(flat, radial - dot_radius)
+    return smooth_intersect(np.maximum(flat, edge + 0.01), np.abs(c) - WING_SPOT_HALF_HEIGHT, 0.002)
+
+
+def wing_lobe_shade(points, leaves):
+    """羽の頂点色（明暗だけ）。付け根は暗く、ふちの内側の帯と、羽脈と、模様のまわりは少し暗い。色そのものはエンジンの材質で決める。"""
+    shade = np.ones(len(points), dtype=FLOAT)
+    best = np.full(len(points), np.inf, dtype=FLOAT)
+    for leaf in leaves:
+        a, b, c, edge = leaf_fields(points, leaf)
+        # 頂点がどの羽のものかは、いちばん近い羽で決める
+        score = np.maximum(edge, np.abs(c) - leaf["half_thickness"] * 2.5)
+        vein = lobe_veins(a, b, leaf)
+        radial, ring_radius, _, _ = lobe_spot_fields(a, b, leaf)
+        # 付け根から先へ向かって、だんだん明るくする
+        value = 0.38 + 0.62 * smoothstep(0.0, 1.0, a / leaf["length"]) ** 0.8
+        # ふちの内側の帯（縁取りの金のすぐ内側を、濃い色にする）
+        value = value * (1.0 - 0.40 * (1.0 - smoothstep(0.0, WING_EDGE_BAND, -edge)))
+        value = value * (1.0 - 0.40 * vein)
+        # 模様の輪の内側を少し暗くして、目玉の模様に見せる
+        value = value * (1.0 - 0.30 * (1.0 - smoothstep(ring_radius * 0.55, ring_radius, radial)))
+        closer = score < best
+        shade = np.where(closer, value, shade)
+        best = np.where(closer, score, best)
+    return shade
 
 
 def wing_mount_distance(points):
@@ -1648,7 +1763,7 @@ def wing_sample_points(side):
     """羽の葉の面の上の点（羽の座標）。すき間の計算に使う。"""
     samples = []
     for leaf in make_wing_leaves(side):
-        a, b = np.meshgrid(np.linspace(0.0, leaf["length"], 48), np.linspace(-leaf["width"] / 2.0, leaf["width"] / 2.0, 19))
+        a, b = np.meshgrid(np.linspace(0.0, leaf["length"], 72), np.linspace(-leaf["width"] / 2.0, leaf["width"] / 2.0, 37))
         a = a.ravel().astype(FLOAT)
         b = b.ravel().astype(FLOAT)
         inside = sd_polygon(np.stack([a, b], axis=1), leaf["outline"]) <= 0.0
@@ -1756,7 +1871,7 @@ def report_wing_pair_clearance(wings, label="wing pair clearance"):
                     if j == i:
                         continue
                     other = body_to_wing(moved, side, angles[j], wing_j[0], wing_j[1], wing_j[3] if len(wing_j) > 3 else 0.0)
-                    distance = leaves_union(other, leaves_by_wing[j], leaf_distance) * wing_j[1]
+                    distance = leaves_union(other, leaves_by_wing[j], wing_lobe_distance) * wing_j[1]
                     nearest = float(distance.min())
                     if nearest < worst[0]:
                         worst = (nearest, phase_time, side)
@@ -1764,16 +1879,23 @@ def report_wing_pair_clearance(wings, label="wing pair clearance"):
     return worst[0]
 
 
+def wing_bounds(side, padding):
+    """羽の形がすっぽり入る箱（羽の座標）。羽の面の点の範囲に、付け根の台座と余白を足す。"""
+    points = wing_sample_points(side)
+    low = np.minimum(points.min(axis=0), -0.04) - padding
+    high = np.maximum(points.max(axis=0), 0.04) + padding
+    return tuple(low.tolist()), tuple(high.tolist())
+
+
 def build_wing(name, side, target_triangles):
     leaves = make_wing_leaves(side)
 
     def distance(points):
-        return leaves_union(points, leaves, leaf_distance)
+        return leaves_union(points, leaves, wing_lobe_distance)
 
-    low = (-0.04, -0.34, -0.08) if side > 0 else (-0.54, -0.34, -0.08)
-    high = (0.54, 0.50, 0.22) if side > 0 else (0.04, 0.50, 0.22)
+    low, high = wing_bounds(side, 0.03)
     obj = build_object(name, distance, low, high, WING_VOXEL, target_triangles, sharp_angle_deg=60.0)
-    shade = leaf_shade(get_positions(obj.data), leaves)
+    shade = wing_lobe_shade(get_positions(obj.data), leaves)
     set_colors(obj.data, np.repeat(shade[:, None], 3, axis=1))
     return obj
 
@@ -1782,32 +1904,32 @@ def build_wing_trim(name, side, target_triangles):
     leaves = make_wing_leaves(side)
 
     def distance(points):
-        # 付け根の近くは体の毛にもぐるので、縁取りは少し先から始める。付け根には金の台座を置く
-        trim = leaves_union(points, leaves, lambda near, leaf: leaf_trim_distance(near, leaf, WING_TRIM_RADIUS, 0.045))
+        # 付け根の近くは体の毛にもぐるので、縁取りは少し先から始める。付け根には金の台座を置く。丸い模様も同じ金で付ける
+        trim = leaves_union(points, leaves, lambda near, leaf: np.minimum(
+            leaf_trim_distance(near, leaf, WING_TRIM_RADIUS, 0.045), wing_spot_distance(near, leaf)))
         return np.minimum(trim, wing_mount_distance(points))
 
-    low = (-0.04, -0.35, -0.09) if side > 0 else (-0.55, -0.35, -0.09)
-    high = (0.55, 0.51, 0.23) if side > 0 else (0.04, 0.51, 0.23)
+    low, high = wing_bounds(side, 0.04)
     return build_object(name, distance, low, high, WING_VOXEL, target_triangles)
 
 
 def build_cat_wing(seed):
     # 羽が耳・頭・体に刺さっていないかを、ゲームと同じ羽ばたきの角度で数字で確かめる（ログに出す）
     report_wing_clearance(CatShape(seed))
-    return build_wing("cat_wing", 1.0, 7000)
+    return build_wing("cat_wing", 1.0, 9000)
 
 
 def build_cat_wing_trim(seed):
-    return build_wing_trim("cat_wing_trim", 1.0, 3600)
+    return build_wing_trim("cat_wing_trim", 1.0, 4800)
 
 
 def build_cat_wing_left(seed):
     # 右の羽を X の反転で左に使うと面の裏表がひっくり返って光の当たり方がおかしくなるので、左は左で作っておく
-    return build_wing("cat_wing_left", -1.0, 7000)
+    return build_wing("cat_wing_left", -1.0, 9000)
 
 
 def build_cat_wing_trim_left(seed):
-    return build_wing_trim("cat_wing_trim_left", -1.0, 3600)
+    return build_wing_trim("cat_wing_trim_left", -1.0, 4800)
 
 
 # ---------- スライム ----------
