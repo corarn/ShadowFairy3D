@@ -49,7 +49,7 @@ LENGTH_RANGE_MS = {
     "ring_hit": (200, 900),
     "bullet_hit": (50, 300),
     "enemy_killed": (200, 800),
-    "player_hurt": (200, 900),
+    "player_hurt": (450, 900),       # いちばん「まずい！」と分かる音。割れる音・「ドン」・下がる 2 音が全部聞こえる長さ
     "player_shot": (80, 350),        # 0.3 秒ごとに鳴るので、長くても 350ms まで
     "enemy_shot": (100, 450),
     "aoe_started": (200, 700),       # 1 秒後の爆発より前に鳴り終わること

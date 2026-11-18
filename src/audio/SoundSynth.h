@@ -106,6 +106,14 @@ private:
 	static std::vector<float> MakeTimingCharged();
 	static std::vector<float> MakeBossBreakHit();
 
+	// 食らった音の 3 つの層。PlayerHurt と、2 体が同時に食らった音で、同じ部品を使い回す
+	// 頭の割れる高い音（ガラスの「パキッ」と金属の「ギャッ」）。amplitude は層全体の大きさ
+	static void AddHurtCrack(std::vector<float>& buffer, float startSec, float amplitude, Random& random);
+	// 腹に響く低い「ドン」。frequency から endFrequency へ落とし、小さいスピーカー用に 2 倍・4 倍の高さも重ねる
+	static void AddHurtBoom(std::vector<float>& buffer, float frequency, float endFrequency, float amplitude, float decaySec);
+	// 半音でぶつかる 2 音を、そろって下へ滑らせる。note は低い方の鍵盤の番号
+	static void AddHurtFall(std::vector<float>& buffer, float startSec, int note, float lengthSec, float amplitude);
+
 	// BGM の2つのパート。パッド＝長く伸ばす、やわらかい和音。アルペジオ＝和音を1音ずつ順に鳴らすこと
 	static void AddMusicPad(std::vector<float>& buffer);
 	static void AddMusicArpeggio(std::vector<float>& buffer);
@@ -171,7 +179,8 @@ private:
 	static constexpr float RING_HIT_PEAK = 0.55f;
 	static constexpr float BULLET_HIT_PEAK = 0.40f;
 	static constexpr float ENEMY_KILLED_PEAK = 0.60f;
-	static constexpr float PLAYER_HURT_PEAK = 0.75f;
+	// 食らった音は、いちばん「まずい！」と分かる音なので、全部の効果音の中でいちばん大きく（割れない上限 0.95 との間は空けておく）
+	static constexpr float PLAYER_HURT_PEAK = 0.85f;
 	static constexpr float PLAYER_SHOT_PEAK = 0.26f;
 	static constexpr float ENEMY_SHOT_PEAK = 0.34f;
 	static constexpr float AOE_STARTED_PEAK = 0.17f;

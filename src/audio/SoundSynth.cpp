@@ -228,37 +228,92 @@ std::vector<float> SoundSynth::MakeEnemyKilled()
 std::vector<float> SoundSynth::MakePlayerHurt()
 {
 	std::vector<float> buffer;
+	Random random(NOISE_SEED);
 
-	// 低い所へ一気に落ちる音。太鼓をたたいたような「ドッ」という衝撃になる
-	Tone thump = MakeTone(0.0f, 200.0f, 1.0f, 0.10f);
-	thump.endFrequency = 60.0f;
-	thump.glideSec = 0.09f;
-	thump.attackSec = 0.001f;
-	AddTone(buffer, thump);
+	// ゲームでいちばん「まずい！」と分かる音にする。3 つの層を重ねる：頭の割れる高い音／腹に響く「ドン」／下がっていく不協和な 2 音
+	AddHurtCrack(buffer, 0.0f, 1.0f, random);
+	AddHurtBoom(buffer, 80.0f, 40.0f, 1.0f, 0.13f);
+	AddHurtFall(buffer, 0.05f, NOTE_D4, 0.25f, 0.45f);
 
-	// ノート PC の小さいスピーカーは、低い音がほとんど出ない。同じ形の音を1オクターブ上にも重ねて、どの機器でも「ドッ」が聞こえるようにする
-	Tone knock = MakeTone(0.0f, 400.0f, 0.5f, 0.045f);
-	knock.endFrequency = 140.0f;
+	// 強めにつぶして、平均の大きさ（RMS）を上げる。同じ最大値でも、つぶした音の方が大きく・荒く聞こえる（BossSlam の 2.2 より強く）
+	SoftClip(buffer, 3.2f);
+	FinishEffect(buffer, PLAYER_HURT_PEAK);
+	return buffer;
+}
+
+void SoundSynth::AddHurtCrack(std::vector<float>& buffer, float startSec, float amplitude, Random& random)
+{
+	// ガラスが割れる「パキッ」。高い成分だけのノイズを、すぐ立ち上げて（0.03 秒以内）短く消す
+	Noise shatter;
+	shatter.startSec = startSec;
+	shatter.amplitude = 0.9f * amplitude;
+	shatter.attackSec = 0.002f;
+	shatter.decaySec = 0.05f;
+	shatter.lowpassHz = 13000.0f;
+	shatter.highpassHz = 2500.0f;
+	AddNoise(buffer, shatter, random);
+
+	// 金属がきしむ「ギャッ」。FM を深く掛けた高い音で、整数倍でない響きのざらつきを出す。揺れは頭だけ強くして、すぐ落ち着かせる
+	Tone screech = MakeTone(startSec, 2350.0f, 0.55f * amplitude, 0.06f);
+	screech.endFrequency = 1500.0f;
+	screech.glideSec = 0.12f;
+	screech.attackSec = 0.002f;
+	screech.fmRatio = 1.414f;
+	screech.fmDepth = 5.0f;
+	screech.fmDecaySec = 0.08f;
+	AddTone(buffer, screech);
+
+	// 割れた破片の、中くらいの高さの「ザッ」。小さいスピーカーで割れた感じが消えないよう、中音域にも少し置く
+	Noise grit;
+	grit.startSec = startSec;
+	grit.amplitude = 0.5f * amplitude;
+	grit.attackSec = 0.002f;
+	grit.decaySec = 0.035f;
+	grit.lowpassHz = 4500.0f;
+	grit.endLowpassHz = 1200.0f;
+	grit.highpassHz = 700.0f;
+	AddNoise(buffer, grit, random);
+}
+
+void SoundSynth::AddHurtBoom(std::vector<float>& buffer, float frequency, float endFrequency, float amplitude, float decaySec)
+{
+	// 腹に響く低い「ドン」。高さを一気に落とすと、太鼓の皮がゆるむような重い衝撃になる
+	Tone boom = MakeTone(0.0f, frequency, amplitude, decaySec);
+	boom.endFrequency = endFrequency;
+	boom.glideSec = 0.15f;
+	boom.attackSec = 0.001f;
+	AddTone(buffer, boom);
+
+	// ノート PC の小さいスピーカーは低い音がほとんど出ないので、同じ形を 2 倍・4 倍の高さにも短く重ねて「ドン」を聞こえるようにする
+	Tone punch = MakeTone(0.0f, frequency * 2.0f, 0.6f * amplitude, decaySec * 0.5f);
+	punch.endFrequency = endFrequency * 2.0f;
+	punch.glideSec = 0.1f;
+	punch.attackSec = 0.001f;
+	AddTone(buffer, punch);
+
+	Tone knock = MakeTone(0.0f, frequency * 4.0f, 0.35f * amplitude, decaySec * 0.3f);
+	knock.endFrequency = endFrequency * 3.0f;
 	knock.glideSec = 0.06f;
 	knock.attackSec = 0.001f;
 	AddTone(buffer, knock);
+}
 
-	// 半音だけ違う2つの高さを同時に鳴らす。ぶつかり合ってにごるので、「痛い・まずい」と感じる響きになる
-	AddTone(buffer, MakeTone(0.0f, NoteFrequency(NOTE_D4), 0.3f, 0.07f));
-	AddTone(buffer, MakeTone(0.0f, NoteFrequency(NOTE_D4 + 1), 0.3f, 0.07f));
-
-	// ぶつかった瞬間の、こもったノイズ
-	Random random(NOISE_SEED);
-	Noise crush;
-	crush.amplitude = 0.6f;
-	crush.decaySec = 0.05f;
-	crush.lowpassHz = 1400.0f;
-	crush.endLowpassHz = 220.0f;
-	AddNoise(buffer, crush, random);
-
-	SoftClip(buffer, 1.6f);
-	FinishEffect(buffer, PLAYER_HURT_PEAK);
-	return buffer;
+void SoundSynth::AddHurtFall(std::vector<float>& buffer, float startSec, int note, float lengthSec, float amplitude)
+{
+	// 半音だけ違う 2 つの高さを同時に鳴らし、そろって下へ滑らせる。ぶつかり合ってにごるので「痛い・危ない」と感じる。
+	// 少しだけ FM を掛けて、ブザーのような荒さを足す
+	constexpr float FALL_RATIO = 0.7f;	// 鳴り終わりまでに、高さを 7 割まで下げる（半音 6 つ分くらい）
+	for (int i = 0; i < 2; i++)
+	{
+		Tone tone = MakeTone(startSec, NoteFrequency(note + i), amplitude, 0.0f);
+		tone.lengthSec = lengthSec;
+		tone.endFrequency = tone.frequency * FALL_RATIO;
+		tone.attackSec = 0.004f;
+		tone.releaseSec = lengthSec * 0.4f;
+		tone.fmRatio = 2.0f;
+		tone.fmDepth = 0.8f;
+		AddTone(buffer, tone);
+	}
 }
 
 std::vector<float> SoundSynth::MakePlayerShot()
