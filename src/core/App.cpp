@@ -420,7 +420,10 @@ void App::PlayEventSounds(float deltaSec)
 			// 大きい敵は重い音で（見た目の「大」の段 = 長い止まり・スローと合わせる）。得点 0 は「ボスの前に退いた」だけなので、軽い音のまま
 			m_audio.Play((event.value > 0 && event.radius >= HEAVY_KILL_RADIUS) ? SoundId::KillHeavy : SoundId::EnemyKilled);
 			break;
-		case GameEventKind::PlayerHurt:		m_audio.Play(SoundId::PlayerHurt); break;
+		case GameEventKind::PlayerHurt:
+			// 2 回分以上減ったとき（2 体が同時に食らった・重い攻撃）は、もっと重い音。どちらか 1 つだけ鳴らす（両方だと、重なって割れる）
+			m_audio.Play((event.value >= 2) ? SoundId::PlayerHurtDouble : SoundId::PlayerHurt);
+			break;
 		case GameEventKind::PlayerShot:		m_audio.Play(SoundId::PlayerShot); break;
 		case GameEventKind::EnemyShot:		m_audio.Play(SoundId::EnemyShot); break;
 		case GameEventKind::AoeStarted:
