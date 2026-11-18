@@ -639,8 +639,9 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 			branches += branchCore * onBranch * (1.0f - along) * 1.3f;
 		}
 
-		// 空の側の端は、すっと消す（板のふちで急に切れて見えないように）
-		const float topFade = 1.0f - smoothstep(0.85f, 1.0f, input.uv.x);
+		// 空の側の端は、すっと消す（板のふちで急に切れて見えないように）。
+		// 柱を低くした（5.5 m）ので、上の 4 割をかけてゆっくり消し、空から落ちてきたように見せる（上で切れた棒に見えないように）
+		const float topFade = 1.0f - smoothstep(0.60f, 1.0f, input.uv.x);
 		intensity = (core * 2.2f + halo + branches) * param * topFade;
 		// 幹の芯は白く熱くする
 		white = (core * core * 1.2f + branches * 0.3f) * param * topFade;

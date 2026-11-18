@@ -130,6 +130,26 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 		}
 	}
 
+	// 同じフレームの雷（1 回のはさみ雷で、何体にも落ちる）のダメージを合計して、数字は 1 つにまとめる。
+	// （10 回目：同じ「45」が 4 つ並んで、雷がどの倒し方より目立っていた）。場所は、雷が落ちた所のまん中
+	int lightningTotal = 0;
+	int lightningCount = 0;
+	Vec2 lightningCenter;
+	for (const GameEvent& event : game.GetEvents())
+	{
+		if (event.kind == GameEventKind::LightningStruck && event.value > 0)
+		{
+			lightningTotal += event.value;
+			lightningCenter = lightningCenter + event.position;
+			lightningCount++;
+		}
+	}
+	if (lightningCount > 0)
+	{
+		lightningCenter = lightningCenter * (1.0f / static_cast<float>(lightningCount));
+		AddMergedPopup(lightningCenter, lightningTotal, LIGHTNING_POPUP_TINT, LIGHTNING_POPUP_SCALE, true, MERGE_GROUP_SKILL, SKILL_POPUP_LIFE_SEC, random);
+	}
+
 	// このフレームの出来事から、新しい演出を始める
 	for (const GameEvent& event : game.GetEvents())
 	{
@@ -163,7 +183,7 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 		case GameEventKind::LightningStruck:
 			AddTrauma(TRAUMA_RING);
 			AddSpark(event.position, HIT_HEIGHT, LIGHTNING_SPARK_COLOR, 3.6f, random);
-			AddMergedPopup(event.position, event.value, LIGHTNING_POPUP_TINT, LIGHTNING_POPUP_SCALE, true, MERGE_GROUP_SKILL, SKILL_POPUP_LIFE_SEC, random);
+			// 数字は、上でこのフレームの雷の分を 1 つにまとめて出した
 			break;
 
 		case GameEventKind::EnemyKilled:

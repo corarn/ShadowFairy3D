@@ -1047,10 +1047,12 @@ private:
 	static constexpr int MAX_CROWDED_BLAST_COUNT = 2;
 	static constexpr float BLAST_HEIGHT = 0.07f;
 
-	static constexpr float BOLT_LIFE_SEC = 0.28f;
+	// 雷の柱が光っている秒数と高さ（m）。10 回目：画面の上まで届く白い柱が、どの倒し方より目立っていたので、
+	// 時間を 6 割（0.28 → 0.17 秒）、高さを猫の背（約 1.2 m）の 4〜5 倍（11 → 5.5 m）に抑えた。白さ・太さ・粒は変えない
+	static constexpr float BOLT_LIFE_SEC = 0.17f;
 	// 雷が白く光る秒数（落ちた瞬間の 1～2 コマ。60fps で 1 コマ 0.017 秒）
 	static constexpr float BOLT_WHITE_SEC = 0.035f;
-	static constexpr float BOLT_HEIGHT = 11.0f;
+	static constexpr float BOLT_HEIGHT = 5.5f;
 	static constexpr float BOLT_WIDTH = 2.6f;
 
 	// --- 形の部品 ---
