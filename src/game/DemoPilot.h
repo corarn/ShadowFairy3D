@@ -20,6 +20,9 @@ private:
 	// 白猫が拾いに行く、経験値の玉までの距離の上限（m）
 	static constexpr float ORB_SEEK_DISTANCE = 4.0f;
 
+	// 2 体の体がふれる距離に足す余白（m）。黒猫の行き先がこれより近い玉は、白猫が取りに行かない
+	static constexpr float CAT_GAP_MARGIN = 0.3f;
+
 	// 強化の選択で、ボタンを「押す → 離す」1回ぶんにかける秒数
 	static constexpr float PRESS_CYCLE_SEC = 0.2f;
 };

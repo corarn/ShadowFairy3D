@@ -6,7 +6,8 @@
 class Progression
 {
 public:
-	void Reset();
+	// expPercent は、次のレベルまでに要る量に掛ける割合（100 = 表のとおり）。むずかしいは多めにして、2:30 の時間切れに意味を持たせる
+	void Reset(int expPercent);
 
 	// 経験値を足す。上がったレベルの数を返す（1 回で 2 つ上がることもある）。もう上がりきっていたら、何もしない
 	int AddExp(int amount);
@@ -26,4 +27,8 @@ public:
 private:
 	int m_level = 0;
 	int m_exp = 0;
+	int m_expPercent = 100;
+
+	// そのレベルから次へ上がるのに要る量（表の値 × m_expPercent）
+	int GetRequiredExp(int level) const;
 };

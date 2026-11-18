@@ -112,7 +112,7 @@ struct AoeWarning
 };
 
 // ゲームのルール全部。2体でリングを往復させて、月の広場に続けて出てくる敵を倒す。
-// 倒して育ち（強化を選ぶ）、MAX_LEVEL 回育ったら（または FIELD_TIME_LIMIT_SEC たったら）ボス戦。ボスを倒したらクリア、2体で共有する HP が尽きたらゲームオーバー。
+// 倒して育ち（強化を選ぶ）、MAX_LEVEL 回育ったら（または GetFieldTimeLimitSec たったら）ボス戦。ボスを倒したらクリア、2体で共有する HP が尽きたらゲームオーバー。
 // 描画・音・キーボードのことは一切知らない（操作は GameInput で受け取り、結果は状態と GameEvent で返す）。
 class Game
 {
@@ -192,17 +192,23 @@ public:
 	// 画面に見えている「リングが猫に近づいている」と同じことなので、ボット・自動操縦が使ってよい
 	bool IsTimingWindowOpen(int playerIndex) const;
 
-	// タイミング打ちが使える状態か（2 体で共通）。決まってから、強くなった 1 往復が終わり、さらに TIMING_COOLDOWN_SEC たつまでは false。合体中も false
+	// タイミング打ちが使える状態か（2 体で共通）。決まってから、強くなった 1 往復が終わり、さらに敵を 4 体倒す（ボス戦はボスにリングを 6 回当てる。
+	// 練習中は TIMING_COOLDOWN_SEC たつ）までは false。合体中も false
 	bool IsTimingReady() const;
 
 	// タイミング打ちで強くなっている片道の、残りの数（0～TIMING_BOOST_TRIPS。0 なら強くなっていない）
 	int GetBoostedTripsRemaining() const;
 
-	// 使ったあとの待ちの、残り秒数（強くなっている最中は 0。終わってから数え始める）
+	// 9 回目から意味が無くなった（待ちは秒ではなく、敵を倒してためる）。見た目の側が使っているので残してある。
+	// 0 = 待っていない。待っている間は正の数（練習中は残り秒数、それ以外は残りの倒す数）。統合のときに消す予定
 	float GetTimingCooldownRemainingSec() const;
 
-	// 使ったあとの待ちの、進み具合（0 = 待ち始めた、1 = 待ち終わった。待っていなければ 1）。
-	// 見た目の側が、待ちの長さの数字を写して持たなくて済むように公開している
+	// ためなおしの、残りの倒す数（0 = たまっている・強くなっている最中）。ボス戦ではボスにリングを当てるとたまる（6 回で満タン）ので、
+	// そのときは「倒す数に直した値」になる（切り上げ）
+	int GetTimingKillsToCharge() const;
+
+	// 使ったあとの「たまり具合」（0 = ため始めた、1 = たまった。待っていなければ 1）。
+	// 見た目の側が、ためる量の数字を写して持たなくて済むように公開している
 	float GetTimingCooldownProgress() const;
 
 	// 今走っているリングの片道が、タイミング打ちで強くなっているか
@@ -246,7 +252,7 @@ public:
 	float GetBossIncomingRemainingSec() const;
 
 	// --- 広場の時間切れ ---
-	// この秒数たったら、スキルがそろっていなくてもボス戦になる。難しさで違う
+	// この秒数たったら、スキルがそろっていなくてもボス戦になる。難しさで違う（やさしい・ふつう 300、むずかしい 150）
 	float GetFieldTimeLimitSec() const;
 
 	// 時間切れまでの残り秒数（広場で戦っている間だけ意味がある。ボス戦・練習中は 0）
@@ -273,6 +279,9 @@ public:
 
 	// 広場の、敵の出方の段階（1～SpawnDirector::PHASE_COUNT）
 	int GetPhase() const;
+
+	// 広場で、波と波の間の息つぎ（新しい敵が出ない 2～3 秒）の最中なら true。見た目の側が「次の波が来る」を見せたいとき用
+	bool IsWaveBreather() const;
 	int GetScore() const;
 
 	// 今の状態（強化の選択・クリア・ゲームオーバー）になってからの秒数。画面の演出に使う
@@ -301,14 +310,12 @@ public:
 	static constexpr float ORB_BLINK_SEC = 3.0f;
 
 	// 猫からこの距離に入ると、その猫へ吸い寄せられる（m）。吸い寄せる速さ（m/秒）
-	static constexpr float ORB_ATTRACT_RADIUS = 1.5f;
+	// 1.5 → 2.2 m（9 回目。動いていれば自然に拾えるように。玉を拾いに行くのを作業にしない）
+	static constexpr float ORB_ATTRACT_RADIUS = 2.2f;
 	static constexpr float ORB_ATTRACT_SPEED = 9.0f;
 
 	// 同時に落ちていてよい数。超えたら、いちばん古いものを自動で拾ったことにする
 	static constexpr int ORB_MAX_COUNT = 60;
-
-	// 広場で、この秒数たったら、レベルが足りなくてもボス戦へ進む（進めなくなる人を出さない。完成させ切る）
-	static constexpr float FIELD_TIME_LIMIT_SEC = 300.0f;
 
 	// 「ボスが来る」の予告の秒数。予告が出た瞬間に、残っている敵は退き、予告円と弾も消える。
 	// この間、新しい敵は出ず、落ちている玉は全部近いほうの猫へ吸い寄せられる。
@@ -445,9 +452,19 @@ private:
 	// 着く前に決まったタイミング打ち：次にリングが着いたら、折り返しから強くする
 	bool m_isBoostQueued = false;
 
-	// 強くなっている片道の残りの数と、使ったあとの待ちの残り秒数（2 体で共通）
+	// 強くなっている片道の残りの数と、使ったあとの待ちの残り秒数（練習中だけ使う。2 体で共通）
 	int m_boostedTripsRemaining = 0;
 	float m_timingCooldownSec = 0.0f;
+
+	// 使ったあとの、ためなおしの残り（単位。敵 1 体 = TIMING_CHARGE_PER_KILL、ボスにリング 1 回 = TIMING_CHARGE_PER_BOSS_HIT）。0 なら たまっている
+	int m_timingChargeRemaining = 0;
+
+	// 串刺し：今走っているリングの片道で、そのリングが倒した数（リングごと）
+	int m_tripKillCount[Enemy::MAX_RING_COUNT] = {};
+	void ResetTripKills();
+
+	// ためなおしを進める（ためなおしの最中でなければ何もしない）
+	void AddTimingCharge(int amount);
 
 	// リングが 1P からどれだけ進んだ所にいるか（m）と、どちらへ向かっているか
 	float m_ringDistanceFromPlayer1 = 0.0f;
@@ -458,6 +475,12 @@ private:
 
 	void UpdatePlaying(const GameInput& input, float deltaSec);
 	void UpdatePlayers(const GameInput& input, float deltaSec);
+
+	// 猫の場所を、舞台の円と控室の四角の内側（体の半径ぶん）に収める
+	Vec2 ClampPlayerPosition(const Vec2& position) const;
+
+	// 2 体が PLAYER_RADIUS × 2 より近ければ、同じだけ押し戻す（片方が壁ぎわなら、残りを相手に回す）
+	void SeparatePlayers();
 	void UpdateRing(float deltaSec);
 	void UpdateSpawning(float deltaSec);
 	void UpdateEnemies(float deltaSec);
@@ -508,7 +531,8 @@ private:
 	void SpawnEnemyAtWithEvent(EnemyKind kind, const Vec2& position);
 
 	// 玉を落とす・動かす（吸い寄せる・拾う・消す）・拾ったことにする
-	void DropOrbs(const Enemy& enemy);
+	// orbBonus は、串刺しで大きくする経験値の分
+	void DropOrbs(const Enemy& enemy, int orbBonus);
 	void AddOrb(const Vec2& position, int value, bool isHeal);
 	void UpdateOrbs(float deltaSec);
 	void CollectOrb(const ExpOrb& orb);
@@ -517,8 +541,8 @@ private:
 	void EmitShockwave(int playerIndex);
 	// hurtDetail は、食らった原因（HurtDetail）
 	void DamageParty(int amount, const Vec2& position, int hurtDetail);
-	// source は、ダメージの出どころ（DamageSource）
-	void OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage, int source);
+	// source は、ダメージの出どころ（DamageSource）。orbBonus は、倒れたときに落とす経験値の玉に足す分（串刺し）
+	void OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage, int source, int orbBonus = 0);
 	void AddEvent(GameEventKind kind, const Vec2& position, float radius = 0.0f, int value = 0, int detail = 0);
 	void ChangeState(GameState state);
 	const Vec2& FindNearestPlayerPosition(const Vec2& from) const;
@@ -541,6 +565,9 @@ private:
 	static constexpr float BOSS_START_OFFSET_X = 3.5f;
 	static constexpr float BOSS_START_Y = -4.5f;
 	static constexpr float FACING_INPUT_THRESHOLD = 0.3f;
+
+	// 2 体の押し戻しで、これより小さい重なりは無いものとみなす（m。浮動小数の誤差でくり返さないため）
+	static constexpr float SEPARATION_EPSILON = 0.001f;
 
 	// --- リング ---
 	static constexpr int   RING_DAMAGE = 25;
@@ -567,7 +594,7 @@ private:
 	// ボスの HP（遊ぶとき）。ボットのふつうの腕前で、ボス戦が 85～95 秒になるように合わせた
 	// （19000 では、ふたつ目の輪とタイミング打ちを弱くした後 約 141 秒。仕様の出発点 16000 でも 120 秒ほどになるため、12500 まで下げた）。
 	// 3 回目の合わせ直し: 合体中の弾を半分にした（FUSION_BULLET_DAMAGE）ぶん、ボス戦が長くならないよう 12500 → 10700
-	static constexpr int   BOSS_MAX_HP = 10700;
+	static constexpr int   BOSS_MAX_HP = 11500;
 	static constexpr float MELEE_SPAWN_MIN_DISTANCE = 5.0f;
 	static constexpr float MELEE_SPAWN_MAX_DISTANCE = 8.0f;
 	static constexpr float RANGED_SPAWN_MIN_DISTANCE = 9.0f;
@@ -609,19 +636,21 @@ private:
 	// --- 自動で出る攻撃（強化で手に入る） ---
 	// はさみ雷：2 体の真ん中の PINCER_RADIUS の中にいる敵全部へ落ちる。段階が上がると、間隔が短くなる（2.2 → 1.8 → 1.4 秒）。
 	// 真ん中の近くに敵がいなければ、ためて待つ（敵が入った瞬間に落ちる）
-	static constexpr int   LIGHTNING_DAMAGE = 30;
-	static constexpr float LIGHTNING_INTERVAL_SEC = 2.2f;
+	// 30 → 45（9 回目。Basic が 1 発で倒れる。「2 体の真ん中に敵を誘う」型の決め手にする）
+	static constexpr int   LIGHTNING_DAMAGE = 45;
+	static constexpr float LIGHTNING_INTERVAL_SEC = 3.4f;
 	static constexpr float LIGHTNING_INTERVAL_STEP_SEC = 0.4f;
 
 	// 衝撃波：リングが猫に届いた瞬間に、その猫のまわりの敵へダメージ。段階が上がると広くなる。
 	// ダメージは 15 → 8。ふたつ目の輪とタイミング打ちを弱くした後、広場のリングの割合が 65% 前後に下がり（狙いは 70% 以上）、
 	// スキルを 1 つ必ず取る比べで衝撃波のダメージの割合が 22～25% といちばん大きかったため（10 ではリングの割合が 69% だった）
-	static constexpr int   SHOCKWAVE_DAMAGE = 8;
+	// 9 回目: 8 → 段階ごとに 15 / 22 / 30（8 では取っても何も変わらなかった。「猫を敵に寄せる」型の決め手にする。3 段目で Basic が 2 回で倒れる）
+	static constexpr int   SHOCKWAVE_DAMAGES[3] = { 15, 22, 30 };
 	static constexpr float SHOCKWAVE_BASE_RADIUS = 2.4f;
 	static constexpr float SHOCKWAVE_RADIUS_STEP = 0.6f;
 
 	// 2体が近いとリングがすぐ往復するので、続けて出すぎないように間を空ける
-	static constexpr float SHOCKWAVE_COOLDOWN_SEC = 0.9f;
+	static constexpr float SHOCKWAVE_COOLDOWN_SEC = 1.8f;
 
 	// 合体中の弾は、この距離までにいる敵を自動で狙う
 	static constexpr float AIM_RANGE = 30.0f;
@@ -670,7 +699,18 @@ private:
 	static constexpr float TIMING_DAMAGE_SCALE = 1.8f;
 	static constexpr float TIMING_SIZE_SCALE = 1.4f;
 	static constexpr int   TIMING_BOOST_TRIPS = 2;
-	static constexpr float TIMING_COOLDOWN_SEC = 2.0f;
+	static constexpr float TIMING_COOLDOWN_SEC = 2.0f;	// 練習中だけ
+
+	// 9 回目：使ったあとの待ちを、2 秒の時間から「敵を 4 体倒す」に変えた（窓が来るたびに押すのが最善 = 作業、だったため。
+	// 倒してためて、「敵が並んだ今」に使う切り札にする）。ボス戦は倒す敵がいないので、ボスにリングを 6 回当ててもたまる
+	static constexpr int   TIMING_CHARGE_FULL = 12;
+	static constexpr int   TIMING_CHARGE_PER_KILL = 3;		// 12 / 3 = 4 体
+	static constexpr int   TIMING_CHARGE_PER_BOSS_HIT = 2;	// 12 / 2 = 6 回
+
+	// --- 串刺し ---
+	// リングの 1 回の片道で、この数以上倒したら串刺し（出来事 MultiKill を出す）。経験値の玉に足す分の上限
+	static constexpr int   MULTI_KILL_MIN_COUNT = 2;
+	static constexpr int   MULTI_KILL_ORB_BONUS_MAX = 3;
 	static constexpr float TIMING_LOCK_SEC = 0.3f;
 	static constexpr float NEVER_ARRIVED_SEC = 1000.0f;
 

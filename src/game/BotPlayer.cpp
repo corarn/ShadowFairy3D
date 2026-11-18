@@ -128,13 +128,14 @@ GameInput BotPlayer::MakeInput(const Game& game, float deltaSec)
 			input.players[i].move = toGoal.Normalized();
 		}
 
-		// タイミング打ち：使える状態で窓が開いた瞬間に、線の近くに敵がいれば（強くなった 1 往復が当たる見込みがあれば）、
+		// タイミング打ち：使える状態で窓が開いた瞬間に、線の近くに敵が TIMING_MIN_LINE_ENEMIES 体以上並んでいれば（ボス戦はボスが線の近くにいれば）、
 		// 腕前ごとの割合で「押せる」かを決め、押せるなら窓の間だけ押す。押せないなら押さない（外して待たされることもしない）。
-		// 1 回使うと 2 秒以上使えないので、敵が線に並んでいない時には使わない
+		// 1 回使うと敵を 4 体倒すまで使えない切り札なので、人も「敵が並んだ今」に使う
 		const bool isWindowOpen = game.IsTimingWindowOpen(i);
 		if (isWindowOpen && !m_wasWindowOpen[i])
 		{
-			m_willHitTiming[i] = HasEnemyNearLine(game) && (m_random.NextFloat() < m_skill.timingSuccessRate);
+			const int neededCount = game.IsBossStage() ? 1 : TIMING_MIN_LINE_ENEMIES;
+			m_willHitTiming[i] = (CountEnemiesNearLine(game) >= neededCount) && (m_random.NextFloat() < m_skill.timingSuccessRate);
 		}
 		m_wasWindowOpen[i] = isWindowOpen;
 		input.players[i].isFiring = isWindowOpen && m_willHitTiming[i];
@@ -516,20 +517,19 @@ float BotPlayer::ScoreGoal(const Game& game, int cat, const Vec2& candidate, con
 			// 敵から離れすぎると、リングの往復に時間がかかる。近すぎると、敵の足元の範囲攻撃に入る
 			score -= 8.0f * std::abs(distanceToTarget - GetFlankDistance(*target));
 
-			// ほかの敵も同じ線の上にいれば、まとめて当たる
-			constexpr int MAX_EXTRA_COUNT = 3;
+			// ほかの敵も同じ線の上にいれば、まとめて当たる（串刺し: リングの 1 回の片道でまとめて倒すと、経験値の玉が大きくなる）
 			int extraCount = 0;
 			for (const Enemy& enemy : game.GetEnemies())
 			{
 				float extraRatio = 0.0f;
-				if (&enemy == target || enemy.IsDying() || extraCount >= MAX_EXTRA_COUNT)
+				if (&enemy == target || enemy.IsDying() || extraCount >= EXTRA_LINE_MAX_COUNT)
 				{
 					continue;
 				}
 				if (DistanceToSegment(enemy.GetPosition(), candidate, other, extraRatio) < game.GetRingRadius() + enemy.GetSpec().radius
 					&& extraRatio > 0.05f && extraRatio < 0.95f)
 				{
-					score += 20.0f;
+					score += EXTRA_LINE_SCORE;
 					extraCount++;
 				}
 			}
@@ -606,10 +606,11 @@ float BotPlayer::ScoreGoal(const Game& game, int cat, const Vec2& candidate, con
 	return score;
 }
 
-bool BotPlayer::HasEnemyNearLine(const Game& game)
+int BotPlayer::CountEnemiesNearLine(const Game& game)
 {
 	const Vec2 a = game.GetPlayer(0).position;
 	const Vec2 b = game.GetPlayer(1).position;
+	int count = 0;
 	for (const Enemy& enemy : game.GetEnemies())
 	{
 		if (enemy.IsDying())
@@ -620,10 +621,10 @@ bool BotPlayer::HasEnemyNearLine(const Game& game)
 		const float distance = DistanceToSegment(enemy.GetPosition(), a, b, ratio);
 		if (distance <= game.GetRingRadius() * TIMING_RING_REACH_SCALE + enemy.GetSpec().radius && ratio > 0.0f && ratio < 1.0f)
 		{
-			return true;
+			count++;
 		}
 	}
-	return false;
+	return count;
 }
 
 float BotPlayer::ScoreThreadSweep(const Game& game, int cat, const Vec2& candidate, const Vec2& other)

@@ -1,60 +1,48 @@
 #include "game/SpawnDirector.h"
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace
 {
 	constexpr int DIFFICULTY_COUNT = static_cast<int>(Difficulty::Count);
 
-	// 段階ごとの決まり（ふつうの難しさ）。段階は「時間」で進む（ステージの区切りは無い）
+	// 段階ごとの決まり。段階は「時間」ではなく「レベル」で進む（持ち主の言葉「時間ではなくスキルで決めてほしい」）。
+	// 速く倒す人ほど早く次の敵に会い（待たされて飽きない）、倒すのが遅い人は、スキルが整う前に敵だけ強くなることが無い
 	struct PhaseSpec
 	{
-		float startSec;		// 始まる時刻（ふつうの難しさ）
-		int targetCount;	// 同時にいる数の目標。下回ったら出す
+		int waveSize;		// 1 つの波で出す数
 		int tankCap;		// 同時にいてよい数（0 なら、まだ出さない）
 		int rangedCap;
 		int turretCap;
 	};
 	const PhaseSpec PHASE_SPECS[SpawnDirector::PHASE_COUNT] =
 	{
-		//  始まり  目標  Tank Ranged Turret
-		{   0.0f,  3,    0,   0,     0 },	// 1: Basic だけ
-		{  40.0f,  4,    1,   0,     0 },	// 2: ＋Tank
-		// Ranged の上限は、仕様（2 / 2 / 3）より 1 体ずつ少ない。撃つ前の構えと遅い弾を入れた後に仕様の数へ戻して測ったが、
-		// ふつう・初心者で倒れる原因の 83%・ふつう・ふつうで食らう原因の 73% が敵の弾になった（狙いは 6 割以下）ため、戻さなかった
-		{  90.0f,  5,    1,   1,     0 },	// 3: ＋Ranged（初めて出る段階は 1 体ずつ覚えさせる）
-		// 同時にいる数の目標は、段階 4・5 で仕様の 6・7 → 5・6。目標との差で 2 体まとめて出すようにしてから、
-		// 同時にいる数が目標どおりに近づき、ふつうの段階 4・5 で 5.9・6.7 体になった（狙いは 5 体前後）ため
-		// Turret の上限は、段階 4 では 2 → 1（3 回目の合わせ直し）。ふつう・初心者の 21% が、Turret が初めて出る 3 分台に倒れていた。
-		// 3 分遊んでから最初へ戻されるのがいちばんつらいので、初めて出る段階は 1 体ずつ覚えさせる（Ranged と同じ考え方）
-		{ 140.0f,  5,    1,   1,     1 },	// 4: ＋Turret（新しい Turret と同時に、弾の敵を 2 体にしない）
-		{ 190.0f,  6,    2,   2,     2 },	// 5: 全部混ぜる
+		//  波   Tank Ranged Turret
+		{   4,   0,   0,     0 },	// 1: Basic だけ（Lv 0～1）
+		{   5,   1,   0,     0 },	// 2: ＋Tank（Lv 2）
+		{   6,   1,   1,     0 },	// 3: ＋Ranged（Lv 3～4。初めて出る段階は 1 体ずつ覚えさせる）
+		{   7,   1,   1,     1 },	// 4: ＋Turret（Lv 5～6。新しい Turret と同時に、弾の敵を 2 体にしない）
+		{   8,   2,   2,     2 },	// 5: 全部混ぜる（Lv 7）
 	};
+
+	// レベル（0～8）ごとの段階
+	constexpr int PHASE_BY_LEVEL[] = { 1, 1, 2, 3, 3, 4, 4, 5, 5 };
 
 	// 難しさごとの数値。並び順は Difficulty と同じにすること
 	struct DirectorSpec
 	{
-		float phaseShiftSec;	// 段階が始まる時刻をずらす秒数（やさしいは遅く、むずかしいは早く）
-		float spawnIntervalSec;	// 敵を出す間隔の最短
-		int maxAlive;			// 同時にいてよい数の上限（陣形で出すときも超えない）
-		int extraRangedCap;		// Ranged が出る段階（3 から）で、Ranged の上限に足す数（最低 1 体）。段階 1・2 には、どの難しさでも出さない
-		float formationIntervalSec;	// 陣形を出す間隔（0 なら出さない）
-
-		// 同時にいる数の目標に足す数。2 回目の合わせ直しで、どの難しさも 0 にした
-		// （むずかしいで足すと、敵が増えた分だけ経験値も早くたまり、ボスが早く来て、かえってクリアしやすくなったため）
-		int targetBonus;
+		float breatherSec;		// 波と波の間の息つぎ（何も出さない秒数）
+		float waveMaxSec;		// 前の波を倒しきれなくても、これだけたったら次の波を出す
+		int maxAlive;			// 同時にいてよい数の上限（波で出すときも超えない）
+		int extraRangedCap;		// Ranged が出る段階（3 から）で、Ranged の上限に足す数（最低 1 体）
+		int waveSizeBonus;		// 波の大きさに足す数
 	};
-
-	// 2 回目の合わせ直し（ボットの狙い: やさしい 95% 以上・ふつう 60～85 / 85～97 / ほぼ 100・むずかしい 15 以下 / 30～55 / 70～90）:
-	// ・ふつう: 出す間隔 1.5 → 1.3 秒（ふつうの腕前でボスが 3:20～4:00 に出るように）。Ranged −1（段階 5 で 2 → 1。初心者の倒れる原因の 6 割以上が敵の弾だったため）
-	// ・むずかしい: 段階の始まりのずれ −15 → 0 秒・Ranged を段階 1・2 に出さない（入口が急すぎて、初心者が 0～1 分台に 9 割倒れていたため）。
-	//   陣形は仕様の 20 秒 → 15 秒（後半で押す）
-	// 3 回目の合わせ直し: むずかしいの陣形 15 → 12 秒（段階 4 の Turret を 1 体にしたぶん、ふつうの腕前が 49% → 60% にやさしくなったため、陣形で押し戻す）
 	const DirectorSpec DIRECTOR_SPECS[DIFFICULTY_COUNT] =
 	{
-		{  15.0f, 1.9f,  6, -1,  0.0f, 0 },	// Easy
-		{   0.0f, 1.3f,  8, -1, 35.0f, 0 },	// Normal
-		{   0.0f, 1.1f, 10,  1, 12.0f, 0 },	// Hard
+		{ 2.8f, 16.0f,  7, -1, -1 },	// Easy
+		{ 2.2f, 13.0f, 10, -1,  0 },	// Normal
+		{ 2.0f, 10.0f, 12,  1,  1 },	// Hard
 	};
 
 	constexpr float TWO_PI = 6.2831853f;
@@ -63,12 +51,6 @@ namespace
 	{
 		return DIRECTOR_SPECS[static_cast<int>(difficulty)];
 	}
-
-	// 最初の敵は、この割合だけ早く出す（始まってすぐ何もいない時間を短くする）
-	constexpr float FIRST_SPAWN_DELAY_RATIO = 0.5f;
-
-	// 出す間隔に、段階ごとに掛ける倍率（段階が進むほど、速く出す）
-	constexpr float PHASE_INTERVAL_SCALES[SpawnDirector::PHASE_COUNT] = { 1.0f, 0.9f, 0.8f, 0.7f, 0.6f };
 }
 
 void SpawnDirector::Reset(Difficulty difficulty, float arenaRadius)
@@ -77,8 +59,9 @@ void SpawnDirector::Reset(Difficulty difficulty, float arenaRadius)
 	m_arenaRadius = arenaRadius;
 	m_phase = 1;
 	m_isStopped = false;
-	m_spawnCooldownSec = GetSpec(difficulty).spawnIntervalSec * FIRST_SPAWN_DELAY_RATIO;
-	m_formationRemainingSec = GetSpec(difficulty).formationIntervalSec;
+	m_breatherRemainingSec = FIRST_WAVE_DELAY_SEC;
+	m_waveElapsedSec = 0.0f;
+	m_waveCount = 0;
 }
 
 void SpawnDirector::Stop()
@@ -86,7 +69,13 @@ void SpawnDirector::Stop()
 	m_isStopped = true;
 }
 
-void SpawnDirector::Update(float deltaSec, float elapsedSec, const int livingByKind[], const Vec2& player1, const Vec2& player2,
+int SpawnDirector::GetPhaseForLevel(int level)
+{
+	const int last = static_cast<int>(std::size(PHASE_BY_LEVEL)) - 1;
+	return PHASE_BY_LEVEL[std::clamp(level, 0, last)];
+}
+
+void SpawnDirector::Update(float deltaSec, int level, const int livingByKind[], const Vec2& player1, const Vec2& player2,
 	Random& random, std::vector<SpawnOrder>& orders)
 {
 	if (m_isStopped)
@@ -94,11 +83,8 @@ void SpawnDirector::Update(float deltaSec, float elapsedSec, const int livingByK
 		return;
 	}
 
-	// 時間で段階を進める（戻ることはない）
-	while (m_phase < PHASE_COUNT && elapsedSec >= GetPhaseStartSec(m_phase + 1))
-	{
-		m_phase++;
-	}
+	// レベルで段階を進める（戻ることはない）
+	m_phase = std::max(m_phase, GetPhaseForLevel(level));
 
 	int livingCount = 0;
 	for (int i = 0; i < FIELD_KIND_COUNT; i++)
@@ -106,54 +92,78 @@ void SpawnDirector::Update(float deltaSec, float elapsedSec, const int livingByK
 		livingCount += livingByKind[i];
 	}
 
-	// 陣形：段階 2 から、決まった間隔で出す（同時の上限は超えない）。出したら、ふだんの出し方は少し待つ
-	const float formationIntervalSec = GetSpec(m_difficulty).formationIntervalSec;
-	if (formationIntervalSec > 0.0f && m_phase >= FORMATION_FIRST_PHASE)
+	// 息つぎの最中：何も出さない。終わった瞬間に、次の波
+	if (m_breatherRemainingSec > 0.0f)
 	{
-		m_formationRemainingSec -= deltaSec;
-		if (m_formationRemainingSec <= 0.0f)
+		// 1 体も残っていなければ、息つぎを短くする（何もいない時間を、待たされる時間にしない）
+		if (livingCount == 0)
 		{
-			m_formationRemainingSec += formationIntervalSec;
-			const size_t before = orders.size();
-			SpawnFormation(GetMaxAlive() - livingCount, livingByKind, player1, player2, random, orders);
-			if (orders.size() > before)
-			{
-				m_spawnCooldownSec = GetSpawnIntervalSec();
-				return;
-			}
+			m_breatherRemainingSec = std::min(m_breatherRemainingSec, EMPTY_BREATHER_SEC);
 		}
+		m_breatherRemainingSec -= deltaSec;
+		if (m_breatherRemainingSec <= 0.0f)
+		{
+			m_breatherRemainingSec = 0.0f;
+			SpawnWave(livingCount, livingByKind, player1, player2, random, orders);
+			m_waveElapsedSec = 0.0f;
+		}
+		return;
 	}
 
-	// 目標を下回っていて、前に出してから間隔が空いていれば、出す。
-	// 目標との差が BURST_GAP 体以上なら、BURST_COUNT 体まとめて出す（倒すのが速い人ほど、敵が多く来る。
-	// 1 体ずつだと、1 分に倒す数が「60 ÷ 出す間隔」で頭打ちになり、上手なほど同時にいる敵が減って、後半がだれたため）
-	m_spawnCooldownSec = std::max(m_spawnCooldownSec - deltaSec, 0.0f);
-	const int target = std::min(GetTargetCount(), GetMaxAlive());
-	if (livingCount >= target || m_spawnCooldownSec > 0.0f)
+	// 波の最中：残りが少なくなったか、長くかかりすぎたら、息つぎに入る
+	m_waveElapsedSec += deltaSec;
+	if (livingCount <= GetWaveTriggerLeft() || m_waveElapsedSec >= GetSpec(m_difficulty).waveMaxSec)
+	{
+		m_breatherRemainingSec = GetSpec(m_difficulty).breatherSec;
+	}
+}
+
+void SpawnDirector::SpawnWave(int livingCount, const int livingByKind[], const Vec2& player1, const Vec2& player2, Random& random,
+	std::vector<SpawnOrder>& orders)
+{
+	const int size = std::min(GetWaveSize(), GetMaxAlive() - livingCount);
+	if (size <= 0)
 	{
 		return;
 	}
-	const int count = (target - livingCount >= BURST_GAP) ? BURST_COUNT : 1;
+	m_waveCount++;
 
-	// 同じ回に出す敵も、種類ごとの上限を守るよう、出すと決めた分を数えに足しながら選ぶ
+	// 同じ波の中でも、種類ごとの上限を守るよう、出すと決めた分を数えに足しながら選ぶ
 	int counted[FIELD_KIND_COUNT] = {};
 	for (int i = 0; i < FIELD_KIND_COUNT; i++)
 	{
 		counted[i] = livingByKind[i];
 	}
-	for (int i = 0; i < count; i++)
-	{
-		SpawnOrder order;
-		order.kind = ChooseKind(counted, random);
-		counted[static_cast<int>(order.kind)]++;
-		orders.push_back(order);
-	}
-	m_spawnCooldownSec = GetSpawnIntervalSec();
-}
 
-float SpawnDirector::GetSpawnIntervalSec() const
-{
-	return GetSpec(m_difficulty).spawnIntervalSec * PHASE_INTERVAL_SCALES[m_phase - 1];
+	// 形の候補。砲台の向かい合わせは、出せる段階で、Turret がいないときだけ
+	Formation candidates[static_cast<int>(Formation::Count)];
+	uint32_t candidateCount = 0;
+	candidates[candidateCount++] = Formation::Pincer;
+	candidates[candidateCount++] = Formation::Encircle;
+	candidates[candidateCount++] = Formation::Column;
+	const bool canTurretFace = (m_phase >= TURRET_FORMATION_FIRST_PHASE) && (counted[static_cast<int>(EnemyKind::Turret)] == 0);
+
+	// 段階が上がると、2 つの形を重ねる（1 つ目は 6 割、残りを 2 つ目）。2 つ目は 1 つ目と違う形にする
+	const bool isLayered = (m_phase >= LAYERED_WAVE_FIRST_PHASE) && (size >= 4);
+	const int mainCount = isLayered ? static_cast<int>(std::lround(static_cast<float>(size) * LAYERED_MAIN_RATIO)) : size;
+	const uint32_t mainIndex = random.NextIndex(candidateCount);
+	AddFormation(candidates[mainIndex], mainCount, counted, player1, player2, random, orders);
+	if (!isLayered)
+	{
+		return;
+	}
+	const int restCount = size - mainCount;
+	if (canTurretFace && restCount >= 2)
+	{
+		AddFormation(Formation::TurretFace, 2, counted, player1, player2, random, orders);
+		if (restCount > 2)
+		{
+			AddFormation(Formation::Pincer, restCount - 2, counted, player1, player2, random, orders);
+		}
+		return;
+	}
+	const uint32_t secondIndex = (mainIndex + 1 + random.NextIndex(candidateCount - 1)) % candidateCount;
+	AddFormation(candidates[secondIndex], restCount, counted, player1, player2, random, orders);
 }
 
 EnemyKind SpawnDirector::ChooseKind(const int livingByKind[], Random& random) const
@@ -176,46 +186,40 @@ EnemyKind SpawnDirector::ChooseKind(const int livingByKind[], Random& random) co
 	return candidates[random.NextIndex(candidateCount)];
 }
 
-void SpawnDirector::SpawnFormation(int free, const int livingByKind[], const Vec2& player1, const Vec2& player2, Random& random,
+void SpawnDirector::AddFormation(Formation formation, int count, int counted[], const Vec2& player1, const Vec2& player2, Random& random,
 	std::vector<SpawnOrder>& orders) const
 {
-	if (free <= 0)
+	if (count <= 0)
 	{
 		return;
 	}
-
-	// 出せる陣形を並べて、でたらめに 1 つ選ぶ。砲台の向かい合わせは、Turret を出す段階で、Turret がいないときだけ
-	Formation candidates[static_cast<int>(Formation::Count)];
-	uint32_t candidateCount = 0;
-	candidates[candidateCount++] = Formation::Pincer;
-	candidates[candidateCount++] = Formation::Encircle;
-	if (m_phase >= TURRET_FORMATION_FIRST_PHASE && livingByKind[static_cast<int>(EnemyKind::Turret)] == 0)
-	{
-		candidates[candidateCount++] = Formation::TurretFace;
-	}
-	const Formation formation = candidates[random.NextIndex(candidateCount)];
 
 	// 2 体を結ぶ線の向きと、それに直角な向き（2 体が重なっていたら、横向きにする）
 	const Vec2 line = player2 - player1;
 	const Vec2 along = (line.LengthSquared() > 0.0f) ? line.Normalized() : Vec2(1.0f, 0.0f);
 	const Vec2 side(-along.y, along.x);
 	const Vec2 middle = Vec2::Lerp(player1, player2, 0.5f);
-	const size_t limit = orders.size() + static_cast<size_t>(free);
+
+	// 1 体ずつ、種類を決めて置く（砲台の向かい合わせは、いつも Turret）
+	const auto place = [&](const Vec2& position, bool isTurret)
+	{
+		const EnemyKind kind = isTurret ? EnemyKind::Turret : ChooseKind(counted, random);
+		counted[static_cast<int>(kind)]++;
+		AddFormationOrder(kind, position, player1, player2, orders);
+	};
 
 	switch (formation)
 	{
 	case Formation::Pincer:
-		// 1P の外側と 2P の外側に、2 体ずつ（線の延長の上に、左右へ少し開いて）
-		for (const float sign : { -1.0f, 1.0f })
+		// 1P の外側と 2P の外側に、交互に（線の延長の上に、横へ間隔を空けて）
+		for (int i = 0; i < count; i++)
 		{
+			const float sign = (i % 2 == 0) ? -1.0f : 1.0f;
 			const Vec2 anchor = (sign < 0.0f) ? player1 : player2;
-			for (const float spread : { -PINCER_SPREAD, PINCER_SPREAD })
-			{
-				if (orders.size() < limit)
-				{
-					TryAddFormationOrder(EnemyKind::Basic, anchor + along * (sign * PINCER_DISTANCE) + side * spread, player1, player2, orders);
-				}
-			}
+			const int perSide = (count + 1 - (i % 2)) / 2;
+			const int slot = i / 2;
+			const float offset = (static_cast<float>(slot) - static_cast<float>(perSide - 1) * 0.5f) * PINCER_SPACING;
+			place(anchor + along * (sign * PINCER_DISTANCE) + side * offset, false);
 		}
 		break;
 
@@ -223,32 +227,34 @@ void SpawnDirector::SpawnFormation(int free, const int livingByKind[], const Vec
 	{
 		// 2 体の真ん中を中心に、等しい角度で円に並べる（始まりの角度だけ、でたらめ）
 		const float startAngle = random.NextRange(0.0f, TWO_PI);
-		for (int i = 0; i < ENCIRCLE_COUNT && orders.size() < limit; i++)
+		for (int i = 0; i < count; i++)
 		{
-			const float angle = startAngle + TWO_PI * static_cast<float>(i) / static_cast<float>(ENCIRCLE_COUNT);
-			TryAddFormationOrder(EnemyKind::Basic, middle + Vec2(std::cos(angle), std::sin(angle)) * ENCIRCLE_RADIUS, player1, player2, orders);
+			const float angle = startAngle + TWO_PI * static_cast<float>(i) / static_cast<float>(count);
+			place(middle + Vec2(std::cos(angle), std::sin(angle)) * ENCIRCLE_RADIUS, false);
+		}
+		break;
+	}
+
+	case Formation::Column:
+	{
+		// 2 体の横（どちら側かはでたらめ）に、2 体を結ぶ線と平行な一列に並べる
+		const float sideSign = (random.NextFloat() < 0.5f) ? -1.0f : 1.0f;
+		const Vec2 center = middle + side * (sideSign * COLUMN_OFFSET);
+		for (int i = 0; i < count; i++)
+		{
+			const float offset = (static_cast<float>(i) - static_cast<float>(count - 1) * 0.5f) * COLUMN_SPACING;
+			place(center + along * offset, false);
 		}
 		break;
 	}
 
 	case Formation::TurretFace:
 	{
-		// 舞台の真ん中をはさんで反対どうしに置く。猫のそばに来てしまう向きなら、90 度ずつ回して置き直す
-		const float startAngle = random.NextRange(0.0f, TWO_PI);
-		constexpr int TRY_COUNT = 4;
-		for (int attempt = 0; attempt < TRY_COUNT; attempt++)
-		{
-			const float angle = startAngle + TWO_PI * static_cast<float>(attempt) / static_cast<float>(TRY_COUNT);
-			const Vec2 direction(std::cos(angle), std::sin(angle));
-			std::vector<SpawnOrder> pair;
-			if (TryAddFormationOrder(EnemyKind::Turret, direction * TURRET_FACE_DISTANCE, player1, player2, pair)
-				&& TryAddFormationOrder(EnemyKind::Turret, direction * -TURRET_FACE_DISTANCE, player1, player2, pair)
-				&& free >= 2)
-			{
-				orders.insert(orders.end(), pair.begin(), pair.end());
-				break;
-			}
-		}
+		// 舞台の真ん中をはさんで反対どうしに置く
+		const float angle = random.NextRange(0.0f, TWO_PI);
+		const Vec2 direction(std::cos(angle), std::sin(angle));
+		place(direction * TURRET_FACE_DISTANCE, true);
+		place(direction * -TURRET_FACE_DISTANCE, true);
 		break;
 	}
 
@@ -257,22 +263,21 @@ void SpawnDirector::SpawnFormation(int free, const int livingByKind[], const Vec
 	}
 }
 
-bool SpawnDirector::TryAddFormationOrder(EnemyKind kind, const Vec2& position, const Vec2& player1, const Vec2& player2, std::vector<SpawnOrder>& orders) const
+void SpawnDirector::AddFormationOrder(EnemyKind kind, const Vec2& position, const Vec2& player1, const Vec2& player2, std::vector<SpawnOrder>& orders) const
 {
 	// 舞台の外なら、中心からの向きのまま内側へ寄せる
 	const float limit = m_arenaRadius - FORMATION_WALL_MARGIN;
 	const float distance = position.Length();
 	const Vec2 placed = (distance > limit) ? position * (limit / distance) : position;
-	if (Vec2::Distance(placed, player1) < FORMATION_MIN_CAT_DISTANCE || Vec2::Distance(placed, player2) < FORMATION_MIN_CAT_DISTANCE)
-	{
-		return false;
-	}
+
 	SpawnOrder order;
 	order.kind = kind;
-	order.hasPosition = true;
+
+	// 猫のすぐそばなら、場所は Game に任せる（2 体の真ん中から離れた所）。数は減らさない
+	const bool isTooClose = Vec2::Distance(placed, player1) < FORMATION_MIN_CAT_DISTANCE || Vec2::Distance(placed, player2) < FORMATION_MIN_CAT_DISTANCE;
+	order.hasPosition = !isTooClose;
 	order.position = placed;
 	orders.push_back(order);
-	return true;
 }
 
 int SpawnDirector::GetKindCap(EnemyKind kind) const
@@ -283,11 +288,6 @@ int SpawnDirector::GetKindCap(EnemyKind kind) const
 	case EnemyKind::Tank:
 		return phase.tankCap;
 	case EnemyKind::Ranged:
-		// どの難しさでも、段階 1 には出さない（むずかしいの入口が急すぎて、初心者が 0 分台に 38%・1 分台に 52% 倒れていたため）
-		if (m_phase <= 1)
-		{
-			return 0;
-		}
 		// Ranged が出る段階では、難しさごとに足し引きする（むずかしいは 1 体多い。やさしい・ふつうは 1 体少ない。最低 1 体）
 		if (phase.rangedCap <= 0)
 		{
@@ -301,9 +301,9 @@ int SpawnDirector::GetKindCap(EnemyKind kind) const
 	}
 }
 
-int SpawnDirector::GetTargetCount() const
+int SpawnDirector::GetWaveSize() const
 {
-	return PHASE_SPECS[m_phase - 1].targetCount + GetSpec(m_difficulty).targetBonus;
+	return std::max(PHASE_SPECS[m_phase - 1].waveSize + GetSpec(m_difficulty).waveSizeBonus, 1);
 }
 
 int SpawnDirector::GetMaxAlive() const
@@ -311,17 +311,24 @@ int SpawnDirector::GetMaxAlive() const
 	return GetSpec(m_difficulty).maxAlive;
 }
 
-float SpawnDirector::GetPhaseStartSec(int phase) const
+int SpawnDirector::GetWaveTriggerLeft() const
 {
-	// 段階 1 は、難しさに関係なく最初から
-	if (phase <= 1)
-	{
-		return 0.0f;
-	}
-	return PHASE_SPECS[phase - 1].startSec + GetSpec(m_difficulty).phaseShiftSec;
+	// 段階 1 は、前の波をほぼ倒しきってから。段階が上がるほど、前の波が残っているうちに次が来る（重なる）
+	constexpr int TRIGGER_LEFT_BY_PHASE[PHASE_COUNT] = { 1, 2, 3, 3, 3 };
+	return TRIGGER_LEFT_BY_PHASE[m_phase - 1];
 }
 
 int SpawnDirector::GetPhase() const
 {
 	return m_phase;
+}
+
+bool SpawnDirector::IsBreather() const
+{
+	return !m_isStopped && m_breatherRemainingSec > 0.0f;
+}
+
+int SpawnDirector::GetWaveCount() const
+{
+	return m_waveCount;
 }

@@ -144,6 +144,7 @@ void BotTest::RunForcedUpgrades(uint32_t gamesPerCell)
 {
 	constexpr int DIFFICULTY_COUNT = static_cast<int>(Difficulty::Count);
 	constexpr int CELL_COUNT = DIFFICULTY_COUNT * BotPlayer::SKILL_COUNT * Game::UPGRADE_KIND_COUNT;
+	constexpr float SEC_PER_MINUTE = 60.0f;
 	std::cout << "[force] " << gamesPerCell << " games per cell (difficulty x skill x forced upgrade). "
 		<< "The bot always takes the forced upgrade when offered; otherwise it picks as usual" << std::endl;
 
@@ -186,6 +187,8 @@ void BotTest::RunForcedUpgrades(uint32_t gamesPerCell)
 				<< ": clear " << clear << "%"
 				<< ", boss at " << Average(result.bossStartSecSum, result.bossReachedCount) << " sec"
 				<< ", field hp lost " << Average(static_cast<float>(result.lostHp[PHASE_FIELD]), result.gameCount)
+				<< ", kills/min " << static_cast<float>(result.fieldKillCount) / std::max(result.fieldSec / SEC_PER_MINUTE, 0.001f)
+				<< ", multi-kills/game " << Average(static_cast<float>(result.multiKillTwoCount), result.gameCount)
 				<< ", taken " << ToPercent(result.gamesWithUpgrade[upgrade], result.gameCount) << "%"
 				<< " (lv " << Average(static_cast<float>(result.chosenCount[upgrade]), result.gamesWithUpgrade[upgrade]) << ")"
 				<< ", field ring " << ToPercent(result.damageBySource[PHASE_FIELD][DamageSource::RING], fieldTotal) << "%";
@@ -250,6 +253,13 @@ void BotTest::PlayOne(Difficulty difficulty, const BotSkill& skill, int forcedUp
 			bossStartSec = game.GetElapsedSec();
 			result.bossReachedCount++;
 			result.bossStartSecSum += bossStartSec;
+
+			// スキルがそろう前にボスに入った = 時間切れ
+			if (game.GetLevel() < Game::MAX_LEVEL)
+			{
+				result.timeoutBossCount++;
+				result.timeoutBossLevelSum += static_cast<uint32_t>(game.GetLevel());
+			}
 		}
 		const int phase = isBoss ? PHASE_BOSS : PHASE_FIELD;
 
@@ -288,6 +298,14 @@ void BotTest::PlayOne(Difficulty difficulty, const BotSkill& skill, int forcedUp
 			if (living == 0 && game.GetElapsedSec() > EMPTY_IGNORE_SEC)
 			{
 				result.emptySec += playedSec;
+			}
+			if (living <= 1 && game.GetElapsedSec() > EMPTY_IGNORE_SEC)
+			{
+				result.lowEnemySec += playedSec;
+			}
+			if (game.IsWaveBreather())
+			{
+				result.breatherSec += playedSec;
 			}
 			if (!game.IsFused())
 			{
@@ -340,6 +358,17 @@ void BotTest::PlayOne(Difficulty difficulty, const BotSkill& skill, int forcedUp
 				break;
 			case GameEventKind::TimingHit:
 				result.timingHitCount++;
+				break;
+			case GameEventKind::MultiKill:
+				// 2 体目で 1 回・3 体目でもう 1 回出るので、「2 体目の出来事」= 串刺しの片道の数、「3 体目の出来事」= 3 体以上の片道の数
+				if (phase == PHASE_FIELD && event.value == 2)
+				{
+					result.multiKillTwoCount++;
+				}
+				else if (phase == PHASE_FIELD && event.value == 3)
+				{
+					result.multiKillThreeCount++;
+				}
 				break;
 			case GameEventKind::OrbDropped:
 				(event.detail != 0) ? result.healOrbDropped++ : result.expOrbDropped++;
@@ -423,6 +452,16 @@ void BotTest::PrintCell(Difficulty difficulty, const BotSkill& skill, const Cell
 		<< ", boss fight " << Average(result.bossFightSecSum, result.bossFightCount) << " sec (cleared runs)"
 		<< ", first upgrade at " << Average(result.firstUpgradeSecSum, result.firstUpgradeCount) << " sec"
 		<< ", upgrade interval " << Average(result.upgradeIntervalSum, result.upgradeIntervalCount) << " sec" << std::endl;
+
+	// 串刺し（片道で 2 体以上）の回数・時間切れでボスに入った割合とそのときのレベル
+	const float multiKillPerGame = Average(static_cast<float>(result.multiKillTwoCount), result.gameCount);
+	const float multiKillThreePerGame = Average(static_cast<float>(result.multiKillThreeCount), result.gameCount);
+	std::cout << "[bot]   multi-kills/game " << multiKillPerGame
+		<< " (exactly 2: " << multiKillPerGame - multiKillThreePerGame << ", 3+: " << multiKillThreePerGame << ")"
+		<< ", boss by time limit " << ToPercent(result.timeoutBossCount, result.bossReachedCount) << "% of boss runs"
+		<< " (avg level " << Average(static_cast<float>(result.timeoutBossLevelSum), result.timeoutBossCount) << ")"
+		<< ", 0-1 enemies " << ToPercent(result.lowEnemySec, result.fieldSec) << "% of field"
+		<< ", wave breather " << ToPercent(result.breatherSec, result.fieldSec) << "% of field" << std::endl;
 
 	// 広場の流れ：敵が 0 体の秒数（1 回の遊びあたり）・同時にいた敵・倒す速さ・2 体の距離
 	const float separationMean = Average(result.separationSum, result.separationSampleCount);

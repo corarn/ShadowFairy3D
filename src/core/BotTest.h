@@ -50,6 +50,20 @@ private:
 		uint32_t dodgeCount = 0;
 		uint32_t timingHitCount = 0;
 
+		// 串刺し（リングの 1 回の片道で 2 体以上倒した）の回数：ちょうど 2 体の片道・3 体以上の片道
+		uint32_t multiKillTwoCount = 0;
+		uint32_t multiKillThreeCount = 0;
+
+		// 時間切れでボスに入った回数と、そのときのレベルの合計
+		uint32_t timeoutBossCount = 0;
+		uint32_t timeoutBossLevelSum = 0;
+
+		// 広場で、生きている敵が 1 体以下だった秒数（波と波の間の息つぎの長さを見る。最初の EMPTY_IGNORE_SEC を除く）
+		float lowEnemySec = 0.0f;
+
+		// 広場で、波と波の間の息つぎだった秒数
+		float breatherSec = 0.0f;
+
 		// 倒れた回数（広場で、時刻の 1 分ごと）と、ボス戦で倒れた回数
 		uint32_t fieldDeathByMinute[DEATH_MINUTE_COUNT] = {};
 		uint32_t bossDeathCount = 0;

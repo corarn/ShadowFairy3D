@@ -23,6 +23,16 @@ namespace
 
 		// よろいの敵（Tank）を何体倒すごとに、回復の玉を 1 個落とすか（1 = 毎回）
 		int tankHealEvery;
+
+		// 広場の時間切れ（秒）。この秒数たったら、スキルがそろっていなくてもボス戦になる。
+		// やさしい・ふつうは、進めなくなる人を出さないための保険（画面に出さない）。
+		// むずかしいは 2:30 で、画面に残り時間を出す（持ち主の案「時間制限で敵をいっぱい倒して経験値を取得、時間切れでボス戦」。
+		// 「時間内にどれだけ整えられるか」の遊びにする）
+		float fieldTimeLimitSec;
+
+		// 次のレベルまでに要る経験値の割合（100 = Progression の表のとおり）。
+		// むずかしいは多めにして、2:30 の時間切れまでに 8 個そろうかどうかを、平均的な腕前でちょうど五分五分にする
+		int expPercent;
 	};
 	// 2 回目の合わせ直し: ふつうの予告 1.0 → 1.3 秒（回復の玉を減らし、レベルアップのボムを無くした後、初心者のクリア率が 12% まで下がった。
 	// 予告を長くすると、見てから動くのが遅い人ほど助かる）。むずかしいの予告 0.78 → 0.72 秒・ボスの予備動作の倍率 0.85 → 0.70
@@ -34,9 +44,9 @@ namespace
 	// 狙いの 30～55%・70～90% よりやさしかった。7 にして 47%・86%）
 	const DifficultySpec DIFFICULTY_SPECS[static_cast<int>(Difficulty::Count)] =
 	{
-		{ 12, 1.35f, 1.25f, 3, 3, 1 },	// Easy
-		{ 10, 1.30f, 1.00f, 4, 4, 2 },	// Normal
-		{  7, 0.72f, 0.70f, 5, 5, 3 },	// Hard
+		{ 12, 1.35f, 1.25f, 3, 3, 1, 300.0f, 100 },	// Easy
+		{  8, 1.10f, 1.00f, 4, 4, 3, 300.0f, 100 },	// Normal
+		{  7, 0.72f, 0.70f, 5, 5, 3, 150.0f, 112 },	// Hard
 	};
 
 	const DifficultySpec& GetSpec(Difficulty difficulty)
@@ -81,7 +91,7 @@ void Game::Reset()
 	m_isBossIncoming = false;
 	m_bossIncomingRemainingSec = 0.0f;
 	m_isDismissingEnemies = false;
-	m_progression.Reset();
+	m_progression.Reset(GetSpec(m_difficulty).expPercent);
 	m_orbs.clear();
 	m_pendingLevelUps = 0;
 	m_tankKillCount = 0;
@@ -389,9 +399,7 @@ void Game::UpdatePlayers(const GameInput& input, float deltaSec)
 		}
 
 		// 体が壁にめり込まないよう、半径ぶん内側で止める
-		player.position = ClampInsideArena(player.position + player.velocity * deltaSec, PLAYER_RADIUS);
-		player.position.x = std::clamp(player.position.x, -m_playerHalfWidth + PLAYER_RADIUS, m_playerHalfWidth - PLAYER_RADIUS);
-		player.position.y = std::clamp(player.position.y, -m_playerHalfDepth + PLAYER_RADIUS, m_playerHalfDepth - PLAYER_RADIUS);
+		player.position = ClampPlayerPosition(player.position + player.velocity * deltaSec);
 
 		// 敵の体に入り込めないよう、重なっているぶんだけ敵の中心から外へ押し出す
 		for (const Enemy& enemy : m_enemies)
@@ -411,6 +419,55 @@ void Game::UpdatePlayers(const GameInput& input, float deltaSec)
 			}
 		}
 	}
+
+	// 2 体どうしも重ならない（合体中は 1 体なので、何もしない）
+	if (!isFused)
+	{
+		SeparatePlayers();
+	}
+}
+
+Vec2 Game::ClampPlayerPosition(const Vec2& position) const
+{
+	// 舞台の円の内側（体の半径ぶん）と、控室の四角の内側の両方に収める
+	Vec2 clamped = ClampInsideArena(position, PLAYER_RADIUS);
+	clamped.x = std::clamp(clamped.x, -m_playerHalfWidth + PLAYER_RADIUS, m_playerHalfWidth - PLAYER_RADIUS);
+	clamped.y = std::clamp(clamped.y, -m_playerHalfDepth + PLAYER_RADIUS, m_playerHalfDepth - PLAYER_RADIUS);
+	return clamped;
+}
+
+void Game::SeparatePlayers()
+{
+	// 中心の距離が PLAYER_RADIUS × 2 より近ければ、重なった分の半分ずつ、反対向きへ押し戻す
+	const float minDistance = PLAYER_RADIUS * 2.0f;
+	Vec2 fromFirst = m_players[1].position - m_players[0].position;
+	float distance = fromFirst.Length();
+	if (distance >= minDistance)
+	{
+		return;
+	}
+
+	// ぴったり重なっていると向きが決まらないので、1P が左・2P が右になる向きで分ける
+	const Vec2 direction = (distance > 0.0f) ? fromFirst / distance : Vec2(1.0f, 0.0f);
+	const float halfOverlap = (minDistance - distance) * 0.5f;
+	m_players[0].position = ClampPlayerPosition(m_players[0].position - direction * halfOverlap);
+	m_players[1].position = ClampPlayerPosition(m_players[1].position + direction * halfOverlap);
+
+	// 片方が壁ぎわで押し戻しきれなかったら、残りを相手に回す（壁の内側に収めたまま、重なりを無くす）
+	for (int i = 0; i < PLAYER_COUNT; i++)
+	{
+		fromFirst = m_players[1].position - m_players[0].position;
+		distance = fromFirst.Length();
+		if (distance >= minDistance - SEPARATION_EPSILON)
+		{
+			return;
+		}
+		const Vec2 pushDirection = (distance > 0.0f) ? fromFirst / distance : direction;
+		const float remaining = minDistance - distance;
+		const int mover = (i == 0) ? 1 : 0;
+		const float sign = (mover == 1) ? 1.0f : -1.0f;
+		m_players[mover].position = ClampPlayerPosition(m_players[mover].position + pushDirection * (remaining * sign));
+	}
 }
 
 void Game::UpdateRing(float deltaSec)
@@ -423,6 +480,7 @@ void Game::UpdateRing(float deltaSec)
 		{
 			// 1周するごとに、衝撃波の強化を持っていれば出す（ふだんの「猫に届いたとき」の代わり）
 			m_fusionRingAngleRad -= TWO_PI;
+			ResetTripKills();
 			m_shockwaveCooldownSec[0] = 0.0f;
 			EmitShockwave(0);
 		}
@@ -473,13 +531,24 @@ void Game::OnRingArrived(int playerIndex)
 	EmitShockwave(playerIndex);
 	m_sinceRingArrivedSec[playerIndex] = 0.0f;
 
-	// 片道が 1 つ終わった。強くなっている片道が残っていれば 1 つ減らし、使い切ったら、2 体とも TIMING_COOLDOWN_SEC の間は使えなくする
+	// 片道が 1 つ終わった（2 本目のリングも、同じ瞬間に反対の猫に着く）。串刺しの数え直し
+	ResetTripKills();
+
+	// 強くなっている片道が残っていれば 1 つ減らし、使い切ったら、ためなおし（敵を TIMING_CHARGE_FULL / TIMING_CHARGE_PER_KILL 体倒すまで使えない）。
+	// 練習中は倒す敵がいないので、今までどおり TIMING_COOLDOWN_SEC で戻す（練習の手順「2 回決める」が止まらないように）
 	if (m_boostedTripsRemaining > 0)
 	{
 		m_boostedTripsRemaining--;
 		if (m_boostedTripsRemaining == 0)
 		{
-			m_timingCooldownSec = TIMING_COOLDOWN_SEC;
+			if (m_isTutorial)
+			{
+				m_timingCooldownSec = TIMING_COOLDOWN_SEC;
+			}
+			else
+			{
+				m_timingChargeRemaining = TIMING_CHARGE_FULL;
+			}
 		}
 	}
 
@@ -501,6 +570,22 @@ void Game::ResetTiming()
 	m_isBoostQueued = false;
 	m_boostedTripsRemaining = 0;
 	m_timingCooldownSec = 0.0f;
+	m_timingChargeRemaining = 0;
+	ResetTripKills();
+}
+
+void Game::ResetTripKills()
+{
+	for (int& count : m_tripKillCount)
+	{
+		count = 0;
+	}
+}
+
+void Game::AddTimingCharge(int amount)
+{
+	// ためなおしの最中だけたまる（強くなっている最中・使える状態のときに倒した分は、持ち越さない）
+	m_timingChargeRemaining = std::max(m_timingChargeRemaining - amount, 0);
 }
 
 void Game::UpdateTimingHits(const GameInput& input, float deltaSec)
@@ -571,7 +656,7 @@ bool Game::IsTimingWindowOpen(int playerIndex) const
 
 bool Game::IsTimingReady() const
 {
-	return !IsFused() && m_boostedTripsRemaining == 0 && !m_isBoostQueued && m_timingCooldownSec <= 0.0f;
+	return !IsFused() && m_boostedTripsRemaining == 0 && !m_isBoostQueued && m_timingCooldownSec <= 0.0f && m_timingChargeRemaining <= 0;
 }
 
 int Game::GetBoostedTripsRemaining() const
@@ -581,11 +666,23 @@ int Game::GetBoostedTripsRemaining() const
 
 float Game::GetTimingCooldownRemainingSec() const
 {
-	return m_timingCooldownSec;
+	// 9 回目から、待ちは「秒」ではなく「倒す数」になった（練習中だけ秒）。見た目の側が「0 より大きい = たまっていない」で使っているので、
+	// 消さずに残し、秒の待ちか、残りの体数を返す（0 = 待っていない）。統合のときに指揮官が消す予定
+	return m_timingCooldownSec + static_cast<float>(GetTimingKillsToCharge());
+}
+
+int Game::GetTimingKillsToCharge() const
+{
+	// 残りのため（単位）を、倒す数に直す（切り上げ）
+	return (m_timingChargeRemaining + TIMING_CHARGE_PER_KILL - 1) / TIMING_CHARGE_PER_KILL;
 }
 
 float Game::GetTimingCooldownProgress() const
 {
+	if (m_timingChargeRemaining > 0)
+	{
+		return 1.0f - std::clamp(static_cast<float>(m_timingChargeRemaining) / static_cast<float>(TIMING_CHARGE_FULL), 0.0f, 1.0f);
+	}
 	return 1.0f - std::clamp(m_timingCooldownSec / TIMING_COOLDOWN_SEC, 0.0f, 1.0f);
 }
 
@@ -613,7 +710,7 @@ void Game::UpdateSpawning(float deltaSec)
 		}
 	}
 	m_spawnOrders.clear();
-	m_spawnDirector.Update(deltaSec, m_elapsedSec, livingByKind, m_players[0].position, m_players[1].position, m_random, m_spawnOrders);
+	m_spawnDirector.Update(deltaSec, m_progression.GetLevel(), livingByKind, m_players[0].position, m_players[1].position, m_random, m_spawnOrders);
 	for (const SpawnOrder& order : m_spawnOrders)
 	{
 		if (order.hasPosition)
@@ -651,14 +748,30 @@ void Game::UpdateRingHits()
 		for (Enemy& enemy : m_enemies)
 		{
 			const bool isTouching = isActive && IsTargetable(enemy) && AreCirclesTouching(ringPosition, GetRingRadius(), enemy.GetPosition(), enemy.GetSpec().radius);
-			if (enemy.NotifyRingTouch(ring, isTouching, damage))
+			if (!enemy.NotifyRingTouch(ring, isTouching, damage))
 			{
-				// ボスの「ため咆哮」は、リングを当てた回数で止める
-				if (enemy.GetKind() == EnemyKind::Boss)
-				{
-					m_boss.NotifyRingHit();
-				}
-				OnEnemyDamaged(enemy, GameEventKind::RingHit, damage, IsFused() ? DamageSource::FUSION_RING : DamageSource::RING);
+				continue;
+			}
+
+			// ボスの「ため咆哮」は、リングを当てた回数で止める。ボスにリングを当てると、タイミング打ちもたまる（ボス戦には倒す敵がいないので）
+			if (enemy.GetKind() == EnemyKind::Boss)
+			{
+				m_boss.NotifyRingHit();
+				AddTimingCharge(TIMING_CHARGE_PER_BOSS_HIT);
+			}
+
+			// 串刺し：この片道で倒した数を数える。2 体目から、落とす経験値の玉を大きくする（2 体目 +1、3 体目 +2…上限 +MULTI_KILL_ORB_BONUS_MAX）
+			int orbBonus = 0;
+			const bool isKill = enemy.IsDying() && enemy.GetKind() != EnemyKind::Boss;
+			if (isKill)
+			{
+				m_tripKillCount[ring]++;
+				orbBonus = std::min(m_tripKillCount[ring] - 1, MULTI_KILL_ORB_BONUS_MAX);
+			}
+			OnEnemyDamaged(enemy, GameEventKind::RingHit, damage, IsFused() ? DamageSource::FUSION_RING : DamageSource::RING, orbBonus);
+			if (isKill && m_tripKillCount[ring] >= MULTI_KILL_MIN_COUNT)
+			{
+				AddEvent(GameEventKind::MultiKill, enemy.GetPosition(), enemy.GetSpec().radius, m_tripKillCount[ring]);
 			}
 		}
 	}
@@ -914,14 +1027,15 @@ void Game::EmitShockwave(int playerIndex)
 
 	const Vec2 center = m_players[playerIndex].position;
 	const float radius = SHOCKWAVE_BASE_RADIUS + SHOCKWAVE_RADIUS_STEP * static_cast<float>(level - 1);
+	const int damage = SHOCKWAVE_DAMAGES[level - 1];
 
 	bool hasHit = false;
 	for (Enemy& enemy : m_enemies)
 	{
 		if (IsTargetable(enemy) && AreCirclesTouching(center, radius, enemy.GetPosition(), enemy.GetSpec().radius))
 		{
-			enemy.TakeDamage(SHOCKWAVE_DAMAGE);
-			OnEnemyDamaged(enemy, GameEventKind::BulletHit, SHOCKWAVE_DAMAGE, DamageSource::SHOCKWAVE);
+			enemy.TakeDamage(damage);
+			OnEnemyDamaged(enemy, GameEventKind::BulletHit, damage, DamageSource::SHOCKWAVE);
 			hasHit = true;
 		}
 	}
@@ -1342,7 +1456,7 @@ void Game::DismissEnemies()
 	m_bullets.clear();
 }
 
-void Game::DropOrbs(const Enemy& enemy)
+void Game::DropOrbs(const Enemy& enemy, int orbBonus)
 {
 	int value = ORB_EXP_BASIC;
 	switch (enemy.GetKind())
@@ -1352,7 +1466,9 @@ void Game::DropOrbs(const Enemy& enemy)
 	case EnemyKind::Turret:	value = ORB_EXP_TURRET; break;
 	default:				break;
 	}
-	AddOrb(enemy.GetPosition(), value, false);
+
+	// 串刺し（リングの 1 回の片道で 2 体目以降）なら、そのぶん大きな玉にする
+	AddOrb(enemy.GetPosition(), value + orbBonus, false);
 
 	// よろいの敵は、回復の玉も落とす（回復の手段を「倒すこと」につなげる）。経験値の玉と重ならないよう、少しずらす。
 	// 毎回落とすと多すぎた（ふつう・ふつうで、広場で減った HP 7.6 に対して回復が 約 +16.7）ので、難しさごとに「何体に 1 回」にした（1 体目は必ず落とす）
@@ -1615,7 +1731,7 @@ void Game::CancelAoeWarnings(uint32_t ownerId)
 	}
 }
 
-void Game::OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage, int source)
+void Game::OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage, int source, int orbBonus)
 {
 	AddEvent(hitKind, enemy.GetPosition(), 0.0f, damage, source);
 	if (!enemy.IsDying())
@@ -1637,10 +1753,13 @@ void Game::OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage,
 	m_score += SCORE_PER_KILL;
 	AddEvent(GameEventKind::EnemyKilled, enemy.GetPosition(), enemy.GetSpec().radius, SCORE_PER_KILL);
 
+	// タイミング打ちは、倒すとたまる（倒し方は問わない）
+	AddTimingCharge(TIMING_CHARGE_PER_KILL);
+
 	// 広場（と練習）では、倒した場所に玉を落とす。ボス戦では落とさない（ボス戦では、もう育たない）
 	if (!m_isBossFight)
 	{
-		DropOrbs(enemy);
+		DropOrbs(enemy, orbBonus);
 	}
 }
 
@@ -1902,6 +2021,11 @@ int Game::GetPhase() const
 	return m_spawnDirector.GetPhase();
 }
 
+bool Game::IsWaveBreather() const
+{
+	return !m_isTutorial && !m_isBossFight && m_spawnDirector.IsBreather();
+}
+
 int Game::GetScore() const
 {
 	return m_score;
@@ -1914,7 +2038,7 @@ float Game::GetStateElapsedSec() const
 
 float Game::GetFieldTimeLimitSec() const
 {
-	return FIELD_TIME_LIMIT_SEC;
+	return GetSpec(m_difficulty).fieldTimeLimitSec;
 }
 
 float Game::GetFieldRemainingSec() const
