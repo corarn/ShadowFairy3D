@@ -192,17 +192,23 @@ public:
 	// 画面に見えている「リングが猫に近づいている」と同じことなので、ボット・自動操縦が使ってよい
 	bool IsTimingWindowOpen(int playerIndex) const;
 
-	// タイミング打ちが使える状態か（2 体で共通）。決まってから、強くなった 1 往復が終わり、さらに TIMING_COOLDOWN_SEC たつまでは false。合体中も false
+	// タイミング打ちが使える状態か（2 体で共通）。決まってから、強くなった 1 往復が終わり、さらに敵を 4 体倒す（ボス戦はボスにリングを 6 回当てる。
+	// 練習中は TIMING_COOLDOWN_SEC たつ）までは false。合体中も false
 	bool IsTimingReady() const;
 
 	// タイミング打ちで強くなっている片道の、残りの数（0～TIMING_BOOST_TRIPS。0 なら強くなっていない）
 	int GetBoostedTripsRemaining() const;
 
-	// 使ったあとの待ちの、残り秒数（強くなっている最中は 0。終わってから数え始める）
+	// 9 回目から意味が無くなった（待ちは秒ではなく、敵を倒してためる）。見た目の側が使っているので残してある。
+	// 0 = 待っていない。待っている間は正の数（練習中は残り秒数、それ以外は残りの倒す数）。統合のときに消す予定
 	float GetTimingCooldownRemainingSec() const;
 
-	// 使ったあとの待ちの、進み具合（0 = 待ち始めた、1 = 待ち終わった。待っていなければ 1）。
-	// 見た目の側が、待ちの長さの数字を写して持たなくて済むように公開している
+	// ためなおしの、残りの倒す数（0 = たまっている・強くなっている最中）。ボス戦ではボスにリングを当てるとたまる（6 回で満タン）ので、
+	// そのときは「倒す数に直した値」になる（切り上げ）
+	int GetTimingKillsToCharge() const;
+
+	// 使ったあとの「たまり具合」（0 = ため始めた、1 = たまった。待っていなければ 1）。
+	// 見た目の側が、ためる量の数字を写して持たなくて済むように公開している
 	float GetTimingCooldownProgress() const;
 
 	// 今走っているリングの片道が、タイミング打ちで強くなっているか
@@ -442,9 +448,19 @@ private:
 	// 着く前に決まったタイミング打ち：次にリングが着いたら、折り返しから強くする
 	bool m_isBoostQueued = false;
 
-	// 強くなっている片道の残りの数と、使ったあとの待ちの残り秒数（2 体で共通）
+	// 強くなっている片道の残りの数と、使ったあとの待ちの残り秒数（練習中だけ使う。2 体で共通）
 	int m_boostedTripsRemaining = 0;
 	float m_timingCooldownSec = 0.0f;
+
+	// 使ったあとの、ためなおしの残り（単位。敵 1 体 = TIMING_CHARGE_PER_KILL、ボスにリング 1 回 = TIMING_CHARGE_PER_BOSS_HIT）。0 なら たまっている
+	int m_timingChargeRemaining = 0;
+
+	// 串刺し：今走っているリングの片道で、そのリングが倒した数（リングごと）
+	int m_tripKillCount[Enemy::MAX_RING_COUNT] = {};
+	void ResetTripKills();
+
+	// ためなおしを進める（ためなおしの最中でなければ何もしない）
+	void AddTimingCharge(int amount);
 
 	// リングが 1P からどれだけ進んだ所にいるか（m）と、どちらへ向かっているか
 	float m_ringDistanceFromPlayer1 = 0.0f;
@@ -511,7 +527,8 @@ private:
 	void SpawnEnemyAtWithEvent(EnemyKind kind, const Vec2& position);
 
 	// 玉を落とす・動かす（吸い寄せる・拾う・消す）・拾ったことにする
-	void DropOrbs(const Enemy& enemy);
+	// orbBonus は、串刺しで大きくする経験値の分
+	void DropOrbs(const Enemy& enemy, int orbBonus);
 	void AddOrb(const Vec2& position, int value, bool isHeal);
 	void UpdateOrbs(float deltaSec);
 	void CollectOrb(const ExpOrb& orb);
@@ -520,8 +537,8 @@ private:
 	void EmitShockwave(int playerIndex);
 	// hurtDetail は、食らった原因（HurtDetail）
 	void DamageParty(int amount, const Vec2& position, int hurtDetail);
-	// source は、ダメージの出どころ（DamageSource）
-	void OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage, int source);
+	// source は、ダメージの出どころ（DamageSource）。orbBonus は、倒れたときに落とす経験値の玉に足す分（串刺し）
+	void OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage, int source, int orbBonus = 0);
 	void AddEvent(GameEventKind kind, const Vec2& position, float radius = 0.0f, int value = 0, int detail = 0);
 	void ChangeState(GameState state);
 	const Vec2& FindNearestPlayerPosition(const Vec2& from) const;
@@ -676,7 +693,18 @@ private:
 	static constexpr float TIMING_DAMAGE_SCALE = 1.8f;
 	static constexpr float TIMING_SIZE_SCALE = 1.4f;
 	static constexpr int   TIMING_BOOST_TRIPS = 2;
-	static constexpr float TIMING_COOLDOWN_SEC = 2.0f;
+	static constexpr float TIMING_COOLDOWN_SEC = 2.0f;	// 練習中だけ
+
+	// 9 回目：使ったあとの待ちを、2 秒の時間から「敵を 4 体倒す」に変えた（窓が来るたびに押すのが最善 = 作業、だったため。
+	// 倒してためて、「敵が並んだ今」に使う切り札にする）。ボス戦は倒す敵がいないので、ボスにリングを 6 回当ててもたまる
+	static constexpr int   TIMING_CHARGE_FULL = 12;
+	static constexpr int   TIMING_CHARGE_PER_KILL = 3;		// 12 / 3 = 4 体
+	static constexpr int   TIMING_CHARGE_PER_BOSS_HIT = 2;	// 12 / 2 = 6 回
+
+	// --- 串刺し ---
+	// リングの 1 回の片道で、この数以上倒したら串刺し（出来事 MultiKill を出す）。経験値の玉に足す分の上限
+	static constexpr int   MULTI_KILL_MIN_COUNT = 2;
+	static constexpr int   MULTI_KILL_ORB_BONUS_MAX = 3;
 	static constexpr float TIMING_LOCK_SEC = 0.3f;
 	static constexpr float NEVER_ARRIVED_SEC = 1000.0f;
 
