@@ -389,9 +389,7 @@ void Game::UpdatePlayers(const GameInput& input, float deltaSec)
 		}
 
 		// 体が壁にめり込まないよう、半径ぶん内側で止める
-		player.position = ClampInsideArena(player.position + player.velocity * deltaSec, PLAYER_RADIUS);
-		player.position.x = std::clamp(player.position.x, -m_playerHalfWidth + PLAYER_RADIUS, m_playerHalfWidth - PLAYER_RADIUS);
-		player.position.y = std::clamp(player.position.y, -m_playerHalfDepth + PLAYER_RADIUS, m_playerHalfDepth - PLAYER_RADIUS);
+		player.position = ClampPlayerPosition(player.position + player.velocity * deltaSec);
 
 		// 敵の体に入り込めないよう、重なっているぶんだけ敵の中心から外へ押し出す
 		for (const Enemy& enemy : m_enemies)
@@ -410,6 +408,55 @@ void Game::UpdatePlayers(const GameInput& input, float deltaSec)
 				player.position += fromEnemy / distance * (radiusSum - distance);
 			}
 		}
+	}
+
+	// 2 体どうしも重ならない（合体中は 1 体なので、何もしない）
+	if (!isFused)
+	{
+		SeparatePlayers();
+	}
+}
+
+Vec2 Game::ClampPlayerPosition(const Vec2& position) const
+{
+	// 舞台の円の内側（体の半径ぶん）と、控室の四角の内側の両方に収める
+	Vec2 clamped = ClampInsideArena(position, PLAYER_RADIUS);
+	clamped.x = std::clamp(clamped.x, -m_playerHalfWidth + PLAYER_RADIUS, m_playerHalfWidth - PLAYER_RADIUS);
+	clamped.y = std::clamp(clamped.y, -m_playerHalfDepth + PLAYER_RADIUS, m_playerHalfDepth - PLAYER_RADIUS);
+	return clamped;
+}
+
+void Game::SeparatePlayers()
+{
+	// 中心の距離が PLAYER_RADIUS × 2 より近ければ、重なった分の半分ずつ、反対向きへ押し戻す
+	const float minDistance = PLAYER_RADIUS * 2.0f;
+	Vec2 fromFirst = m_players[1].position - m_players[0].position;
+	float distance = fromFirst.Length();
+	if (distance >= minDistance)
+	{
+		return;
+	}
+
+	// ぴったり重なっていると向きが決まらないので、1P が左・2P が右になる向きで分ける
+	const Vec2 direction = (distance > 0.0f) ? fromFirst / distance : Vec2(1.0f, 0.0f);
+	const float halfOverlap = (minDistance - distance) * 0.5f;
+	m_players[0].position = ClampPlayerPosition(m_players[0].position - direction * halfOverlap);
+	m_players[1].position = ClampPlayerPosition(m_players[1].position + direction * halfOverlap);
+
+	// 片方が壁ぎわで押し戻しきれなかったら、残りを相手に回す（壁の内側に収めたまま、重なりを無くす）
+	for (int i = 0; i < PLAYER_COUNT; i++)
+	{
+		fromFirst = m_players[1].position - m_players[0].position;
+		distance = fromFirst.Length();
+		if (distance >= minDistance - SEPARATION_EPSILON)
+		{
+			return;
+		}
+		const Vec2 pushDirection = (distance > 0.0f) ? fromFirst / distance : direction;
+		const float remaining = minDistance - distance;
+		const int mover = (i == 0) ? 1 : 0;
+		const float sign = (mover == 1) ? 1.0f : -1.0f;
+		m_players[mover].position = ClampPlayerPosition(m_players[mover].position + pushDirection * (remaining * sign));
 	}
 }
 

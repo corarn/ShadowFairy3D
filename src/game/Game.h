@@ -458,6 +458,12 @@ private:
 
 	void UpdatePlaying(const GameInput& input, float deltaSec);
 	void UpdatePlayers(const GameInput& input, float deltaSec);
+
+	// 猫の場所を、舞台の円と控室の四角の内側（体の半径ぶん）に収める
+	Vec2 ClampPlayerPosition(const Vec2& position) const;
+
+	// 2 体が PLAYER_RADIUS × 2 より近ければ、同じだけ押し戻す（片方が壁ぎわなら、残りを相手に回す）
+	void SeparatePlayers();
 	void UpdateRing(float deltaSec);
 	void UpdateSpawning(float deltaSec);
 	void UpdateEnemies(float deltaSec);
@@ -541,6 +547,9 @@ private:
 	static constexpr float BOSS_START_OFFSET_X = 3.5f;
 	static constexpr float BOSS_START_Y = -4.5f;
 	static constexpr float FACING_INPUT_THRESHOLD = 0.3f;
+
+	// 2 体の押し戻しで、これより小さい重なりは無いものとみなす（m。浮動小数の誤差でくり返さないため）
+	static constexpr float SEPARATION_EPSILON = 0.001f;
 
 	// --- リング ---
 	static constexpr int   RING_DAMAGE = 25;
