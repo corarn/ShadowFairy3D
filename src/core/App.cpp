@@ -628,7 +628,12 @@ void App::LogShortLivedEvents(float timeSec) const
 		if (event.kind == GameEventKind::RingHit) { name = "ring hit"; }
 		if (event.kind == GameEventKind::EnemyKilled) { name = "enemy killed"; }
 		if (event.kind == GameEventKind::EnemySpawned) { name = "enemy spawned"; }
-		if (event.kind == GameEventKind::PlayerHurt) { name = "player hurt"; }
+		if (event.kind == GameEventKind::PlayerHurt)
+		{
+			// 減った HP も出す（2 以上 = 1 つの攻撃を 2 体とも食らった、または重い攻撃。2 体同時に食らった見せ方を撮るときの目印）
+			std::cout << "[capture] player hurt at " << timeSec << " sec (hp -" << event.value << ")" << std::endl;
+			continue;
+		}
 		if (event.kind == GameEventKind::Dodged) { name = "dodged"; }
 		if (event.kind == GameEventKind::LevelUp) { name = "level up"; }
 		if (event.kind == GameEventKind::BossIncoming) { name = "boss incoming"; }
@@ -1163,13 +1168,17 @@ int App::RunCapture(const CommandLine& commandLine)
 		std::cout << "[capture] pinched enemies: " << pinchedCount << ", aiming enemies: " << aimingCount << std::endl;
 		RenderGameFrame();
 	}
-	else if (scene == "game_turret")
+	else if (scene == "game_turret" || scene == "game_double_hurt")
 	{
 		// 置き物の敵（固定砲台）の砲弾の見た目の確認用。練習用の状態（HP が減らない・敵は勝手に出ない）で、猫は動かさない。
 		// 砲台を 2 体、猫から離して置く。砲台は 2 体の真ん中をねらうので、猫の間に予告円が出て、そこへ砲弾が飛んで来る
+		// game_double_hurt は、2 体を予告円（半径 1.8 m）の中に寄せて置く。1 つの爆発を 2 体とも食らうので、
+		// 「2 体が同時に食らった」ときの見せ方（2 体とも のけぞる・ふちの赤が濃い）を撮れる（記録に player hurt … (hp -2) と出る）
 		constexpr float CAT_HALF_GAP = 2.5f;
+		constexpr float CAT_HALF_GAP_DOUBLE_HURT = 1.0f;
+		const float catHalfGap = (scene == "game_double_hurt") ? CAT_HALF_GAP_DOUBLE_HURT : CAT_HALF_GAP;
 		m_game.StartTutorial();
-		m_game.PlacePlayers(Vec2(-CAT_HALF_GAP, 0.0f), Vec2(CAT_HALF_GAP, 0.0f));
+		m_game.PlacePlayers(Vec2(-catHalfGap, 0.0f), Vec2(catHalfGap, 0.0f));
 		m_gameView.SetCameraMode(CameraMode::Follow);
 		m_gameView.SnapCamera();
 		m_renderer.ResetTemporalHistory();
@@ -1713,5 +1722,5 @@ bool App::IsGameScene(const std::string& sceneName)
 		|| sceneName == "game_powers" || sceneName == "game_boss" || sceneName == "game_boss_over" || sceneName == "game_boss_retry"
 		|| sceneName == "game_fusion" || sceneName == "game_fusion_close" || sceneName == "game_fusion_front"
 		|| sceneName == "lobby" || sceneName == "lobby_wide" || sceneName == "lobby_portal" || sceneName == "game_wide"
-		|| sceneName == "title" || sceneName == "tutorial" || sceneName == "game_bullets" || sceneName == "game_orbs" || sceneName == "game_pinch" || sceneName == "game_turret";
+		|| sceneName == "title" || sceneName == "tutorial" || sceneName == "game_bullets" || sceneName == "game_orbs" || sceneName == "game_pinch" || sceneName == "game_turret" || sceneName == "game_double_hurt";
 }
