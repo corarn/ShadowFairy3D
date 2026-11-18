@@ -1108,7 +1108,9 @@ private:
 	// --- 9 回目の撃破の「ため → はじけ」（本当の時間で進む） ---
 	// 止まっている間：体ぜんたいを白く光らせ（KILL_WHITE_FLASH）、少しふくらませ（KILL_CHARGE_SWELL）、横に細かく震わせる。
 	// 止まりが明けた瞬間（KillSquash::burstSec）から KILL_COLLAPSE_SEC で一気に縮めて消し、同じ瞬間に破片・輪がはじける
-	static constexpr float KILL_CHARGE_SWELL = 0.20f;
+	// （10 回目：小さい敵の白い 1 拍が、ふつうの速さで見えなかったので、ふくらみ 0.20 → 0.30、明けた後も白を 0.05 秒残す。止まりの長さは変えない）
+	static constexpr float KILL_CHARGE_SWELL = 0.30f;
+	static constexpr float KILL_WHITE_HOLD_SEC = 0.05f;
 	static constexpr float KILL_TREMBLE_RATIO = 0.07f;		// 震えの幅（体の半径に対する割合）
 	static constexpr float KILL_TREMBLE_SPEED = 190.0f;		// 震えの速さ（ラジアン/秒。約 30 回/秒）
 	static constexpr float KILL_COLLAPSE_SEC = 0.03f;

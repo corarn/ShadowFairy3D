@@ -2816,7 +2816,8 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		if (killMoment != nullptr)
 		{
 			const float charge = std::clamp(killMoment->ageSec / std::max(killMoment->burstSec, 0.001f), 0.0f, 1.0f);
-			const float collapse = std::clamp((killMoment->ageSec - killMoment->burstSec) / KILL_COLLAPSE_SEC, 0.0f, 1.0f);
+			// 止まりが明けて破片がはじけた後も、KILL_WHITE_HOLD_SEC だけ白い影絵のまま残してから縮める（小さい敵の止まりは 3 コマしかなく、白い 1 拍が見えなかった）
+			const float collapse = std::clamp((killMoment->ageSec - killMoment->burstSec - KILL_WHITE_HOLD_SEC) / KILL_COLLAPSE_SEC, 0.0f, 1.0f);
 			// ふくらみは、ための終わりへ向けて強く（Ease）。震えは、ためが進むほど大きく
 			popScale = (1.0f + KILL_CHARGE_SWELL * Ease(charge)) * (1.0f - collapse * collapse);
 			const float tremble = std::sin(killMoment->ageSec * KILL_TREMBLE_SPEED) * radius * KILL_TREMBLE_RATIO * (0.4f + 0.6f * charge) * (1.0f - collapse);
