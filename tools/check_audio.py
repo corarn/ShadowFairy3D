@@ -86,6 +86,7 @@ LENGTH_RANGE_MS = {
     "shell_fizzle": (100, 400),
     "timing_charged": (150, 500),        # 何度も鳴るので、短く
     "boss_break_hit": (500, 1400),       # 長いスロー（0.45 秒）に合う、低い余韻
+    "player_hurt_double": (600, 1200),   # 2 体とも食らった音。player_hurt より重く長い
     MUSIC_NAME: (16000, 32000),
 }
 

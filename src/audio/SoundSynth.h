@@ -105,6 +105,7 @@ private:
 	static std::vector<float> MakeShellFizzle();
 	static std::vector<float> MakeTimingCharged();
 	static std::vector<float> MakeBossBreakHit();
+	static std::vector<float> MakePlayerHurtDouble();
 
 	// 食らった音の 3 つの層。PlayerHurt と、2 体が同時に食らった音で、同じ部品を使い回す
 	// 頭の割れる高い音（ガラスの「パキッ」と金属の「ギャッ」）。amplitude は層全体の大きさ
@@ -181,6 +182,8 @@ private:
 	static constexpr float ENEMY_KILLED_PEAK = 0.60f;
 	// 食らった音は、いちばん「まずい！」と分かる音なので、全部の効果音の中でいちばん大きく（割れない上限 0.95 との間は空けておく）
 	static constexpr float PLAYER_HURT_PEAK = 0.85f;
+	// 2 体とも食らった音。PlayerHurt よりほんの少しだけ大きく（重さと長さで差をつけるので、最大値はほぼ同じでよい）
+	static constexpr float PLAYER_HURT_DOUBLE_PEAK = 0.88f;
 	static constexpr float PLAYER_SHOT_PEAK = 0.26f;
 	static constexpr float ENEMY_SHOT_PEAK = 0.34f;
 	static constexpr float AOE_STARTED_PEAK = 0.17f;

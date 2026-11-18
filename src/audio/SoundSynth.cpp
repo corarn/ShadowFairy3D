@@ -48,6 +48,7 @@ std::vector<float> SoundSynth::Generate(SoundId id)
 	case SoundId::ShellFizzle:		return MakeShellFizzle();
 	case SoundId::TimingCharged:	return MakeTimingCharged();
 	case SoundId::BossBreakHit:		return MakeBossBreakHit();
+	case SoundId::PlayerHurtDouble:	return MakePlayerHurtDouble();
 	default:						return std::vector<float>();
 	}
 }
@@ -111,6 +112,7 @@ const char* SoundSynth::GetName(SoundId id)
 	case SoundId::ShellFizzle:		return "shell_fizzle";
 	case SoundId::TimingCharged:	return "timing_charged";
 	case SoundId::BossBreakHit:		return "boss_break_hit";
+	case SoundId::PlayerHurtDouble:	return "player_hurt_double";
 	default:						return "unknown";
 	}
 }
@@ -238,6 +240,30 @@ std::vector<float> SoundSynth::MakePlayerHurt()
 	// 強めにつぶして、平均の大きさ（RMS）を上げる。同じ最大値でも、つぶした音の方が大きく・荒く聞こえる（BossSlam の 2.2 より強く）
 	SoftClip(buffer, 3.2f);
 	FinishEffect(buffer, PLAYER_HURT_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakePlayerHurtDouble()
+{
+	std::vector<float> buffer;
+	Random random(NOISE_SEED);
+
+	// 2 体とも食らった（HP が 2 回分減る）音。PlayerHurt と同じ部品で、もっと重く・長くする。
+	// 割れる音を 2 回続けて「2 回食らった」と分かるようにする。2 回目は少し小さく、間は 1 回目の「パキッ」が消えかけた頃
+	constexpr float SECOND_CRACK_SEC = 0.11f;
+	AddHurtCrack(buffer, 0.0f, 1.0f, random);
+	AddHurtCrack(buffer, SECOND_CRACK_SEC, 0.85f, random);
+
+	// 「ドン」を 2 段。PlayerHurt と同じ 80 → 40Hz に、もう 1 段下（55 → 28Hz）を長く重ねて、腹の底まで響かせる
+	AddHurtBoom(buffer, 80.0f, 40.0f, 1.0f, 0.13f);
+	AddHurtBoom(buffer, 55.0f, 28.0f, 1.1f, 0.17f);
+
+	// 下がる 2 音は、PlayerHurt より 5 半音低く・長く。2 回目の「パキッ」に合わせて鳴らし始める
+	AddHurtFall(buffer, SECOND_CRACK_SEC, NOTE_A3, 0.4f, 0.45f);
+
+	// PlayerHurt（3.2）より少し強くつぶして、長く続く低音まで大きく聞こえるようにする
+	SoftClip(buffer, 3.6f);
+	FinishEffect(buffer, PLAYER_HURT_DOUBLE_PEAK);
 	return buffer;
 }
 
