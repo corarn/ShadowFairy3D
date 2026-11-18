@@ -970,6 +970,12 @@ void GameView::UpdateCutscene(const Game& game, float deltaSec)
 	}
 }
 
+float GameView::GetGameTimeScale() const
+{
+	// 今はスローにする演出が無いので、いつも 1 倍
+	return 1.0f;
+}
+
 bool GameView::IsFreezingGame() const
 {
 	if (m_impact.IsFreezingGame())

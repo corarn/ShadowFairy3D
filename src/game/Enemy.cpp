@@ -190,6 +190,16 @@ const Vec2& Enemy::GetAimDirection() const
 	return m_aimDirection;
 }
 
+uint32_t Enemy::GetId() const
+{
+	return m_id;
+}
+
+void Enemy::SetId(uint32_t id)
+{
+	m_id = id;
+}
+
 EnemyKind Enemy::GetKind() const
 {
 	return m_kind;

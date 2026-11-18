@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include "game/Vec2.h"
 
 enum class EnemyKind
@@ -88,6 +89,11 @@ public:
 	// 死ぬ演出が終わって、消してよくなったら true
 	bool IsGone() const;
 
+	// 敵 1 体ごとの番号（Game が、出すときに 1 から順に付ける。0 は「番号なし」）。
+	// 敵は配列の中で場所が入れ替わるので、「この予告円はどの敵が出したか」を覚えるのに使う
+	uint32_t GetId() const;
+	void SetId(uint32_t id);
+
 	// 0 = 今ダメージを受けた、1 = 受けてから時間が経った。体を白く光らせるのに使う
 	float GetHurtProgress() const;
 
@@ -109,6 +115,7 @@ public:
 
 private:
 	EnemyKind m_kind;
+	uint32_t m_id = 0;
 	Vec2 m_position;
 	int m_hp = 0;
 	int m_maxHp = 0;

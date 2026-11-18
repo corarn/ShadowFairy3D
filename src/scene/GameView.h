@@ -50,6 +50,10 @@ public:
 	// 止めるかどうかは見た目の都合なので、ルール（Game）ではなく、ここが決める
 	bool IsFreezingGame() const;
 
+	// ルールの時間を進める速さ（1 = ふつう、0.3 なら 3 割の速さ = スロー）。App が、ルールへ渡す時間に掛ける。
+	// 大きな敵を倒した瞬間などに、演出の側がスローにする。演出そのものは、本当の時間で進む
+	float GetGameTimeScale() const;
+
 	// 命中の演出（数字・赤い光）。画面の上に重ねる表示（GameHud）が使う
 	const ImpactEffects& GetImpact() const;
 

@@ -139,6 +139,7 @@ bool Game::IsTutorial() const
 void Game::SpawnEnemyAt(EnemyKind kind, const Vec2& position, bool isPassive)
 {
 	m_enemies.emplace_back(kind, ClampInsideArena(position, ENEMY_SPAWN_WALL_MARGIN));
+	m_enemies.back().SetId(m_nextEnemyId++);
 	m_enemies.back().SetPassive(isPassive);
 }
 
@@ -709,9 +710,17 @@ void Game::UpdateEnemyAttacks()
 		}
 
 		// 置き物の敵（Turret）は、2 体の真ん中をねらう（合体中は 2 体が同じ場所にいるので、猫の場所になる）
-		const Vec2 center = (spec.attack == EnemyAttack::AoeAtSelf) ? enemy.GetPosition()
-			: Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f);
-		m_aoeWarnings.push_back({ center, spec.castRadius, 0.0f });
+		const bool isLobbed = (spec.attack != EnemyAttack::AoeAtSelf);
+		const Vec2 center = isLobbed ? Vec2::Lerp(m_players[0].position, m_players[1].position, 0.5f) : enemy.GetPosition();
+
+		// だれが・どこから出したかも覚える（持ち主が倒れたら予告を消すため。離れた所へ飛ばす攻撃は、見た目の側が砲弾を描くため）
+		AoeWarning warning;
+		warning.center = center;
+		warning.radius = spec.castRadius;
+		warning.ownerId = enemy.GetId();
+		warning.origin = enemy.GetPosition();
+		warning.isLobbed = isLobbed;
+		m_aoeWarnings.push_back(warning);
 		AddEvent(GameEventKind::AoeStarted, center);
 	}
 }
@@ -1211,6 +1220,7 @@ void Game::BeginBossFight()
 	// 体（HP と当たり判定）は、ほかの敵と同じ仕組みに乗せる。動きと攻撃は Boss が決めるので、自分では何もさせない
 	m_boss.Start(ARENA_RADIUS, GetSpec(m_difficulty).bossCastScale, GetSpec(m_difficulty).bossBarrierHitCount);
 	m_enemies.emplace_back(EnemyKind::Boss, m_boss.GetPosition());
+	m_enemies.back().SetId(m_nextEnemyId++);
 	m_enemies.back().SetPassive(true);
 
 	// ボスの HP は、ふだんの猫の弾が無くなった分を合わせ直した値にする。
@@ -1298,7 +1308,7 @@ void Game::UpdateFieldProgress(float deltaSec)
 	}
 
 	// 育ちきって全部選び終えたか、時間切れなら、ボスが来る予告を始める
-	if (m_progression.IsMaxLevel() || m_elapsedSec >= FIELD_TIME_LIMIT_SEC)
+	if (m_progression.IsMaxLevel() || m_elapsedSec >= GetFieldTimeLimitSec())
 	{
 		StartBossIncoming();
 	}
@@ -1466,6 +1476,7 @@ void Game::SpawnEnemyAtWithEvent(EnemyKind kind, const Vec2& position)
 {
 	// 壁ぎわに埋まると、リングの線が届きにくくなるので、少し内側に出す
 	m_enemies.emplace_back(kind, ClampInsideArena(position, ENEMY_SPAWN_WALL_MARGIN));
+	m_enemies.back().SetId(m_nextEnemyId++);
 	const Enemy& spawned = m_enemies.back();
 	AddEvent(GameEventKind::EnemySpawned, spawned.GetPosition(), spawned.GetSpec().radius, static_cast<int>(kind));
 }
@@ -1585,6 +1596,25 @@ void Game::DamageParty(int amount, const Vec2& position, int hurtDetail)
 	AddEvent(GameEventKind::PlayerHurt, position, 0.0f, amount, hurtDetail);
 }
 
+void Game::CancelAoeWarnings(uint32_t ownerId)
+{
+	if (ownerId == 0)
+	{
+		return;
+	}
+	for (size_t i = 0; i < m_aoeWarnings.size(); )
+	{
+		if (m_aoeWarnings[i].ownerId != ownerId)
+		{
+			i++;
+			continue;
+		}
+		AddEvent(GameEventKind::AoeCancelled, m_aoeWarnings[i].center, m_aoeWarnings[i].radius);
+		m_aoeWarnings[i] = m_aoeWarnings.back();
+		m_aoeWarnings.pop_back();
+	}
+}
+
 void Game::OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage, int source)
 {
 	AddEvent(hitKind, enemy.GetPosition(), 0.0f, damage, source);
@@ -1592,6 +1622,9 @@ void Game::OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage,
 	{
 		return;
 	}
+
+	// 倒れた敵が出していた予告は、一緒に消す（倒したのに、残っていた予告で食らうことがあった）
+	CancelAoeWarnings(enemy.GetId());
 
 	if (enemy.GetKind() == EnemyKind::Boss)
 	{
@@ -1877,6 +1910,25 @@ int Game::GetScore() const
 float Game::GetStateElapsedSec() const
 {
 	return m_stateElapsedSec;
+}
+
+float Game::GetFieldTimeLimitSec() const
+{
+	return FIELD_TIME_LIMIT_SEC;
+}
+
+float Game::GetFieldRemainingSec() const
+{
+	if (m_isTutorial || m_isBossFight)
+	{
+		return 0.0f;
+	}
+	return std::max(GetFieldTimeLimitSec() - m_elapsedSec, 0.0f);
+}
+
+bool Game::IsFieldTimerShown() const
+{
+	return m_difficulty == Difficulty::Hard;
 }
 
 float Game::GetElapsedSec() const

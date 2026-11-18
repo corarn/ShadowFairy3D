@@ -13,6 +13,7 @@ enum class GameEventKind
 	EnemyShot,
 	AoeStarted,
 	AoeExploded,
+	AoeCancelled,		// 予告を出した敵が倒れたので、予告が攻撃にならずに消えた（radius に予告の半径）
 	StageCleared,
 	UpgradeCursorMoved,
 	UpgradeChosen,

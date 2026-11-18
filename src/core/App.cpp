@@ -356,7 +356,9 @@ void App::StepGame(const GameInput& input, uint64_t deltaUs)
 
 	// 命中の瞬間のヒットストップと、新しい敵を見せている間は、ルールの時間を進めない（0 を渡すと Game は何もしない）。
 	// 演出のほうは、その間も本当の時間で進める
-	m_game.Update(input, m_gameView.IsFreezingGame() ? 0 : deltaUs);
+	// 止めていない間は、演出の側が決めた速さ（スローなら 1 より小さい）を掛けて渡す
+	const uint64_t scaledDeltaUs = static_cast<uint64_t>(static_cast<float>(deltaUs) * m_gameView.GetGameTimeScale());
+	m_game.Update(input, m_gameView.IsFreezingGame() ? 0 : scaledDeltaUs);
 	PlayEventSounds(deltaSec);
 	m_gameView.Update(m_game, deltaSec);
 	m_arenaScene.Update(deltaSec);
@@ -398,6 +400,7 @@ void App::PlayEventSounds(float deltaSec)
 		case GameEventKind::EnemyShot:		m_audio.Play(SoundId::EnemyShot); break;
 		case GameEventKind::AoeStarted:		m_audio.Play(SoundId::AoeStarted, AOE_VOLUME); break;
 		case GameEventKind::AoeExploded:	m_audio.Play(SoundId::AoeExploded, AOE_VOLUME); break;
+		case GameEventKind::AoeCancelled:	break;
 		case GameEventKind::StageCleared:	m_audio.Play(SoundId::StageCleared); break;
 		case GameEventKind::UpgradeCursorMoved:	m_audio.Play(SoundId::CursorMoved); break;
 		case GameEventKind::UpgradeChosen:	m_audio.Play(SoundId::UpgradeChosen); break;

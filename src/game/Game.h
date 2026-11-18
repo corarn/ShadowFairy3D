@@ -100,6 +100,15 @@ struct AoeWarning
 
 	// 予告が出ている間に、1度でも猫が中にいたら true（中にいたのに逃げきったら「よけた」ごほうびを出すため）
 	bool hadPlayerInside = false;
+
+	// この予告を出した敵の番号（Enemy::GetId）。その敵が倒れたら、予告も一緒に消す（倒したのに食らう、を無くす）。0 なら持ち主なし
+	uint32_t ownerId = 0;
+
+	// 予告を出した敵がいた場所。離れた所をねらう攻撃で、見た目の側が「どこから飛んで来るか」を描くのに使う
+	Vec2 origin;
+
+	// 離れた所から飛んで来る攻撃（置き物の敵の砲弾）なら true。自分の足元に出す攻撃なら false
+	bool isLobbed = false;
 };
 
 // ゲームのルール全部。2体でリングを往復させて、月の広場に続けて出てくる敵を倒す。
@@ -235,6 +244,17 @@ public:
 	// 「ボスが来る」の予告の最中なら true と、ボス戦になるまでの残り秒数（残っている敵が消える間も含む）
 	bool IsBossIncoming() const;
 	float GetBossIncomingRemainingSec() const;
+
+	// --- 広場の時間切れ ---
+	// この秒数たったら、スキルがそろっていなくてもボス戦になる。難しさで違う
+	float GetFieldTimeLimitSec() const;
+
+	// 時間切れまでの残り秒数（広場で戦っている間だけ意味がある。ボス戦・練習中は 0）
+	float GetFieldRemainingSec() const;
+
+	// 残り時間を画面に出す難しさなら true（むずかしいだけ。ほかの難しさの時間切れは、
+	// 進めなくなる人を出さないための保険なので、画面には出さない）
+	bool IsFieldTimerShown() const;
 	int GetPartyHp() const;
 	int GetPartyMaxHp() const;
 
@@ -336,6 +356,12 @@ private:
 	std::vector<Enemy> m_enemies;
 	std::vector<Bullet> m_bullets;
 	std::vector<AoeWarning> m_aoeWarnings;
+
+	// 次に出す敵に付ける番号（1 から順に）
+	uint32_t m_nextEnemyId = 1;
+
+	// その敵が出した予告を全部消す（敵が倒れたときに呼ぶ）
+	void CancelAoeWarnings(uint32_t ownerId);
 	std::vector<GameEvent> m_events;
 	Random m_random;
 
