@@ -664,13 +664,6 @@ int Game::GetBoostedTripsRemaining() const
 	return IsFused() ? 0 : m_boostedTripsRemaining;
 }
 
-float Game::GetTimingCooldownRemainingSec() const
-{
-	// 9 回目から、待ちは「秒」ではなく「倒す数」になった（練習中だけ秒）。見た目の側が「0 より大きい = たまっていない」で使っているので、
-	// 消さずに残し、秒の待ちか、残りの体数を返す（0 = 待っていない）。統合のときに指揮官が消す予定
-	return m_timingCooldownSec + static_cast<float>(GetTimingKillsToCharge());
-}
-
 int Game::GetTimingKillsToCharge() const
 {
 	// 残りのため（単位）を、倒す数に直す（切り上げ）

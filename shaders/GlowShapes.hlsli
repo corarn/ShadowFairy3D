@@ -62,6 +62,9 @@ static const float ZONE_LARGE_HATCH_SPEED_SCALE = 0.4f;	// 大きな予告の、
 // 雑魚の敵の円い予告の、満ちる帯の先頭の線の倍率（外枠 1 本を主役にする。先頭の線は 2.6 → 約 1.4 で、外枠の始めの明るさ 1.6 より少し下）。
 // 外枠・先頭・帯で赤が 2～3 本に見え、金の輪と重なって的のように見えた（AD のレビュー 8 回目）。ボスの予告には使わない
 static const float ZONE_MINOR_FRONT_LINE_SCALE = 0.55f;
+// 消された予告円がほどける絵（GLOW_AOE の param がこの値以上なら、param - AOE_UNRAVEL_BASE が 0～1 のほどけた割合）と、切れ切れの弧の数
+static const float AOE_UNRAVEL_BASE = 2.0f;
+static const float AOE_UNRAVEL_DASHES = 10.0f;
 //   frontLineScale … 先頭の線の明るさ（白も含む）の倍率。ふつうは 1
 void ZoneGlow(float inside, float edgePixels, float fillCoord, float fillFront, float progress, float time, float2 worldXZ, float sizeMeters, float frontLineScale, out float intensity, out float white)
 {
@@ -483,7 +486,25 @@ float3 ComputeGlow(VSOutput input, int kind, float time, float phase, float para
 		zoneInside = inside;
 		// phase が 0.5 より大きいのは、雑魚の敵の予告（GameView::AddAoeWarnings が 1 を入れる）。ボス・控室の円は 0 のまま
 		const float frontLineScale = (phase > 0.5f) ? ZONE_MINOR_FRONT_LINE_SCALE : 1.0f;
-		ZoneGlow(inside, (1.0f - radius) / radiusPerPixel, radius, param, param, time, input.worldPosition.xz, plateRadius, frontLineScale, intensity, white);
+		if (param > AOE_UNRAVEL_BASE - 0.5f)
+		{
+			// 持ち主が倒れて消された予告（9 回目。GameView.h の AOE_UNRAVEL_PARAM_BASE と同じ値）：面は塗らず、外枠だけを、
+			// 切れ切れの弧にしながら回して細らせ、消す（ぱっと消えるより「ほどけた = もう安全」と読める）
+			const float unravel = saturate(param - AOE_UNRAVEL_BASE);
+			const float angle = SafeAtan2(centered.y, centered.x);
+			const float dashCoord = frac(angle / (2.0f * PI) * AOE_UNRAVEL_DASHES + unravel * 0.35f);
+			const float dutyLeft = 1.0f - unravel;
+			const float dashWidth = max(fwidth(dashCoord), 0.0001f);
+			const float dash = 1.0f - smoothstep(dutyLeft - dashWidth, dutyLeft + dashWidth, dashCoord);
+			const float edgePixels = max((1.0f - radius) / radiusPerPixel, 0.0f);
+			const float outline = 1.0f - smoothstep(2.0f, 3.5f, edgePixels);
+			intensity = inside * outline * dash * 2.2f * (1.0f - unravel * unravel);
+			white = 0.0f;
+		}
+		else
+		{
+			ZoneGlow(inside, (1.0f - radius) / radiusPerPixel, radius, param, param, time, input.worldPosition.xz, plateRadius, frontLineScale, intensity, white);
+		}
 	}
 	else if (kind == GLOW_WING)
 	{

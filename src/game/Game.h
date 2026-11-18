@@ -199,10 +199,6 @@ public:
 	// タイミング打ちで強くなっている片道の、残りの数（0～TIMING_BOOST_TRIPS。0 なら強くなっていない）
 	int GetBoostedTripsRemaining() const;
 
-	// 9 回目から意味が無くなった（待ちは秒ではなく、敵を倒してためる）。見た目の側が使っているので残してある。
-	// 0 = 待っていない。待っている間は正の数（練習中は残り秒数、それ以外は残りの倒す数）。統合のときに消す予定
-	float GetTimingCooldownRemainingSec() const;
-
 	// ためなおしの、残りの倒す数（0 = たまっている・強くなっている最中）。ボス戦ではボスにリングを当てるとたまる（6 回で満タン）ので、
 	// そのときは「倒す数に直した値」になる（切り上げ）
 	int GetTimingKillsToCharge() const;

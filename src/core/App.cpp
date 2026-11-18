@@ -383,6 +383,12 @@ void App::PlayEventSounds(float deltaSec)
 	// タイミング打ちは、数秒に 1 回鳴りうるので、少し小さめに鳴らす
 	constexpr float TIMING_VOLUME = 0.7f;
 
+	// 串刺し（1 回の片道で 2 体以上倒した）の音。2 体目の大きさと、1 体増えるごとに足す大きさ（上限まで）。
+	// 新しい音は作らず、ギミック成功の「ピロン」を使う（ボス戦のギミックと、広場の串刺しは、同時には起きない）
+	constexpr float MULTI_KILL_BASE_VOLUME = 0.45f;
+	constexpr float MULTI_KILL_STEP_VOLUME = 0.12f;
+	constexpr float MULTI_KILL_MAX_VOLUME = 0.85f;
+
 	m_orbChainRemainingSec = (m_orbChainRemainingSec > deltaSec) ? (m_orbChainRemainingSec - deltaSec) : 0.0f;
 
 	// ボスの攻撃のうち、この半径以上のものは重い音で鳴らす
@@ -401,7 +407,11 @@ void App::PlayEventSounds(float deltaSec)
 		case GameEventKind::AoeStarted:		m_audio.Play(SoundId::AoeStarted, AOE_VOLUME); break;
 		case GameEventKind::AoeExploded:	m_audio.Play(SoundId::AoeExploded, AOE_VOLUME); break;
 		case GameEventKind::AoeCancelled:	break;
-		case GameEventKind::MultiKill:		break;
+		case GameEventKind::MultiKill:
+			// 倒した数が増えるほど、少しずつ大きく鳴らす（まとめて倒すほど気持ちいい、を音でも伝える）
+			m_audio.Play(SoundId::GimmickCleared,
+				std::min(MULTI_KILL_BASE_VOLUME + MULTI_KILL_STEP_VOLUME * static_cast<float>(event.value - 2), MULTI_KILL_MAX_VOLUME));
+			break;
 		case GameEventKind::StageCleared:	m_audio.Play(SoundId::StageCleared); break;
 		case GameEventKind::UpgradeCursorMoved:	m_audio.Play(SoundId::CursorMoved); break;
 		case GameEventKind::UpgradeChosen:	m_audio.Play(SoundId::UpgradeChosen); break;

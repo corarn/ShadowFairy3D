@@ -243,6 +243,9 @@ void GameView::Update(const Game& game, float deltaSec)
 		m_bulletTracks.clear();
 		m_bindMarks.clear();
 		m_slashes.clear();
+		m_lastAoes.clear();
+		m_fadingAoes.clear();
+		m_turretShots.clear();
 		m_secondsSinceBossBroken = NEVER_BROKEN_SEC;
 	}
 	m_lastGameElapsedSec = game.GetElapsedSec();
@@ -256,8 +259,13 @@ void GameView::Update(const Game& game, float deltaSec)
 	if (m_wasTimingCoolingDown && game.IsTimingReady())
 	{
 		m_timingReadyFlashSec = 0.0f;
+		// 切り札が戻った：2 体の足元から、金の粒を少しだけ立ち昇らせる（一瞬で消える。地面に輪は残さない）
+		for (int i = 0; i < Game::PLAYER_COUNT; i++)
+		{
+			EmitRisingSparks(game.GetPlayer(i).position, TIMING_ARC_RADIUS, Scale(RING_COLOR, 0.5f), TIMING_READY_SPARK_COUNT, 0.10f);
+		}
 	}
-	m_wasTimingCoolingDown = (game.GetTimingCooldownRemainingSec() > 0.0f);
+	m_wasTimingCoolingDown = IsTimingRecharging(game);
 
 	for (Slash& slash : m_slashes)
 	{
@@ -266,12 +274,29 @@ void GameView::Update(const Game& game, float deltaSec)
 	m_slashes.erase(std::remove_if(m_slashes.begin(), m_slashes.end(),
 		[](const Slash& slash) { return slash.ageSec >= SLASH_LIFE_SEC; }), m_slashes.end());
 
+	// リングの進む向きを測る（倒した敵の破片を、リングが進んでいた向きへ飛ばすため）。止まっている間は前の向きを保つ
+	for (int ringIndex = 0; ringIndex < Enemy::MAX_RING_COUNT; ringIndex++)
+	{
+		const Vec2 ringPosition = (ringIndex < game.GetRingCount()) ? game.GetRingPosition(ringIndex) : Vec2();
+		const Vec2 moved = ringPosition - m_lastRingPositions[ringIndex];
+		constexpr float MIN_RING_MOVE = 0.001f;
+		constexpr float MAX_RING_MOVE = 3.0f;	// これより大きく飛んだら、最初からやり直した・リングが増えた所なので、向きにしない
+		const float movedLength = moved.Length();
+		if (movedLength > MIN_RING_MOVE && movedLength < MAX_RING_MOVE)
+		{
+			m_ringDirections[ringIndex] = moved * (1.0f / movedLength);
+		}
+		m_lastRingPositions[ringIndex] = ringPosition;
+	}
+
+	// 手ごたえ（止まり・ゆれ・スロー）を先に決める。倒した敵がはじける時刻を、実際の止まりの明けに合わせるため（HandleEvents が使う）
+	m_impact.Update(game, deltaSec, m_random);
 	HandleEvents(game);
+	UpdateAoeEffects(game, deltaSec);
 	UpdateBindMarks(game, deltaSec);
 	UpdateTimingCue(game, deltaSec);
 	UpdateBulletOwners(game, deltaSec);
 	UpdateDelayedEffects(deltaSec);
-	m_impact.Update(game, deltaSec, m_random);
 	UpdateCutscene(game, deltaSec);
 	// 出しっぱなしの粒（リングの尾・猫の羽のきらめき・弾の尾・予告円の火の粉）。
 	// フレームの速さで量が変わらないよう、1/60 秒を1回ぶんとして、たまった時間のぶんだけ出す
@@ -352,6 +377,23 @@ void GameView::UpdateDebris(float deltaSec)
 	}
 	m_debris.erase(std::remove_if(m_debris.begin(), m_debris.end(),
 		[](const Debris& piece) { return piece.ageSec >= piece.lifeSec; }), m_debris.end());
+}
+
+Vec2 GameView::FindRingDirection(const Game& game, const Vec2& position) const
+{
+	// いちばん近いリングが、そばを通っていれば、その進む向き（そばに無ければ、弾・雷などで倒したとみなして全方向）
+	Vec2 direction;
+	float bestDistance = RING_KILL_MATCH_DISTANCE;
+	for (int ringIndex = 0; ringIndex < std::min(game.GetRingCount(), static_cast<int>(Enemy::MAX_RING_COUNT)); ringIndex++)
+	{
+		const float distance = Vec2::Distance(game.GetRingPosition(ringIndex), position);
+		if (distance < bestDistance)
+		{
+			bestDistance = distance;
+			direction = m_ringDirections[ringIndex];
+		}
+	}
+	return direction;
 }
 
 int GameView::FindNearestPlayer(const Game& game, const Vec2& position) const
@@ -451,7 +493,7 @@ void GameView::AddCore(const Vec2& position, float height, const XMFLOAT3& color
 	m_cores.push_back({ ToWorld(position, height), color, size, 0.0f, lifeSec });
 }
 
-void GameView::EmitDebris(const Vec2& center, float spread, const XMFLOAT3& color, int count, float speed, bool isJelly)
+void GameView::EmitDebris(const Vec2& center, float spread, const XMFLOAT3& color, int count, float speed, bool isJelly, const Vec2& push)
 {
 	for (int i = 0; i < count; i++)
 	{
@@ -464,9 +506,11 @@ void GameView::EmitDebris(const Vec2& center, float spread, const XMFLOAT3& colo
 		const float angle = (static_cast<float>(i) + m_random.NextFloat()) / static_cast<float>(count) * XM_2PI;
 		const float flatSpeed = speed * m_random.NextRange(0.55f, 1.0f);
 		const float startDistance = spread * m_random.NextRange(0.3f, 1.0f);
+		// push（長さ 1 の向き）があれば、全部の破片にその向きの速さを足して、そちらへ寄せて飛ばす
+		const Vec2 pushVelocity = push * (speed * DEBRIS_PUSH_RATIO);
 		Debris piece;
 		piece.position = XMFLOAT3(center.x + std::cos(angle) * startDistance, m_random.NextRange(0.2f, 0.6f), center.y + std::sin(angle) * startDistance);
-		piece.velocity = XMFLOAT3(std::cos(angle) * flatSpeed, speed * m_random.NextRange(0.7f, 1.3f), std::sin(angle) * flatSpeed);
+		piece.velocity = XMFLOAT3(std::cos(angle) * flatSpeed + pushVelocity.x, speed * m_random.NextRange(0.7f, 1.3f), std::sin(angle) * flatSpeed + pushVelocity.y);
 		piece.yawRad = m_random.NextRange(0.0f, XM_2PI);
 		piece.pitchRad = m_random.NextRange(0.0f, XM_2PI);
 		piece.yawSpeed = m_random.NextRange(-DEBRIS_MAX_SPIN, DEBRIS_MAX_SPIN);
@@ -546,23 +590,27 @@ void GameView::PlayDelayedEffect(const DelayedEffect& effect)
 		// 光の色は、体の色を何倍にもせず、鮮やかさを少し落としてから「いちばん強い成分 = 決めた明るさ」にそろえる（KillGlowColor）。
 		// 何倍にもすると、焦げ茶の体は橙（= 敵の攻撃の色）に、石色の体は白い輪に見えた
 		const float radius = effect.radius;
+		// 大の段（よろい・置き物・串刺し）は、数・大きさ・速さを effect.scale 倍にする（小は 1 倍のまま）
+		const float burstScale = effect.scale;
+		const auto scaledCount = [burstScale](int count) { return static_cast<int>(static_cast<float>(count) * burstScale); };
 		// 芯：体の中ほどの高さ（0.5 m）に、直径 2.2 m の十字の光を一瞬
-		AddCore(effect.position, 0.5f, CORE_COLOR, 2.2f, CORE_LIFE_SEC);
+		AddCore(effect.position, 0.5f, CORE_COLOR, 2.2f * burstScale, CORE_LIFE_SEC);
 		// ゼリーのかたまり（光らない「物」。体の色そのまま）：体の半径の半分の所から、放物線に飛ばす。
 		// 7 回目：大きく長く残ると、茶色い豆（弾）や増えたスライムに見えたので、小さく・少なく・短くした（14 個・0.19 m・7.0 m/秒 → 8 個・0.11 m・5.0 m/秒、寿命 0.25～0.35 秒）。
-		// 手ごたえは量ではなく、つぶれる → ふくらむ → はじける動きと、1 回だけ速く広がる輪・すじで出す
-		EmitDebris(effect.position, radius * 0.5f, effect.color, KILL_DEBRIS_COUNT, KILL_DEBRIS_SPEED, true);
+		// 手ごたえは量ではなく、つぶれる → ふくらむ → はじける動きと、1 回だけ速く広がる輪・すじで出す。
+		// 9 回目：リングで倒したときは、リングが進んでいた向きへ寄せて飛ばす（「打ち抜いた」感じ）
+		EmitDebris(effect.position, radius * 0.5f, effect.color, scaledCount(KILL_DEBRIS_COUNT), KILL_DEBRIS_SPEED * std::sqrt(burstScale), true, effect.direction);
 		// 落ちるしぶき 36 粒（かたまりより速く遠くへ）と、まっすぐ飛ぶ速い火花 24 粒（はじけた勢い）
 		// 光る部品（しぶき・火花・輪・すじ・床の光）は、種類によらず月明かりの青灰にする。体の色を光らせると、
 		// 焦げ茶 → サーモンの橙（敵の攻撃の色）、石色 → 白に近いクリーム（当たった瞬間の芯の色）に見えた。敵の色は、光らないゼリーのかたまりと、しみで見せる
-		EmitArcBurst(effect.position, 0.5f, Scale(KILL_LIGHT_COLOR, KILL_SPLASH_BRIGHTNESS), 36, 8.5f, 0.6f, 0.16f);
-		m_particles.EmitBurst(ToWorld(effect.position, 0.5f), Scale(KILL_LIGHT_COLOR, KILL_SPARK_BRIGHTNESS), 24, 12.0f, 0.3f, 0.12f, m_random);
+		EmitArcBurst(effect.position, 0.5f, Scale(KILL_LIGHT_COLOR, KILL_SPLASH_BRIGHTNESS), scaledCount(36), 8.5f * std::sqrt(burstScale), 0.6f, 0.16f);
+		m_particles.EmitBurst(ToWorld(effect.position, 0.5f), Scale(KILL_LIGHT_COLOR, KILL_SPARK_BRIGHTNESS), scaledCount(24), 12.0f * std::sqrt(burstScale), 0.3f, 0.12f, m_random);
 		// 輪（0.38 秒）とすじ（輪の 9 割の大きさ、0.24 秒で先に消える）と、しみ
-		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO, Scale(KILL_LIGHT_COLOR, KILL_RING_BRIGHTNESS), 0.38f, BlastStyle::Ring);
-		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO * 0.9f, Scale(KILL_LIGHT_COLOR, KILL_STREAK_BRIGHTNESS), 0.24f, BlastStyle::Streaks);
+		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO * burstScale, Scale(KILL_LIGHT_COLOR, KILL_RING_BRIGHTNESS), 0.38f, BlastStyle::Ring);
+		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO * 0.9f * burstScale, Scale(KILL_LIGHT_COLOR, KILL_STREAK_BRIGHTNESS), 0.24f, BlastStyle::Streaks);
 		AddBlast(effect.position, radius * KILL_STAIN_RADIUS_RATIO, KillGlowColor(effect.color, KILL_STAIN_BRIGHTNESS), KILL_STAIN_LIFE_SEC, BlastStyle::Stain);
 		// 床を照らす光は、短く控えめに（強いと床に白い円盤ができる）
-		AddFlash(effect.position, 0.9f, Scale(KILL_LIGHT_COLOR, KILL_FLASH_BRIGHTNESS), 4.0f, 0.18f);
+		AddFlash(effect.position, 0.9f, Scale(KILL_LIGHT_COLOR, KILL_FLASH_BRIGHTNESS), 4.0f * burstScale, 0.18f);
 		break;
 	}
 	case DelayedEffectKind::EchoRing:
@@ -972,8 +1020,8 @@ void GameView::UpdateCutscene(const Game& game, float deltaSec)
 
 float GameView::GetGameTimeScale() const
 {
-	// 今はスローにする演出が無いので、いつも 1 倍
-	return 1.0f;
+	// 大きな敵を倒した・串刺し・ボスを止めた/倒したときだけ、止まりが明けた後に 1 より小さくなり、なめらかに 1 へ戻る（ImpactEffects が決める）
+	return m_impact.GetGameTimeScale();
 }
 
 bool GameView::IsFreezingGame() const
@@ -1103,6 +1151,13 @@ std::string GameView::GetCameraReport(const Game& game, const Camera& camera, in
 		<< " enemyBulletsOut " << bulletOutside
 		<< " aoeOut " << aoeOutside
 		<< " boss " << bossText;
+	// 手ごたえの数字（止まった絵では分からないので、撮った時刻の値を出す）：ゆれの強さ・画面のずれ（m）・ルールの時間の速さ・止まりの残り（秒）
+	const XMFLOAT2 shakeOffset = m_impact.GetShakeOffset();
+	text.precision(3);
+	text << " shake " << m_impact.GetShakeTrauma()
+		<< " offset " << std::sqrt(shakeOffset.x * shakeOffset.x + shakeOffset.y * shakeOffset.y)
+		<< " timeScale " << GetGameTimeScale()
+		<< " hitStop " << m_impact.GetHitStopRemainingSec();
 	return text.str();
 }
 
@@ -1118,6 +1173,16 @@ Vec2 GameView::GetScreenForward() const
 
 void GameView::HandleEvents(const Game& game)
 {
+	// 同じフレームの串刺し（MultiKill）の、いちばん大きい数（倒したときの段を決めるのに使う。ImpactEffects と同じ決め方）
+	int frameMultiKill = 0;
+	for (const GameEvent& event : game.GetEvents())
+	{
+		if (event.kind == GameEventKind::MultiKill)
+		{
+			frameMultiKill = std::max(frameMultiKill, event.value);
+		}
+	}
+
 	for (const GameEvent& event : game.GetEvents())
 	{
 		switch (event.kind)
@@ -1137,6 +1202,36 @@ void GameView::HandleEvents(const Game& game)
 				RING_HIT_ARC_SPEED, RING_HIT_ARC_LIFE_SEC, RING_HIT_ARC_SIZE);
 			AddBlast(event.position, RING_HIT_STREAK_RADIUS * hitScale, Scale(RING_COLOR, RING_HIT_STREAK_BRIGHTNESS), RING_HIT_STREAK_LIFE_SEC, BlastStyle::Streaks);
 			AddFlash(event.position, RING_HIT_FLASH_HEIGHT, Scale(RING_COLOR, RING_HIT_FLASH_BRIGHTNESS), RING_HIT_FLASH_RADIUS * hitScale, RING_HIT_FLASH_LIFE_SEC);
+			// 9 回目：当たった向き（リングが進んでいた向き）へ、速い金の火花を扇に飛ばす（全方向の火花だけだと「打ち抜いた」向きが読めなかった）
+			const Vec2 ringDirection = FindRingDirection(game, event.position);
+			if (ringDirection.LengthSquared() > 0.0f)
+			{
+				const int count = static_cast<int>(static_cast<float>(RING_HIT_DIRECTED_COUNT) * hitScale);
+				for (int i = 0; i < count; i++)
+				{
+					const float spread = m_random.NextRange(-RING_HIT_DIRECTED_SPREAD, RING_HIT_DIRECTED_SPREAD);
+					const float cosSpread = std::cos(spread);
+					const float sinSpread = std::sin(spread);
+					const Vec2 direction(ringDirection.x * cosSpread - ringDirection.y * sinSpread, ringDirection.x * sinSpread + ringDirection.y * cosSpread);
+					const float speed = RING_HIT_DIRECTED_SPEED * m_random.NextRange(0.6f, 1.0f);
+					m_particles.EmitOne(ToWorld(event.position, RING_HIT_SPARK_HEIGHT), XMFLOAT3(direction.x * speed, m_random.NextRange(0.5f, 2.5f), direction.y * speed),
+						Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), RING_HIT_SPARK_LIFE_SEC * m_random.NextRange(0.8f, 1.2f), RING_HIT_SPARK_SIZE, 1.5f);
+				}
+			}
+			break;
+		}
+		case GameEventKind::LevelUp:
+		{
+			// 9 回目：レベルが上がった瞬間（選ぶ画面に入る直前）、2 体の足元から金の光の柱（真上へ噴き上がる粒）と、短い金の光。
+			// 地面に残る輪は足さない（一瞬で消える光と粒だけ）
+			const int catCount = game.IsFused() ? 1 : Game::PLAYER_COUNT;
+			for (int i = 0; i < catCount; i++)
+			{
+				const Vec2 catPosition = game.GetPlayer(i).position;
+				EmitFountain(catPosition, 0.2f, Scale(RING_COLOR, LEVEL_UP_PILLAR_BRIGHTNESS), LEVEL_UP_PILLAR_COUNT, LEVEL_UP_PILLAR_SPEED);
+				EmitRisingSparks(catPosition, 0.5f, Scale(RING_COLOR, LEVEL_UP_PILLAR_BRIGHTNESS), LEVEL_UP_PILLAR_COUNT / 2, 0.12f);
+				AddFlash(catPosition, 1.5f, Scale(RING_COLOR, 0.8f), 4.0f, 0.35f);
+			}
 			break;
 		}
 		case GameEventKind::TimingHit:
@@ -1189,7 +1284,8 @@ void GameView::HandleEvents(const Game& game)
 		}
 		case GameEventKind::EnemyKilled:
 		{
-			// 倒した瞬間は何も足さない（ヒットストップで止まり、敵がつぶれる＝溜め）。つぶれきった所で、敵の色ではじけさせる
+			// 倒した瞬間：体が白く光り、止まっている間は白いままふくらんで震える（ため。AddEnemies）。
+			// 止まりが明けた瞬間（ImpactEffects が決めた実際の止まりの残り）に、敵の色ではじけさせる。大の段は、破片・粒・輪を大きく多く
 			XMFLOAT3 bodyColor(0.10f, 0.70f, 0.14f);
 			for (const Enemy& enemy : game.GetEnemies())
 			{
@@ -1198,8 +1294,14 @@ void GameView::HandleEvents(const Game& game)
 					bodyColor = EnemyColor(enemy.GetKind());
 				}
 			}
-			m_delayedEffects.push_back({ DelayedEffectKind::EnemyBurst, event.position, KILL_BURST_DELAY_SEC, bodyColor, event.radius });
-			m_killSquashes.push_back({ event.position, 0.0f });
+			const KillTier tier = ImpactEffects::ClassifyKill(game, event, frameMultiKill);
+			const float burstSec = std::max(m_impact.GetHitStopRemainingSec(), ImpactEffects::KILL_MIN_BURST_DELAY_SEC);
+			DelayedEffect burst = { DelayedEffectKind::EnemyBurst, event.position, burstSec, bodyColor, event.radius };
+			burst.scale = (tier == KillTier::Big) ? BIG_KILL_BURST_SCALE * (1.0f + 0.15f * static_cast<float>(std::max(frameMultiKill - 2, 0))) : 1.0f;
+			// 破片は、リングが進んでいた向きへ飛ばす（「打ち抜いた」感じ）。リングで倒したときだけ
+			burst.direction = FindRingDirection(game, event.position);
+			m_delayedEffects.push_back(burst);
+			m_killSquashes.push_back({ event.position, 0.0f, burstSec });
 			break;
 		}
 		case GameEventKind::PlayerHurt:
@@ -1457,6 +1559,7 @@ void GameView::EmitAmbient(const Game& game)
 	EmitCatSparkles(game);
 	EmitBulletTrails(game);
 	EmitAoeEmbers(game);
+	EmitShellTrails(game);
 	EmitOrbTrails(game);
 	EmitThreadMotes(game);
 }
@@ -1602,12 +1705,15 @@ void GameView::SetupCamera(Camera& camera, float aspectRatio) const
 
 	XMFLOAT3 target = ToWorld(m_cameraTarget, CAMERA_TARGET_HEIGHT);
 
-	// 揺れ。強さは出来事ごとに違い（リングが当たった＝小さく、食らった＝大きく）、だんだん弱くなる
-	const float shake = m_impact.GetShakeAmplitude();
-	if (shake > 0.0f)
+	// ゆれ。パーリンノイズ（なめらかな乱数）で、画面の横と縦へずらす（回転は入れない。酔いやすいので）。
+	// 注視点とカメラを同じだけ動かす（target から position を作るので、target を動かせば両方動く）
+	const XMFLOAT2 shake = m_impact.GetShakeOffset();
+	if (shake.x != 0.0f || shake.y != 0.0f)
 	{
-		target.x += std::sin(m_timeSec * 71.0f) * shake;
-		target.z += std::sin(m_timeSec * 53.0f + 1.3f) * shake;
+		const Vec2 screenRight = GetScreenRight();
+		target.x += screenRight.x * shake.x;
+		target.z += screenRight.y * shake.x;
+		target.y += shake.y;
 	}
 
 	const float distance = (m_cameraMode == CameraMode::CloseUp) ? CAMERA_CLOSE_UP_DISTANCE : m_cameraDistance;
@@ -1688,6 +1794,7 @@ void GameView::AddToWorld(const Game& game, RenderWorld& world, const Camera& ca
 	AddAimLines(game, world);
 	AddEnemies(game, world);
 	AddBullets(game, world, camera);
+	AddShells(game, world, camera);
 	AddAoeWarnings(game, world);
 	m_bossView.AddToWorld(game, world, camera);
 	AddBlasts(world);
@@ -2044,6 +2151,14 @@ void GameView::AddExpOrbs(const Game& game, RenderWorld& world, const Camera& ca
 	}
 }
 
+bool GameView::IsTimingRecharging(const Game& game)
+{
+	// 「ためている最中」：使えない・強くなっている片道も残っていない・合体していない。
+	// たまりきっている（決まってからリングが着くまでの短い間）は、ためている最中ではない
+	return game.GetState() == GameState::Playing && !game.IsFused() && !game.IsTimingReady()
+		&& game.GetBoostedTripsRemaining() == 0 && game.GetTimingCooldownProgress() < 1.0f;
+}
+
 bool GameView::IsTimingCueAllowed(const Game& game, int index)
 {
 	// 遊んでいる最中で、タイミング打ちが使える間だけ（IsTimingReady は合体中・強くなっている 1 往復・その後の待ち 2 秒で false）。
@@ -2123,21 +2238,24 @@ void GameView::AddTimingArcs(const Game& game, RenderWorld& world) const
 	}
 	float fill = 1.0f;
 	float brightness = 0.0f;
+	float sizeScale = 1.0f;
 	const int boostedTrips = game.GetBoostedTripsRemaining();
-	const float cooldownSec = game.GetTimingCooldownRemainingSec();
 	if (game.IsTimingReady())
 	{
 		// 使える間は弧を出さない（弧が有る = 今は使えない、弧が無い = 使える、の 2 つに絞る）。
-		// 待ちが明けた瞬間の小さな光だけ残す（光って消える = 使えるようになった）
-		const float flash = 1.0f - std::clamp(m_timingReadyFlashSec / TIMING_ARC_FLASH_SEC, 0.0f, 1.0f);
+		// たまりきった瞬間（切り札が戻った）は、満ちた弧を明るく光らせ、少し外へ広げながら消す（目の端でも分かるように）
+		const float age = std::clamp(m_timingReadyFlashSec / TIMING_ARC_FLASH_SEC, 0.0f, 1.0f);
+		const float flash = 1.0f - age;
 		brightness = TIMING_ARC_FLASH_BRIGHTNESS * flash * flash;
+		sizeScale = 1.0f + TIMING_ARC_FLASH_GROW * age;
 		if (brightness <= 0.0f)
 		{
 			return;
 		}
 	}
-	else if (cooldownSec > 0.0f)
+	else if (IsTimingRecharging(game))
 	{
+		// たまり具合（9 回目：敵を倒してためる。0～1）だけで、12 時から時計回りに満ちる弧
 		fill = game.GetTimingCooldownProgress();
 		brightness = TIMING_ARC_COOLDOWN_BRIGHTNESS;
 	}
@@ -2146,7 +2264,7 @@ void GameView::AddTimingArcs(const Game& game, RenderWorld& world) const
 		// 強くなっている間（決まってからリングが着くまでの、強くなる直前も含む）
 		brightness = (boostedTrips == 1) ? TIMING_ARC_BOOSTED_LAST_BRIGHTNESS : TIMING_ARC_BOOSTED_BRIGHTNESS;
 	}
-	const float diameter = TIMING_ARC_RADIUS / TIMING_ARC_PLATE_RATIO * 2.0f;
+	const float diameter = TIMING_ARC_RADIUS / TIMING_ARC_PLATE_RATIO * 2.0f * sizeScale;
 	for (int i = 0; i < Game::PLAYER_COUNT; i++)
 	{
 		const Vec2 position = game.GetPlayer(i).position;
@@ -2679,25 +2797,41 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		// ゲームの時間だけで消すと、ヒットストップの間は止まるので、破片と輪が出た後も、つぶれた体が残っていた
 		float squashAmount = Ease(death / KILL_SQUASH_END);
 		float pop = std::clamp((death - KILL_SQUASH_END) / (KILL_POP_END - KILL_SQUASH_END), 0.0f, 1.0f);
+		// 9 回目の「ため → はじけ」：倒した瞬間（本当の時間）を覚えていれば、ゲームの時間ではなく、こちらで動かす。
+		// 止まっている間（burstSec まで）は白く光ったまま、少しふくらんで横に震え、明けた瞬間に一気に縮んで消える（同じ瞬間に破片がはじける）
+		const KillSquash* killMoment = nullptr;
 		if (enemy.IsDying())
 		{
 			for (const KillSquash& squash : m_killSquashes)
 			{
 				if (Vec2::Distance(squash.position, enemy.GetPosition()) < SAME_PLACE_DISTANCE)
 				{
-					squashAmount = std::max(squashAmount, Ease(squash.ageSec / KILL_SQUASH_SEC));
-					// はじける瞬間（KILL_BURST_DELAY_SEC）に、ちょうど消えきるように縮める
-					const float popReal = std::clamp((squash.ageSec - (KILL_BURST_DELAY_SEC - KILL_POP_SEC)) / KILL_POP_SEC, 0.0f, 1.0f);
-					pop = std::max(pop, popReal);
+					killMoment = &squash;
 				}
 			}
 		}
-		// はじける前に、つぶれた体が丸く戻りながら KILL_SWELL_SCALE 倍までふくらみ（前半）、そこから一気に縮んで消える（後半）。
-		// 前は縮んで消えるだけだったので、遊ぶときの大きさでは「ほぼ消えるだけ」に見えた
-		const float swell = std::min(pop / KILL_SWELL_FRACTION, 1.0f);
-		const float collapse = std::clamp((pop - KILL_SWELL_FRACTION) / (1.0f - KILL_SWELL_FRACTION), 0.0f, 1.0f);
-		const float popScale = (1.0f + (KILL_SWELL_SCALE - 1.0f) * swell) * (1.0f - collapse * collapse);
-		squashAmount *= (1.0f - swell);
+		float killWhite = 0.0f;
+		Vec2 trembleOffset;
+		float popScale = 1.0f;
+		if (killMoment != nullptr)
+		{
+			const float charge = std::clamp(killMoment->ageSec / std::max(killMoment->burstSec, 0.001f), 0.0f, 1.0f);
+			const float collapse = std::clamp((killMoment->ageSec - killMoment->burstSec) / KILL_COLLAPSE_SEC, 0.0f, 1.0f);
+			// ふくらみは、ための終わりへ向けて強く（Ease）。震えは、ためが進むほど大きく
+			popScale = (1.0f + KILL_CHARGE_SWELL * Ease(charge)) * (1.0f - collapse * collapse);
+			const float tremble = std::sin(killMoment->ageSec * KILL_TREMBLE_SPEED) * radius * KILL_TREMBLE_RATIO * (0.4f + 0.6f * charge) * (1.0f - collapse);
+			trembleOffset = GetScreenRight() * tremble;
+			killWhite = KILL_WHITE_FLASH * (1.0f - collapse);
+			squashAmount = 0.0f;
+		}
+		else
+		{
+			// 倒した瞬間を覚えていない（撮影の途中から始めたなど）ときは、前の作り（ゲームの時間で、つぶれて → ふくらんで → 消える）
+			const float swell = std::min(pop / KILL_SWELL_FRACTION, 1.0f);
+			const float collapse = std::clamp((pop - KILL_SWELL_FRACTION) / (1.0f - KILL_SWELL_FRACTION), 0.0f, 1.0f);
+			popScale = (1.0f + (KILL_SWELL_SCALE - 1.0f) * swell) * (1.0f - collapse * collapse);
+			squashAmount *= (1.0f - swell);
+		}
 		const float widen = 1.0f + (KILL_SQUASH_WIDTH - 1.0f) * squashAmount;
 		const float size = radius * widen * popScale * spawnScale;
 		const float squash = (1.0f + (KILL_SQUASH_HEIGHT - 1.0f) * squashAmount) / widen;
@@ -2718,6 +2852,11 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		part.kind = MaterialKind::Slime;
 		part.animationPhase = enemy.GetAnimationPhase();
 		part.effectParam = hurtRemaining * hurtRemaining * hurtRemaining * HURT_FLASH_STRENGTH;
+		// 倒れた瞬間からはじけるまでは、体の色を残さず白く光らせる（Mesh.hlsl：KILL_FLASH_PARAM_BASE より大きい値は「白い光」と読む）
+		if (killWhite > 0.0f)
+		{
+			part.effectParam = KILL_FLASH_PARAM_BASE + killWhite;
+		}
 		// 輪郭を、月明かりの青白で弱く光らせる（舞台の石畳・手すりから、形を浮かせる）
 		part.rimColor = (enemy.GetKind() == EnemyKind::Ranged) ? Scale(ENEMY_RIM_COLOR, RANGED_RIM_BOOST) : ENEMY_RIM_COLOR;
 
@@ -2725,7 +2864,7 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		const float wobble = std::sin(enemy.GetHurtProgress() * XM_2PI) * hurtRemaining * HIT_WOBBLE;
 
 		// 顔（と弾を撃つ筒）は、近いほうのプレイヤーへ向ける。どちらを狙っているのかが、見た目で分かるようにするため
-		const Vec2 position = enemy.GetPosition();
+		const Vec2 position = enemy.GetPosition() + trembleOffset;
 		const Vec2 toPlayer1 = game.GetPlayer(0).position - position;
 		const Vec2 toPlayer2 = game.GetPlayer(1).position - position;
 		// 弾を撃つ敵が構えている間は、撃つ向き（構えに入った瞬間に決まり、もう変わらない）へ向ける。顔と発射口の向きが、足元の線と合うように
@@ -2736,7 +2875,23 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		// モデルは足元の半径が 1 で、原点が接地面の中心、前が +Z。大きさを掛けて向きを変え、そのまま地面に置く。
 		// 部品は全部同じ座標で作ってあるので、同じ行列で重ねれば組み上がる
 		const float bodyRadius = size * SLIME_WIDTH_RATIO;
-		const XMMATRIX placement = XMMatrixScaling(bodyRadius * (1.0f + wobble), bodyRadius * squash * spawnTall * (1.0f - wobble), bodyRadius * (1.0f + wobble))
+		// 置き物の敵が撃った直後の反動：0.05 秒で縦につぶれて少し横へ広がり、0.3 秒でなめらかに戻る
+		float recoil = 0.0f;
+		if (enemy.GetKind() == EnemyKind::Turret)
+		{
+			for (const TurretShot& shot : m_turretShots)
+			{
+				if (Vec2::Distance(shot.origin, enemy.GetPosition()) < SAME_PLACE_DISTANCE)
+				{
+					recoil = (shot.ageSec < TURRET_RECOIL_DOWN_SEC) ? Ease(shot.ageSec / TURRET_RECOIL_DOWN_SEC)
+						: 1.0f - Ease((shot.ageSec - TURRET_RECOIL_DOWN_SEC) / TURRET_RECOIL_BACK_SEC);
+				}
+			}
+		}
+		const float recoilTall = 1.0f - TURRET_RECOIL_SQUASH * recoil;
+		const float recoilWide = 1.0f + TURRET_RECOIL_SQUASH * 0.5f * recoil;
+		const XMMATRIX placement = XMMatrixScaling(bodyRadius * (1.0f + wobble) * recoilWide, bodyRadius * squash * spawnTall * (1.0f - wobble) * recoilTall,
+			bodyRadius * (1.0f + wobble) * recoilWide)
 			* XMMatrixRotationY(YawFromDirection(facing)) * XMMatrixTranslation(position.x, spawnHeight, position.y);
 
 		// ゼリーの体。emissive には、光る核の場所と明るさを入れる（Mesh.hlsl の ShadeSlimeJelly が読む）
@@ -2878,6 +3033,173 @@ void GameView::AddAoeWarnings(const Game& game, RenderWorld& world) const
 		// 外枠が時間とともに太く・明るくなるのは、シェーダー（ZoneGlow）がやる
 		world.AddGlow(&m_quad, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(warning.center.x, GROUND_DECAL_HEIGHT, warning.center.y),
 			Scale(AOE_COLOR, AOE_WARNING_BRIGHTNESS + progress * AOE_WARNING_BRIGHTNESS_GAIN), MaterialKind::GlowAoe, progress, MINOR_AOE_PHASE);
+	}
+
+	// 持ち主が倒れて消された予告円：ぱっと消さず、外枠が切れ切れにほどけながら 0.15 秒で消える（シェーダーの GLOW_AOE がほどけ方を描く）
+	for (const FadingAoe& fading : m_fadingAoes)
+	{
+		const float unravel = std::min(fading.ageSec / AOE_UNRAVEL_SEC, 1.0f);
+		const float diameter = fading.radius * 2.0f;
+		world.AddGlow(&m_quad, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(fading.center.x, GROUND_DECAL_HEIGHT, fading.center.y),
+			Scale(AOE_COLOR, AOE_WARNING_BRIGHTNESS + AOE_WARNING_BRIGHTNESS_GAIN), MaterialKind::GlowAoe, AOE_UNRAVEL_PARAM_BASE + unravel, MINOR_AOE_PHASE);
+	}
+}
+
+XMFLOAT3 GameView::ShellPosition(const Vec2& origin, const Vec2& center, float progress)
+{
+	// 横は口から予告の真ん中へまっすぐ、高さは「口の高さから地面へ下がる線」に、山なり（放物線 4t(1-t)）を足す。
+	// progress = 1（予告が終わる瞬間）に、ちょうど真ん中の地面に着く
+	const float t = std::clamp(progress, 0.0f, 1.0f);
+	const Vec2 flat = Vec2::Lerp(origin, center, t);
+	const float arc = std::min(Vec2::Distance(origin, center) * SHELL_ARC_RATIO, SHELL_MAX_ARC);
+	const float height = TURRET_MUZZLE_HEIGHT * (1.0f - t) + arc * 4.0f * t * (1.0f - t);
+	return XMFLOAT3(flat.x, height, flat.y);
+}
+
+XMFLOAT3 GameView::ShellDirection(const Vec2& origin, const Vec2& center, float progress)
+{
+	// 位置の式を progress で微分した向き（横の進み・高さの変わり）
+	const float t = std::clamp(progress, 0.0f, 1.0f);
+	const Vec2 along = center - origin;
+	const float arc = std::min(along.Length() * SHELL_ARC_RATIO, SHELL_MAX_ARC);
+	const float rise = -TURRET_MUZZLE_HEIGHT + arc * 4.0f * (1.0f - 2.0f * t);
+	const float length = std::sqrt(along.LengthSquared() + rise * rise);
+	if (length < 0.0001f)
+	{
+		return XMFLOAT3(0.0f, -1.0f, 0.0f);
+	}
+	return XMFLOAT3(along.x / length, rise / length, along.y / length);
+}
+
+void GameView::UpdateAoeEffects(const Game& game, float deltaSec)
+{
+	for (TurretShot& shot : m_turretShots)
+	{
+		shot.ageSec += deltaSec;
+	}
+	m_turretShots.erase(std::remove_if(m_turretShots.begin(), m_turretShots.end(),
+		[](const TurretShot& shot) { return shot.ageSec >= TURRET_RECOIL_DOWN_SEC + TURRET_RECOIL_BACK_SEC; }), m_turretShots.end());
+	for (FadingAoe& fading : m_fadingAoes)
+	{
+		fading.ageSec += deltaSec;
+	}
+	m_fadingAoes.erase(std::remove_if(m_fadingAoes.begin(), m_fadingAoes.end(),
+		[](const FadingAoe& fading) { return fading.ageSec >= AOE_UNRAVEL_SEC; }), m_fadingAoes.end());
+
+	for (const GameEvent& event : game.GetEvents())
+	{
+		if (event.kind == GameEventKind::AoeStarted)
+		{
+			// 置き物の敵が撃った：口を赤橙に光らせ（敵の攻撃の色。白にはしない）、火の粉を上へ散らし、砲台を少し沈ませる
+			for (const AoeWarning& warning : game.GetAoeWarnings())
+			{
+				if (!warning.isLobbed || Vec2::Distance(warning.center, event.position) > SAME_PLACE_DISTANCE)
+				{
+					continue;
+				}
+				m_turretShots.push_back({ warning.origin, 0.0f });
+				const XMFLOAT3 muzzle = ToWorld(warning.origin, TURRET_MUZZLE_HEIGHT);
+				AddCore(warning.origin, TURRET_MUZZLE_HEIGHT, Scale(ENEMY_BULLET_HOT_COLOR, 2.2f), MUZZLE_FLASH_SIZE, MUZZLE_FLASH_LIFE_SEC);
+				m_particles.EmitBurst(muzzle, Scale(AOE_COLOR, AOE_BURST_SPARK_BRIGHTNESS), 14, 5.0f, 0.35f, 0.12f, m_random);
+				AddFlash(warning.origin, TURRET_MUZZLE_HEIGHT, Scale(ENEMY_BULLET_COLOR, 1.2f), 3.0f, 0.15f);
+				break;
+			}
+		}
+		else if (event.kind == GameEventKind::AoeCancelled)
+		{
+			// 持ち主が倒れて予告が消えた：円はほどけて消え、飛んでいた砲弾は空中で小さくはじける
+			m_fadingAoes.push_back({ event.position, event.radius, 0.0f });
+			for (const AoeSnapshot& last : m_lastAoes)
+			{
+				if (!last.isLobbed || Vec2::Distance(last.center, event.position) > SAME_PLACE_DISTANCE || std::abs(last.radius - event.radius) > SAME_PLACE_DISTANCE)
+				{
+					continue;
+				}
+				const XMFLOAT3 shell = ShellPosition(last.origin, last.center, last.progress);
+				AddCore(Vec2(shell.x, shell.z), shell.y, Scale(ENEMY_BULLET_HOT_COLOR, 1.6f), 1.1f, 0.08f);
+				m_particles.EmitBurst(shell, Scale(AOE_COLOR, AOE_BURST_SPARK_BRIGHTNESS), 16, 4.0f, 0.3f, 0.12f, m_random);
+				break;
+			}
+		}
+	}
+
+	// 今のフレームの予告を覚える（次のフレームに消えたとき、どこを飛んでいたかを引くため）
+	m_lastAoes.clear();
+	for (const AoeWarning& warning : game.GetAoeWarnings())
+	{
+		const float progress = std::min(warning.elapsedSec / game.GetAoeWarningSec(), 1.0f);
+		m_lastAoes.push_back({ warning.center, warning.radius, warning.origin, progress, warning.isLobbed });
+	}
+}
+
+void GameView::EmitShellTrails(const Game& game)
+{
+	// 砲弾の通った後に、赤橙の火の粉を 1 粒ずつ残す（山なりの道筋が、光の点の列で読める）
+	for (const AoeWarning& warning : game.GetAoeWarnings())
+	{
+		if (!warning.isLobbed)
+		{
+			continue;
+		}
+		const float progress = std::min(warning.elapsedSec / game.GetAoeWarningSec(), 1.0f);
+		const XMFLOAT3 position = ShellPosition(warning.origin, warning.center, progress);
+		const XMFLOAT3 jittered(position.x + m_random.NextRange(-0.06f, 0.06f), position.y + m_random.NextRange(-0.06f, 0.06f), position.z + m_random.NextRange(-0.06f, 0.06f));
+		m_particles.EmitOne(jittered, XMFLOAT3(m_random.NextRange(-0.3f, 0.3f), m_random.NextRange(0.0f, 0.5f), m_random.NextRange(-0.3f, 0.3f)),
+			Scale(AOE_COLOR, AOE_SPARK_BRIGHTNESS), m_random.NextRange(0.25f, 0.45f), 0.12f, 0.2f);
+	}
+}
+
+void GameView::AddShells(const Game& game, RenderWorld& world, const Camera& camera) const
+{
+	const XMFLOAT3 cameraPosition = camera.GetPosition();
+	for (const AoeWarning& warning : game.GetAoeWarnings())
+	{
+		if (!warning.isLobbed)
+		{
+			continue;
+		}
+		const float progress = std::min(warning.elapsedSec / game.GetAoeWarningSec(), 1.0f);
+		const XMFLOAT3 position = ShellPosition(warning.origin, warning.center, progress);
+		const XMFLOAT3 direction = ShellDirection(warning.origin, warning.center, progress);
+
+		// 殻（赤）と、カメラ側へ顔を出す黄橙の芯（敵の弾と同じ「火の玉」の読み方）
+		Material shell;
+		shell.baseColor = XMFLOAT3(0.0f, 0.0f, 0.0f);
+		shell.emissive = Scale(ENEMY_BULLET_COLOR, ENEMY_BULLET_SHELL_GLOW);
+		world.AddMesh(&m_sphere, XMMatrixScaling(SHELL_SIZE, SHELL_SIZE, SHELL_SIZE) * XMMatrixTranslation(position.x, position.y, position.z), shell, false);
+		const XMVECTOR toCameraFromShell = XMVector3Normalize(XMLoadFloat3(&cameraPosition) - XMLoadFloat3(&position));
+		XMFLOAT3 hotPosition;
+		XMStoreFloat3(&hotPosition, XMLoadFloat3(&position) + toCameraFromShell * (SHELL_SIZE - SHELL_HOT_SIZE * 0.55f));
+		Material hot;
+		hot.baseColor = XMFLOAT3(0.0f, 0.0f, 0.0f);
+		hot.emissive = ENEMY_BULLET_HOT_COLOR;
+		world.AddMesh(&m_sphere, XMMatrixScaling(SHELL_HOT_SIZE, SHELL_HOT_SIZE, SHELL_HOT_SIZE) * XMMatrixTranslation(hotPosition.x, hotPosition.y, hotPosition.z), hot, false);
+		world.AddGlow(&m_quad, MakeBillboard(position, BULLET_GLOW_SIZE * 1.2f, BULLET_GLOW_SIZE * 1.2f, camera), Scale(ENEMY_BULLET_COLOR, 0.45f), MaterialKind::GlowSoft);
+
+		// 尾：進む向きの後ろへ伸ばした板を、面がカメラを向くように立てる（uv.x = 1 が砲弾の頭）
+		const XMVECTOR along = XMLoadFloat3(&direction);
+		const XMFLOAT3 middle(position.x - direction.x * SHELL_TAIL_LENGTH * 0.5f, position.y - direction.y * SHELL_TAIL_LENGTH * 0.5f,
+			position.z - direction.z * SHELL_TAIL_LENGTH * 0.5f);
+		const XMVECTOR toCamera = XMVector3Normalize(XMLoadFloat3(&cameraPosition) - XMLoadFloat3(&middle));
+		const XMVECTOR acrossRaw = XMVector3Cross(along, toCamera);
+		if (XMVectorGetX(XMVector3LengthSq(acrossRaw)) >= MIN_TAIL_CROSS_SQ)
+		{
+			const XMVECTOR across = XMVector3Normalize(acrossRaw);
+			XMMATRIX tail;
+			tail.r[0] = XMVectorSetW(along * SHELL_TAIL_LENGTH, 0.0f);
+			tail.r[1] = XMVectorSetW(toCamera, 0.0f);
+			tail.r[2] = XMVectorSetW(across * SHELL_TAIL_WIDTH, 0.0f);
+			tail.r[3] = XMVectorSet(middle.x, middle.y, middle.z, 1.0f);
+			world.AddGlow(&m_quad, tail, Scale(ENEMY_BULLET_COLOR, 0.55f), MaterialKind::GlowBlast, 1.0f, static_cast<float>(BlastStyle::Tail) * BLAST_STYLE_STRIDE);
+		}
+
+		// 真下の地面に、小さな暗い影（高く飛んでいるほど小さく薄く、着く直前は大きく濃く）。着く場所と、いつ着くかが読める
+		const float lowness = 1.0f - std::clamp(position.y / SHELL_MAX_ARC, 0.0f, 1.0f);
+		const float shadowSize = SHELL_SHADOW_SIZE * (0.5f + 0.5f * lowness);
+		Material shadow;
+		shadow.baseColor = XMFLOAT3(0.01f, 0.008f, 0.01f);
+		shadow.roughness = 1.0f;
+		world.AddMesh(&m_sphere, XMMatrixScaling(shadowSize * 0.5f, 0.01f, shadowSize * 0.5f) * XMMatrixTranslation(position.x, GROUND_DECAL_HEIGHT + 0.01f, position.z), shadow, false);
 	}
 }
 
