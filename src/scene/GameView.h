@@ -70,6 +70,10 @@ public:
 	// ブレイクの知らせの帯を出すまでの秒数（一瞬止まる → ボスがよろめく → 粒がはじける → 文字、の順に見せる）
 	static constexpr float BREAK_BANNER_DELAY_SEC = 0.35f;
 
+	// 遊んでいた時間（秒）。最後に遊んでいた（GameState::Playing の）フレームの、ゲームの経過秒。
+	// クリア・ゲームオーバーの間は、ゲームの経過秒が遅回しで進み続けるので、結果の板の「TIME」にはこちらを使う
+	float GetPlayElapsedSec() const;
+
 	// 今のカメラの状態を 1 行の文字で返す（撮影モードのログ用）。カメラの位置・注視点・距離・猫の画面上の高さ（ピクセル）・
 	// 画面の外にいる敵の数・画面の外にはみ出した予告の数。screenHeight は描いた画面の縦のピクセル数
 	std::string GetCameraReport(const Game& game, const Camera& camera, int screenHeight) const;
@@ -143,6 +147,7 @@ private:
 		Bind = 11,			// はさまれて撃てない敵の足元の金の輪（地面。effectParam は、0～1 で輪の半径、1～2 でほどける途中）
 		TimingArc = 12,		// タイミング打ちの「使えるか」の金の弧（地面。effectParam は、満ちた割合 0～1）
 		Slash = 13,			// 結びの糸で切った瞬間の切り傷の光（カメラを向けた細長い板。effectParam は進み具合 0～1）
+		DizzyStar = 14,		// ボスの気絶の星（カメラを向けた板の 5 つ角の星。effectParam は明るさの倍率。BossView が同じ番号で使う）
 	};
 
 	// 形の部品の板を 1 枚足す（ふだんの Blast とちがい、毎フレーム描き直すもの用。玉・はさみ雷の輪・押しどきの輪）。
@@ -369,6 +374,12 @@ private:
 
 	// タイミング打ちが決まってからの秒数（猫ごと。小さくはねる動きに使う）。まだなら大きな値
 	float m_timingHopSec[Game::PLAYER_COUNT] = { NEVER_TIMING_SEC, NEVER_TIMING_SEC };
+	// 2 体が同時に食らった瞬間の、ゲームの経過秒（2 体ともを、のけぞらせるのに使う。ゲームの時間で数えるのは、
+	// 猫ののけぞり（PlayerState::hurtElapsedSec）と同じ時計にして、2 体の動きをそろえるため）。まだなら大きな負の値
+	float m_doubleHurtGameSec = -NEVER_DOUBLE_HURT_SEC;
+	// 最後に遊んでいたフレームの、ゲームの経過秒（GetPlayElapsedSec）。まだ遊んでいなければ負
+	float m_playElapsedSec = -1.0f;
+	static constexpr float NEVER_DOUBLE_HURT_SEC = 1.0e6f;
 	static constexpr float NEVER_TIMING_SEC = 1000.0f;
 
 	// 押しどきの輪：リングがその猫に着くまでの見込みの秒数（猫ごと）。リングが向かっていなければ負
@@ -592,7 +603,10 @@ private:
 
 	// 猫 index に、どちらの猫の見た目（色）を使うか。タイトルだけ入れ替える（タイトルのカメラは正面から見るので、そのままだと 1P が右に映る）
 	int TitleLookIndex(int index) const;
-	void AddPlayerMarker(const PlayerState& player, int index, RenderWorld& world) const;
+	// isInDanger は、猫が敵の予告円の中にいるとき true（輪を明るくして、赤い塗りに負けないようにする）
+	void AddPlayerMarker(const PlayerState& player, int index, bool isInDanger, RenderWorld& world) const;
+	// 足元の目印の明るさの倍率（予告円の中にいるとき）
+	static constexpr float MARKER_DANGER_BOOST = 1.6f;
 	void AddFusedPlayer(const Game& game, RenderWorld& world, const Camera& camera) const;
 	void AddShards(const Game& game, RenderWorld& world, const Camera& camera) const;
 	void AddExpOrbs(const Game& game, RenderWorld& world, const Camera& camera) const;
@@ -858,7 +872,7 @@ private:
 	// 弧の半径（m。足元の輪 約 0.62 m の少し外）。シェーダーの ARC_RADIUS（板の半分の 0.9）に合わせて板の大きさを決める
 	static constexpr float TIMING_ARC_RADIUS = 0.80f;
 	static constexpr float TIMING_ARC_PLATE_RATIO = 0.9f;
-	// 明るさ（RING_COLOR に掛ける）：強くなっている間（残り 2 → 1）・待ちの間・満ちた瞬間の光（明るさと秒数）。
+	// 明るさ（RING_COLOR に掛ける）：強くなっている間（強くなる片道は 1 回だけ）・待ちの間・満ちた瞬間の光（明るさと秒数）。
 	// 使える間は弧を出さない（1 周の弧と満ちる途中の弧が、この大きさでは見分けられなかった）
 	static constexpr float TIMING_ARC_BOOSTED_BRIGHTNESS = 0.30f;
 	// （待ちの間の弧は 0.10 では、寄ったチュートリアルのカメラでも、満ちていく途中がほとんど見えなかった）

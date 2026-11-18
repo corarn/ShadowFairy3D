@@ -252,8 +252,14 @@ void GameView::Update(const Game& game, float deltaSec)
 		m_fadingAoes.clear();
 		m_turretShots.clear();
 		m_secondsSinceBossBroken = NEVER_BROKEN_SEC;
+		// やり直した後、前の回で 2 体が同時に食らった時刻を過ぎたときに、のけぞりが出ないように
+		m_doubleHurtGameSec = -NEVER_DOUBLE_HURT_SEC;
 	}
 	m_lastGameElapsedSec = game.GetElapsedSec();
+	if (game.GetState() == GameState::Playing)
+	{
+		m_playElapsedSec = game.GetElapsedSec();
+	}
 
 	for (float& hopSec : m_timingHopSec)
 	{
@@ -635,6 +641,11 @@ void GameView::PlayDelayedEffect(const DelayedEffect& effect)
 float GameView::GetSecondsSinceBossBroken() const
 {
 	return m_secondsSinceBossBroken;
+}
+
+float GameView::GetPlayElapsedSec() const
+{
+	return m_playElapsedSec;
 }
 
 void GameView::UpdateCamera(const Game& game, float deltaSec)
@@ -1320,6 +1331,20 @@ void GameView::HandleEvents(const Game& game)
 			EmitArcBurst(event.position, 0.8f, XMFLOAT3(8.0f, 0.7f, 0.4f), 14, 6.0f, 0.5f, 0.12f);
 			AddBlast(event.position, 2.2f, XMFLOAT3(6.0f, 0.6f, 0.35f), 0.32f, BlastStyle::Ring);
 			AddFlash(event.position, 1.0f, XMFLOAT3(16.0f, 2.0f, 1.2f), 5.0f, 0.25f);
+			// 2 体が同時に食らった（HP が 2 回分減った）ときは、2 体ともをのけぞらせ、もう 1 体のまわりにも同じ赤い粒と輪を出す
+			if (ImpactEffects::IsDoubleHurtEvent(game, event))
+			{
+				m_doubleHurtGameSec = game.GetElapsedSec();
+				for (int i = 0; i < Game::PLAYER_COUNT; i++)
+				{
+					const Vec2 catPosition = game.GetPlayer(i).position;
+					if (Vec2::Distance(catPosition, event.position) > Game::PLAYER_RADIUS)
+					{
+						m_particles.EmitBurst(ToWorld(catPosition, 0.8f), XMFLOAT3(9.0f, 0.8f, 0.5f), 50, 9.0f, 0.5f, 0.16f, m_random);
+						AddBlast(catPosition, 2.2f, XMFLOAT3(6.0f, 0.6f, 0.35f), 0.32f, BlastStyle::Ring);
+					}
+				}
+			}
 			break;
 		case GameEventKind::EnemySpawned:
 		{
@@ -1785,6 +1810,16 @@ void GameView::AddToWorld(const Game& game, RenderWorld& world, const Camera& ca
 		// （前は 2 体が重なり、その間のリングが顔を貫いて「事故」に見えた。リングは AddRing で消す）
 		const bool isFallen = (game.GetState() == GameState::GameOver);
 		PlayerState shown[Game::PLAYER_COUNT] = { game.GetPlayer(0), game.GetPlayer(1) };
+		// 2 体が同時に食らった直後は、ルールの上で当たった猫だけでなく、2 体ともをのけぞらせる（見た目だけ）。
+		// リトライでゲームの時間が巻き戻ったとき（差がマイナス）と、倒れた後（姿勢が固まったままにならないように）は、のけぞらせない
+		const float sinceDoubleHurtSec = game.GetElapsedSec() - m_doubleHurtGameSec;
+		if (sinceDoubleHurtSec >= 0.0f && !isFallen)
+		{
+			for (PlayerState& player : shown)
+			{
+				player.hurtElapsedSec = std::min(player.hurtElapsedSec, sinceDoubleHurtSec);
+			}
+		}
 		if (isFallen)
 		{
 			const Vec2 apart = shown[1].position - shown[0].position;
@@ -1807,7 +1842,13 @@ void GameView::AddToWorld(const Game& game, RenderWorld& world, const Camera& ca
 			// タイトル画面は眺めるだけなので、足元の目印は出さない
 			if (m_cameraMode != CameraMode::Title)
 			{
-				AddPlayerMarker(shown[i], i, world);
+				// 敵の予告円の中にいるか（輪を明るくする）
+				bool isInDanger = false;
+				for (const AoeWarning& warning : game.GetAoeWarnings())
+				{
+					isInDanger |= (Vec2::Distance(warning.center, shown[i].position) < warning.radius);
+				}
+				AddPlayerMarker(shown[i], i, isInDanger, world);
 			}
 		}
 	}
@@ -2188,7 +2229,7 @@ bool GameView::IsTimingRecharging(const Game& game)
 
 bool GameView::IsTimingCueAllowed(const Game& game, int index)
 {
-	// 遊んでいる最中で、タイミング打ちが使える間だけ（IsTimingReady は合体中・強くなっている 1 往復・そのあと敵を 4 体倒すまで（練習は 2 秒）は false）。
+	// 遊んでいる最中で、タイミング打ちが使える間だけ（IsTimingReady は合体中・強くなっている片道（Game::TIMING_BOOST_TRIPS = 1 回）・そのあと敵を 4 体倒すまで（練習は 2 秒）は false）。
 	// 使えない間に押しどきの輪を出すと「押せば決まる」と読めてしまう。index は、ルールの側に猫ごとの「使えるか」が足されたときに使う
 	(void)index;
 	return game.GetState() == GameState::Playing && game.IsTimingReady();
@@ -2255,7 +2296,7 @@ void GameView::AddShape(RenderWorld& world, const XMMATRIX& matrix, const XMFLOA
 }
 
 // 猫の足元の輪の外に、細い金の弧（金 = リング・強化の色）。HUD には足さず、目が向いている足元だけで「今タイミング打ちが使えるか」を伝える。
-//   使える間：出さない（満ちた瞬間の小さな光だけ）/ 強くなっている間：明るい弧（残りの片道 2 → 1 で少し暗く）/
+//   使える間：出さない（満ちた瞬間の小さな光だけ）/ 強くなっている間：明るい弧（強くなる片道は 1 回だけ）/
 //   待ちの 2 秒：12 時から時計回りに満ちていく弧
 void GameView::AddTimingArcs(const Game& game, RenderWorld& world) const
 {
@@ -2498,15 +2539,17 @@ float GameView::GetTensionAmount(const Game& game) const
 
 // 猫の真下の地面に出す目印。輪が「体のある場所」、三角が「弾の飛ぶ向き」を示す。
 // 猫は浮いていて影は斜めに落ちるので、これが無いと、予告円の中にいるのか外にいるのかが分かりにくい
-void GameView::AddPlayerMarker(const PlayerState& player, int index, RenderWorld& world) const
+void GameView::AddPlayerMarker(const PlayerState& player, int index, bool isInDanger, RenderWorld& world) const
 {
+	// 光は足し算で重なるので、描く順番では上に出せない。予告円の中にいる間は、輪を明るくして、赤い塗りに負けないようにする
+	const float brightness = MARKER_BRIGHTNESS * (isInDanger ? MARKER_DANGER_BOOST : 1.0f);
 	// 板は奥（+Z）の側に三角が出る。狙っている向きへ Y 軸まわりに回す
 	const XMMATRIX matrix = XMMatrixScaling(MARKER_SIZE, 1.0f, MARKER_SIZE)
 		* XMMatrixRotationY(YawFromDirection(player.aim))
 		* XMMatrixTranslation(player.position.x, MARKER_HEIGHT, player.position.y);
 	// 黒猫の青紫は、同じ明るさを掛けても、白猫の水色より暗く・細く見えるので、黒猫の輪だけ明るい色にする（2 体の輪が同じ強さで読めるように）
 	const XMFLOAT3 markerColor = (index == 0) ? BLACK_CAT_MARKER_COLOR : CAT_PALETTES[index].light;
-	world.AddGlow(&m_quad, matrix, Scale(markerColor, MARKER_BRIGHTNESS), MaterialKind::GlowMarker, 0.0f, static_cast<float>(index) * 2.1f);
+	world.AddGlow(&m_quad, matrix, Scale(markerColor, brightness), MaterialKind::GlowMarker, 0.0f, static_cast<float>(index) * 2.1f);
 }
 
 void GameView::AddBlasts(RenderWorld& world) const
@@ -3052,18 +3095,34 @@ void GameView::AddBullets(const Game& game, RenderWorld& world, const Camera& ca
 
 void GameView::AddAoeWarnings(const Game& game, RenderWorld& world) const
 {
-	for (const AoeWarning& warning : game.GetAoeWarnings())
+	const auto& warnings = game.GetAoeWarnings();
+	for (const AoeWarning& warning : warnings)
 	{
 		// 地面のすぐ上に、円を寝かせて置く。進み具合（0～1）は、内側の埋まり方としてシェーダーへ渡す
 		const float progress = std::min(warning.elapsedSec / game.GetAoeWarningSec(), 1.0f);
 		const float diameter = warning.radius * 2.0f;
+
+		// この円と重なっている円の数（自分を入れて）。面の塗りをその数で割り、光を足し算で重ねても、
+		// 重なった所の塗りが 1 枚ぶんを超えないようにする（敵が固まると、円 4 枚の塗りが足されて、中の白猫が見えなかった）。
+		// 外枠の線は割らない（何枚あるかは、線の数で読める）
+		int overlapCount = 1;
+		for (const AoeWarning& other : warnings)
+		{
+			if (&other != &warning && Vec2::Distance(other.center, warning.center) < other.radius + warning.radius)
+			{
+				overlapCount++;
+			}
+		}
+		// シェーダーへは「MINOR_AOE_PHASE（1）+ (1 - 面の倍率)」で渡す（1 枚なら 1 のまま）
+		const float facePhase = MINOR_AOE_PHASE + (1.0f - 1.0f / static_cast<float>(overlapCount));
+
 		// 明るさは控えめに（0.6～1.2 倍だと、小さな円では太い外枠の光が中までにじんで、桃色に塗った円盤に見えた）。
 		// 外枠が時間とともに太く・明るくなるのは、シェーダー（ZoneGlow）がやる
 		world.AddGlow(&m_quad, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(warning.center.x, GROUND_DECAL_HEIGHT, warning.center.y),
-			Scale(AOE_COLOR, AOE_WARNING_BRIGHTNESS + progress * AOE_WARNING_BRIGHTNESS_GAIN), MaterialKind::GlowAoe, progress, MINOR_AOE_PHASE);
+			Scale(AOE_COLOR, AOE_WARNING_BRIGHTNESS + progress * AOE_WARNING_BRIGHTNESS_GAIN), MaterialKind::GlowAoe, progress, facePhase);
 	}
 
-	// 持ち主が倒れて消された予告円：ぱっと消さず、外枠が切れ切れにほどけながら 0.15 秒で消える（シェーダーの GLOW_AOE がほどけ方を描く）
+	// 持ち主が倒れて消された予告円：ぱっと消さず、外枠が切れ切れにほどけながら AOE_UNRAVEL_SEC（0.10 秒）で消える（シェーダーの GLOW_AOE がほどけ方を描く）
 	for (const FadingAoe& fading : m_fadingAoes)
 	{
 		const float unravel = std::min(fading.ageSec / AOE_UNRAVEL_SEC, 1.0f);
@@ -3240,7 +3299,7 @@ void GameView::AddShells(const Game& game, RenderWorld& world, const Camera& cam
 		}
 
 		// 真下の地面に、うすい暗い楕円の影。本物の影と同じく、高いほど大きくうすく、低いほど小さく濃い（高さと、いつ着くかが読める）。
-		// 前は不透明な黒い円盤で、床に開いた穴に見えた。楕円は、飛ぶ向きに少し長い（Mesh.hlsl が、ピクセルを間引いて半透明に描く）
+		// 前は不透明な黒い円盤で、床に開いた穴に見えた。楕円は、飛ぶ向きに少し長い（光を足さず、床の色に掛け算して暗くする。下の PSGlowShade）
 		const float highness = std::clamp(position.y / SHELL_MAX_ARC, 0.0f, 1.0f);
 		const float shadowSize = SHELL_SHADOW_SIZE * (SHELL_SHADOW_LOW_SCALE + (SHELL_SHADOW_HIGH_SCALE - SHELL_SHADOW_LOW_SCALE) * highness);
 		const float shadowDensity = SHELL_SHADOW_LOW_DENSITY + (SHELL_SHADOW_HIGH_DENSITY - SHELL_SHADOW_LOW_DENSITY) * highness;

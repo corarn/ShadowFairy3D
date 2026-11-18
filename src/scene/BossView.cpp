@@ -28,6 +28,12 @@ namespace
 	const XMFLOAT3 AURA_COLOR(8.0f, 1.6f, 0.5f);
 	// 腕の残像の色（敵の攻撃＝赤・橙。猫・予告を隠さないよう弱め）
 	const XMFLOAT3 TRAIL_COLOR(2.0f, 0.6f, 0.1f);
+	// 気絶の星の色（黄〜金。金 = 「今がチャンス」の色）
+	const XMFLOAT3 DIZZY_STAR_COLOR(5.0f, 3.9f, 0.9f);
+	// 気絶の星の形の番号。Mesh.hlsl（GlowShapes.hlsli）の GLOW_BLAST の部品の番号・GameView の BlastStyle::DizzyStar と同じにすること。
+	// 番号と模様のずらしを、phase に「番号 × BLAST_STYLE_STRIDE + ずらし」で入れる
+	constexpr float DIZZY_STAR_STYLE = 14.0f;
+	constexpr float BLAST_STYLE_STRIDE = 1000.0f;
 
 	// 宝石とぬれた鼻の、自分で光る強さ（頂点の色が掛かる）。夜の舞台でも色が沈まないように
 	const XMFLOAT3 GEM_GLOW(0.9f, 0.9f, 0.9f);
@@ -1206,6 +1212,12 @@ void BossView::AddRat(const Game& game, RenderWorld& world, const Camera& camera
 	nose.emissive = NOSE_GLOW;
 	world.AddMesh(&m_nose, headMatrix, nose, false);
 
+	// スタンの間は、頭の上で気絶の星が回る（倒されて消えていく間は出さない）
+	if (boss.GetState() == BossState::Stunned && body->GetDeathProgress() <= 0.0f)
+	{
+		AddDizzyStars(boss, headMatrix, world, camera);
+	}
+
 	// 腕は、肩の関節を中心に回す。前後に振ってから、横へ開く
 	for (int side = 0; side < 2; side++)
 	{
@@ -1222,6 +1234,51 @@ void BossView::AddRat(const Game& game, RenderWorld& world, const Camera& camera
 		const float size = 6.0f + 6.0f * pose.aura;
 		world.AddGlow(&m_quad, camera.MakeBillboard(center, size, size), Scale(AURA_COLOR, 0.25f + 0.45f * pose.aura), MaterialKind::GlowSoft);
 		world.AddPointLight(center, 9.0f, Scale(AURA_COLOR, 0.6f * pose.aura));
+	}
+}
+
+// 気絶の星：頭の上（冠の上）に、黄〜金の星を輪にして、ゆっくり回す。スタンの始めに輪ごとぽんと広がって出て、
+// 残りが DIZZY_FADE_START_SEC を切ったら 1 つずつ縮んで消える（全部消えたら動き出す）
+void BossView::AddDizzyStars(const Boss& boss, const XMMATRIX& headMatrix, RenderWorld& world, const Camera& camera) const
+{
+	// スタンに入ってからの秒と、残りの秒（ゲームの時間。ヒットストップの間は進まない）
+	const float elapsedSec = boss.GetStateProgress() * BOSS_STUN_SEC;
+	const float remainingSec = BOSS_STUN_SEC - elapsedSec;
+
+	// 出るときの「ぽん」：少し行き過ぎてから戻る（後ろへ戻る 3 乗の曲線）
+	constexpr float POP_OVERSHOOT = 1.70f;
+	const float pop = std::clamp(elapsedSec / DIZZY_POP_SEC, 0.0f, 1.0f) - 1.0f;
+	const float popScale = 1.0f + (POP_OVERSHOOT + 1.0f) * pop * pop * pop + POP_OVERSHOOT * pop * pop;
+	if (popScale <= 0.0f)
+	{
+		return;
+	}
+
+	// 輪の中心は、頭の座標の点を頭の行列で動かした所（頭のぐるぐる・尻もちに合わせて動く）
+	XMFLOAT3 center;
+	XMStoreFloat3(&center, XMVector3TransformCoord(XMVectorSet(0.0f, DIZZY_CENTER_Y, DIZZY_CENTER_Z, 1.0f), headMatrix));
+
+	const float ringRadius = DIZZY_RING_RADIUS * popScale;
+	for (int star = 0; star < DIZZY_STAR_COUNT; star++)
+	{
+		// 残り 1 秒を、星の数で等分した時刻に、1 つずつ縮んで消える（最初の星が残り 1 秒、最後の星が残り 0.2 秒）
+		const float vanishStartSec = DIZZY_FADE_START_SEC * (1.0f - static_cast<float>(star) / static_cast<float>(DIZZY_STAR_COUNT));
+		const float vanish = std::clamp((vanishStartSec - remainingSec) / DIZZY_STAR_VANISH_SEC, 0.0f, 1.0f);
+		const float keep = 1.0f - vanish;
+		if (keep <= 0.0f)
+		{
+			continue;
+		}
+
+		// 輪の上の場所：ゆっくり回し、星ごとに上下へゆらす（飾りの動きなので、本当の時間で動かす）
+		const float angle = m_timeSec * DIZZY_SPIN_SPEED + XM_2PI * static_cast<float>(star) / static_cast<float>(DIZZY_STAR_COUNT);
+		const float bob = std::sin(m_timeSec * DIZZY_BOB_SPEED + static_cast<float>(star) * 1.3f) * DIZZY_BOB_HEIGHT;
+		const XMFLOAT3 position(center.x + std::cos(angle) * ringRadius, center.y + bob, center.z + std::sin(angle) * ringRadius);
+
+		// 消えるときは、縮みながら暗くする
+		const float size = DIZZY_STAR_SIZE * popScale * keep;
+		const float phase = DIZZY_STAR_STYLE * BLAST_STYLE_STRIDE + static_cast<float>(star);
+		world.AddGlow(&m_quad, camera.MakeBillboard(position, size, size), DIZZY_STAR_COLOR, MaterialKind::GlowBlast, keep, phase);
 	}
 }
 

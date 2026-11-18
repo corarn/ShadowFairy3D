@@ -142,6 +142,18 @@ public:
 	// 食らった直後の、画面のふちの赤の強さ（1 = 食らった瞬間、0 = 消えた）。HP の板のゆれより短い
 	float GetHurtEdge() const;
 
+	// いちばん新しい「食らった」で減った HP（1 以上）。HP の板で、減ったマスを全部光らせるのに使う
+	int GetHurtAmount() const;
+	// いちばん新しい「食らった」が、2 体が同時に食らったもの（HP が 2 回分減った）なら true
+	bool IsDoubleHurt() const;
+
+	// 「食らった」の出来事が、2 体が同時に食らったもの（1 つの攻撃を 2 体とも食らい、HP が 2 回分減った）か。
+	// ルールでは、そのとき value（減った HP）が 2 倍になって届く。
+	// 雑魚の敵の攻撃（弾・予告円）は 1 回分が 1 なので、2 以上なら 2 回分。
+	// ボスの攻撃は 1 回分が 1〜3 とまちまちなので、2 以上で、しかも 2 体ともがその瞬間に食らった（のけぞり始めた）ときだけにする
+	// （重い攻撃（2）を 1 体だけが食らったのを、2 回分と見まちがえないように）
+	static bool IsDoubleHurtEvent(const Game& game, const GameEvent& event);
+
 	const std::vector<HitPopup>& GetPopups() const;
 
 	// 入った得点の一覧（古い順）。光が飛び終わり、「+100」を出し終わるまで残る
@@ -192,6 +204,8 @@ private:
 	static constexpr size_t MAX_ORB_GAIN_COUNT = 12;
 	float m_hitStopRemainingSec = 0.0f;
 	float m_hurtFlashRemainingSec = 0.0f;
+	int m_hurtAmount = 1;
+	bool m_isDoubleHurt = false;
 
 	// --- 画面のゆれ（9 回目：ただの sin から、パーリンノイズに作り直した） ---
 	// ゆれの強さ（0～1）。出来事で足し、時間で一定の速さで減らす。ずれは強さの 2 乗に比べるので、弱いゆれはすぐ目立たなくなる
@@ -283,6 +297,8 @@ private:
 	static constexpr float TRAUMA_BIG_KILL = 0.80f;
 	static constexpr float TRAUMA_HURT = 0.85f;
 	static constexpr float TRAUMA_HUGE = 1.0f;
+	// 2 体が同時に食らったときのゆれ（強さ 1 = いちばん大きなずれ 0.40 m。ふつうの食らった 0.29 m より一段強く）
+	static constexpr float TRAUMA_DOUBLE_HURT = 1.0f;
 
 	// --- スロー（止まりが明けてから、何倍の速さで始めて、何秒で 1 倍へ戻すか） ---
 	static constexpr float SLOW_BIG_SCALE = 0.35f;
