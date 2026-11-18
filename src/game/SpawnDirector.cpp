@@ -1,15 +1,16 @@
 #include "game/SpawnDirector.h"
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace
 {
 	constexpr int DIFFICULTY_COUNT = static_cast<int>(Difficulty::Count);
 
-	// 段階ごとの決まり（ふつうの難しさ）。段階は「時間」で進む（ステージの区切りは無い）
+	// 段階ごとの決まり。段階は「時間」ではなく「レベル」で進む（9 回目。持ち主の言葉「時間ではなくスキルで決めてほしい」）。
+	// 速く倒す人ほど早く次の敵に会い（待たされて飽きない）、倒すのが遅い人は、スキルが整う前に敵だけ強くなることが無い
 	struct PhaseSpec
 	{
-		float startSec;		// 始まる時刻（ふつうの難しさ）
 		int targetCount;	// 同時にいる数の目標。下回ったら出す
 		int tankCap;		// 同時にいてよい数（0 なら、まだ出さない）
 		int rangedCap;
@@ -17,24 +18,26 @@ namespace
 	};
 	const PhaseSpec PHASE_SPECS[SpawnDirector::PHASE_COUNT] =
 	{
-		//  始まり  目標  Tank Ranged Turret
-		{   0.0f,  4,    0,   0,     0 },	// 1: Basic だけ
-		{  40.0f,  5,    1,   0,     0 },	// 2: ＋Tank
+		//  目標  Tank Ranged Turret
+		{  4,    0,   0,     0 },	// 1: Basic だけ（Lv 0～1）
+		{  5,    1,   0,     0 },	// 2: ＋Tank（Lv 2）
 		// Ranged の上限は、仕様（2 / 2 / 3）より 1 体ずつ少ない。撃つ前の構えと遅い弾を入れた後に仕様の数へ戻して測ったが、
 		// ふつう・初心者で倒れる原因の 83%・ふつう・ふつうで食らう原因の 73% が敵の弾になった（狙いは 6 割以下）ため、戻さなかった
-		{  90.0f,  6,    1,   1,     0 },	// 3: ＋Ranged（初めて出る段階は 1 体ずつ覚えさせる）
+		{  6,    1,   1,     0 },	// 3: ＋Ranged（Lv 3～4。初めて出る段階は 1 体ずつ覚えさせる）
 		// 同時にいる数の目標は、段階 4・5 で仕様の 6・7 → 5・6。目標との差で 2 体まとめて出すようにしてから、
 		// 同時にいる数が目標どおりに近づき、ふつうの段階 4・5 で 5.9・6.7 体になった（狙いは 5 体前後）ため
 		// Turret の上限は、段階 4 では 2 → 1（3 回目の合わせ直し）。ふつう・初心者の 21% が、Turret が初めて出る 3 分台に倒れていた。
 		// 3 分遊んでから最初へ戻されるのがいちばんつらいので、初めて出る段階は 1 体ずつ覚えさせる（Ranged と同じ考え方）
-		{ 140.0f,  7,    1,   1,     1 },	// 4: ＋Turret（新しい Turret と同時に、弾の敵を 2 体にしない）
-		{ 190.0f,  8,    2,   2,     2 },	// 5: 全部混ぜる（9 回目: 目標を 3/4/5/5/6 → 4/5/6/7/8。敵の HP を下げて早く倒れるぶん、倒す回数を増やす）
+		{  7,    1,   1,     1 },	// 4: ＋Turret（Lv 5～6。新しい Turret と同時に、弾の敵を 2 体にしない）
+		{  8,    2,   2,     2 },	// 5: 全部混ぜる（Lv 7。9 回目: 目標を 3/4/5/5/6 → 4/5/6/7/8。敵の HP を下げて早く倒れるぶん、倒す回数を増やす）
 	};
+
+	// レベル（0～Progression::MAX_LEVEL）ごとの段階
+	constexpr int PHASE_BY_LEVEL[] = { 1, 1, 2, 3, 3, 4, 4, 5, 5 };
 
 	// 難しさごとの数値。並び順は Difficulty と同じにすること
 	struct DirectorSpec
 	{
-		float phaseShiftSec;	// 段階が始まる時刻をずらす秒数（やさしいは遅く、むずかしいは早く）
 		float spawnIntervalSec;	// 敵を出す間隔の最短
 		int maxAlive;			// 同時にいてよい数の上限（陣形で出すときも超えない）
 		int extraRangedCap;		// Ranged が出る段階（3 から）で、Ranged の上限に足す数（最低 1 体）。段階 1・2 には、どの難しさでも出さない
@@ -52,9 +55,9 @@ namespace
 	// 3 回目の合わせ直し: むずかしいの陣形 15 → 12 秒（段階 4 の Turret を 1 体にしたぶん、ふつうの腕前が 49% → 60% にやさしくなったため、陣形で押し戻す）
 	const DirectorSpec DIRECTOR_SPECS[DIFFICULTY_COUNT] =
 	{
-		{  15.0f, 1.9f,  7, -1,  0.0f, 0 },	// Easy
-		{   0.0f, 1.3f, 10, -1, 35.0f, 0 },	// Normal
-		{   0.0f, 1.1f, 12,  1, 12.0f, 0 },	// Hard
+		{ 1.9f,  7, -1,  0.0f, 0 },	// Easy
+		{ 1.3f, 10, -1, 35.0f, 0 },	// Normal
+		{ 1.1f, 12,  1, 12.0f, 0 },	// Hard
 	};
 
 	constexpr float TWO_PI = 6.2831853f;
@@ -86,7 +89,13 @@ void SpawnDirector::Stop()
 	m_isStopped = true;
 }
 
-void SpawnDirector::Update(float deltaSec, float elapsedSec, const int livingByKind[], const Vec2& player1, const Vec2& player2,
+int SpawnDirector::GetPhaseForLevel(int level)
+{
+	const int last = static_cast<int>(std::size(PHASE_BY_LEVEL)) - 1;
+	return PHASE_BY_LEVEL[std::clamp(level, 0, last)];
+}
+
+void SpawnDirector::Update(float deltaSec, int level, const int livingByKind[], const Vec2& player1, const Vec2& player2,
 	Random& random, std::vector<SpawnOrder>& orders)
 {
 	if (m_isStopped)
@@ -94,11 +103,8 @@ void SpawnDirector::Update(float deltaSec, float elapsedSec, const int livingByK
 		return;
 	}
 
-	// 時間で段階を進める（戻ることはない）
-	while (m_phase < PHASE_COUNT && elapsedSec >= GetPhaseStartSec(m_phase + 1))
-	{
-		m_phase++;
-	}
+	// レベルで段階を進める（戻ることはない）
+	m_phase = std::max(m_phase, GetPhaseForLevel(level));
 
 	int livingCount = 0;
 	for (int i = 0; i < FIELD_KIND_COUNT; i++)
@@ -309,16 +315,6 @@ int SpawnDirector::GetTargetCount() const
 int SpawnDirector::GetMaxAlive() const
 {
 	return GetSpec(m_difficulty).maxAlive;
-}
-
-float SpawnDirector::GetPhaseStartSec(int phase) const
-{
-	// 段階 1 は、難しさに関係なく最初から
-	if (phase <= 1)
-	{
-		return 0.0f;
-	}
-	return PHASE_SPECS[phase - 1].startSec + GetSpec(m_difficulty).phaseShiftSec;
 }
 
 int SpawnDirector::GetPhase() const

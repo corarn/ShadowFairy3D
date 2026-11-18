@@ -6,8 +6,8 @@
 #include "game/Vec2.h"
 
 // 敵を出す係（広場）。「いつ・何を・何体」出すかだけを決め、敵そのものは Game が作る。
-// Game に書くと、ステージの代わりの「時間で進む段階」と「同時にいる数の目標」と「陣形」の決まりが、ほかのルールと混ざって読みにくくなるので分けた。
-// 決めるのに使うのは、遊んだ秒数・今いる敵の数（種類ごと）・2 体の位置・Game の乱数だけ（毎回同じに進むように、乱数は自分で持たない）。
+// Game に書くと、ステージの代わりの「レベルで進む段階」と「同時にいる数の目標」と「陣形」の決まりが、ほかのルールと混ざって読みにくくなるので分けた。
+// 決めるのに使うのは、今のレベル・今いる敵の数（種類ごと）・2 体の位置・Game の乱数だけ（毎回同じに進むように、乱数は自分で持たない）。
 
 // 出してほしい敵 1 体。hasPosition が false なら、場所は Game が決める（2 体の真ん中から離れた所）
 struct SpawnOrder
@@ -38,11 +38,15 @@ public:
 
 	// 1 回ぶん進める。出してほしい敵を orders に足す。
 	// livingByKind は、今いる（倒れかけでない）敵の数を、EnemyKind の番号ごとに数えたもの（FIELD_KIND_COUNT 個）
-	void Update(float deltaSec, float elapsedSec, const int livingByKind[], const Vec2& player1, const Vec2& player2,
+	// level は今のレベル（段階を決める。時間では進まない）
+	void Update(float deltaSec, int level, const int livingByKind[], const Vec2& player1, const Vec2& player2,
 		Random& random, std::vector<SpawnOrder>& orders);
 
 	// 今の段階（1～PHASE_COUNT）
 	int GetPhase() const;
+
+	// そのレベルのときの段階（1～PHASE_COUNT）。Lv 0～1 → 1、2 → 2、3～4 → 3、5～6 → 4、7 → 5
+	static int GetPhaseForLevel(int level);
 
 	// 段階の数と、広場に出る敵の種類の数（Basic・Tank・Ranged・Turret）
 	static constexpr int PHASE_COUNT = 5;
@@ -70,7 +74,6 @@ private:
 	int GetKindCap(EnemyKind kind) const;
 	int GetTargetCount() const;
 	int GetMaxAlive() const;
-	float GetPhaseStartSec(int phase) const;
 
 	// 今の段階での、出す間隔の最短（難しさごとの基本の間隔 × 段階ごとの倍率）
 	float GetSpawnIntervalSec() const;

@@ -660,7 +660,7 @@ void Game::UpdateSpawning(float deltaSec)
 		}
 	}
 	m_spawnOrders.clear();
-	m_spawnDirector.Update(deltaSec, m_elapsedSec, livingByKind, m_players[0].position, m_players[1].position, m_random, m_spawnOrders);
+	m_spawnDirector.Update(deltaSec, m_progression.GetLevel(), livingByKind, m_players[0].position, m_players[1].position, m_random, m_spawnOrders);
 	for (const SpawnOrder& order : m_spawnOrders)
 	{
 		if (order.hasPosition)
