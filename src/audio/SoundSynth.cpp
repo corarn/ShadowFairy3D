@@ -203,10 +203,11 @@ std::vector<float> SoundSynth::MakeEnemyKilled()
 	splat.endLowpassHz = 700.0f;
 	AddNoise(buffer, splat, random);
 
-	// 後に続く泡。小さな「ポン」を、高さとタイミングをばらつかせて、だんだん小さく並べる
-	constexpr int BUBBLE_COUNT = 6;
-	constexpr float BUBBLE_FIRST_SEC = 0.07f;
-	constexpr float BUBBLE_INTERVAL_SEC = 0.05f;
+	// 後に続く泡。小さな「ポン」を、高さとタイミングをばらつかせて、だんだん小さく並べる。
+	// 1 分に 80 回以上鳴るので、泡は 4 つにして間を詰め、余韻が次の「ポン」と重なって濁らないようにする
+	constexpr int BUBBLE_COUNT = 4;
+	constexpr float BUBBLE_FIRST_SEC = 0.06f;
+	constexpr float BUBBLE_INTERVAL_SEC = 0.04f;
 	for (int i = 0; i < BUBBLE_COUNT; i++)
 	{
 		const float startSec = BUBBLE_FIRST_SEC + BUBBLE_INTERVAL_SEC * static_cast<float>(i) + random.NextRange(0.0f, 0.025f);
