@@ -36,7 +36,7 @@ namespace
 		1.4f,	// CheeseRain
 		3.6f,	// Stack
 		2.2f,	// Spread
-		4.2f,	// Towers
+		5.0f,	// Towers（4.2 → 5.0。むずかしいの最後の段階では 2.2 秒まで縮み、ボスの体をよけて反対側へ回るのに 2 秒かかるので、気づいてから間に合わなかった）
 		7.0f,	// BigRoar
 	};
 
@@ -173,7 +173,13 @@ void Boss::NotifyRingHit()
 		// 止めた。ボスはしばらく動けなくなり、そのまま次の段階へ進む
 		AddEvent(GameEventKind::BossBroken, m_position);
 		m_phase = std::min(m_phase + 1, PHASE_COUNT - 1);
-		m_timelineIndex = 0;
+
+		// 攻撃の順番を最初に戻すのは、2 つ目の段階に入るときだけ。3 つ目の段階は、2 つ目の続きから出す
+		// （毎回戻すと、3 つ目の段階が 2 つ目と同じ出だしのくり返しになり、表の後ろ半分の攻撃がほとんど出なかった）
+		if (m_phase == 1)
+		{
+			m_timelineIndex = 0;
+		}
 		ChangeState(BossState::Stunned, STUN_SEC);
 	}
 }
@@ -539,7 +545,13 @@ void Boss::FinishCast(const Vec2 playerPositions[PLAYER_COUNT], Random& random)
 		AddEvent(GameEventKind::BossStruck, m_position, WHOLE_ARENA_RADIUS);
 		m_barrierRemaining = 0;
 		m_phase = std::min(m_phase + 1, PHASE_COUNT - 1);
-		m_timelineIndex = 0;
+
+		// 攻撃の順番を最初に戻すのは、2 つ目の段階に入るときだけ。3 つ目の段階は、2 つ目の続きから出す
+		// （毎回戻すと、3 つ目の段階が 2 つ目と同じ出だしのくり返しになり、表の後ろ半分の攻撃がほとんど出なかった）
+		if (m_phase == 1)
+		{
+			m_timelineIndex = 0;
+		}
 		break;
 
 	default:

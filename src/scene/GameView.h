@@ -861,7 +861,6 @@ private:
 	// 明るさ（RING_COLOR に掛ける）：強くなっている間（残り 2 → 1）・待ちの間・満ちた瞬間の光（明るさと秒数）。
 	// 使える間は弧を出さない（1 周の弧と満ちる途中の弧が、この大きさでは見分けられなかった）
 	static constexpr float TIMING_ARC_BOOSTED_BRIGHTNESS = 0.30f;
-	static constexpr float TIMING_ARC_BOOSTED_LAST_BRIGHTNESS = 0.18f;
 	// （待ちの間の弧は 0.10 では、寄ったチュートリアルのカメラでも、満ちていく途中がほとんど見えなかった）
 	static constexpr float TIMING_ARC_COOLDOWN_BRIGHTNESS = 0.16f;
 	// 9 回目：タイミング打ちが「敵を倒してためる切り札」になったので、たまりきった瞬間をはっきりさせる

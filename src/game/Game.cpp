@@ -48,7 +48,7 @@ namespace
 		// ふつうの最初の最大 HP は 8 → 10 に戻した（10 回目）。8 は、予告を全部よけるボットのクリア率に合わせて下げた数字で、人には厳しすぎるおそれがある
 		// （人は、見ていない側の猫が食らう。初心者のボットでも、弾を 1 試合 5.5 回食らっている）。予告 1.1 秒・回復はよろい 3 体に 1 回は、そのまま
 		{ 10, 1.10f, 1.00f, 4, 4, 3, 300.0f, 100 },	// Normal
-		{  7, 0.72f, 0.70f, 5, 5, 3, 150.0f, 120 },	// Hard
+		{  7, 0.72f, 0.65f, 5, 5, 3, 150.0f, 120 },	// Hard
 	};
 
 	const DifficultySpec& GetSpec(Difficulty difficulty)
@@ -1273,9 +1273,12 @@ void Game::StartFusion()
 
 	// 合体中はタイミング打ちを使わないので、強くなっていた片道は消す。
 	// ただし、ため直しの残り（敵を倒してためる分）は消さない（消すと、合体するだけで「4 体倒すまで使えない」を飛ばせた）
+	// 強くなっている片道の最中・決めてからリングが着くまでの間に合体したときは、まだ ため直しが始まっていない（残りが 0）ので、
+	// 使ったものとして、ため直しを最初から始める（練習中は、敵を倒してためないので、そのまま）
+	const bool wasBoosting = (m_boostedTripsRemaining > 0) || m_isBoostQueued;
 	const int chargeRemaining = m_timingChargeRemaining;
 	ResetTiming();
-	m_timingChargeRemaining = chargeRemaining;
+	m_timingChargeRemaining = (wasBoosting && !m_isTutorial) ? TIMING_CHARGE_FULL : chargeRemaining;
 
 	// 解けたときに元の並び（1P が左、2P が右）へ戻せるよう、今の並びの向きを覚えておく
 	const Vec2 line = m_players[1].position - m_players[0].position;

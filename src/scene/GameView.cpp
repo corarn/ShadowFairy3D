@@ -2266,7 +2266,6 @@ void GameView::AddTimingArcs(const Game& game, RenderWorld& world) const
 	float fill = 1.0f;
 	float brightness = 0.0f;
 	float sizeScale = 1.0f;
-	const int boostedTrips = game.GetBoostedTripsRemaining();
 	if (game.IsTimingReady())
 	{
 		// 使える間は弧を出さない（弧が有る = 今は使えない、弧が無い = 使える、の 2 つに絞る）。
@@ -2288,8 +2287,9 @@ void GameView::AddTimingArcs(const Game& game, RenderWorld& world) const
 	}
 	else
 	{
-		// 強くなっている間（決まってからリングが着くまでの、強くなる直前も含む）
-		brightness = (boostedTrips == 1) ? TIMING_ARC_BOOSTED_LAST_BRIGHTNESS : TIMING_ARC_BOOSTED_BRIGHTNESS;
+		// 強くなっている間（決まってからリングが着くまでの、強くなる直前も含む）。
+		// 強くなる片道が 1 回だけになったので、「最後の片道は暗く」はやめた（残すと、本当に強い間のほうが暗くなる）
+		brightness = TIMING_ARC_BOOSTED_BRIGHTNESS;
 	}
 	const float diameter = TIMING_ARC_RADIUS / TIMING_ARC_PLATE_RATIO * 2.0f * sizeScale;
 	for (int i = 0; i < Game::PLAYER_COUNT; i++)

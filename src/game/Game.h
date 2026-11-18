@@ -335,7 +335,9 @@ public:
 
 	// 合体に必要なかけらの数・合体していられる秒数・かけらが消えるまでの秒数
 	static constexpr int   FUSION_SHARD_COST = 5;
-	static constexpr float FUSION_SEC = 8.0f;
+	// 8 → 6 秒（11 回目）。合体は、8 秒 × 2 回（ボス戦の 18% の時間）で、ボスへのダメージの 31.5% を出していた（無敵で、弾は自動で狙う）。
+	// 最後の山場でも「2 体ではさんでリングを当てる」を主役にするため、少し短くした。ごほうびの見せ場として残すので、半分にはしていない
+	static constexpr float FUSION_SEC = 6.0f;
 	static constexpr float SHARD_LIFE_SEC = 14.0f;
 
 	// 攻撃を食らった後、この秒数は次の攻撃を食らわない（重なった攻撃で、一瞬に何度も HP が減るのを防ぐ）。
@@ -661,7 +663,9 @@ private:
 	// 張りつめ：2 体の距離がこれ以下なら倍率 1、これ以上なら段階ごとの最大の倍率。その間はまっすぐ増える。
 	// 前は 9 m で ×1.4 / ×1.8 だったが、離れるとリングの往復が遅くなる分で損になっていた（9 m で ×1.8 より、4 m で無しのほうが速く倒せた）。
 	// いちばん効く距離を 7 m に縮め、倍率を上げて、「遠くて重い」組み方が成り立つようにした
-	static constexpr float TENSION_NEAR_DISTANCE = 3.0f;
+	// 3 → 5 m（11 回目）。3 m だと、ボス戦では「ボスに張りつく」のがどのスキルでもいちばん速く、張りつめ（離れる型）でも離れると損だった
+	// （リングの往復が遅くなる分に、倍率の伸びが負けていた）。5 m からにして、張りつめを取ったら離れて立つのが得になるようにした
+	static constexpr float TENSION_NEAR_DISTANCE = 5.0f;
 	static constexpr float TENSION_FAR_DISTANCE = 7.0f;
 	static constexpr float TENSION_MAX_SCALES[2] = { 1.5f, 2.0f };
 

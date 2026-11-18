@@ -103,8 +103,10 @@ private:
 	int m_orbChainStep = 0;
 	float m_orbChainRemainingSec = 0.0f;
 
-	// 前のフレームに、タイミング打ちが使える状態だったか（使えない → 使える に変わった瞬間に、音を鳴らすため）
-	bool m_wasTimingReady = true;
+	// 前のフレームに、タイミング打ちをためなおしている最中だったか（たまった瞬間に、音を鳴らすため）と、
+	// 前のフレームのゲームの経過秒（巻き戻った = やり直した、を見分けるため）
+	bool m_wasTimingRecharging = false;
+	float m_lastGameElapsedSec = 0.0f;
 
 	// 選んでいる難しさ。タイトル画面で、左右で選ぶ（--difficulty でも決められる）
 	Difficulty m_difficulty = Difficulty::Normal;

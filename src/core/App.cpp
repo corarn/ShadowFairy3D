@@ -398,7 +398,14 @@ void App::PlayEventSounds(float deltaSec)
 	constexpr float TURRET_FIRE_VOLUME = 0.8f;
 	constexpr float TIMING_CHARGED_VOLUME = 0.6f;
 
+	// ボスを止めた一撃の音の大きさ（割れる音 BossBreak と同じフレームに重ねるので、下げる）
+	constexpr float BOSS_BREAK_HIT_VOLUME = 0.7f;
+
 	m_orbChainRemainingSec = (m_orbChainRemainingSec > deltaSec) ? (m_orbChainRemainingSec - deltaSec) : 0.0f;
+
+	// このフレームの串刺しのうち、いちばん大きい数（リングが同じフレームに 3～5 体倒すと、出来事が 2・3・4…と並ぶ。
+	// 段ごとに別の音なので、そのまま全部鳴らすと 4 つ重なって音が割れる。いちばん上の段を 1 回だけ鳴らす）
+	int multiKillCount = 0;
 
 	// ボスの攻撃のうち、この半径以上のものは重い音で鳴らす
 	constexpr float BOSS_HEAVY_SOUND_RADIUS = 4.0f;
@@ -424,8 +431,7 @@ void App::PlayEventSounds(float deltaSec)
 		case GameEventKind::AoeExploded:	m_audio.Play(SoundId::AoeExploded, AOE_VOLUME); break;
 		case GameEventKind::AoeCancelled:	m_audio.Play(SoundId::ShellFizzle, AOE_VOLUME); break;
 		case GameEventKind::MultiKill:
-			// 倒した数が増えるほど、1 段ずつ高い音（まとめて倒すほど気持ちいい、を音でも伝える）
-			m_audio.Play(MULTI_KILL_SOUNDS[std::clamp(event.value - MULTI_KILL_FIRST_COUNT, 0, MULTI_KILL_SOUND_COUNT - 1)], MULTI_KILL_VOLUME);
+			multiKillCount = std::max(multiKillCount, event.value);
 			break;
 		case GameEventKind::StageCleared:	m_audio.Play(SoundId::StageCleared); break;
 		case GameEventKind::UpgradeCursorMoved:	m_audio.Play(SoundId::CursorMoved); break;
@@ -451,8 +457,9 @@ void App::PlayEventSounds(float deltaSec)
 		case GameEventKind::BossGimmickCleared:	m_audio.Play(SoundId::GimmickCleared); break;
 		case GameEventKind::BossBroken:
 			// 割れる音に、深い一撃を重ねる（見た目の「特大」の段 = 長い止まり・スローと合わせる）
+			// 2 つを同じ大きさで重ねると、山の合計が 1 を超えて割れうるので、一撃のほうを少し下げる
 			m_audio.Play(SoundId::BossBreak);
-			m_audio.Play(SoundId::BossBreakHit);
+			m_audio.Play(SoundId::BossBreakHit, BOSS_BREAK_HIT_VOLUME);
 			break;
 		case GameEventKind::BossDefeated:	m_audio.Play(SoundId::BossRoar); break;
 		case GameEventKind::GameOver:		m_audio.Play(SoundId::GameOver); break;
@@ -471,14 +478,25 @@ void App::PlayEventSounds(float deltaSec)
 		}
 	}
 
-	// タイミング打ちの切り札が、またたまった瞬間（使えない → 使える）に鳴らす。目は猫とリングを見ているので、耳で「戻った」と分かるように。
-	// ルールに出来事は無いので、ここで前のフレームと比べる。遊んでいる最中だけ（強化を選ぶ画面・終わった後は鳴らさない）
-	const bool isTimingReady = m_game.IsTimingReady();
-	if (isTimingReady && !m_wasTimingReady && m_game.GetState() == GameState::Playing)
+	// 串刺しの音：倒した数が増えるほど、1 段ずつ高い音（まとめて倒すほど気持ちいい、を音でも伝える）
+	if (multiKillCount >= MULTI_KILL_FIRST_COUNT)
+	{
+		m_audio.Play(MULTI_KILL_SOUNDS[std::clamp(multiKillCount - MULTI_KILL_FIRST_COUNT, 0, MULTI_KILL_SOUND_COUNT - 1)], MULTI_KILL_VOLUME);
+	}
+
+	// タイミング打ちの切り札が、敵を倒してためなおして、またたまった瞬間に鳴らす。目は猫とリングを見ているので、耳で「戻った」と分かるように。
+	// ルールに出来事は無いので、ここで前のフレームと比べる。「前のフレームは、ためなおしている最中だった」ときだけ鳴らす
+	// （見た目の側 GameView::IsTimingRecharging と同じ式。前は「使えない → 使える」だけで見ていたので、
+	// 合体が解けた瞬間・やり直した最初のフレームにも鳴っていた）。時間が巻き戻った（やり直した）ときは、鳴らさない
+	const bool isTimingRecharging = m_game.GetState() == GameState::Playing && !m_game.IsFused() && !m_game.IsTimingReady()
+		&& m_game.GetBoostedTripsRemaining() == 0 && m_game.GetTimingCooldownProgress() < 1.0f;
+	const bool hasGameRestarted = m_game.GetElapsedSec() < m_lastGameElapsedSec;
+	if (m_wasTimingRecharging && !hasGameRestarted && m_game.IsTimingReady())
 	{
 		m_audio.Play(SoundId::TimingCharged, TIMING_CHARGED_VOLUME);
 	}
-	m_wasTimingReady = isTimingReady;
+	m_wasTimingRecharging = isTimingRecharging;
+	m_lastGameElapsedSec = m_game.GetElapsedSec();
 }
 
 void App::BuildGameFrame()
