@@ -83,6 +83,7 @@ LENGTH_RANGE_MS = {
     "multi_kill_4": (150, 600),
     "multi_kill_5": (150, 600),
     "turret_fire": (150, 500),
+    "shell_fizzle": (100, 400),
     MUSIC_NAME: (16000, 32000),
 }
 

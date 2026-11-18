@@ -45,6 +45,7 @@ std::vector<float> SoundSynth::Generate(SoundId id)
 	case SoundId::MultiKill4:		return MakeMultiKill(2);
 	case SoundId::MultiKill5:		return MakeMultiKill(3);
 	case SoundId::TurretFire:		return MakeTurretFire();
+	case SoundId::ShellFizzle:		return MakeShellFizzle();
 	default:						return std::vector<float>();
 	}
 }
@@ -105,6 +106,7 @@ const char* SoundSynth::GetName(SoundId id)
 	case SoundId::MultiKill4:		return "multi_kill_4";
 	case SoundId::MultiKill5:		return "multi_kill_5";
 	case SoundId::TurretFire:		return "turret_fire";
+	case SoundId::ShellFizzle:		return "shell_fizzle";
 	default:						return "unknown";
 	}
 }
@@ -801,6 +803,32 @@ std::vector<float> SoundSynth::MakeTurretFire()
 	AddNoise(buffer, whoosh, random);
 
 	FinishEffect(buffer, TURRET_FIRE_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeShellFizzle()
+{
+	std::vector<float> buffer;
+	Random random(NOISE_SEED);
+
+	// 空気が抜ける「シュ…」。少し明るい所から始めて、こもっていくノイズ。立ち上がりをゆるめて、爆発や命中の音と区別する
+	Noise hiss;
+	hiss.amplitude = 0.6f;
+	hiss.attackSec = 0.012f;
+	hiss.decaySec = 0.04f;
+	hiss.lowpassHz = 5000.0f;
+	hiss.endLowpassHz = 900.0f;
+	hiss.highpassHz = 700.0f;
+	AddNoise(buffer, hiss, random);
+
+	// しぼむ感じを出す、高さが下がっていく小さな音（風船の空気が抜けるように）
+	Tone deflate = MakeTone(0.0f, 620.0f, 0.35f, 0.035f);
+	deflate.endFrequency = 240.0f;
+	deflate.glideSec = 0.12f;
+	deflate.attackSec = 0.008f;
+	AddTone(buffer, deflate);
+
+	FinishEffect(buffer, SHELL_FIZZLE_PEAK);
 	return buffer;
 }
 
