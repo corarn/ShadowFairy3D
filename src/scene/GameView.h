@@ -451,12 +451,41 @@ private:
 	// 山なりの高さ = 飛ぶ距離 × この割合（上限 SHELL_MAX_ARC m）。遠いほど高く上がる
 	static constexpr float SHELL_ARC_RATIO = 0.35f;
 	static constexpr float SHELL_MAX_ARC = 4.0f;
-	// 砲弾の殻・芯の大きさ（半径 m）と、尾の長さ・幅、真下の影の大きさ（直径 m）
-	static constexpr float SHELL_SIZE = 0.30f;
-	static constexpr float SHELL_HOT_SIZE = 0.16f;
-	static constexpr float SHELL_TAIL_LENGTH = 1.1f;
-	static constexpr float SHELL_TAIL_WIDTH = 0.36f;
-	static constexpr float SHELL_SHADOW_SIZE = 0.75f;
+	// 砲弾の鉄の玉の大きさ（半径 m。敵の弾 ENEMY_BULLET_SHELL_SIZE 0.29 の約 1.6 倍）と、鉄の金属っぽさ・ざらつき
+	static constexpr float SHELL_SIZE = 0.46f;
+	static constexpr float SHELL_IRON_METALLIC = 0.8f;
+	static constexpr float SHELL_IRON_ROUGHNESS = 0.4f;
+	// 鉄の玉が自分で光る強さ（ふだんは、熾火のようにほんのり。着く直前は 1 まで上げる）と、ふちの橙の光の強さ
+	// （熾火 0.06・ふち 0.55 では、玉ぜんたいが赤茶の銅色に見え、鉄に見えなかった）
+	static constexpr float SHELL_EMBER_GLOW = 0.0f;
+	static constexpr float SHELL_RIM_GLOW = 0.30f;
+	// まわりの橙の光（直径 m と強さ）。着く直前は、この割合だけ大きく・この強さだけ足して明るくする
+	static constexpr float SHELL_HALO_SIZE = 2.6f;
+	static constexpr float SHELL_HALO_GLOW = 0.9f;
+	static constexpr float SHELL_LANDING_HALO_GROW = 0.5f;
+	static constexpr float SHELL_LANDING_HALO_GLOW = 0.45f;
+	// 着く直前の、明るくする秒数
+	static constexpr float SHELL_LANDING_GLOW_SEC = 0.2f;
+	// 後ろの熱の尾（橙の光の板）の長さ・幅・強さ
+	static constexpr float SHELL_TAIL_LENGTH = 1.4f;
+	static constexpr float SHELL_TAIL_WIDTH = 0.55f;
+	static constexpr float SHELL_TAIL_GLOW = 0.40f;
+	// 煙の尾：煙の玉の数・何秒前の位置ごとに置くか・大きさ（砲弾の半径に対する、いちばん前と後ろの倍率）・
+	// 光の板の大きさに掛ける倍率（丸い光は、ふちへ向かって消えるので、見える大きさより板を大きくする）
+	static constexpr int SHELL_SMOKE_COUNT = 8;
+	static constexpr float SHELL_SMOKE_SPACING_SEC = 0.04f;
+	static constexpr float SHELL_SMOKE_START_SCALE = 0.75f;
+	static constexpr float SHELL_SMOKE_END_SCALE = 1.6f;
+	static constexpr float SHELL_SMOKE_GLOW_SPREAD = 1.8f;
+	// 真下のうすい影：直径（m）に掛ける倍率（低い・高い）と濃さ（低い・高い）、飛ぶ向きへの伸ばし
+	static constexpr float SHELL_SHADOW_SIZE = 1.0f;
+	static constexpr float SHELL_SHADOW_LOW_SCALE = 0.9f;
+	static constexpr float SHELL_SHADOW_HIGH_SCALE = 1.9f;
+	static constexpr float SHELL_SHADOW_LOW_DENSITY = 1.0f;
+	static constexpr float SHELL_SHADOW_HIGH_DENSITY = 0.8f;
+	static constexpr float SHELL_SHADOW_STRETCH = 1.25f;
+	// うすい影の印（GlowAoe の animationPhase。Mesh.hlsl の BLOB_SHADOW_PHASE（-0.5）より小さい値）
+	static constexpr float SHELL_SHADOW_PHASE = -1.0f;
 	// 撃った瞬間の口の光（芯の大きさ・寿命）と、反動（沈む深さの割合・沈むまでの秒数・戻るまでの秒数）
 	static constexpr float MUZZLE_FLASH_SIZE = 1.6f;
 	static constexpr float MUZZLE_FLASH_LIFE_SEC = 0.12f;
