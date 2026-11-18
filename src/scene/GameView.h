@@ -830,6 +830,14 @@ private:
 	static constexpr float TIMING_ARC_FLASH_SEC = 0.4f;
 	static constexpr float TIMING_ARC_FLASH_GROW = 0.35f;
 	static constexpr int TIMING_READY_SPARK_COUNT = 10;
+	// リングが当たった向きへ扇に飛ばす金の火花：数・扇の半分の角度（ラジアン）・速さ（m/秒）
+	static constexpr int RING_HIT_DIRECTED_COUNT = 8;
+	static constexpr float RING_HIT_DIRECTED_SPREAD = 0.45f;
+	static constexpr float RING_HIT_DIRECTED_SPEED = 13.0f;
+	// レベルが上がった瞬間の、2 体の足元からの金の光の柱（粒の数・噴き上がる速さ m/秒・明るさ）
+	static constexpr int LEVEL_UP_PILLAR_COUNT = 40;
+	static constexpr float LEVEL_UP_PILLAR_SPEED = 11.0f;
+	static constexpr float LEVEL_UP_PILLAR_BRIGHTNESS = 0.9f;
 	// たまっている最中か（使えない・強くなっている片道も無い・合体していない・まだたまりきっていない）
 	static bool IsTimingRecharging(const Game& game);
 

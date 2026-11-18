@@ -1202,6 +1202,36 @@ void GameView::HandleEvents(const Game& game)
 				RING_HIT_ARC_SPEED, RING_HIT_ARC_LIFE_SEC, RING_HIT_ARC_SIZE);
 			AddBlast(event.position, RING_HIT_STREAK_RADIUS * hitScale, Scale(RING_COLOR, RING_HIT_STREAK_BRIGHTNESS), RING_HIT_STREAK_LIFE_SEC, BlastStyle::Streaks);
 			AddFlash(event.position, RING_HIT_FLASH_HEIGHT, Scale(RING_COLOR, RING_HIT_FLASH_BRIGHTNESS), RING_HIT_FLASH_RADIUS * hitScale, RING_HIT_FLASH_LIFE_SEC);
+			// 9 回目：当たった向き（リングが進んでいた向き）へ、速い金の火花を扇に飛ばす（全方向の火花だけだと「打ち抜いた」向きが読めなかった）
+			const Vec2 ringDirection = FindRingDirection(game, event.position);
+			if (ringDirection.LengthSquared() > 0.0f)
+			{
+				const int count = static_cast<int>(static_cast<float>(RING_HIT_DIRECTED_COUNT) * hitScale);
+				for (int i = 0; i < count; i++)
+				{
+					const float spread = m_random.NextRange(-RING_HIT_DIRECTED_SPREAD, RING_HIT_DIRECTED_SPREAD);
+					const float cosSpread = std::cos(spread);
+					const float sinSpread = std::sin(spread);
+					const Vec2 direction(ringDirection.x * cosSpread - ringDirection.y * sinSpread, ringDirection.x * sinSpread + ringDirection.y * cosSpread);
+					const float speed = RING_HIT_DIRECTED_SPEED * m_random.NextRange(0.6f, 1.0f);
+					m_particles.EmitOne(ToWorld(event.position, RING_HIT_SPARK_HEIGHT), XMFLOAT3(direction.x * speed, m_random.NextRange(0.5f, 2.5f), direction.y * speed),
+						Scale(RING_COLOR, RING_HIT_SPARK_BRIGHTNESS), RING_HIT_SPARK_LIFE_SEC * m_random.NextRange(0.8f, 1.2f), RING_HIT_SPARK_SIZE, 1.5f);
+				}
+			}
+			break;
+		}
+		case GameEventKind::LevelUp:
+		{
+			// 9 回目：レベルが上がった瞬間（選ぶ画面に入る直前）、2 体の足元から金の光の柱（真上へ噴き上がる粒）と、短い金の光。
+			// 地面に残る輪は足さない（一瞬で消える光と粒だけ）
+			const int catCount = game.IsFused() ? 1 : Game::PLAYER_COUNT;
+			for (int i = 0; i < catCount; i++)
+			{
+				const Vec2 catPosition = game.GetPlayer(i).position;
+				EmitFountain(catPosition, 0.2f, Scale(RING_COLOR, LEVEL_UP_PILLAR_BRIGHTNESS), LEVEL_UP_PILLAR_COUNT, LEVEL_UP_PILLAR_SPEED);
+				EmitRisingSparks(catPosition, 0.5f, Scale(RING_COLOR, LEVEL_UP_PILLAR_BRIGHTNESS), LEVEL_UP_PILLAR_COUNT / 2, 0.12f);
+				AddFlash(catPosition, 1.5f, Scale(RING_COLOR, 0.8f), 4.0f, 0.35f);
+			}
 			break;
 		}
 		case GameEventKind::TimingHit:
