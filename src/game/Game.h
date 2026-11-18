@@ -307,7 +307,8 @@ public:
 	static constexpr float ORB_BLINK_SEC = 3.0f;
 
 	// 猫からこの距離に入ると、その猫へ吸い寄せられる（m）。吸い寄せる速さ（m/秒）
-	static constexpr float ORB_ATTRACT_RADIUS = 1.5f;
+	// 1.5 → 2.2 m（9 回目。動いていれば自然に拾えるように。玉を拾いに行くのを作業にしない）
+	static constexpr float ORB_ATTRACT_RADIUS = 2.2f;
 	static constexpr float ORB_ATTRACT_SPEED = 9.0f;
 
 	// 同時に落ちていてよい数。超えたら、いちばん古いものを自動で拾ったことにする
@@ -632,14 +633,16 @@ private:
 	// --- 自動で出る攻撃（強化で手に入る） ---
 	// はさみ雷：2 体の真ん中の PINCER_RADIUS の中にいる敵全部へ落ちる。段階が上がると、間隔が短くなる（2.2 → 1.8 → 1.4 秒）。
 	// 真ん中の近くに敵がいなければ、ためて待つ（敵が入った瞬間に落ちる）
-	static constexpr int   LIGHTNING_DAMAGE = 30;
+	// 30 → 45（9 回目。Basic が 1 発で倒れる。「2 体の真ん中に敵を誘う」型の決め手にする）
+	static constexpr int   LIGHTNING_DAMAGE = 45;
 	static constexpr float LIGHTNING_INTERVAL_SEC = 2.2f;
 	static constexpr float LIGHTNING_INTERVAL_STEP_SEC = 0.4f;
 
 	// 衝撃波：リングが猫に届いた瞬間に、その猫のまわりの敵へダメージ。段階が上がると広くなる。
 	// ダメージは 15 → 8。ふたつ目の輪とタイミング打ちを弱くした後、広場のリングの割合が 65% 前後に下がり（狙いは 70% 以上）、
 	// スキルを 1 つ必ず取る比べで衝撃波のダメージの割合が 22～25% といちばん大きかったため（10 ではリングの割合が 69% だった）
-	static constexpr int   SHOCKWAVE_DAMAGE = 8;
+	// 9 回目: 8 → 段階ごとに 15 / 22 / 30（8 では取っても何も変わらなかった。「猫を敵に寄せる」型の決め手にする。3 段目で Basic が 2 回で倒れる）
+	static constexpr int   SHOCKWAVE_DAMAGES[3] = { 15, 22, 30 };
 	static constexpr float SHOCKWAVE_BASE_RADIUS = 2.4f;
 	static constexpr float SHOCKWAVE_RADIUS_STEP = 0.6f;
 

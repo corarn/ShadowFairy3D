@@ -1023,14 +1023,15 @@ void Game::EmitShockwave(int playerIndex)
 
 	const Vec2 center = m_players[playerIndex].position;
 	const float radius = SHOCKWAVE_BASE_RADIUS + SHOCKWAVE_RADIUS_STEP * static_cast<float>(level - 1);
+	const int damage = SHOCKWAVE_DAMAGES[level - 1];
 
 	bool hasHit = false;
 	for (Enemy& enemy : m_enemies)
 	{
 		if (IsTargetable(enemy) && AreCirclesTouching(center, radius, enemy.GetPosition(), enemy.GetSpec().radius))
 		{
-			enemy.TakeDamage(SHOCKWAVE_DAMAGE);
-			OnEnemyDamaged(enemy, GameEventKind::BulletHit, SHOCKWAVE_DAMAGE, DamageSource::SHOCKWAVE);
+			enemy.TakeDamage(damage);
+			OnEnemyDamaged(enemy, GameEventKind::BulletHit, damage, DamageSource::SHOCKWAVE);
 			hasHit = true;
 		}
 	}
