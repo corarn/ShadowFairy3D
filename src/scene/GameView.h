@@ -545,6 +545,12 @@ private:
 	void UpdateCutscene(const Game& game, float deltaSec);
 	void StartEnemyIntroduction(EnemyKind kind, const Vec2& position, float radius);
 	void AddFlash(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float radius, float lifeSec);
+	// 何度も同時に起きる出来事（敵の範囲攻撃の爆発・よけた）の床を照らす光。近く（FLASH_SHARE_DISTANCE 以内）に、まだ明るい光（寿命の前半）があれば、
+	// その光が同じ所を照らしているので、点光源は足さない（光る板・粒はそのまま出す）。
+	// 10 回目：範囲攻撃 7 つ・よけた 3 つが同じ瞬間に起きて、点光源が上限の 16 個を超え（いちばん多いフレームで 22 個）、遠くの光が点いたり消えたりした
+	void AddSharedFlash(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float radius, float lifeSec);
+	static constexpr float FLASH_SHARE_DISTANCE = 5.0f;
+	static constexpr float FLASH_SHARE_AGE_RATIO = 0.5f;
 
 	// --- 形の部品を出す ---
 	void AddBlast(const Vec2& center, float radius, const DirectX::XMFLOAT3& color, float lifeSec, BlastStyle style);

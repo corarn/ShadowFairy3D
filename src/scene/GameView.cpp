@@ -615,8 +615,12 @@ void GameView::PlayDelayedEffect(const DelayedEffect& effect)
 		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO * burstScale, Scale(KILL_LIGHT_COLOR, KILL_RING_BRIGHTNESS), KILL_RING_LIFE_SEC, BlastStyle::Ring);
 		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO * 0.9f * burstScale, Scale(KILL_LIGHT_COLOR, KILL_STREAK_BRIGHTNESS), KILL_STREAK_LIFE_SEC, BlastStyle::Streaks);
 		AddBlast(effect.position, radius * KILL_STAIN_RADIUS_RATIO, KillGlowColor(effect.color, KILL_STAIN_BRIGHTNESS), KILL_STAIN_LIFE_SEC, BlastStyle::Stain);
-		// 床を照らす光は、短く控えめに（強いと床に白い円盤ができる）
-		AddFlash(effect.position, 0.9f, Scale(KILL_LIGHT_COLOR, KILL_FLASH_BRIGHTNESS), 4.0f * burstScale, 0.18f);
+		// 床を照らす光は、短く控えめに（強いと床に白い円盤ができる）。
+		// 10 回目：小の段（小さい敵 1 体。burstScale = 1）では点光源を足さない（光る板だけ）。続けて倒すと、点光源が上限の 16 個を超えて、遠くの光が点いたり消えたりした
+		if (burstScale > 1.0f)
+		{
+			AddFlash(effect.position, 0.9f, Scale(KILL_LIGHT_COLOR, KILL_FLASH_BRIGHTNESS), 4.0f * burstScale, 0.18f);
+		}
 		break;
 	}
 	case DelayedEffectKind::EchoRing:
@@ -1361,7 +1365,7 @@ void GameView::HandleEvents(const Game& game)
 			// 数を減らし（40・50 → 20・24）、1 個を大きく（0.15・0.16 → 0.22 m）、明るさを下げる（0.6 → 0.4）
 			m_particles.EmitBurst(ToWorld(event.position, 0.2f), Scale(AOE_COLOR, AOE_BURST_SPARK_BRIGHTNESS), AOE_BURST_SPARK_COUNT, 8.0f, 0.45f, AOE_BURST_SPARK_SIZE, m_random);
 			EmitRisingSparks(event.position, event.radius, Scale(AOE_COLOR, AOE_BURST_SPARK_BRIGHTNESS), AOE_RISING_SPARK_COUNT, AOE_BURST_SPARK_SIZE);
-			AddFlash(event.position, 0.9f, Scale(AOE_COLOR, 2.0f), event.radius * 2.5f, 0.25f);
+			AddSharedFlash(event.position, 0.9f, Scale(AOE_COLOR, 2.0f), event.radius * 2.5f, 0.25f);
 			break;
 		case GameEventKind::LightningStruck:
 			// 縦のすじ（雷）+ 着地点に一瞬の芯、短い放射状のすじ、尾を引く火花、小さな輪
@@ -1504,7 +1508,7 @@ void GameView::HandleEvents(const Game& game)
 			m_particles.EmitBurst(ToWorld(event.position, 0.9f), Scale(catColor, 1.4f), 30, 8.0f, 0.45f, 0.13f, m_random);
 			EmitFountain(event.position, 0.3f, Scale(catColor, 1.1f), 16, 6.5f);
 			AddBlast(event.position, 1.9f, Scale(catColor, 0.9f), 0.35f, BlastStyle::Ring);
-			AddFlash(event.position, 1.0f, Scale(catColor, 0.8f), 3.0f, 0.25f);
+			AddSharedFlash(event.position, 1.0f, Scale(catColor, 0.8f), 3.0f, 0.25f);
 			break;
 		}
 		default:
@@ -1688,6 +1692,20 @@ void GameView::EmitAoeEmbers(const Game& game)
 void GameView::AddFlash(const Vec2& position, float height, const XMFLOAT3& color, float radius, float lifeSec)
 {
 	m_flashes.push_back({ ToWorld(position, height), color, radius, 0.0f, lifeSec });
+}
+
+void GameView::AddSharedFlash(const Vec2& position, float height, const XMFLOAT3& color, float radius, float lifeSec)
+{
+	const bool hasNearby = std::any_of(m_flashes.begin(), m_flashes.end(), [&](const Flash& flash)
+	{
+		const float dx = flash.position.x - position.x;
+		const float dz = flash.position.z - position.y;
+		return (flash.ageSec < flash.lifeSec * FLASH_SHARE_AGE_RATIO) && (dx * dx + dz * dz < FLASH_SHARE_DISTANCE * FLASH_SHARE_DISTANCE);
+	});
+	if (!hasNearby)
+	{
+		AddFlash(position, height, color, radius, lifeSec);
+	}
 }
 
 void GameView::SetCameraMode(CameraMode mode)
