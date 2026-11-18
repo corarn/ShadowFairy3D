@@ -45,8 +45,8 @@ namespace
 	const DifficultySpec DIFFICULTY_SPECS[static_cast<int>(Difficulty::Count)] =
 	{
 		{ 12, 1.35f, 1.25f, 3, 3, 1, 300.0f, 100 },	// Easy
-		{  9, 1.10f, 1.00f, 4, 4, 2, 300.0f, 100 },	// Normal
-		{  7, 0.72f, 0.70f, 5, 5, 3, 150.0f, 120 },	// Hard
+		{  8, 1.10f, 1.00f, 4, 4, 3, 300.0f, 100 },	// Normal
+		{  7, 0.72f, 0.70f, 5, 5, 3, 150.0f, 112 },	// Hard
 	};
 
 	const DifficultySpec& GetSpec(Difficulty difficulty)
