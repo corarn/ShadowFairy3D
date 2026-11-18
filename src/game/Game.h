@@ -401,6 +401,14 @@ private:
 	// 食らった直後の、次を食らわない残り時間
 	float m_invincibleRemainingSec = 0.0f;
 
+	// 猫ごとの、食らった直後の「食らわない」残り秒数（上の m_invincibleRemainingSec は、合体が解けた直後など、2 体まとめての分）
+	float m_playerInvincibleSec[PLAYER_COUNT] = {};
+
+	// このフレームに食らった分（出来事を 1 つにまとめるため）。減った HP の合計・場所・原因
+	int m_frameHurtAmount = 0;
+	Vec2 m_frameHurtPosition;
+	int m_frameHurtDetail = 0;
+
 	// 猫が動ける四角の、半分の大きさ。ふだんは舞台の円より大きくしてあって、効かない（控室のときだけ狭める）
 	float m_playerHalfWidth = ARENA_RADIUS;
 	float m_playerHalfDepth = ARENA_RADIUS;
@@ -538,7 +546,13 @@ private:
 	void ApplyUpgrade(UpgradeKind kind);
 	void EmitShockwave(int playerIndex);
 	// hurtDetail は、食らった原因（HurtDetail）
-	void DamageParty(int amount, const Vec2& position, int hurtDetail);
+	// 攻撃を食らわせる。hitMask は、どの猫が食らったか（ビット 0 = 1P、ビット 1 = 2P）。HIT_PARTY なら、舞台ぜんたいへの攻撃（2 体まとめて 1 回ぶん）。
+	// 猫ごとに「食らった直後は食らわない」を持つので、1 つの攻撃を 2 体とも食らったら、2 回ぶん減る（持ち主の決めたこと。2 体を固めておくと損になる）
+	void DamageParty(int amount, const Vec2& position, int hurtDetail, int hitMask = HIT_PARTY);
+	static constexpr int HIT_PARTY = 0;
+
+	// このフレームに食らった分を、1 つの出来事（PlayerHurt。value = 減った HP の合計）にして出す
+	void FlushHurtEvent();
 	// source は、ダメージの出どころ（DamageSource）。orbBonus は、倒れたときに落とす経験値の玉に足す分（串刺し）
 	void OnEnemyDamaged(const Enemy& enemy, GameEventKind hitKind, int damage, int source, int orbBonus = 0);
 	void AddEvent(GameEventKind kind, const Vec2& position, float radius = 0.0f, int value = 0, int detail = 0);

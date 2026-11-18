@@ -101,6 +101,11 @@ void Game::Reset()
 	m_score = 0;
 	m_ringSpeedMultiplier = 1.0f;
 	m_invincibleRemainingSec = 0.0f;
+	for (float& invincibleSec : m_playerInvincibleSec)
+	{
+		invincibleSec = 0.0f;
+	}
+	m_frameHurtAmount = 0;
 	m_playerHalfWidth = ARENA_RADIUS;
 	m_playerHalfDepth = ARENA_RADIUS;
 	for (int& level : m_upgradeLevels)
@@ -329,6 +334,10 @@ void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 {
 	m_elapsedSec += deltaSec;
 	m_invincibleRemainingSec = std::max(m_invincibleRemainingSec - deltaSec, 0.0f);
+	for (float& invincibleSec : m_playerInvincibleSec)
+	{
+		invincibleSec = std::max(invincibleSec - deltaSec, 0.0f);
+	}
 	m_graceRemainingSec = std::max(m_graceRemainingSec - deltaSec, 0.0f);
 	UpdateFusion(input, deltaSec);
 	UpdatePlayers(input, deltaSec);
@@ -348,6 +357,9 @@ void Game::UpdatePlaying(const GameInput& input, float deltaSec)
 	UpdateBullets(deltaSec);
 	UpdateAoeWarnings(deltaSec);
 	CollectBossEvents();
+
+	// このフレームに食らった分を、1 つの出来事にして出す（2 体が同時に食らったら、2 回ぶんの 1 つの出来事になる）
+	FlushHurtEvent();
 
 	// しぼむ演出が終わった敵を消す
 	m_enemies.erase(std::remove_if(m_enemies.begin(), m_enemies.end(),
@@ -1062,7 +1074,7 @@ void Game::UpdateBullets(float deltaSec)
 			{
 				if (AreCirclesTouching(bullet.position, BULLET_RADIUS, player.position, PLAYER_RADIUS))
 				{
-					DamageParty(ENEMY_BULLET_DAMAGE, player.position, HurtDetail::ENEMY_BULLET);
+					DamageParty(ENEMY_BULLET_DAMAGE, player.position, HurtDetail::ENEMY_BULLET, 1 << static_cast<int>(&player - &m_players[0]));
 					isSpent = true;
 					break;
 				}
@@ -1106,11 +1118,13 @@ void Game::UpdateAoeWarnings(float deltaSec)
 
 		// 今、予告の中にいる猫（いなければ nullptr）。1度でも入っていたら、覚えておく
 		const PlayerState* inside = nullptr;
-		for (const PlayerState& player : m_players)
+		int insideMask = 0;	// 中にいる猫（ビット 0 = 1P、ビット 1 = 2P）
+		for (int player = 0; player < PLAYER_COUNT; player++)
 		{
-			if (inside == nullptr && AreCirclesTouching(warning.center, warning.radius, player.position, PLAYER_RADIUS))
+			if (AreCirclesTouching(warning.center, warning.radius, m_players[player].position, PLAYER_RADIUS))
 			{
-				inside = &player;
+				insideMask |= (1 << player);
+				inside = (inside == nullptr) ? &m_players[player] : inside;
 			}
 		}
 		warning.hadPlayerInside = warning.hadPlayerInside || (inside != nullptr);
@@ -1120,11 +1134,11 @@ void Game::UpdateAoeWarnings(float deltaSec)
 			continue;
 		}
 
-		// 2体とも入っていても1回ぶんしか減らさない。避けるのが楽しさなので、厳しくしすぎないため
 		AddEvent(GameEventKind::AoeExploded, warning.center, warning.radius);
 		if (inside != nullptr)
 		{
-			DamageParty(AOE_DAMAGE, inside->position, HurtDetail::ENEMY_AOE);
+			// 2 体とも中にいたら、2 回ぶん減る（前は 1 回ぶんだった。持ち主の決めたこと：2 体が同時に食らったら 2 回分）
+			DamageParty(AOE_DAMAGE, inside->position, HurtDetail::ENEMY_AOE, insideMask);
 		}
 		else if (warning.hadPlayerInside)
 		{
@@ -1157,7 +1171,18 @@ void Game::UpdateBoss(float deltaSec)
 	}
 	for (const BossHit& hit : m_boss.GetHits())
 	{
-		DamageParty(hit.damage, hit.position, HurtDetail::BOSS_ATTACK_BASE + static_cast<int>(hit.attack));
+		// ボスは、当たった猫の場所を入れてくる。どの猫かを場所で見分ける（どちらの場所でもなければ、舞台ぜんたいへの攻撃 = 2 体まとめて 1 回ぶん）。
+		// 1 つの攻撃に 2 体とも当たっていれば、当たりが 2 つ届くので、2 回ぶん減る
+		constexpr float SAME_POSITION_DISTANCE = 0.001f;
+		int hitMask = HIT_PARTY;
+		for (int player = 0; player < PLAYER_COUNT; player++)
+		{
+			if (Vec2::Distance(hit.position, m_players[player].position) <= SAME_POSITION_DISTANCE)
+			{
+				hitMask |= (1 << player);
+			}
+		}
+		DamageParty(hit.damage, hit.position, HurtDetail::BOSS_ATTACK_BASE + static_cast<int>(hit.attack), hitMask);
 	}
 }
 
@@ -1681,42 +1706,82 @@ void Game::ApplyUpgrade(UpgradeKind kind)
 	}
 }
 
-void Game::DamageParty(int amount, const Vec2& position, int hurtDetail)
+void Game::DamageParty(int amount, const Vec2& position, int hurtDetail, int hitMask)
 {
-	// 合体している間と、食らった直後は、食らわない。
-	// （食らった直後：同じ瞬間に重なった攻撃（チーズが2つ落ちてきた、など）で何度も減るのを防ぐ）
+	// 合体している間・合体が解けた直後・強化を選んで戻った直後は、食らわない
 	// （強化を選んで戻った直後：選ぶ画面から戻った瞬間に食らうのは理不尽なため）
 	if (IsFused() || m_invincibleRemainingSec > 0.0f || m_graceRemainingSec > 0.0f)
 	{
 		return;
 	}
-	m_invincibleRemainingSec = INVINCIBLE_SEC;
+
+	// 猫ごとに、食らった直後は食らわない（同じ瞬間に重なった攻撃で、同じ猫が何度も減るのを防ぐ）。
+	// 食らった猫の数だけ HP が減る：1 つの攻撃を 2 体とも食らったら、2 回ぶん
+	int hitCount = 0;
+	if (hitMask == HIT_PARTY)
+	{
+		// 舞台ぜんたいへの攻撃：2 体まとめて 1 回ぶん。どちらかが食らえる状態なら当たり、2 体とも のけぞる
+		bool canHit = false;
+		for (float invincibleSec : m_playerInvincibleSec)
+		{
+			canHit = canHit || (invincibleSec <= 0.0f);
+		}
+		if (!canHit)
+		{
+			return;
+		}
+		for (int player = 0; player < PLAYER_COUNT; player++)
+		{
+			m_playerInvincibleSec[player] = INVINCIBLE_SEC;
+			m_players[player].hurtElapsedSec = 0.0f;
+		}
+		hitCount = 1;
+	}
+	else
+	{
+		for (int player = 0; player < PLAYER_COUNT; player++)
+		{
+			if ((hitMask & (1 << player)) != 0 && m_playerInvincibleSec[player] <= 0.0f)
+			{
+				m_playerInvincibleSec[player] = INVINCIBLE_SEC;
+				m_players[player].hurtElapsedSec = 0.0f;
+				hitCount++;
+			}
+		}
+		if (hitCount == 0)
+		{
+			return;
+		}
+	}
+	const int total = amount * hitCount;
 
 	// 練習中は HP を減らさない。ただし「当たった」ことは伝える（音と画面の揺れで、失敗したと分かるように）
 	if (!m_isTutorial && !m_isInvincible)
 	{
-		m_partyHp = std::max(m_partyHp - amount, 0);
+		m_partyHp = std::max(m_partyHp - total, 0);
 	}
 
-	// どちらの猫が食らったかを覚える（その猫だけ、のけぞらせる）。当たった場所がその猫の体の中なら、その猫。
-	// どちらの体の中でもなければ、舞台ぜんたいへの攻撃なので、2体とも
-	bool isAnyoneHit = false;
-	for (PlayerState& player : m_players)
+	// 出来事は、フレームの最後に 1 つにまとめて出す（FlushHurtEvent）。場所は、2 つ目からは真ん中へ寄せる
+	if (m_frameHurtAmount == 0)
 	{
-		if (Vec2::Distance(player.position, position) <= PLAYER_RADIUS)
-		{
-			player.hurtElapsedSec = 0.0f;
-			isAnyoneHit = true;
-		}
+		m_frameHurtPosition = position;
+		m_frameHurtDetail = hurtDetail;
 	}
-	if (!isAnyoneHit)
+	else
 	{
-		for (PlayerState& player : m_players)
-		{
-			player.hurtElapsedSec = 0.0f;
-		}
+		m_frameHurtPosition = Vec2::Lerp(m_frameHurtPosition, position, 0.5f);
 	}
-	AddEvent(GameEventKind::PlayerHurt, position, 0.0f, amount, hurtDetail);
+	m_frameHurtAmount += total;
+}
+
+void Game::FlushHurtEvent()
+{
+	if (m_frameHurtAmount <= 0)
+	{
+		return;
+	}
+	AddEvent(GameEventKind::PlayerHurt, m_frameHurtPosition, 0.0f, m_frameHurtAmount, m_frameHurtDetail);
+	m_frameHurtAmount = 0;
 }
 
 void Game::CancelAoeWarnings(uint32_t ownerId)
