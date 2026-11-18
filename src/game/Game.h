@@ -594,7 +594,7 @@ private:
 	// ボスの HP（遊ぶとき）。ボットのふつうの腕前で、ボス戦が 85～95 秒になるように合わせた
 	// （19000 では、ふたつ目の輪とタイミング打ちを弱くした後 約 141 秒。仕様の出発点 16000 でも 120 秒ほどになるため、12500 まで下げた）。
 	// 3 回目の合わせ直し: 合体中の弾を半分にした（FUSION_BULLET_DAMAGE）ぶん、ボス戦が長くならないよう 12500 → 10700
-	static constexpr int   BOSS_MAX_HP = 10700;
+	static constexpr int   BOSS_MAX_HP = 11500;
 	static constexpr float MELEE_SPAWN_MIN_DISTANCE = 5.0f;
 	static constexpr float MELEE_SPAWN_MAX_DISTANCE = 8.0f;
 	static constexpr float RANGED_SPAWN_MIN_DISTANCE = 9.0f;
@@ -638,7 +638,7 @@ private:
 	// 真ん中の近くに敵がいなければ、ためて待つ（敵が入った瞬間に落ちる）
 	// 30 → 45（9 回目。Basic が 1 発で倒れる。「2 体の真ん中に敵を誘う」型の決め手にする）
 	static constexpr int   LIGHTNING_DAMAGE = 45;
-	static constexpr float LIGHTNING_INTERVAL_SEC = 2.2f;
+	static constexpr float LIGHTNING_INTERVAL_SEC = 3.4f;
 	static constexpr float LIGHTNING_INTERVAL_STEP_SEC = 0.4f;
 
 	// 衝撃波：リングが猫に届いた瞬間に、その猫のまわりの敵へダメージ。段階が上がると広くなる。
@@ -650,7 +650,7 @@ private:
 	static constexpr float SHOCKWAVE_RADIUS_STEP = 0.6f;
 
 	// 2体が近いとリングがすぐ往復するので、続けて出すぎないように間を空ける
-	static constexpr float SHOCKWAVE_COOLDOWN_SEC = 0.9f;
+	static constexpr float SHOCKWAVE_COOLDOWN_SEC = 1.8f;
 
 	// 合体中の弾は、この距離までにいる敵を自動で狙う
 	static constexpr float AIM_RANGE = 30.0f;

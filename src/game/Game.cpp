@@ -29,6 +29,10 @@ namespace
 		// むずかしいは 2:30 で、画面に残り時間を出す（持ち主の案「時間制限で敵をいっぱい倒して経験値を取得、時間切れでボス戦」。
 		// 「時間内にどれだけ整えられるか」の遊びにする）
 		float fieldTimeLimitSec;
+
+		// 次のレベルまでに要る経験値の割合（100 = Progression の表のとおり）。
+		// むずかしいは多めにして、2:30 の時間切れまでに 8 個そろうかどうかを、平均的な腕前でちょうど五分五分にする
+		int expPercent;
 	};
 	// 2 回目の合わせ直し: ふつうの予告 1.0 → 1.3 秒（回復の玉を減らし、レベルアップのボムを無くした後、初心者のクリア率が 12% まで下がった。
 	// 予告を長くすると、見てから動くのが遅い人ほど助かる）。むずかしいの予告 0.78 → 0.72 秒・ボスの予備動作の倍率 0.85 → 0.70
@@ -40,9 +44,9 @@ namespace
 	// 狙いの 30～55%・70～90% よりやさしかった。7 にして 47%・86%）
 	const DifficultySpec DIFFICULTY_SPECS[static_cast<int>(Difficulty::Count)] =
 	{
-		{ 12, 1.35f, 1.25f, 3, 3, 1, 300.0f },	// Easy
-		{ 10, 1.30f, 1.00f, 4, 4, 2, 300.0f },	// Normal
-		{  7, 0.72f, 0.70f, 5, 5, 3, 150.0f },	// Hard
+		{ 12, 1.35f, 1.25f, 3, 3, 1, 300.0f, 100 },	// Easy
+		{  9, 1.10f, 1.00f, 4, 4, 2, 300.0f, 100 },	// Normal
+		{  7, 0.72f, 0.70f, 5, 5, 3, 150.0f, 120 },	// Hard
 	};
 
 	const DifficultySpec& GetSpec(Difficulty difficulty)
@@ -87,7 +91,7 @@ void Game::Reset()
 	m_isBossIncoming = false;
 	m_bossIncomingRemainingSec = 0.0f;
 	m_isDismissingEnemies = false;
-	m_progression.Reset();
+	m_progression.Reset(GetSpec(m_difficulty).expPercent);
 	m_orbs.clear();
 	m_pendingLevelUps = 0;
 	m_tankKillCount = 0;

@@ -101,6 +101,9 @@ private:
 	// 始まってから最初の波までの秒数
 	static constexpr float FIRST_WAVE_DELAY_SEC = 1.0f;
 
+	// 息つぎの最中に敵が 1 体もいなくなったら、残りの息つぎをこの秒数までに縮める
+	static constexpr float EMPTY_BREATHER_SEC = 1.0f;
+
 	// この段階から、波が 2 つの形の重なりになる。そのときの、1 つ目の形に回す割合
 	static constexpr int LAYERED_WAVE_FIRST_PHASE = 4;
 	static constexpr float LAYERED_MAIN_RATIO = 0.6f;

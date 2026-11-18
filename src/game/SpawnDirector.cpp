@@ -40,8 +40,8 @@ namespace
 	};
 	const DirectorSpec DIRECTOR_SPECS[DIFFICULTY_COUNT] =
 	{
-		{ 3.0f, 16.0f,  7, -1, -1 },	// Easy
-		{ 2.5f, 13.0f, 10, -1,  0 },	// Normal
+		{ 2.8f, 16.0f,  7, -1, -1 },	// Easy
+		{ 2.2f, 13.0f, 10, -1,  0 },	// Normal
 		{ 2.0f, 10.0f, 12,  1,  1 },	// Hard
 	};
 
@@ -95,6 +95,11 @@ void SpawnDirector::Update(float deltaSec, int level, const int livingByKind[], 
 	// 息つぎの最中：何も出さない。終わった瞬間に、次の波
 	if (m_breatherRemainingSec > 0.0f)
 	{
+		// 1 体も残っていなければ、息つぎを短くする（何もいない時間を、待たされる時間にしない）
+		if (livingCount == 0)
+		{
+			m_breatherRemainingSec = std::min(m_breatherRemainingSec, EMPTY_BREATHER_SEC);
+		}
 		m_breatherRemainingSec -= deltaSec;
 		if (m_breatherRemainingSec <= 0.0f)
 		{
@@ -308,9 +313,9 @@ int SpawnDirector::GetMaxAlive() const
 
 int SpawnDirector::GetWaveTriggerLeft() const
 {
-	// 段階 1・2 は、前の波をほぼ倒しきってから。3 からは 2 体残っているうちに次が来る
-	constexpr int OVERLAP_FIRST_PHASE = 3;
-	return (m_phase >= OVERLAP_FIRST_PHASE) ? 2 : 1;
+	// 段階 1 は、前の波をほぼ倒しきってから。段階が上がるほど、前の波が残っているうちに次が来る（重なる）
+	constexpr int TRIGGER_LEFT_BY_PHASE[PHASE_COUNT] = { 1, 2, 3, 3, 3 };
+	return TRIGGER_LEFT_BY_PHASE[m_phase - 1];
 }
 
 int SpawnDirector::GetPhase() const
