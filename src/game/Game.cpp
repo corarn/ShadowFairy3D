@@ -23,6 +23,12 @@ namespace
 
 		// よろいの敵（Tank）を何体倒すごとに、回復の玉を 1 個落とすか（1 = 毎回）
 		int tankHealEvery;
+
+		// 広場の時間切れ（秒）。この秒数たったら、スキルがそろっていなくてもボス戦になる。
+		// やさしい・ふつうは、進めなくなる人を出さないための保険（画面に出さない）。
+		// むずかしいは 2:30 で、画面に残り時間を出す（持ち主の案「時間制限で敵をいっぱい倒して経験値を取得、時間切れでボス戦」。
+		// 「時間内にどれだけ整えられるか」の遊びにする）
+		float fieldTimeLimitSec;
 	};
 	// 2 回目の合わせ直し: ふつうの予告 1.0 → 1.3 秒（回復の玉を減らし、レベルアップのボムを無くした後、初心者のクリア率が 12% まで下がった。
 	// 予告を長くすると、見てから動くのが遅い人ほど助かる）。むずかしいの予告 0.78 → 0.72 秒・ボスの予備動作の倍率 0.85 → 0.70
@@ -34,9 +40,9 @@ namespace
 	// 狙いの 30～55%・70～90% よりやさしかった。7 にして 47%・86%）
 	const DifficultySpec DIFFICULTY_SPECS[static_cast<int>(Difficulty::Count)] =
 	{
-		{ 12, 1.35f, 1.25f, 3, 3, 1 },	// Easy
-		{ 10, 1.30f, 1.00f, 4, 4, 2 },	// Normal
-		{  7, 0.72f, 0.70f, 5, 5, 3 },	// Hard
+		{ 12, 1.35f, 1.25f, 3, 3, 1, 300.0f },	// Easy
+		{ 10, 1.30f, 1.00f, 4, 4, 2, 300.0f },	// Normal
+		{  7, 0.72f, 0.70f, 5, 5, 3, 150.0f },	// Hard
 	};
 
 	const DifficultySpec& GetSpec(Difficulty difficulty)
@@ -1961,7 +1967,7 @@ float Game::GetStateElapsedSec() const
 
 float Game::GetFieldTimeLimitSec() const
 {
-	return FIELD_TIME_LIMIT_SEC;
+	return GetSpec(m_difficulty).fieldTimeLimitSec;
 }
 
 float Game::GetFieldRemainingSec() const
