@@ -61,6 +61,9 @@ private:
 		// 広場で、生きている敵が 1 体以下だった秒数（波と波の間の息つぎの長さを見る。最初の EMPTY_IGNORE_SEC を除く）
 		float lowEnemySec = 0.0f;
 
+		// 広場で、波と波の間の息つぎだった秒数
+		float breatherSec = 0.0f;
+
 		// 倒れた回数（広場で、時刻の 1 分ごと）と、ボス戦で倒れた回数
 		uint32_t fieldDeathByMinute[DEATH_MINUTE_COUNT] = {};
 		uint32_t bossDeathCount = 0;

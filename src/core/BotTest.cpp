@@ -144,6 +144,7 @@ void BotTest::RunForcedUpgrades(uint32_t gamesPerCell)
 {
 	constexpr int DIFFICULTY_COUNT = static_cast<int>(Difficulty::Count);
 	constexpr int CELL_COUNT = DIFFICULTY_COUNT * BotPlayer::SKILL_COUNT * Game::UPGRADE_KIND_COUNT;
+	constexpr float SEC_PER_MINUTE = 60.0f;
 	std::cout << "[force] " << gamesPerCell << " games per cell (difficulty x skill x forced upgrade). "
 		<< "The bot always takes the forced upgrade when offered; otherwise it picks as usual" << std::endl;
 
@@ -186,6 +187,8 @@ void BotTest::RunForcedUpgrades(uint32_t gamesPerCell)
 				<< ": clear " << clear << "%"
 				<< ", boss at " << Average(result.bossStartSecSum, result.bossReachedCount) << " sec"
 				<< ", field hp lost " << Average(static_cast<float>(result.lostHp[PHASE_FIELD]), result.gameCount)
+				<< ", kills/min " << static_cast<float>(result.fieldKillCount) / std::max(result.fieldSec / SEC_PER_MINUTE, 0.001f)
+				<< ", multi-kills/game " << Average(static_cast<float>(result.multiKillTwoCount), result.gameCount)
 				<< ", taken " << ToPercent(result.gamesWithUpgrade[upgrade], result.gameCount) << "%"
 				<< " (lv " << Average(static_cast<float>(result.chosenCount[upgrade]), result.gamesWithUpgrade[upgrade]) << ")"
 				<< ", field ring " << ToPercent(result.damageBySource[PHASE_FIELD][DamageSource::RING], fieldTotal) << "%";
@@ -299,6 +302,10 @@ void BotTest::PlayOne(Difficulty difficulty, const BotSkill& skill, int forcedUp
 			if (living <= 1 && game.GetElapsedSec() > EMPTY_IGNORE_SEC)
 			{
 				result.lowEnemySec += playedSec;
+			}
+			if (game.IsWaveBreather())
+			{
+				result.breatherSec += playedSec;
 			}
 			if (!game.IsFused())
 			{
@@ -453,7 +460,8 @@ void BotTest::PrintCell(Difficulty difficulty, const BotSkill& skill, const Cell
 		<< " (exactly 2: " << multiKillPerGame - multiKillThreePerGame << ", 3+: " << multiKillThreePerGame << ")"
 		<< ", boss by time limit " << ToPercent(result.timeoutBossCount, result.bossReachedCount) << "% of boss runs"
 		<< " (avg level " << Average(static_cast<float>(result.timeoutBossLevelSum), result.timeoutBossCount) << ")"
-		<< ", 0-1 enemies " << ToPercent(result.lowEnemySec, result.fieldSec) << "% of field" << std::endl;
+		<< ", 0-1 enemies " << ToPercent(result.lowEnemySec, result.fieldSec) << "% of field"
+		<< ", wave breather " << ToPercent(result.breatherSec, result.fieldSec) << "% of field" << std::endl;
 
 	// 広場の流れ：敵が 0 体の秒数（1 回の遊びあたり）・同時にいた敵・倒す速さ・2 体の距離
 	const float separationMean = Average(result.separationSum, result.separationSampleCount);

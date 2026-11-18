@@ -2017,6 +2017,11 @@ int Game::GetPhase() const
 	return m_spawnDirector.GetPhase();
 }
 
+bool Game::IsWaveBreather() const
+{
+	return !m_isTutorial && !m_isBossFight && m_spawnDirector.IsBreather();
+}
+
 int Game::GetScore() const
 {
 	return m_score;

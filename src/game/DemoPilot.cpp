@@ -61,11 +61,14 @@ GameInput DemoPilot::Update(const Game& game) const
 
 	// 経験値の玉が近くに落ちていたら、白猫（2P）が拾いに行く（黒猫はそのまま敵を見る）。
 	// 「広がって倒す → 寄って拾う」の流れが、撮影でも見えるように
+	// 2 体は重ならない（押し合う）ので、黒猫の行き先のすぐそばの玉は取りに行かない（押し合って止まる絵にしない）
 	float nearestOrbDistanceSq = ORB_SEEK_DISTANCE * ORB_SEEK_DISTANCE;
+	const float minCatGap = Game::PLAYER_RADIUS * 2.0f + CAT_GAP_MARGIN;
 	for (const ExpOrb& orb : game.GetExpOrbs())
 	{
 		const float distanceSq = (orb.position - game.GetPlayer(1).position).LengthSquared();
-		if (orb.attractedPlayer < 0 && distanceSq < nearestOrbDistanceSq)
+		const bool isCrowded = Vec2::Distance(orb.position, goals[0]) < minCatGap;
+		if (orb.attractedPlayer < 0 && !isCrowded && distanceSq < nearestOrbDistanceSq)
 		{
 			nearestOrbDistanceSq = distanceSq;
 			goals[1] = orb.position;
@@ -94,6 +97,7 @@ GameInput DemoPilot::Update(const Game& game) const
 			input.players[i].move = toGoal;
 		}
 		// タイミング打ち：リングが猫に着く瞬間にボタンを押す（撮影で、強くなったリングも見えるように）。
+		// 使ったあとは敵を倒してためるまで使えない（ためている間は、押しても何も起きない）。
 		// ボス戦では押さない（押すとボスの HP の減り方が変わり、ボスの動きの検査に使っている撮影の時刻と絵が、前と変わるため）
 		input.players[i].isFiring = !game.IsBossStage() && game.IsTimingWindowOpen(i);
 

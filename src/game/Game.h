@@ -279,6 +279,9 @@ public:
 
 	// 広場の、敵の出方の段階（1～SpawnDirector::PHASE_COUNT）
 	int GetPhase() const;
+
+	// 広場で、波と波の間の息つぎ（新しい敵が出ない 2～3 秒）の最中なら true。見た目の側が「次の波が来る」を見せたいとき用
+	bool IsWaveBreather() const;
 	int GetScore() const;
 
 	// 今の状態（強化の選択・クリア・ゲームオーバー）になってからの秒数。画面の演出に使う

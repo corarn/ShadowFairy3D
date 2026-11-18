@@ -119,8 +119,8 @@ private:
 	// その場所へ行くと、どれだけ玉を拾えそうか（加点）
 	float ScoreOrbs(const Game& game, int cat, const Vec2& candidate, float speed) const;
 
-	// 2 体を結ぶ線の近くに（強くなったリングが当たる所に）、生きている敵がいるか
-	static bool HasEnemyNearLine(const Game& game);
+	// 2 体を結ぶ線の近くに（強くなったリングが当たる所に）いる、生きている敵の数
+	static int CountEnemiesNearLine(const Game& game);
 
 	// 結びの糸：その場所へ動くと、2 体を結ぶ線が何体の敵を横切るか（加点）
 	static float ScoreThreadSweep(const Game& game, int cat, const Vec2& candidate, const Vec2& other);
@@ -196,6 +196,14 @@ private:
 	// --- タイミング打ち ---
 	// 強くなったリングが届くとみなす幅（リングの半径に掛ける。タイミング打ちで大きくなる分と、少しの余白）
 	static constexpr float TIMING_RING_REACH_SCALE = 1.6f;
+
+	// 広場では、線の近くに敵がこの数以上並んでいるときだけ使う（使うと敵を 4 体倒すまで使えない切り札なので）
+	static constexpr int   TIMING_MIN_LINE_ENEMIES = 2;
+
+	// --- 串刺し ---
+	// 狙った敵のほかに、同じ線の上にいる敵 1 体あたりの加点と、数える上限（リングの 1 回の片道でまとめて倒せる並びを好む）
+	static constexpr float EXTRA_LINE_SCORE = 30.0f;
+	static constexpr int   EXTRA_LINE_MAX_COUNT = 3;
 
 	// --- ボタン ---
 	// 「押した瞬間」しか効かないボタンは、この周期で押す・離すをくり返す
