@@ -55,11 +55,16 @@ private:
 	static void AddFusionGauge(const Game& game, HudRenderer& hud, float width, float height, float scale);
 	static void AddControlsHint(const Game& game, HudRenderer& hud, float width, float height, float scale);
 	static void AddUpgradeChoice(const Game& game, const GameView& view, HudRenderer& hud, float width, float height, float scale);
-	static void AddResult(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale, bool isCleared);
+	static void AddResult(const Game& game, const GameView& view, const HudImages& images, HudRenderer& hud, float width, float height, float scale, bool isCleared);
 	// 串刺しの数「×2」「×3」（倒れた所に、小さく金で）
 	static void AddMultiKillMarks(const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
 	// むずかしいの広場の「ボスまで 1:23」（レベルの板のすぐ下）。top は置く高さ
 	static void AddFieldTimer(const Game& game, const HudImages& images, HudRenderer& hud, float width, float top, float scale);
+	// 持っているスキルの数（段階が 1 以上の種類の数）
+	static int CountOwnedSkills(const Game& game);
+	// 持っているスキルを「記号 + 段階の点（◆◆◇）」で、left から右へ slotWidth ずつ並べる（HP の板の下の札・結果の板で同じ形）。
+	// iconCenterY は記号の真ん中、pipCenterY は点の真ん中の高さ。alpha は全体の濃さ
+	static void AddSkillIcons(const Game& game, HudRenderer& hud, float left, float slotWidth, float iconCenterY, float pipCenterY, float scale, float alpha);
 
 	// 串刺しの印：×2 の数字の高さと、数が 1 増えるごとに足す高さ（×5 以上は同じ）・出た瞬間の大きさ・上へ流れる距離（縦 720 のとき）。
 	// リングのダメージの数字は 34 × 1.15 ≒ 39 なので、×2 の 64 で 1.6 倍（前は 30 で、ダメージの数字より小さかった）

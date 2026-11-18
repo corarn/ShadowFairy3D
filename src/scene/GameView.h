@@ -70,6 +70,10 @@ public:
 	// ブレイクの知らせの帯を出すまでの秒数（一瞬止まる → ボスがよろめく → 粒がはじける → 文字、の順に見せる）
 	static constexpr float BREAK_BANNER_DELAY_SEC = 0.35f;
 
+	// 遊んでいた時間（秒）。最後に遊んでいた（GameState::Playing の）フレームの、ゲームの経過秒。
+	// クリア・ゲームオーバーの間は、ゲームの経過秒が遅回しで進み続けるので、結果の板の「TIME」にはこちらを使う
+	float GetPlayElapsedSec() const;
+
 	// 今のカメラの状態を 1 行の文字で返す（撮影モードのログ用）。カメラの位置・注視点・距離・猫の画面上の高さ（ピクセル）・
 	// 画面の外にいる敵の数・画面の外にはみ出した予告の数。screenHeight は描いた画面の縦のピクセル数
 	std::string GetCameraReport(const Game& game, const Camera& camera, int screenHeight) const;
@@ -373,6 +377,8 @@ private:
 	// 2 体が同時に食らった瞬間の、ゲームの経過秒（2 体ともを、のけぞらせるのに使う。ゲームの時間で数えるのは、
 	// 猫ののけぞり（PlayerState::hurtElapsedSec）と同じ時計にして、2 体の動きをそろえるため）。まだなら大きな負の値
 	float m_doubleHurtGameSec = -NEVER_DOUBLE_HURT_SEC;
+	// 最後に遊んでいたフレームの、ゲームの経過秒（GetPlayElapsedSec）。まだ遊んでいなければ負
+	float m_playElapsedSec = -1.0f;
 	static constexpr float NEVER_DOUBLE_HURT_SEC = 1.0e6f;
 	static constexpr float NEVER_TIMING_SEC = 1000.0f;
 

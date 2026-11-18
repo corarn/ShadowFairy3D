@@ -256,6 +256,10 @@ void GameView::Update(const Game& game, float deltaSec)
 		m_doubleHurtGameSec = -NEVER_DOUBLE_HURT_SEC;
 	}
 	m_lastGameElapsedSec = game.GetElapsedSec();
+	if (game.GetState() == GameState::Playing)
+	{
+		m_playElapsedSec = game.GetElapsedSec();
+	}
 
 	for (float& hopSec : m_timingHopSec)
 	{
@@ -637,6 +641,11 @@ void GameView::PlayDelayedEffect(const DelayedEffect& effect)
 float GameView::GetSecondsSinceBossBroken() const
 {
 	return m_secondsSinceBossBroken;
+}
+
+float GameView::GetPlayElapsedSec() const
+{
+	return m_playElapsedSec;
 }
 
 void GameView::UpdateCamera(const Game& game, float deltaSec)
