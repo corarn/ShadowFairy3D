@@ -39,6 +39,51 @@ MODEL_DIR = os.path.join(PROJECT_DIR, "assets", "models")
 MODEL_SOURCE_DIR = os.path.join(PROJECT_DIR, "assets", "models_src")
 PREVIEW_DIR = os.path.join(PROJECT_DIR, "captures", "models")
 
+# モデルの名前 → 置き場所のフォルダ（assets/models_src と assets/models を、同じ形のフォルダに分けてある）。
+# 上から順に見て、名前の先頭が合った最初の行を使う。新しいモデルを足したら、ここにも足す（合う行が無いと、エラーで止まる）。
+# ゲームの側（src/scene/*.cpp の ModelLoader::Load）にも、同じフォルダの名前を書いてある。変えるときは両方を合わせる。
+# 控室（lobby_*.sfm）は、作り直しが済むまで分けない（make_lobby.py が MODEL_DIR の直下に書く）。
+MODEL_FOLDERS = (
+    ("cat_", "cat"),                            # 猫（プレイヤーの 2 体）
+    ("fusion_", "fused_cat"),                   # 合体した猫
+    ("slime", "enemy/slime"),                   # スライム（Basic）。体だけ、前からの名前 slime のまま
+    ("enemy_basic_", "enemy/slime"),
+    ("enemy_tank_", "enemy/tank"),              # よろいの敵
+    ("enemy_ranged_", "enemy/ranged"),          # 弾を撃つ敵
+    ("enemy_turret_", "enemy/turret"),          # 固定砲台
+    ("rat_", "boss"),                           # ボス「おおネズミ王」
+    ("cheese", "boss"),                         # ボスが投げるチーズ
+    ("shard", "item"),                          # 合体のかけら
+    ("stage_plaza", "stage/ground"),            # 舞台の地面（崖・庭・浮き島・橋・石段）
+    ("stage_garden", "stage/ground"),
+    ("stage_island_", "stage/ground"),
+    ("stage_bridge", "stage/ground"),
+    ("stage_stairs", "stage/ground"),
+    ("stage_pine", "stage/plant"),              # 舞台の草木（松・花）
+    ("stage_flowers", "stage/plant"),
+    ("stage_crystal_", "stage/crystal"),        # 舞台の大きな水晶と台
+    ("stage_pedestal", "stage/crystal"),
+    ("stage_", "stage/building"),               # 舞台の建物・石の物（上のどれでもない stage_ は、ここ）
+    ("pillar", "test"),                         # 今のゲームでは使っていない、前の確認用の画面の物
+    ("brazier", "test"),
+    ("rubble_", "test"),
+    ("broken_column", "test"),
+    ("wall_cap", "test"),
+)
+
+
+def model_folder(name):
+    """モデルの名前から、置き場所のフォルダ（例: "enemy/tank"）を返す。"""
+    for prefix, folder in MODEL_FOLDERS:
+        if name.startswith(prefix):
+            return folder
+    raise RuntimeError(f"{name}: no folder in MODEL_FOLDERS (add a row for the new model)")
+
+
+def model_source_path(name):
+    """モデルの名前から、FBX を書く場所（assets/models_src/<フォルダ>/<名前>.fbx）を返す。"""
+    return os.path.join(MODEL_SOURCE_DIR, *model_folder(name).split("/"), name + ".fbx")
+
 # 乱数の種。ここを変えると、欠け方や石の形が変わる
 RANDOM_SEED = 20261113
 
@@ -652,7 +697,7 @@ def write_fbx(name, positions, triangles, corner_normals, corner_colors, corner_
 
 
 def export_fbx(mesh, path, keep_alpha=False):
-    """Blender のメッシュを、FBX（assets/models_src/<名前>.fbx）に書き出す。
+    """Blender のメッシュを、FBX（assets/models_src/<フォルダ>/<名前>.fbx。場所は model_source_path で決める）に書き出す。
 
     export_sfm と同じ三角形の分け方・同じ法線・同じ色・同じ UV で書くので、コンバーターで .gmdl にすると .sfm と同じ形になる。
     keep_alpha=False のときは、色の a をいつも 1 にする（export_sfm と同じ）。ネズミの部品だけ、a に毛の量を入れて True で呼ぶ。
@@ -2481,7 +2526,7 @@ def main():
         seed_name = SHARED_SEED_NAME if name.startswith(SHARED_SEED_PREFIX) else name
         obj = builder([RANDOM_SEED, names.index(seed_name)])
         built[name] = obj
-        export_fbx(obj.data, os.path.join(MODEL_SOURCE_DIR, name + ".fbx"))
+        export_fbx(obj.data, model_source_path(name))
         print(f"[build] {name} done in {time.time() - start:.1f} s")
         if preview:
             render_preview([obj], camera, name)

@@ -1,0 +1,26 @@
+﻿このフォルダ：assets\models\test
+中身：今のゲームでは使っていないモデル（前の、モデルの確認用の画面の物）
+
+遊ぶ画面には出ません。前に、モデルの確認用の画面（src\scene\ModelTestScene）で並べていた物です。
+その画面は、今は起動からも撮影からも呼ばれていないので、ここのモデルは読み込まれていません。
+消してもゲームは変わりませんが、スクリプトで作り直せる元データなので残してあります。
+
+■ 入っているファイル（.gmdl = ゲームが読む形。自前の形式なので、ふつうのソフトでは開けません）
+  pillar.gmdl         石の柱
+  brazier.gmdl        かがり火の台
+  brazier_coals.gmdl  かがり火の炭
+  rubble_a.gmdl       がれき（大）
+  rubble_b.gmdl       がれき（中）
+  rubble_c.gmdl       がれき（小）
+  broken_column.gmdl  折れた柱
+  wall_cap.gmdl       壁の上の石
+
+■ 対になるフォルダ
+  元データ（同じ名前の .fbx）は assets\models_src\test にあります。形を見たいときは、そちらを開きます。
+
+■ 作り直すとき
+  tools\blender\make_models.py（Blender のスクリプト）→ .fbx → tools\convert_models.ps1 → .gmdl
+  スクリプトが .fbx を書く場所は、tools\blender\make_models.py の MODEL_FOLDERS の表で決まります。
+
+■ ゲームのどこで読むか
+  src\scene\ModelTestScene.cpp の ModelTestScene::Initialize（今は、どこからも呼ばれていない）

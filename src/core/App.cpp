@@ -149,6 +149,8 @@ bool App::Initialize(const CommandLine& commandLine)
 	m_renderer.SetTemporalEnabled(commandLine.IsTemporalEnabled());
 	m_renderer.SetShadowBounds(DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f), ARENA_SHADOW_RADIUS);
 
+	// モデルの置き場所。この下は、種類ごとのフォルダ（cat・fused_cat・enemy/slime・enemy/tank・enemy/ranged・enemy/turret・boss・item・stage/…・test）に分けてある。
+	// どのフォルダの何を読むかは、読む側（GameView・BossView・ArenaScene）に書いてある。控室の lobby_*.sfm だけは、この直下にある
 	const std::wstring modelDirectory = root + L"/assets/models";
 	if (!m_hud.Initialize(device, &m_shaders) || !m_hudImages.Initialize(device, context, root + L"/assets/text")
 		|| !m_materialTestScene.Initialize(device) || !m_arenaScene.Initialize(device, modelDirectory) || !m_lobbyScene.Initialize(device, modelDirectory)

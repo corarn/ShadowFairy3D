@@ -1,0 +1,19 @@
+﻿このフォルダ：assets\models\enemy\ranged
+中身：弾を撃つ敵（ゲームの中の名前は Ranged）
+
+縦に細長く、前に弾を撃つ筒が突き出ています。頭の上に光る水晶が浮かびます。
+
+■ 入っているファイル（.gmdl = ゲームが読む形。自前の形式なので、ふつうのソフトでは開けません）
+  enemy_ranged_body.gmdl     ゼリーの体
+  enemy_ranged_face.gmdl     大きな目 1 つ
+  enemy_ranged_crystal.gmdl  頭の上の水晶と輪（撃つ前に光る）
+
+■ 対になるフォルダ
+  元データ（同じ名前の .fbx）は assets\models_src\enemy\ranged にあります。形を見たいときは、そちらを開きます。
+
+■ 作り直すとき
+  tools\blender\make_enemies.py（Blender のスクリプト）→ .fbx → tools\convert_models.ps1 → .gmdl
+  スクリプトが .fbx を書く場所は、tools\blender\make_models.py の MODEL_FOLDERS の表で決まります。
+
+■ ゲームのどこで読むか
+  src\scene\GameView.cpp の ENEMY_LOOKS の表

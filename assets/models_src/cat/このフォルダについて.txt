@@ -1,0 +1,29 @@
+﻿このフォルダ：assets\models_src\cat
+中身：猫（プレイヤーの 2 体）
+
+黒猫（1P）と白猫（2P）は同じ形のモデルで、色はゲームの側で付けます（GameView.cpp の CAT_PALETTES）。
+羽のほかの部品は、どれも体と同じ座標で作ってあるので、同じ場所に重ねて置くと 1 体の猫になります。
+羽は、付け根が原点です（ゲームが回して羽ばたかせる）。左右は、面の裏表が逆にならないよう、別々のモデルです。
+
+■ 入っているファイル（.fbx = 元データ。Maya や Blender でそのまま開けます）
+  cat_body.fbx            体（頭・耳・胴・足・しっぽ。もこもこの毛）
+  cat_skin.fbx            肌の見える所（耳の内側・鼻・肉球）
+  cat_eyes.fbx            目（ひとみは頂点の色で塗り分け）
+  cat_whiskers.fbx        ひげ
+  cat_gold.fbx            金の部分（冠の枠・首飾りの帯と宝石の枠）
+  cat_gems.fbx            宝石（冠と首飾り）
+  cat_ruff.fbx            胸の飾り（葉の形の飾り毛）
+  cat_wing.fbx            右の羽（蝶の形。前ばね・後ろばね）
+  cat_wing_left.fbx       左の羽
+  cat_wing_trim.fbx       右の羽の金の縁取りと羽脈
+  cat_wing_trim_left.fbx  左の羽の金の縁取りと羽脈
+
+■ 対になるフォルダ
+  ゲームが読む形（同じ名前の .gmdl）は assets\models\cat にあります。
+
+■ 作り直すとき
+  tools\blender\make_models.py（Blender のスクリプト）→ .fbx → tools\convert_models.ps1 → .gmdl
+  スクリプトが .fbx を書く場所は、tools\blender\make_models.py の MODEL_FOLDERS の表で決まります。
+
+■ ゲームのどこで読むか
+  src\scene\GameView.cpp の GameView::Initialize

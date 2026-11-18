@@ -1,0 +1,17 @@
+﻿このフォルダ：assets\models\item
+中身：拾う物
+
+経験値の玉・回復の玉はモデルではなく、ゲームの中で形を作っています。モデルがあるのは合体のかけらだけです。
+
+■ 入っているファイル（.gmdl = ゲームが読む形。自前の形式なので、ふつうのソフトでは開けません）
+  shard.gmdl  合体のかけら（ボスを止めると落ちる結晶。5 個集めると合体できる）
+
+■ 対になるフォルダ
+  元データ（同じ名前の .fbx）は assets\models_src\item にあります。形を見たいときは、そちらを開きます。
+
+■ 作り直すとき
+  tools\blender\make_fusion.py（Blender のスクリプト）→ .fbx → tools\convert_models.ps1 → .gmdl
+  スクリプトが .fbx を書く場所は、tools\blender\make_models.py の MODEL_FOLDERS の表で決まります。
+
+■ ゲームのどこで読むか
+  src\scene\GameView.cpp の GameView::Initialize

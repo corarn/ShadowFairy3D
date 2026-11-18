@@ -687,7 +687,7 @@ def main():
         for name, obj in parts.items():
             obj.data.calc_loop_triangles()
             total += len(obj.data.loop_triangles)
-            export_fbx(obj.data, os.path.join(mm.MODEL_SOURCE_DIR, name + ".fbx"))
+            export_fbx(obj.data, mm.model_source_path(name))
         print(f"[build] {kind}: {total} triangles in all, {time.time() - start:.1f} s")
         if preview:
             mm.render_preview(list(parts.values()), camera, "enemy_" + kind)

@@ -1,0 +1,19 @@
+﻿このフォルダ：assets\models\stage\crystal
+中身：舞台「月の広場」の大きな水晶
+
+庭に浮かぶ大きな水晶と、その台です。手すりの上の小さな水晶は、控室と同じ lobby_crystal.sfm を使っています。
+
+■ 入っているファイル（.gmdl = ゲームが読む形。自前の形式なので、ふつうのソフトでは開けません）
+  stage_crystal_big.gmdl   大きな水晶
+  stage_crystal_base.gmdl  大きな水晶の根元
+  stage_pedestal.gmdl      水晶を浮かべる石の台
+
+■ 対になるフォルダ
+  元データ（同じ名前の .fbx）は assets\models_src\stage\crystal にあります。形を見たいときは、そちらを開きます。
+
+■ 作り直すとき
+  tools\blender\make_stage.py（Blender のスクリプト）→ .fbx → tools\convert_models.ps1 → .gmdl
+  スクリプトが .fbx を書く場所は、tools\blender\make_models.py の MODEL_FOLDERS の表で決まります。
+
+■ ゲームのどこで読むか
+  src\scene\ArenaScene.cpp の ArenaScene::Initialize

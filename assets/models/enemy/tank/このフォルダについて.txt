@@ -1,0 +1,20 @@
+﻿このフォルダ：assets\models\enemy\tank
+中身：よろいの敵（硬くて大きい敵。ゲームの中の名前は Tank）
+
+背中に石のよろいと水晶のトゲ、前に 2 本の角。横に広くて低い形です。
+
+■ 入っているファイル（.gmdl = ゲームが読む形。自前の形式なので、ふつうのソフトでは開けません）
+  enemy_tank_body.gmdl     ゼリーの体
+  enemy_tank_face.gmdl     目・口（怒った目）
+  enemy_tank_stone.gmdl    石のよろいと角
+  enemy_tank_crystal.gmdl  背中の水晶のトゲ（範囲攻撃の予告の間だけ光る）
+
+■ 対になるフォルダ
+  元データ（同じ名前の .fbx）は assets\models_src\enemy\tank にあります。形を見たいときは、そちらを開きます。
+
+■ 作り直すとき
+  tools\blender\make_enemies.py（Blender のスクリプト）→ .fbx → tools\convert_models.ps1 → .gmdl
+  スクリプトが .fbx を書く場所は、tools\blender\make_models.py の MODEL_FOLDERS の表で決まります。
+
+■ ゲームのどこで読むか
+  src\scene\GameView.cpp の ENEMY_LOOKS の表

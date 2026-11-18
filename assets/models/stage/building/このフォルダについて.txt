@@ -1,0 +1,27 @@
+﻿このフォルダ：assets\models\stage\building
+中身：舞台「月の広場」の建物・石の物
+
+名前の後ろに _glow が付く物は、光る所だけを分けたモデルです（窓・灯り）。
+
+■ 入っているファイル（.gmdl = ゲームが読む形。自前の形式なので、ふつうのソフトでは開けません）
+  stage_gatepost.gmdl       門の柱
+  stage_gatepost_glow.gmdl  門の柱のてっぺんの灯り
+  stage_archway.gmdl        アーチが 3 つ並んだ、崩れた石の壁
+  stage_tower.gmdl          崩れかけた石の塔
+  stage_ruin.gmdl           遺跡
+  stage_rubble.gmdl         がれき
+  stage_gazebo.gmdl         丸い屋根のあずまや
+  stage_gazebo_glow.gmdl    あずまやの中の灯り
+  stage_castle.gmdl         遠くの城
+  stage_castle_glow.gmdl    城の、明かりのついた窓と月の紋章
+  stage_moon.gmdl           大きな三日月の石の像
+
+■ 対になるフォルダ
+  元データ（同じ名前の .fbx）は assets\models_src\stage\building にあります。形を見たいときは、そちらを開きます。
+
+■ 作り直すとき
+  tools\blender\make_stage.py（Blender のスクリプト）→ .fbx → tools\convert_models.ps1 → .gmdl
+  スクリプトが .fbx を書く場所は、tools\blender\make_models.py の MODEL_FOLDERS の表で決まります。
+
+■ ゲームのどこで読むか
+  src\scene\ArenaScene.cpp の ArenaScene::Initialize

@@ -1,0 +1,29 @@
+﻿このフォルダ：assets\models\cat
+中身：猫（プレイヤーの 2 体）
+
+黒猫（1P）と白猫（2P）は同じ形のモデルで、色はゲームの側で付けます（GameView.cpp の CAT_PALETTES）。
+羽のほかの部品は、どれも体と同じ座標で作ってあるので、同じ場所に重ねて置くと 1 体の猫になります。
+羽は、付け根が原点です（ゲームが回して羽ばたかせる）。左右は、面の裏表が逆にならないよう、別々のモデルです。
+
+■ 入っているファイル（.gmdl = ゲームが読む形。自前の形式なので、ふつうのソフトでは開けません）
+  cat_body.gmdl            体（頭・耳・胴・足・しっぽ。もこもこの毛）
+  cat_skin.gmdl            肌の見える所（耳の内側・鼻・肉球）
+  cat_eyes.gmdl            目（ひとみは頂点の色で塗り分け）
+  cat_whiskers.gmdl        ひげ
+  cat_gold.gmdl            金の部分（冠の枠・首飾りの帯と宝石の枠）
+  cat_gems.gmdl            宝石（冠と首飾り）
+  cat_ruff.gmdl            胸の飾り（葉の形の飾り毛）
+  cat_wing.gmdl            右の羽（蝶の形。前ばね・後ろばね）
+  cat_wing_left.gmdl       左の羽
+  cat_wing_trim.gmdl       右の羽の金の縁取りと羽脈
+  cat_wing_trim_left.gmdl  左の羽の金の縁取りと羽脈
+
+■ 対になるフォルダ
+  元データ（同じ名前の .fbx）は assets\models_src\cat にあります。形を見たいときは、そちらを開きます。
+
+■ 作り直すとき
+  tools\blender\make_models.py（Blender のスクリプト）→ .fbx → tools\convert_models.ps1 → .gmdl
+  スクリプトが .fbx を書く場所は、tools\blender\make_models.py の MODEL_FOLDERS の表で決まります。
+
+■ ゲームのどこで読むか
+  src\scene\GameView.cpp の GameView::Initialize

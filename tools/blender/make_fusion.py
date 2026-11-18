@@ -391,7 +391,7 @@ def main():
         start = time.time()
         print(f"[build] {name} start", flush=True)
         obj = builder([FUSION_SEED, 0])
-        export_fbx(obj.data, os.path.join(mm.MODEL_SOURCE_DIR, name + ".fbx"))
+        export_fbx(obj.data, mm.model_source_path(name))
         low = get_positions(obj.data).min(axis=0)
         high = get_positions(obj.data).max(axis=0)
         # 大きさは、エンジンの座標（x, 高さ, 前後）の順で出す

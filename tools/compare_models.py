@@ -2,7 +2,7 @@
 """前の形式（.sfm）と新しい形式（.gmdl）のモデルが、同じ形かを比べる。
 
 使い方（ShadowFairy3D フォルダで）:
-    python tools/compare_models.py <.sfm のフォルダ> <.gmdl のフォルダ>        … 両方にある名前を全部比べる
+    python tools/compare_models.py <.sfm のフォルダ> <.gmdl のフォルダ>        … 両方にある名前を全部比べる（中のフォルダまで探す）
     python tools/compare_models.py a.sfm b.gmdl                                  … 1 組だけ
     python tools/compare_models.py a.gmdl b.gmdl                                 … .gmdl どうしでもよい
 
@@ -147,6 +147,23 @@ def compare(path_a, path_b):
     return is_same, lines
 
 
+def list_models(folder, preferred_extension):
+    """フォルダの中（種類ごとに分けたフォルダの中まで）のモデルを、{拡張子なしの名前: パス} で返す。
+
+    モデルは cat・enemy/tank・stage/ground のようにフォルダに分けてあるが、名前は全体で 1 つずつなので、名前だけで組にできる
+    （フォルダ分けの前の版と後の版を比べられる）。同じ名前の .sfm と .gmdl が両方あるときは、preferred_extension のほうを使う。
+    """
+    paths = {}
+    for directory, _, file_names in os.walk(folder):
+        for file_name in sorted(file_names):
+            name, extension = os.path.splitext(file_name)
+            if extension not in (".sfm", ".gmdl"):
+                continue
+            if name not in paths or extension == preferred_extension:
+                paths[name] = os.path.join(directory, file_name)
+    return paths
+
+
 def main():
     if len(sys.argv) != 3:
         print(__doc__)
@@ -154,10 +171,8 @@ def main():
     a, b = sys.argv[1], sys.argv[2]
     if os.path.isdir(a):
         # 1 つ目のフォルダは .sfm を、2 つ目のフォルダは .gmdl を優先する（同じ名前の両方があるとき）
-        names_a = {os.path.splitext(n)[0]: os.path.join(a, n) for n in sorted(os.listdir(a), key=lambda n: n.endswith(".sfm"))
-                   if n.endswith((".sfm", ".gmdl"))}
-        names_b = {os.path.splitext(n)[0]: os.path.join(b, n) for n in sorted(os.listdir(b), key=lambda n: n.endswith(".gmdl"))
-                   if n.endswith((".sfm", ".gmdl"))}
+        names_a = list_models(a, ".sfm")
+        names_b = list_models(b, ".gmdl")
         pairs = [(name, names_a[name], names_b[name]) for name in sorted(names_a) if name in names_b]
     else:
         pairs = [(os.path.basename(a), a, b)]

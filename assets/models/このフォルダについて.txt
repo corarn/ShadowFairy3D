@@ -1,0 +1,31 @@
+﻿このフォルダ：assets\models
+中身：ゲームが読むモデル（.gmdl）。種類ごとにフォルダを分けてあります。
+
+■ フォルダ（英語の名前 = 何か）
+  cat             猫（プレイヤーの 2 体）
+  fused_cat       合体した猫（ボス戦で、2 体が 1 体になった姿）
+  enemy\slime     スライム（ふつうの敵）
+  enemy\tank      よろいの敵
+  enemy\ranged    弾を撃つ敵
+  enemy\turret    固定砲台（動かない敵）
+  boss            ボス「おおネズミ王」と、ボスが投げるチーズ
+  item            拾う物（合体のかけら）
+  stage\ground    舞台「月の広場」の地面（崖・庭・浮き島・橋・石段）
+  stage\building  舞台の建物・石の物（門の柱・塔・あずまや・城・像など）
+  stage\plant     舞台の草木（松・花）
+  stage\crystal   舞台の大きな水晶と台
+  test            今のゲームでは使っていないモデル（前の、確認用の画面の物）
+
+それぞれのフォルダの中に、ファイルごとの説明（このフォルダについて.txt）があります。
+assets\models と assets\models_src は、同じ形のフォルダ・同じ名前のファイルです（拡張子だけ違う）。
+
+■ モデルの流れ
+  Blender のスクリプト（tools\blender\make_*.py）
+    → .fbx（assets\models_src\<フォルダ>\<名前>.fbx）   … 元データ。Maya や Blender で開ける
+    → tools\convert_models.ps1（中でコンバーター）
+    → .gmdl（assets\models\<フォルダ>\<名前>.gmdl）     … ゲームが読む形。自前の形式なので、ふつうのソフトでは開けない
+
+■ このフォルダの直下に残っている lobby_*.sfm について
+  控室（ひかえの庭）の部品です。控室は作り直している最中なので、フォルダに分けず、前の形式（.sfm）のまま、ここに置いてあります。
+  手すり・ランタン・小さな水晶・旗は、月の広場でも同じ物を使っています（lobby_balustrade・lobby_lantern・lobby_crystal・lobby_banner）。
+  作るスクリプトは tools\blender\make_lobby.py（.sfm を直接ここに書く）。作り直しが済んだら、lobby フォルダに分けられます。

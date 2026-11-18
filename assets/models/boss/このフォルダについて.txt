@@ -1,0 +1,30 @@
+﻿このフォルダ：assets\models\boss
+中身：ボス「おおネズミ王」と、ボスが投げるチーズ
+
+ネズミは、ゲームが部品を別々に動かします（腕を振る・頭を引く・しっぽを巻く）。
+だから部品ごとに別のファイルで、どの部品も「原点 = 関節（回す中心）」で作ってあります。
+
+■ 入っているファイル（.gmdl = ゲームが読む形。自前の形式なので、ふつうのソフトでは開けません）
+  rat_body.gmdl          体（原点 = 体の真下の地面）
+  rat_head.gmdl          頭（原点 = 首の関節）
+  rat_eyes.gmdl          目（頭と同じ座標）
+  rat_nose.gmdl          ぬれた鼻（頭と同じ座標）
+  rat_crown.gmdl         王冠（頭と同じ座標）
+  rat_crown_gems.gmdl    王冠の宝石
+  rat_cape.gmdl          マント（体と同じ座標）
+  rat_regalia.gmdl       金の首飾りと胸のメダル
+  rat_regalia_gems.gmdl  胸のメダルの宝石
+  rat_arm_right.gmdl     右うで（原点 = 肩の関節）
+  rat_arm_left.gmdl      左うで
+  rat_tail_segment.gmdl  しっぽの 1 節（10 個ほどつないで使う）
+  cheese.gmdl            チーズ（「チーズの雨」で落ちてくる）
+
+■ 対になるフォルダ
+  元データ（同じ名前の .fbx）は assets\models_src\boss にあります。形を見たいときは、そちらを開きます。
+
+■ 作り直すとき
+  tools\blender\make_rat.py（Blender のスクリプト）→ .fbx → tools\convert_models.ps1 → .gmdl
+  スクリプトが .fbx を書く場所は、tools\blender\make_models.py の MODEL_FOLDERS の表で決まります。
+
+■ ゲームのどこで読むか
+  src\scene\BossView.cpp の BossView::Initialize

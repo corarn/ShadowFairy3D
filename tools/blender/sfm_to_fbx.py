@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""今ある .sfm（前の形式）を読んで、同じ形の FBX（assets/models_src/<名前>.fbx）に書き出す。1 回きりの移し替えの道具。
+"""今ある .sfm（前の形式）を読んで、同じ形の FBX（assets/models_src/<フォルダ>/<名前>.fbx）に書き出す。1 回きりの移し替えの道具。
+（移し替えは済んでいて、今は lobby_ 以外の .sfm は無い。書く場所だけ、フォルダ分けに合わせてある）
 
 使い方（ShadowFairy3D フォルダで。ウィンドウは出ない）:
     blender -b -P tools/blender/sfm_to_fbx.py                       … lobby_ 以外の .sfm を全部
@@ -71,7 +72,7 @@ def convert(name):
 
     mm.write_fbx(name, unique_positions, triangles,
                  normal_blender[corner_vertex], vertices[corner_vertex, 8:12], vertices[corner_vertex, 6:8],
-                 os.path.join(mm.MODEL_SOURCE_DIR, name + ".fbx"))
+                 mm.model_source_path(name))
 
 
 def main():

@@ -149,13 +149,13 @@ namespace
 	//  8 回目の 3：弾を撃つ敵の体 (0.13, 0.15, 0.13) が暗い床に沈んで黒に見えたので、色味（灰緑）はそのままで明るさだけ約 1.5 倍にする
 	const EnemyLook ENEMY_LOOKS[] =
 	{
-		{ L"/slime.gmdl", L"/enemy_basic_face.gmdl", nullptr, nullptr, 0.55f, 0.30f,
+		{ L"/enemy/slime/slime.gmdl", L"/enemy/slime/enemy_basic_face.gmdl", nullptr, nullptr, 0.55f, 0.30f,
 			XMFLOAT3(0.10f, 0.70f, 0.14f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
-		{ L"/enemy_tank_body.gmdl", L"/enemy_tank_face.gmdl", L"/enemy_tank_stone.gmdl", L"/enemy_tank_crystal.gmdl", 0.42f, 0.32f,
+		{ L"/enemy/tank/enemy_tank_body.gmdl", L"/enemy/tank/enemy_tank_face.gmdl", L"/enemy/tank/enemy_tank_stone.gmdl", L"/enemy/tank/enemy_tank_crystal.gmdl", 0.42f, 0.32f,
 			XMFLOAT3(0.30f, 0.11f, 0.07f), XMFLOAT3(0.85f, 0.78f, 0.62f), 0.35f, XMFLOAT3(0.95f, 0.16f, 0.05f), 1.0f },
-		{ L"/enemy_ranged_body.gmdl", L"/enemy_ranged_face.gmdl", nullptr, L"/enemy_ranged_crystal.gmdl", 0.80f, 0.26f,
+		{ L"/enemy/ranged/enemy_ranged_body.gmdl", L"/enemy/ranged/enemy_ranged_face.gmdl", nullptr, L"/enemy/ranged/enemy_ranged_crystal.gmdl", 0.80f, 0.26f,
 			XMFLOAT3(0.20f, 0.23f, 0.20f), XMFLOAT3(0.05f, 0.045f, 0.04f), 0.5f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
-		{ L"/enemy_turret_body.gmdl", L"/enemy_turret_face.gmdl", L"/enemy_turret_stone.gmdl", nullptr, 1.00f, 0.28f,
+		{ L"/enemy/turret/enemy_turret_body.gmdl", L"/enemy/turret/enemy_turret_face.gmdl", L"/enemy/turret/enemy_turret_stone.gmdl", nullptr, 1.00f, 0.28f,
 			XMFLOAT3(0.13f, 0.28f, 0.04f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 0.6f },
 	};
 
@@ -189,8 +189,8 @@ namespace
 bool GameView::Initialize(ID3D11Device* device, const std::wstring& modelDirectory)
 {
 	bool isCreated = true;
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_body.gmdl", m_catBody);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_eyes.gmdl", m_catEyes);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat/cat_body.gmdl", m_catBody);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat/cat_eyes.gmdl", m_catEyes);
 	for (int look = 0; look < ENEMY_LOOK_COUNT; look++)
 	{
 		// その種類にない部品は読み込まない（空のまま。描くときに IsValid で飛ばす）
@@ -206,26 +206,26 @@ bool GameView::Initialize(ID3D11Device* device, const std::wstring& modelDirecto
 			isCreated &= ModelLoader::Load(device, modelDirectory + files.crystalFile, m_enemyCrystal[look]);
 		}
 	}
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_skin.gmdl", m_catSkin);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_gold.gmdl", m_catGold);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_gems.gmdl", m_catGems);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_ruff.gmdl", m_catRuff);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_whiskers.gmdl", m_catWhiskers);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing.gmdl", m_catWing[0]);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing_left.gmdl", m_catWing[1]);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing_trim.gmdl", m_catWingTrim[0]);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat_wing_trim_left.gmdl", m_catWingTrim[1]);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat/cat_skin.gmdl", m_catSkin);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat/cat_gold.gmdl", m_catGold);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat/cat_gems.gmdl", m_catGems);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat/cat_ruff.gmdl", m_catRuff);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat/cat_whiskers.gmdl", m_catWhiskers);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat/cat_wing.gmdl", m_catWing[0]);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat/cat_wing_left.gmdl", m_catWing[1]);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat/cat_wing_trim.gmdl", m_catWingTrim[0]);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat/cat_wing_trim_left.gmdl", m_catWingTrim[1]);
 	isCreated &= MeshFactory::CreatePlane(device, m_quad, 1.0f, 1.0f);
 	isCreated &= MeshFactory::CreateSphere(device, m_sphere, 1.0f, 40, 20);
 	isCreated &= MeshFactory::CreateTorus(device, m_ringMesh, Game::RING_RADIUS, 0.07f, 48, 14);
 	isCreated &= m_bossView.Initialize(device, modelDirectory);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_body.gmdl", m_fusionBody);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_skin.gmdl", m_fusionSkin);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_eyes.gmdl", m_fusionEyes);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_gold.gmdl", m_fusionGold);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_gems.gmdl", m_fusionGems);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fusion_ruff.gmdl", m_fusionRuff);
-	isCreated &= ModelLoader::Load(device, modelDirectory + L"/shard.gmdl", m_shard);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fused_cat/fusion_body.gmdl", m_fusionBody);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fused_cat/fusion_skin.gmdl", m_fusionSkin);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fused_cat/fusion_eyes.gmdl", m_fusionEyes);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fused_cat/fusion_gold.gmdl", m_fusionGold);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fused_cat/fusion_gems.gmdl", m_fusionGems);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/fused_cat/fusion_ruff.gmdl", m_fusionRuff);
+	isCreated &= ModelLoader::Load(device, modelDirectory + L"/item/shard.gmdl", m_shard);
 	return isCreated;
 }
 

@@ -1,0 +1,20 @@
+﻿このフォルダ：assets\models\stage\plant
+中身：舞台「月の広場」の草木
+
+名前の後ろに _glow が付く物は、光る所だけを分けたモデルです。
+
+■ 入っているファイル（.gmdl = ゲームが読む形。自前の形式なので、ふつうのソフトでは開けません）
+  stage_pine.gmdl          松
+  stage_pine_tall.gmdl     背の高い松
+  stage_flowers.gmdl       花の株
+  stage_flowers_glow.gmdl  ほんのり光る花びら
+
+■ 対になるフォルダ
+  元データ（同じ名前の .fbx）は assets\models_src\stage\plant にあります。形を見たいときは、そちらを開きます。
+
+■ 作り直すとき
+  tools\blender\make_stage.py（Blender のスクリプト）→ .fbx → tools\convert_models.ps1 → .gmdl
+  スクリプトが .fbx を書く場所は、tools\blender\make_models.py の MODEL_FOLDERS の表で決まります。
+
+■ ゲームのどこで読むか
+  src\scene\ArenaScene.cpp の ArenaScene::Initialize

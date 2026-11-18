@@ -1,0 +1,23 @@
+﻿このフォルダ：assets\models_src\stage\ground
+中身：舞台「月の広場」の地面
+
+広場の石畳そのものは、モデルではなくゲームの中の式で描いています。ここにあるのは、そのまわりの土台です。
+
+■ 入っているファイル（.fbx = 元データ。Maya や Blender でそのまま開けます）
+  stage_plaza.fbx     広場の下の崖
+  stage_garden.fbx    広場の斜め外に張り出す、一段低い庭
+  stage_island_a.fbx  まわりの浮き島（大）
+  stage_island_b.fbx  まわりの浮き島（小）
+  stage_island_c.fbx  まわりの浮き島（細長い）
+  stage_bridge.fbx    石の橋（東西の門の先）
+  stage_stairs.fbx    下りの石段（南北の門の先）
+
+■ 対になるフォルダ
+  ゲームが読む形（同じ名前の .gmdl）は assets\models\stage\ground にあります。
+
+■ 作り直すとき
+  tools\blender\make_stage.py（Blender のスクリプト）→ .fbx → tools\convert_models.ps1 → .gmdl
+  スクリプトが .fbx を書く場所は、tools\blender\make_models.py の MODEL_FOLDERS の表で決まります。
+
+■ ゲームのどこで読むか
+  src\scene\ArenaScene.cpp の ArenaScene::Initialize

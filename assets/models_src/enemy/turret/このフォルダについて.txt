@@ -1,0 +1,19 @@
+﻿このフォルダ：assets\models_src\enemy\turret
+中身：固定砲台（動かない敵。置き物の敵。ゲームの中の名前は Turret）
+
+石のつぼから生えたゼリーの敵です。山なりに砲弾を撃ちます。
+
+■ 入っているファイル（.fbx = 元データ。Maya や Blender でそのまま開けます）
+  enemy_turret_body.fbx   ゼリーの体
+  enemy_turret_face.fbx   目・口
+  enemy_turret_stone.fbx  石のつぼ
+
+■ 対になるフォルダ
+  ゲームが読む形（同じ名前の .gmdl）は assets\models\enemy\turret にあります。
+
+■ 作り直すとき
+  tools\blender\make_enemies.py（Blender のスクリプト）→ .fbx → tools\convert_models.ps1 → .gmdl
+  スクリプトが .fbx を書く場所は、tools\blender\make_models.py の MODEL_FOLDERS の表で決まります。
+
+■ ゲームのどこで読むか
+  src\scene\GameView.cpp の ENEMY_LOOKS の表

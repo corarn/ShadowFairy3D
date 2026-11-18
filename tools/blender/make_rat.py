@@ -1486,7 +1486,7 @@ def main():
         obj = builder([RAT_SEED, names.index(SHARED_SEED_NAMES.get(name, name))])
         built[name] = obj
         # 頂点色の a に毛の量が入っているので、a を残して書く（ほかのモデルは a = 1）
-        mm.export_fbx(obj.data, os.path.join(mm.MODEL_SOURCE_DIR, name + ".fbx"), keep_alpha=True)
+        mm.export_fbx(obj.data, mm.model_source_path(name), keep_alpha=True)
         print(f"[build] {name} done in {time.time() - start:.1f} s")
 
     if preview:

@@ -778,7 +778,7 @@ def main():
         start = time.time()
         obj = builder([STAGE_SEED, index])
         obj.data.calc_loop_triangles()
-        mm.export_fbx(obj.data, os.path.join(mm.MODEL_SOURCE_DIR, name + ".fbx"))
+        mm.export_fbx(obj.data, mm.model_source_path(name))
         low = mm.get_positions(obj.data).min(axis=0)
         high = mm.get_positions(obj.data).max(axis=0)
         # 大きさは、エンジンの座標（x, 高さ, 前後）の順で出す

@@ -1,0 +1,23 @@
+﻿このフォルダ：assets\models_src\fused_cat
+中身：合体した猫（ボス戦で、2 体が 1 体になった姿）
+
+体の左半分が黒猫、右半分が白猫です（色は頂点の色に入っています）。しっぽが 2 本、冠が大きい。
+羽のモデルはありません。ゲームが、cat フォルダの羽を大きさを変えて 4 枚付けます。
+
+■ 入っているファイル（.fbx = 元データ。Maya や Blender でそのまま開けます）
+  fusion_body.fbx  体（頭・耳・胴・足・2 本のしっぽ・たてがみ）
+  fusion_skin.fbx  肌の見える所（耳の内側・鼻・肉球）
+  fusion_eyes.fbx  目（左が紫、右が水色）
+  fusion_gold.fbx  金の部分（上へ伸びる 3 本の飾りの付いた冠・首飾り）
+  fusion_gems.fbx  宝石
+  fusion_ruff.fbx  胸の飾り
+
+■ 対になるフォルダ
+  ゲームが読む形（同じ名前の .gmdl）は assets\models\fused_cat にあります。
+
+■ 作り直すとき
+  tools\blender\make_fusion.py（Blender のスクリプト）→ .fbx → tools\convert_models.ps1 → .gmdl
+  スクリプトが .fbx を書く場所は、tools\blender\make_models.py の MODEL_FOLDERS の表で決まります。
+
+■ ゲームのどこで読むか
+  src\scene\GameView.cpp の GameView::Initialize
