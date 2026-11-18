@@ -99,6 +99,8 @@ private:
 	static std::vector<float> MakeLevelUp();
 	static std::vector<float> MakeTimingHit();
 	static std::vector<float> MakeKillHeavy();
+	// step は、まとめて倒した段（0 = 2 体 … MULTI_KILL_STEP_COUNT-1 = 5 体以上）
+	static std::vector<float> MakeMultiKill(int step);
 
 	// BGM の2つのパート。パッド＝長く伸ばす、やわらかい和音。アルペジオ＝和音を1音ずつ順に鳴らすこと
 	static void AddMusicPad(std::vector<float>& buffer);
@@ -194,6 +196,10 @@ private:
 	static constexpr float TIMING_HIT_PEAK = 0.40f;
 	// 大きい敵を倒した音。小さい敵の「ポン」より少しだけ大きく、ボスの「ズシン」と同じくらいにする（数は少ないので、目立ってよい）
 	static constexpr float KILL_HEAVY_PEAK = 0.62f;
+	// まとめて倒した音。いちばん下の段はタイミング打ちと同じ大きさにして、段が上がるごとに少しずつ大きくする（5 体でリングの命中と同じくらい）
+	static constexpr int   MULTI_KILL_STEP_COUNT = 4;
+	static constexpr float MULTI_KILL_PEAK = 0.40f;
+	static constexpr float MULTI_KILL_PEAK_PER_STEP = 0.04f;
 	// 続けて拾った玉の音を、1 段ごとに何半音上げるか
 	static constexpr int   ORB_PITCH_SEMITONES_PER_STEP = 2;
 	static constexpr float MUSIC_PEAK = 0.50f;

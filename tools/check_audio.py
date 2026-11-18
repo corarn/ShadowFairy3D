@@ -78,6 +78,10 @@ LENGTH_RANGE_MS = {
     "level_up": (600, 3000),
     "timing_hit": (100, 700),
     "kill_heavy": (350, 900),            # 倒した後の短いスローに合う、低音の余韻
+    "multi_kill_2": (150, 600),          # 続けて鳴るので、長くても 600ms まで
+    "multi_kill_3": (150, 600),
+    "multi_kill_4": (150, 600),
+    "multi_kill_5": (150, 600),
     MUSIC_NAME: (16000, 32000),
 }
 

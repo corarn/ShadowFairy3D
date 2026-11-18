@@ -40,6 +40,10 @@ std::vector<float> SoundSynth::Generate(SoundId id)
 	case SoundId::LevelUp:			return MakeLevelUp();
 	case SoundId::TimingHit:		return MakeTimingHit();
 	case SoundId::KillHeavy:		return MakeKillHeavy();
+	case SoundId::MultiKill2:		return MakeMultiKill(0);
+	case SoundId::MultiKill3:		return MakeMultiKill(1);
+	case SoundId::MultiKill4:		return MakeMultiKill(2);
+	case SoundId::MultiKill5:		return MakeMultiKill(3);
 	default:						return std::vector<float>();
 	}
 }
@@ -95,6 +99,10 @@ const char* SoundSynth::GetName(SoundId id)
 	case SoundId::LevelUp:			return "level_up";
 	case SoundId::TimingHit:		return "timing_hit";
 	case SoundId::KillHeavy:		return "kill_heavy";
+	case SoundId::MultiKill2:		return "multi_kill_2";
+	case SoundId::MultiKill3:		return "multi_kill_3";
+	case SoundId::MultiKill4:		return "multi_kill_4";
+	case SoundId::MultiKill5:		return "multi_kill_5";
 	default:						return "unknown";
 	}
 }
@@ -707,6 +715,51 @@ std::vector<float> SoundSynth::MakeKillHeavy()
 
 	SoftClip(buffer, 1.8f);
 	FinishEffect(buffer, KILL_HEAVY_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeMultiKill(int step)
+{
+	std::vector<float> buffer;
+
+	// 段ごとの高さ。ラ → 上のレ → ファ → ラ と、BGM と同じニ短調の和音（レ・ファ・ラ）の音だけで 1 段ずつ上がる。
+	// 和音の仲間どうしなので、2 体目の音が鳴っている所に 3 体目の音が重なっても濁らない
+	static constexpr int NOTES[MULTI_KILL_STEP_COUNT] = { NOTE_A5, NOTE_D6, NOTE_F6, NOTE_A6 };
+	const int clampedStep = std::clamp(step, 0, MULTI_KILL_STEP_COUNT - 1);
+	const float level = static_cast<float>(clampedStep);
+	const float frequency = NoteFrequency(NOTES[clampedStep]);
+
+	// リングの命中と同じ「金属の棒」の鳴り方（整数倍でない倍音）。段が上がるほど上の倍音を強く・長く残して、明るくする
+	const float brightness = 1.0f + 0.25f * level;
+	const Partial metalBar[] =
+	{
+		{ 1.000f, 1.00f, 1.00f },
+		{ 2.756f, 0.30f * brightness, 0.55f },
+		{ 5.404f, 0.10f * brightness, 0.30f + 0.05f * level },
+	};
+
+	// 段が上がるほど、少しずつ長く伸ばす
+	Tone strike = MakeTone(0.0f, frequency, 1.0f, 0.055f + 0.01f * level);
+	strike.attackSec = 0.0005f;
+	AddPartials(buffer, strike, metalBar, std::size(metalBar));
+
+	// ほんの少しだけ高さをずらした音を重ねて、余韻をゆらして光らせる（RingHit と同じ方法）
+	Tone shimmer = strike;
+	shimmer.frequency *= 1.004f;
+	shimmer.amplitude = 0.3f;
+	AddTone(buffer, shimmer);
+
+	// 4 体目からは 1 オクターブ上のきらめきを、5 体目はさらにもう 1 つ（上の和音の音）を、少し遅らせて足す。いちばん華やかにする
+	if (clampedStep >= 2)
+	{
+		AddChime(buffer, 0.035f, frequency * 2.0f, 0.30f, 0.05f);
+	}
+	if (clampedStep >= 3)
+	{
+		AddChime(buffer, 0.07f, NoteFrequency(NOTE_D6) * 4.0f, 0.22f, 0.05f);
+	}
+
+	FinishEffect(buffer, MULTI_KILL_PEAK + MULTI_KILL_PEAK_PER_STEP * level);
 	return buffer;
 }
 
