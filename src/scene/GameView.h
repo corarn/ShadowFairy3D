@@ -370,6 +370,10 @@ private:
 
 	// タイミング打ちが決まってからの秒数（猫ごと。小さくはねる動きに使う）。まだなら大きな値
 	float m_timingHopSec[Game::PLAYER_COUNT] = { NEVER_TIMING_SEC, NEVER_TIMING_SEC };
+	// 2 体が同時に食らった瞬間の、ゲームの経過秒（2 体ともを、のけぞらせるのに使う。ゲームの時間で数えるのは、
+	// 猫ののけぞり（PlayerState::hurtElapsedSec）と同じ時計にして、2 体の動きをそろえるため）。まだなら大きな負の値
+	float m_doubleHurtGameSec = -NEVER_DOUBLE_HURT_SEC;
+	static constexpr float NEVER_DOUBLE_HURT_SEC = 1.0e6f;
 	static constexpr float NEVER_TIMING_SEC = 1000.0f;
 
 	// 押しどきの輪：リングがその猫に着くまでの見込みの秒数（猫ごと）。リングが向かっていなければ負

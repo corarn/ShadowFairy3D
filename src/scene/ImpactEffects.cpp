@@ -224,9 +224,23 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 		}
 
 		case GameEventKind::PlayerHurt:
+			// 2 体が同時に食らったとき（HP が 2 回分減った）は、ゆれを一段強くし、もう 1 体の所にも赤い星を出す。止まる長さは変えない
+			m_hurtAmount = std::max(event.value, 1);
+			m_isDoubleHurt = IsDoubleHurtEvent(game, event);
 			HitStop(HIT_STOP_HURT_SEC);
-			AddTrauma(TRAUMA_HURT);
+			AddTrauma(m_isDoubleHurt ? TRAUMA_DOUBLE_HURT : TRAUMA_HURT);
 			AddSpark(event.position, 1.0f, HURT_SPARK_COLOR, 4.4f, random);
+			if (m_isDoubleHurt)
+			{
+				for (int i = 0; i < Game::PLAYER_COUNT; i++)
+				{
+					const Vec2 catPosition = game.GetPlayer(i).position;
+					if (Vec2::Distance(catPosition, event.position) > Game::PLAYER_RADIUS)
+					{
+						AddSpark(catPosition, 1.0f, HURT_SPARK_COLOR, 4.4f, random);
+					}
+				}
+			}
 			m_hurtFlashRemainingSec = HURT_FLASH_SEC;
 			break;
 
@@ -484,6 +498,40 @@ float ImpactEffects::GetHurtEdge() const
 	// HP の板のゆれと同じ時計を使い、最初の HURT_EDGE_SEC 秒だけ 1 → 0 に減らす
 	const float elapsedSec = HURT_FLASH_SEC - m_hurtFlashRemainingSec;
 	return std::max(1.0f - elapsedSec / HURT_EDGE_SEC, 0.0f) * ((m_hurtFlashRemainingSec > 0.0f) ? 1.0f : 0.0f);
+}
+
+int ImpactEffects::GetHurtAmount() const
+{
+	return m_hurtAmount;
+}
+
+bool ImpactEffects::IsDoubleHurt() const
+{
+	return m_isDoubleHurt;
+}
+
+bool ImpactEffects::IsDoubleHurtEvent(const Game& game, const GameEvent& event)
+{
+	// 2 回分 = 1 回分（雑魚の敵の攻撃は 1）の 2 倍
+	constexpr int DOUBLE_HURT_MIN_VALUE = 2;
+	if (event.kind != GameEventKind::PlayerHurt || event.value < DOUBLE_HURT_MIN_VALUE)
+	{
+		return false;
+	}
+	if (event.detail < HurtDetail::BOSS_ATTACK_BASE)
+	{
+		return true;
+	}
+	// ボスの攻撃：2 体ともが、この瞬間に食らった（食らってからの秒が 0 に戻った）ときだけ
+	constexpr float JUST_HURT_SEC = 0.0001f;
+	for (int i = 0; i < Game::PLAYER_COUNT; i++)
+	{
+		if (game.GetPlayer(i).hurtElapsedSec > JUST_HURT_SEC)
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 const std::vector<HitPopup>& ImpactEffects::GetPopups() const

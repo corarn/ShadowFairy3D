@@ -645,7 +645,13 @@ void GameHud::AddHurtFlash(const GameView& view, HudRenderer& hud, float width, 
 		// 0.75 だと、食らった最初のコマで、太い真っ赤な額縁に見えた（猫と予告は読めるが、絵としてきつい）。0.6 に
 		constexpr float EDGE_ALPHA = 0.6f;			// いちばん外のふちの濃さ（0.5 → 0.6）
 		constexpr float EDGE_DEPTH_RATIO = 0.14f;	// 赤が届く深さ（画面の高さに対する割合。0.22 → 0.14）
-		hud.AddEdgeGlow(0.0f, 0.0f, width, height, XMFLOAT4(0.9f, 0.04f, 0.02f, EDGE_ALPHA * flash * flash), height * EDGE_DEPTH_RATIO);
+		// 2 体が同時に食らった（HP が 2 回分減った）ときは、ふちの赤を一段濃く・少し深くする（長さは同じ。真ん中は染めない）
+		constexpr float DOUBLE_EDGE_ALPHA = 0.8f;
+		constexpr float DOUBLE_EDGE_DEPTH_RATIO = 0.18f;
+		const bool isDouble = view.GetImpact().IsDoubleHurt();
+		const float edgeAlpha = isDouble ? DOUBLE_EDGE_ALPHA : EDGE_ALPHA;
+		const float edgeDepth = isDouble ? DOUBLE_EDGE_DEPTH_RATIO : EDGE_DEPTH_RATIO;
+		hud.AddEdgeGlow(0.0f, 0.0f, width, height, XMFLOAT4(0.9f, 0.04f, 0.02f, edgeAlpha * flash * flash), height * edgeDepth);
 	}
 }
 
@@ -997,9 +1003,10 @@ void GameHud::AddStatus(const Game& game, const GameView& view, const HudImages&
 		{
 			hud.AddBar(x + inset, segmentTop + inset, segmentWidth - inset * 2.0f, segmentHeight - inset * 2.0f, filled, 3.0f * scale);
 		}
-		else if (i == hp && hurtFlash > 0.0f)
+		else if (i < hp + view.GetImpact().GetHurtAmount() && hurtFlash > 0.0f)
 		{
-			// 今なくなったマスは、白く光ってから縮んで消える（どこが減ったかが分かるように）
+			// 今なくなったマスは、白く光ってから縮んで消える（どこが減ったかが分かるように）。
+			// 2 回分減ったとき（2 体が同時に食らった・重い攻撃）は、減ったマスを全部光らせる（「−2」がマスの数で読める）
 			const float shrink = (1.0f - hurtFlash) * (segmentHeight - inset * 2.0f) * 0.5f;
 			hud.AddRect(x + inset, segmentTop + inset + shrink, segmentWidth - inset * 2.0f, segmentHeight - inset * 2.0f - shrink * 2.0f,
 				XMFLOAT4(1.0f, 0.95f, 0.85f, hurtFlash), 3.0f * scale);

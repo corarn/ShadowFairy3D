@@ -252,6 +252,8 @@ void GameView::Update(const Game& game, float deltaSec)
 		m_fadingAoes.clear();
 		m_turretShots.clear();
 		m_secondsSinceBossBroken = NEVER_BROKEN_SEC;
+		// やり直した後、前の回で 2 体が同時に食らった時刻を過ぎたときに、のけぞりが出ないように
+		m_doubleHurtGameSec = -NEVER_DOUBLE_HURT_SEC;
 	}
 	m_lastGameElapsedSec = game.GetElapsedSec();
 
@@ -1320,6 +1322,20 @@ void GameView::HandleEvents(const Game& game)
 			EmitArcBurst(event.position, 0.8f, XMFLOAT3(8.0f, 0.7f, 0.4f), 14, 6.0f, 0.5f, 0.12f);
 			AddBlast(event.position, 2.2f, XMFLOAT3(6.0f, 0.6f, 0.35f), 0.32f, BlastStyle::Ring);
 			AddFlash(event.position, 1.0f, XMFLOAT3(16.0f, 2.0f, 1.2f), 5.0f, 0.25f);
+			// 2 体が同時に食らった（HP が 2 回分減った）ときは、2 体ともをのけぞらせ、もう 1 体のまわりにも同じ赤い粒と輪を出す
+			if (ImpactEffects::IsDoubleHurtEvent(game, event))
+			{
+				m_doubleHurtGameSec = game.GetElapsedSec();
+				for (int i = 0; i < Game::PLAYER_COUNT; i++)
+				{
+					const Vec2 catPosition = game.GetPlayer(i).position;
+					if (Vec2::Distance(catPosition, event.position) > Game::PLAYER_RADIUS)
+					{
+						m_particles.EmitBurst(ToWorld(catPosition, 0.8f), XMFLOAT3(9.0f, 0.8f, 0.5f), 50, 9.0f, 0.5f, 0.16f, m_random);
+						AddBlast(catPosition, 2.2f, XMFLOAT3(6.0f, 0.6f, 0.35f), 0.32f, BlastStyle::Ring);
+					}
+				}
+			}
 			break;
 		case GameEventKind::EnemySpawned:
 		{
@@ -1785,6 +1801,16 @@ void GameView::AddToWorld(const Game& game, RenderWorld& world, const Camera& ca
 		// （前は 2 体が重なり、その間のリングが顔を貫いて「事故」に見えた。リングは AddRing で消す）
 		const bool isFallen = (game.GetState() == GameState::GameOver);
 		PlayerState shown[Game::PLAYER_COUNT] = { game.GetPlayer(0), game.GetPlayer(1) };
+		// 2 体が同時に食らった直後は、ルールの上で当たった猫だけでなく、2 体ともをのけぞらせる（見た目だけ）。
+		// リトライでゲームの時間が巻き戻ったとき（差がマイナス）と、倒れた後（姿勢が固まったままにならないように）は、のけぞらせない
+		const float sinceDoubleHurtSec = game.GetElapsedSec() - m_doubleHurtGameSec;
+		if (sinceDoubleHurtSec >= 0.0f && !isFallen)
+		{
+			for (PlayerState& player : shown)
+			{
+				player.hurtElapsedSec = std::min(player.hurtElapsedSec, sinceDoubleHurtSec);
+			}
+		}
 		if (isFallen)
 		{
 			const Vec2 apart = shown[1].position - shown[0].position;
