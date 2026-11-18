@@ -103,6 +103,7 @@ private:
 	static std::vector<float> MakeMultiKill(int step);
 	static std::vector<float> MakeTurretFire();
 	static std::vector<float> MakeShellFizzle();
+	static std::vector<float> MakeTimingCharged();
 
 	// BGM の2つのパート。パッド＝長く伸ばす、やわらかい和音。アルペジオ＝和音を1音ずつ順に鳴らすこと
 	static void AddMusicPad(std::vector<float>& buffer);
@@ -206,6 +207,8 @@ private:
 	static constexpr float TURRET_FIRE_PEAK = 0.38f;
 	// 砲弾・予告が消えた音。「もう大丈夫」と分かればよいので、軽く小さく（予告円が出た音と同じくらいの控えめさ）
 	static constexpr float SHELL_FIZZLE_PEAK = 0.28f;
+	// 切り札がたまった音。何度も鳴るので、経験値の玉の音と同じくらい小さく
+	static constexpr float TIMING_CHARGED_PEAK = 0.28f;
 	// 続けて拾った玉の音を、1 段ごとに何半音上げるか
 	static constexpr int   ORB_PITCH_SEMITONES_PER_STEP = 2;
 	static constexpr float MUSIC_PEAK = 0.50f;

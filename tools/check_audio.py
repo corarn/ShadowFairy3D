@@ -84,6 +84,7 @@ LENGTH_RANGE_MS = {
     "multi_kill_5": (150, 600),
     "turret_fire": (150, 500),
     "shell_fizzle": (100, 400),
+    "timing_charged": (150, 500),        # 何度も鳴るので、短く
     MUSIC_NAME: (16000, 32000),
 }
 

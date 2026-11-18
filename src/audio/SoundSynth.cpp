@@ -46,6 +46,7 @@ std::vector<float> SoundSynth::Generate(SoundId id)
 	case SoundId::MultiKill5:		return MakeMultiKill(3);
 	case SoundId::TurretFire:		return MakeTurretFire();
 	case SoundId::ShellFizzle:		return MakeShellFizzle();
+	case SoundId::TimingCharged:	return MakeTimingCharged();
 	default:						return std::vector<float>();
 	}
 }
@@ -107,6 +108,7 @@ const char* SoundSynth::GetName(SoundId id)
 	case SoundId::MultiKill5:		return "multi_kill_5";
 	case SoundId::TurretFire:		return "turret_fire";
 	case SoundId::ShellFizzle:		return "shell_fizzle";
+	case SoundId::TimingCharged:	return "timing_charged";
 	default:						return "unknown";
 	}
 }
@@ -829,6 +831,19 @@ std::vector<float> SoundSynth::MakeShellFizzle()
 	AddTone(buffer, deflate);
 
 	FinishEffect(buffer, SHELL_FIZZLE_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeTimingCharged()
+{
+	std::vector<float> buffer;
+
+	// 上のレ → ラ と、5 度上がる小さな 2 音の「キラン」。上がる音は「戻った・使える」と聞こえる。
+	// BGM と同じ和音の音なので、ほかの音と重なっても濁らない。目は猫とリングを見ているので、耳だけで気づければよい
+	AddChime(buffer, 0.0f, NoteFrequency(NOTE_D6), 0.7f, 0.04f);
+	AddChime(buffer, 0.055f, NoteFrequency(NOTE_A6), 1.0f, 0.06f);
+
+	FinishEffect(buffer, TIMING_CHARGED_PEAK);
 	return buffer;
 }
 
