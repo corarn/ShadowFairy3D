@@ -577,7 +577,16 @@ void App::SimulateUntil(GameState state, bool usesPilot, uint64_t holdStepCount)
 {
 	for (uint64_t step = 0; step < MAX_SIMULATE_STEP_COUNT && m_game.GetState() != state; step++)
 	{
-		StepGame(usesPilot ? m_demoPilot.Update(m_game) : GameInput(), FIXED_STEP_US);
+		GameInput input = usesPilot ? m_demoPilot.Update(m_game) : GameInput();
+
+		// 何も操作しない場面でも、強化を選ぶ画面で止まったままにならないよう、決定を 1 フレームおきに押して先へ進める。
+		// （動かない猫の間をリングが往復するだけで敵が倒れ、玉が吸い寄せられてレベルが上がる。前は、ここで止まって、
+		// ゲームオーバーの場面の撮影が、強化を選ぶ画面の絵になっていた）
+		if (!usesPilot && state != GameState::UpgradeChoice && m_game.GetState() == GameState::UpgradeChoice)
+		{
+			input.isConfirmDown = (step % 2 == 0);
+		}
+		StepGame(input, FIXED_STEP_US);
 	}
 	for (uint64_t step = 0; step < holdStepCount; step++)
 	{
