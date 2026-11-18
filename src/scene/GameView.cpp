@@ -93,7 +93,8 @@ namespace
 	// （前の (0.75, 0.80, 1.05) は、白い破線の円に見え、「白 = 当たった瞬間の芯」とまぎれた。(0.30, 0.32, 0.50) でもまだ白っぽかったので、
 	// 明るさを約 1/4 に下げ、青紫へ寄せる）
 	// 7 回目：(0.15, 0.16, 0.28) は暗すぎて「薄くて小さい」と言われた。白に飛ばない所まで明るくし、大きさと動き（縮む輪・跳ねて着地）で読ませる
-	const XMFLOAT3 SPAWN_MARK_COLOR(0.24f, 0.27f, 0.44f);
+	// 10 回目：この色をやめ、出てくる敵の体の色の仲間にした（SPAWN_MARK_PEAK）
+	constexpr float SPAWN_MARK_PEAK = 0.44f;
 
 	// 合体した猫に付ける羽（上の組と下の組）。付け根の位置は、合体した猫の体のモデルの座標。
 	// tools/blender/make_fusion.py の FUSION_WINGS と同じ値（そこで、羽ばたきの全部の角度で頭・耳・冠・たてがみに刺さらないことを数字で確かめる）。
@@ -609,9 +610,10 @@ void GameView::PlayDelayedEffect(const DelayedEffect& effect)
 		// 焦げ茶 → サーモンの橙（敵の攻撃の色）、石色 → 白に近いクリーム（当たった瞬間の芯の色）に見えた。敵の色は、光らないゼリーのかたまりと、しみで見せる
 		EmitArcBurst(effect.position, 0.5f, Scale(KILL_LIGHT_COLOR, KILL_SPLASH_BRIGHTNESS), scaledCount(36), 8.5f * std::sqrt(burstScale), 0.6f, 0.16f);
 		m_particles.EmitBurst(ToWorld(effect.position, 0.5f), Scale(KILL_LIGHT_COLOR, KILL_SPARK_BRIGHTNESS), scaledCount(24), 12.0f * std::sqrt(burstScale), 0.3f, 0.12f, m_random);
-		// 輪（0.38 秒）とすじ（輪の 9 割の大きさ、0.24 秒で先に消える）と、しみ
-		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO * burstScale, Scale(KILL_LIGHT_COLOR, KILL_RING_BRIGHTNESS), 0.38f, BlastStyle::Ring);
-		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO * 0.9f * burstScale, Scale(KILL_LIGHT_COLOR, KILL_STREAK_BRIGHTNESS), 0.24f, BlastStyle::Streaks);
+		// 輪とすじ（輪の 9 割の大きさ、輪より先に消える）と、しみ。
+		// 10 回目：輪が 0.38 秒残ると、倒した後に灰白の輪が「まだ何かある」ように見えた。輪 0.38 → 0.22 秒・すじ 0.24 → 0.16 秒に短くする（大きさ・明るさは変えない）
+		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO * burstScale, Scale(KILL_LIGHT_COLOR, KILL_RING_BRIGHTNESS), KILL_RING_LIFE_SEC, BlastStyle::Ring);
+		AddBlast(effect.position, radius * KILL_RING_RADIUS_RATIO * 0.9f * burstScale, Scale(KILL_LIGHT_COLOR, KILL_STREAK_BRIGHTNESS), KILL_STREAK_LIFE_SEC, BlastStyle::Streaks);
 		AddBlast(effect.position, radius * KILL_STAIN_RADIUS_RATIO, KillGlowColor(effect.color, KILL_STAIN_BRIGHTNESS), KILL_STAIN_LIFE_SEC, BlastStyle::Stain);
 		// 床を照らす光は、短く控えめに（強いと床に白い円盤ができる）
 		AddFlash(effect.position, 0.9f, Scale(KILL_LIGHT_COLOR, KILL_FLASH_BRIGHTNESS), 4.0f * burstScale, 0.18f);
@@ -1325,7 +1327,10 @@ void GameView::HandleEvents(const Game& game)
 			const float gray = (bodyColor.x + bodyColor.y + bodyColor.z) / 3.0f;
 			const XMFLOAT3 mutedBody(gray + (bodyColor.x - gray) * SPAWN_MOTE_SATURATION, gray + (bodyColor.y - gray) * SPAWN_MOTE_SATURATION,
 				gray + (bodyColor.z - gray) * SPAWN_MOTE_SATURATION);
-			AddBlast(event.position, event.radius * SPAWN_MARK_RADIUS_RATIO, SPAWN_MARK_COLOR, SPAWN_MARK_LIFE_SEC, BlastStyle::SpawnMark);
+			// 10 回目：月明かりの青灰の破線の輪は、絵では「何か分からない白い点線の円」に見えた。
+			// 色を、出てくる敵の体の色（緑・茶・灰）の仲間（鮮やかさを落とした体の色）にして、白をやめる。明るさ（いちばん強い成分）は前と同じ
+			const float mutedPeak = std::max(std::max(mutedBody.x, mutedBody.y), std::max(mutedBody.z, KILL_GLOW_MIN_PEAK));
+			AddBlast(event.position, event.radius * SPAWN_MARK_RADIUS_RATIO, Scale(mutedBody, SPAWN_MARK_PEAK / mutedPeak), SPAWN_MARK_LIFE_SEC, BlastStyle::SpawnMark);
 			EmitRisingSparks(event.position, event.radius * 1.2f, Scale(mutedBody, 3.0f), 22);
 
 			// 初めて出てくる種類なら、カメラを寄せて紹介する（練習中は、説明の邪魔になるのでやらない）
@@ -3046,7 +3051,7 @@ void GameView::AddAoeWarnings(const Game& game, RenderWorld& world) const
 		const float unravel = std::min(fading.ageSec / AOE_UNRAVEL_SEC, 1.0f);
 		const float diameter = fading.radius * 2.0f;
 		world.AddGlow(&m_quad, XMMatrixScaling(diameter, 1.0f, diameter) * XMMatrixTranslation(fading.center.x, GROUND_DECAL_HEIGHT, fading.center.y),
-			Scale(AOE_COLOR, AOE_WARNING_BRIGHTNESS + AOE_WARNING_BRIGHTNESS_GAIN), MaterialKind::GlowAoe, AOE_UNRAVEL_PARAM_BASE + unravel, MINOR_AOE_PHASE);
+			Scale(AOE_COLOR, AOE_UNRAVEL_BRIGHTNESS), MaterialKind::GlowAoe, AOE_UNRAVEL_PARAM_BASE + unravel, MINOR_AOE_PHASE);
 	}
 }
 

@@ -493,7 +493,10 @@ private:
 	static constexpr float TURRET_RECOIL_DOWN_SEC = 0.05f;
 	static constexpr float TURRET_RECOIL_BACK_SEC = 0.30f;
 	// 消された予告円が、ほどけて消えるまでの秒数。Mesh の GLOW_AOE に AOE_UNRAVEL_PARAM_BASE + 進み具合（0～1）を渡すと、ほどける絵になる
-	static constexpr float AOE_UNRAVEL_SEC = 0.15f;
+	// 10 回目：0.15 秒・予告のいちばん明るい色（AOE_COLOR × 0.65。トーンマップで白っぽく飛んだ）で、倒した後に灰白の輪が残って見えた。
+	// 0.10 秒に短くし、色は元の赤をうすくしたもの（AOE_COLOR × AOE_UNRAVEL_BRIGHTNESS）にする。白は「当たった芯・倒れた瞬間」だけ
+	static constexpr float AOE_UNRAVEL_SEC = 0.10f;
+	static constexpr float AOE_UNRAVEL_BRIGHTNESS = 0.22f;
 	static constexpr float AOE_UNRAVEL_PARAM_BASE = 2.0f;
 
 	// 結びの糸で切った瞬間の切り傷の光
@@ -1154,6 +1157,8 @@ private:
 	static constexpr int KILL_DEBRIS_COUNT = 8;
 	static constexpr float KILL_DEBRIS_SPEED = 5.0f;
 	static constexpr float KILL_RING_RADIUS_RATIO = 2.4f;
+	static constexpr float KILL_RING_LIFE_SEC = 0.22f;
+	static constexpr float KILL_STREAK_LIFE_SEC = 0.16f;
 	static constexpr float KILL_STAIN_RADIUS_RATIO = 1.7f;
 	// しみは短く（1.3 → 0.6 秒）・うすく（KILL_STAIN_BRIGHTNESS）。長く濃いと、敵が出てくる予告に見えた
 	static constexpr float KILL_STAIN_LIFE_SEC = 0.6f;
