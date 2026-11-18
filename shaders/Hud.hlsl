@@ -31,6 +31,13 @@ static const int ICON_PINCER = 4;
 static const int ICON_THREAD = 5;
 static const int ICON_SECOND_RING = 6;
 // ICON_TENSION = 7（最後の形なので、IconDistance の最後に描く）
+// 強化ではない記号：串刺しの数の「×」（文字の画像は大きさを変えられないので、式で描く）と、その下に敷く太った暗い「×」（白い閃光の上でも読めるように）
+static const int ICON_MULTI_CROSS = 8;
+static const int ICON_MULTI_CROSS_BACK = 9;
+// 「×」の線の端の位置と太さ（記号の半分の大きさを 1 とした長さ）・暗い下敷きの太り
+static const float MULTI_CROSS_REACH = 0.62f;
+static const float MULTI_CROSS_WIDTH = 0.17f;
+static const float MULTI_CROSS_BACK_GROW = 0.20f;
 
 // ふち取りを作るときに、まわりを見る向きの数（8 方向）
 static const int OUTLINE_DIRECTION_COUNT = 8;
@@ -159,6 +166,14 @@ float IconDistance(int icon, float2 p)
 		const float inner = RingDistance(p, float2(0.0f, 0.0f), 0.52f) - 0.08f;
 		const float outer = RingDistance(p, float2(0.0f, 0.0f), 0.86f) - 0.05f;
 		return min(center, min(inner, outer));
+	}
+
+	if (icon == ICON_MULTI_CROSS || icon == ICON_MULTI_CROSS_BACK)
+	{
+		// 串刺しの「×」：斜めの太い線 2 本。下敷きは同じ形を太らせたもの
+		const float cross = min(SegmentDistance(p, float2(-MULTI_CROSS_REACH, -MULTI_CROSS_REACH), float2(MULTI_CROSS_REACH, MULTI_CROSS_REACH)),
+			SegmentDistance(p, float2(-MULTI_CROSS_REACH, MULTI_CROSS_REACH), float2(MULTI_CROSS_REACH, -MULTI_CROSS_REACH))) - MULTI_CROSS_WIDTH;
+		return (icon == ICON_MULTI_CROSS_BACK) ? cross - MULTI_CROSS_BACK_GROW : cross;
 	}
 
 	// ここから下は「2 体」の記号。左右の 2 つの点（猫）を、どれも同じ位置・同じ大きさで描く（同じ仲間の記号だと読めるように）

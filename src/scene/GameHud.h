@@ -61,12 +61,24 @@ private:
 	// むずかしいの広場の「ボスまで 1:23」（レベルの板のすぐ下）。top は置く高さ
 	static void AddFieldTimer(const Game& game, const HudImages& images, HudRenderer& hud, float width, float top, float scale);
 
-	// 串刺しの印：数字の高さ・「×」の文字の大きさ・出た瞬間の大きさ・上へ流れる距離（縦 720 のとき）
-	static constexpr float MULTI_KILL_DIGIT_HEIGHT = 30.0f;
-	static constexpr float MULTI_KILL_X_SIZE = 22.0f;
+	// 串刺しの印：×2 の数字の高さと、数が 1 増えるごとに足す高さ（×5 以上は同じ）・出た瞬間の大きさ・上へ流れる距離（縦 720 のとき）。
+	// リングのダメージの数字は 34 × 1.15 ≒ 39 なので、×2 の 64 で 1.6 倍（前は 30 で、ダメージの数字より小さかった）
+	static constexpr float MULTI_KILL_DIGIT_HEIGHT = 64.0f;
+	static constexpr float MULTI_KILL_DIGIT_STEP = 8.0f;
+	static constexpr int MULTI_KILL_MIN_COUNT = 2;
+	static constexpr int MULTI_KILL_MAX_SIZE_COUNT = 5;
 	static constexpr float MULTI_KILL_POP_SCALE = 1.7f;
 	static constexpr float MULTI_KILL_POP_SEC = 0.12f;
 	static constexpr float MULTI_KILL_RISE_PX = 22.0f;
+	// 印の下端を、出た所（ダメージの数字の下端と同じ高さ）から上へずらす量 = ダメージの数字の高さ（約 39）＋上へ流れる分（34）＋すき間。
+	// 太い暗い縁取り・影のずれ（縦 720 のとき）
+	static constexpr float MULTI_KILL_LIFT_PX = 80.0f;
+	static constexpr float MULTI_KILL_OUTLINE_PX = 6.0f;
+	static constexpr float MULTI_KILL_SHADOW_PX = 4.0f;
+	// 「×」の記号の四角形の一辺・並べる幅・上下のずれ（数字の高さに対する割合。記号は四角形の 6 割ほどに描かれる）
+	static constexpr float MULTI_KILL_CROSS_SIZE_RATIO = 0.9f;
+	static constexpr float MULTI_KILL_CROSS_WIDTH_RATIO = 0.62f;
+	static constexpr float MULTI_KILL_CROSS_DROP_RATIO = 0.05f;
 	// 残り時間：「ボスまで」の文字の大きさ・数字の高さ・板の高さ・経験値の棒からのすき間（縦 720 のとき）
 	static constexpr float FIELD_TIMER_LABEL_SIZE = 15.0f;
 	static constexpr float FIELD_TIMER_DIGIT_HEIGHT = 30.0f;
