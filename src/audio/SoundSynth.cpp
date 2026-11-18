@@ -39,6 +39,7 @@ std::vector<float> SoundSynth::Generate(SoundId id)
 	case SoundId::OrbCollectedStep3:	return MakeOrbCollected(3);
 	case SoundId::LevelUp:			return MakeLevelUp();
 	case SoundId::TimingHit:		return MakeTimingHit();
+	case SoundId::KillHeavy:		return MakeKillHeavy();
 	default:						return std::vector<float>();
 	}
 }
@@ -93,6 +94,7 @@ const char* SoundSynth::GetName(SoundId id)
 	case SoundId::OrbCollectedStep3:	return "orb_collected_step3";
 	case SoundId::LevelUp:			return "level_up";
 	case SoundId::TimingHit:		return "timing_hit";
+	case SoundId::KillHeavy:		return "kill_heavy";
 	default:						return "unknown";
 	}
 }
@@ -652,6 +654,59 @@ std::vector<float> SoundSynth::MakeTimingHit()
 	AddChime(buffer, 0.03f, NoteFrequency(NOTE_A6) * 1.5f, 0.55f, 0.09f);
 
 	FinishEffect(buffer, TIMING_HIT_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeKillHeavy()
+{
+	std::vector<float> buffer;
+	Random random(NOISE_SEED);
+
+	// 低く重い「ドゥン」。小さい敵の「ポン」（高さが上がる）とは逆に、高さを一気に落として重さを出す。
+	// 倒した後の短いスローに合うよう、低音を 0.3 秒ほど残す（decay 0.1 秒 × 約 3 で、まだ聞こえる大きさ）
+	Tone thud = MakeTone(0.0f, 150.0f, 1.0f, 0.10f);
+	thud.endFrequency = 46.0f;
+	thud.glideSec = 0.12f;
+	thud.attackSec = 0.001f;
+	AddTone(buffer, thud);
+
+	// ノート PC の小さいスピーカーでも重さが分かるよう、同じ形を 1 オクターブ上にも重ねる（PlayerHurt と同じ考え方）
+	Tone knock = MakeTone(0.0f, 300.0f, 0.5f, 0.04f);
+	knock.endFrequency = 110.0f;
+	knock.glideSec = 0.06f;
+	knock.attackSec = 0.001f;
+	AddTone(buffer, knock);
+
+	// よろいが割れる、高い成分だけの鋭いノイズ
+	Noise crack;
+	crack.amplitude = 0.55f;
+	crack.decaySec = 0.025f;
+	crack.lowpassHz = 11000.0f;
+	crack.highpassHz = 3000.0f;
+	AddNoise(buffer, crack, random);
+
+	// 割れた破片の、短い金属の響き。整数倍でない高さを重ねて「カシャン」にする。
+	// 敵の攻撃ではないので明るくてよいが、リングの「キン」と混ざらないよう短く切る
+	static constexpr Partial SHARD[] =
+	{
+		{ 1.000f, 1.00f, 1.00f },
+		{ 2.317f, 0.60f, 0.70f },
+		{ 3.891f, 0.35f, 0.45f },
+	};
+	Tone shard = MakeTone(0.008f, 1650.0f, 0.22f, 0.03f);
+	shard.attackSec = 0.0005f;
+	AddPartials(buffer, shard, SHARD, std::size(SHARD));
+
+	// 砕けた中身が落ちる、こもっていくノイズ。低音の余韻に厚みを足す
+	Noise debris;
+	debris.amplitude = 0.4f;
+	debris.decaySec = 0.06f;
+	debris.lowpassHz = 2400.0f;
+	debris.endLowpassHz = 150.0f;
+	AddNoise(buffer, debris, random);
+
+	SoftClip(buffer, 1.8f);
+	FinishEffect(buffer, KILL_HEAVY_PEAK);
 	return buffer;
 }
 

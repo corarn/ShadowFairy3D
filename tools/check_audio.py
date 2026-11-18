@@ -77,6 +77,7 @@ LENGTH_RANGE_MS = {
     "orb_collected_step3": (60, 500),
     "level_up": (600, 3000),
     "timing_hit": (100, 700),
+    "kill_heavy": (350, 900),            # 倒した後の短いスローに合う、低音の余韻
     MUSIC_NAME: (16000, 32000),
 }
 

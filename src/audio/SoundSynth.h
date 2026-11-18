@@ -98,6 +98,7 @@ private:
 	static std::vector<float> MakeOrbCollected(int step);
 	static std::vector<float> MakeLevelUp();
 	static std::vector<float> MakeTimingHit();
+	static std::vector<float> MakeKillHeavy();
 
 	// BGM の2つのパート。パッド＝長く伸ばす、やわらかい和音。アルペジオ＝和音を1音ずつ順に鳴らすこと
 	static void AddMusicPad(std::vector<float>& buffer);
@@ -191,6 +192,8 @@ private:
 	static constexpr float LEVEL_UP_PEAK = 0.55f;
 	// タイミング打ちは 0.4～1 秒ごとに決まりうるので、リングの命中の音より小さく
 	static constexpr float TIMING_HIT_PEAK = 0.40f;
+	// 大きい敵を倒した音。小さい敵の「ポン」より少しだけ大きく、ボスの「ズシン」と同じくらいにする（数は少ないので、目立ってよい）
+	static constexpr float KILL_HEAVY_PEAK = 0.62f;
 	// 続けて拾った玉の音を、1 段ごとに何半音上げるか
 	static constexpr int   ORB_PITCH_SEMITONES_PER_STEP = 2;
 	static constexpr float MUSIC_PEAK = 0.50f;
