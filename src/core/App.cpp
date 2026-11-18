@@ -401,6 +401,7 @@ void App::PlayEventSounds(float deltaSec)
 		case GameEventKind::AoeStarted:		m_audio.Play(SoundId::AoeStarted, AOE_VOLUME); break;
 		case GameEventKind::AoeExploded:	m_audio.Play(SoundId::AoeExploded, AOE_VOLUME); break;
 		case GameEventKind::AoeCancelled:	break;
+		case GameEventKind::MultiKill:		break;
 		case GameEventKind::StageCleared:	m_audio.Play(SoundId::StageCleared); break;
 		case GameEventKind::UpgradeCursorMoved:	m_audio.Play(SoundId::CursorMoved); break;
 		case GameEventKind::UpgradeChosen:	m_audio.Play(SoundId::UpgradeChosen); break;
@@ -1092,6 +1093,28 @@ int App::RunCapture(const CommandLine& commandLine)
 		std::cout << "[capture] pinched enemies: " << pinchedCount << ", aiming enemies: " << aimingCount << std::endl;
 		RenderGameFrame();
 	}
+	else if (scene == "game_turret")
+	{
+		// 置き物の敵（固定砲台）の砲弾の見た目の確認用。練習用の状態（HP が減らない・敵は勝手に出ない）で、猫は動かさない。
+		// 砲台を 2 体、猫から離して置く。砲台は 2 体の真ん中をねらうので、猫の間に予告円が出て、そこへ砲弾が飛んで来る
+		constexpr float CAT_HALF_GAP = 2.5f;
+		m_game.StartTutorial();
+		m_game.PlacePlayers(Vec2(-CAT_HALF_GAP, 0.0f), Vec2(CAT_HALF_GAP, 0.0f));
+		m_gameView.SetCameraMode(CameraMode::Follow);
+		m_gameView.SnapCamera();
+		m_renderer.ResetTemporalHistory();
+		m_game.SpawnEnemyAt(EnemyKind::Turret, Vec2(0.5f, 6.5f), false);
+		m_game.SpawnEnemyAt(EnemyKind::Turret, Vec2(-6.5f, -3.0f), false);
+
+		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
+		stepWithHistory(stepCount + 1, [&](uint64_t step)
+		{
+			StepGame(GameInput(), FIXED_STEP_US);
+			LogShortLivedEvents(static_cast<float>(step * FIXED_STEP_US) / US_PER_SEC);
+		});
+		std::cout << "[capture] aoe warnings on screen: " << m_game.GetAoeWarnings().size() << std::endl;
+		RenderGameFrame();
+	}
 	else if (scene == "game_orbs")
 	{
 		// 経験値の玉・回復の玉の見た目の確認用。練習用の状態（HP が減らない・敵は勝手に出ない）で、猫のまわりに玉を並べ、猫は動かさない。
@@ -1620,5 +1643,5 @@ bool App::IsGameScene(const std::string& sceneName)
 		|| sceneName == "game_powers" || sceneName == "game_boss" || sceneName == "game_boss_over" || sceneName == "game_boss_retry"
 		|| sceneName == "game_fusion" || sceneName == "game_fusion_close" || sceneName == "game_fusion_front"
 		|| sceneName == "lobby" || sceneName == "lobby_wide" || sceneName == "lobby_portal" || sceneName == "game_wide"
-		|| sceneName == "title" || sceneName == "tutorial" || sceneName == "game_bullets" || sceneName == "game_orbs" || sceneName == "game_pinch";
+		|| sceneName == "title" || sceneName == "tutorial" || sceneName == "game_bullets" || sceneName == "game_orbs" || sceneName == "game_pinch" || sceneName == "game_turret";
 }

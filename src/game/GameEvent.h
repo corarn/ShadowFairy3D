@@ -14,6 +14,7 @@ enum class GameEventKind
 	AoeStarted,
 	AoeExploded,
 	AoeCancelled,		// 予告を出した敵が倒れたので、予告が攻撃にならずに消えた（radius に予告の半径）
+	MultiKill,			// リングの 1 回の片道で、2 体以上倒した（value に、その片道で倒した数。2 体目から、倒すたびに出る）
 	StageCleared,
 	UpgradeCursorMoved,
 	UpgradeChosen,
