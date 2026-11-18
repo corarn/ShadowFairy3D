@@ -7,12 +7,14 @@ namespace
 	// EnemyKind の並び順と同じ順に書くこと
 	const EnemySpec ENEMY_SPECS[] =
 	{
+		// HP は 9 回目に下げた（100/300/75/200 → 45/150/45/100。持ち主の言葉「敵の体力は少な目で」）。
+		// リング 1 回 25 で Basic は 2 回。タイミング打ち（×1.8 = 45）・張りつめの 2 段目（×2.0 = 50）なら 1 回で倒れる（上手い動きの見返りが、目に見える）
 		// 速さ  半径   HP   攻撃                                 間隔  範囲   保つ距離
-		{ 1.0f, 0.42f, 100, EnemyAttack::AoeAtSelf,              1.6f, 0.95f, 0.0f },	// Basic
-		{ 0.6f, 0.62f, 300, EnemyAttack::AoeAtSelf,              2.2f, 1.45f, 0.0f },	// Tank
-		{ 1.3f, 0.42f, 75,  EnemyAttack::BulletAtNearestPlayer,  1.8f, 0.0f,  5.5f },	// Ranged
+		{ 1.0f, 0.42f, 45,  EnemyAttack::AoeAtSelf,              1.6f, 0.95f, 0.0f },	// Basic
+		{ 0.6f, 0.62f, 150, EnemyAttack::AoeAtSelf,              2.2f, 1.45f, 0.0f },	// Tank
+		{ 1.3f, 0.42f, 45,  EnemyAttack::BulletAtNearestPlayer,  1.8f, 0.0f,  5.5f },	// Ranged
 		// Turret の範囲は 1.1 → 1.8 m（2 体の真ん中をねらう。1.1 だと 2 体が 3.2 m より近いときしか当たらず、ほぼ罰にならなかった。1.8 なら 4.6 m より近いと当たる）
-		{ 0.0f, 0.50f, 200, EnemyAttack::AoeAtPlayersMiddle,     2.0f, 1.80f, 0.0f },	// Turret
+		{ 0.0f, 0.50f, 100, EnemyAttack::AoeAtPlayersMiddle,     2.0f, 1.80f, 0.0f },	// Turret
 
 		// ボス。攻撃は Boss クラスが出すので、ここの攻撃の欄は使わない（いつも SetPassive(true) にして使う）。
 		// HP は、リングと弾を当て続けて 2 分くらいで倒せる量
