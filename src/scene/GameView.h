@@ -120,6 +120,10 @@ private:
 		float remainingSec;
 		DirectX::XMFLOAT3 color = DirectX::XMFLOAT3(0.0f, 0.0f, 0.0f);
 		float radius = 0.0f;
+		// 大きさ・数の倍率（倒したときの段：小 1、大・串刺しは 1 より大きい）
+		float scale = 1.0f;
+		// 飛ばす向き（長さ 1。長さ 0 なら全方向）。倒した敵の破片を、リングが進んでいた向きへ飛ばすのに使う
+		Vec2 direction;
 	};
 
 	// 地面の「形の部品」の種類。GlowShapes.hlsli の GLOW_BLAST の中の番号と合わせること
@@ -305,6 +309,8 @@ private:
 	{
 		Vec2 position;
 		float ageSec;
+		// はじける時刻（倒してからの本当の秒数）= 実際に止まっている長さ。ここまで、白くふくらんで震える（ため）
+		float burstSec;
 	};
 	std::vector<KillSquash> m_killSquashes;
 
@@ -402,6 +408,63 @@ private:
 	// 猫の足元の輪の外の、タイミング打ちの「使えるか」の金の弧
 	void AddTimingArcs(const Game& game, RenderWorld& world) const;
 
+	// --- 固定砲台（置き物の敵）の砲弾（9 回目の仕様 G） ---
+	// 前のフレームの予告円 1 つ。AoeCancelled（予告が消えた）の出来事は中心と半径しか持たないので、
+	// 砲弾がどこを飛んでいたか・どこから撃ったかは、前のフレームの予告から引く
+	struct AoeSnapshot
+	{
+		Vec2 center;
+		float radius;
+		Vec2 origin;
+		float progress;		// 0～1（予告の進み具合 = 砲弾の飛んだ割合）
+		bool isLobbed;
+	};
+	std::vector<AoeSnapshot> m_lastAoes;
+	// 消された予告円（持ち主が倒れた）。0.15 秒で外枠がほどけて消える（「消えた = 安全」と分かるように）
+	struct FadingAoe
+	{
+		Vec2 center;
+		float radius;
+		float ageSec;
+	};
+	std::vector<FadingAoe> m_fadingAoes;
+	// 撃った砲台（場所）と、撃ってからの秒数。口の光と、少し沈んで戻る反動に使う
+	struct TurretShot
+	{
+		Vec2 origin;
+		float ageSec;
+	};
+	std::vector<TurretShot> m_turretShots;
+	// 予告円の出来事（出た・消えた）を見て、口の光・砲弾のはじけ・ほどける円を出す。最後に、今のフレームの予告を覚える
+	void UpdateAoeEffects(const Game& game, float deltaSec);
+	// 砲弾（山なりに飛ぶ赤橙の玉・短い尾・真下の影）を描く
+	void AddShells(const Game& game, RenderWorld& world, const Camera& camera) const;
+	// 砲弾の通った後に、火の粉を残す
+	void EmitShellTrails(const Game& game);
+	// 進み具合 progress（0～1）のときの砲弾の位置と、進む向き（長さ 1）
+	static DirectX::XMFLOAT3 ShellPosition(const Vec2& origin, const Vec2& center, float progress);
+	static DirectX::XMFLOAT3 ShellDirection(const Vec2& origin, const Vec2& center, float progress);
+	// 砲弾が出る口の高さ（m。置き物の敵の頭の上）。撃った瞬間の光もここに出す
+	static constexpr float TURRET_MUZZLE_HEIGHT = 1.25f;
+	// 山なりの高さ = 飛ぶ距離 × この割合（上限 SHELL_MAX_ARC m）。遠いほど高く上がる
+	static constexpr float SHELL_ARC_RATIO = 0.35f;
+	static constexpr float SHELL_MAX_ARC = 4.0f;
+	// 砲弾の殻・芯の大きさ（半径 m）と、尾の長さ・幅、真下の影の大きさ（直径 m）
+	static constexpr float SHELL_SIZE = 0.30f;
+	static constexpr float SHELL_HOT_SIZE = 0.16f;
+	static constexpr float SHELL_TAIL_LENGTH = 1.1f;
+	static constexpr float SHELL_TAIL_WIDTH = 0.36f;
+	static constexpr float SHELL_SHADOW_SIZE = 0.75f;
+	// 撃った瞬間の口の光（芯の大きさ・寿命）と、反動（沈む深さの割合・沈むまでの秒数・戻るまでの秒数）
+	static constexpr float MUZZLE_FLASH_SIZE = 1.6f;
+	static constexpr float MUZZLE_FLASH_LIFE_SEC = 0.12f;
+	static constexpr float TURRET_RECOIL_SQUASH = 0.16f;
+	static constexpr float TURRET_RECOIL_DOWN_SEC = 0.05f;
+	static constexpr float TURRET_RECOIL_BACK_SEC = 0.30f;
+	// 消された予告円が、ほどけて消えるまでの秒数。Mesh の GLOW_AOE に AOE_UNRAVEL_PARAM_BASE + 進み具合（0～1）を渡すと、ほどける絵になる
+	static constexpr float AOE_UNRAVEL_SEC = 0.15f;
+	static constexpr float AOE_UNRAVEL_PARAM_BASE = 2.0f;
+
 	// 結びの糸で切った瞬間の切り傷の光
 	struct Slash
 	{
@@ -453,7 +516,18 @@ private:
 	void AddBlast(const Vec2& center, float radius, const DirectX::XMFLOAT3& color, float lifeSec, BlastStyle style);
 	void AddCore(const Vec2& position, float height, const DirectX::XMFLOAT3& color, float size, float lifeSec);
 	// 破片のメッシュを count 個、center から放射状に飛ばす。isJelly なら敵の色のゼリー、false なら暗い石
-	void EmitDebris(const Vec2& center, float spread, const DirectX::XMFLOAT3& color, int count, float speed, bool isJelly);
+	// push（長さ 1）を渡すと、全部の破片をその向きへ寄せて飛ばす（長さ 0 なら全方向）
+	void EmitDebris(const Vec2& center, float spread, const DirectX::XMFLOAT3& color, int count, float speed, bool isJelly, const Vec2& push = Vec2());
+	// 破片を寄せるときに足す速さ（破片の速さに対する割合）
+	static constexpr float DEBRIS_PUSH_RATIO = 0.9f;
+
+	// position のそばを通っているリングの、進んでいる向き（長さ 1）。そばにリングが無い・止まっているなら長さ 0
+	Vec2 FindRingDirection(const Game& game, const Vec2& position) const;
+	// リングの進む向きを測るための、前のフレームのリングの位置と、測った向き（リングごと）
+	Vec2 m_lastRingPositions[Enemy::MAX_RING_COUNT];
+	Vec2 m_ringDirections[Enemy::MAX_RING_COUNT];
+	// リングの中心がこの距離（m）より近いとき、「そのリングで倒した」とみなす
+	static constexpr float RING_KILL_MATCH_DISTANCE = 2.0f;
 	// 重力で落ちて地面ではねる、光る粒（しぶき・火花）。上向きの速さを足して、放物線で飛ばす
 	void EmitArcBurst(const Vec2& center, float height, const DirectX::XMFLOAT3& color, int count, float speed, float lifeSec, float size);
 	void UpdateDebris(float deltaSec);
@@ -1012,13 +1086,21 @@ private:
 	// 撃破：最後の 1 発のあと、敵をつぶす割合（死ぬ動きの 0～1 のうち、この所まで）と、つぶれたあと消えきるまで
 	// （死ぬ動きは 0.6 秒なので、0.083 で 0.05 秒、0.2 で 0.12 秒）
 	static constexpr float KILL_SQUASH_END = 0.083f;
-	// つぶす動きの秒数（本当の時間。ヒットストップの間に、つぶれきる）。得点の光の飛び立ちと合わせるので、ImpactEffects で決めた値を使う
-	static constexpr float KILL_SQUASH_SEC = ImpactEffects::KILL_SQUASH_SEC;
 	static constexpr float KILL_POP_END = 0.2f;
 	static constexpr float KILL_SQUASH_HEIGHT = 0.6f;
 	static constexpr float KILL_SQUASH_WIDTH = 1.4f;
-	// つぶれきった所で、はじける（ヒットストップ 0.07 秒 + つぶれる 0.05 秒）
-	static constexpr float KILL_BURST_DELAY_SEC = ImpactEffects::KILL_BURST_DELAY_SEC;
+	// --- 9 回目の撃破の「ため → はじけ」（本当の時間で進む） ---
+	// 止まっている間：体ぜんたいを白く光らせ（KILL_WHITE_FLASH）、少しふくらませ（KILL_CHARGE_SWELL）、横に細かく震わせる。
+	// 止まりが明けた瞬間（KillSquash::burstSec）から KILL_COLLAPSE_SEC で一気に縮めて消し、同じ瞬間に破片・輪がはじける
+	static constexpr float KILL_CHARGE_SWELL = 0.20f;
+	static constexpr float KILL_TREMBLE_RATIO = 0.07f;		// 震えの幅（体の半径に対する割合）
+	static constexpr float KILL_TREMBLE_SPEED = 190.0f;		// 震えの速さ（ラジアン/秒。約 30 回/秒）
+	static constexpr float KILL_COLLAPSE_SEC = 0.03f;
+	// 体を白く光らせる強さ。Mesh.hlsl の KILL_FLASH_BASE（2）を足した値を effectParam に入れると、体の色を残さず白く光る
+	static constexpr float KILL_FLASH_PARAM_BASE = 2.0f;
+	static constexpr float KILL_WHITE_FLASH = 1.0f;
+	// 「大」の段（よろい・置き物・串刺し）の、はじける破片・粒・輪の倍率
+	static constexpr float BIG_KILL_BURST_SCALE = 1.5f;
 	// かたまりの数と速さ（14 個・7.0 m/秒 → 8 個・5.0 m/秒。遠くへ散らばると、敵が増えたように見えた）
 	static constexpr int KILL_DEBRIS_COUNT = 8;
 	static constexpr float KILL_DEBRIS_SPEED = 5.0f;

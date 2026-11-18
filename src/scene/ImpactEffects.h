@@ -2,6 +2,7 @@
 #include <vector>
 #include <DirectXMath.h>
 #include "game/Game.h"
+#include "game/GameEvent.h"
 #include "game/Random.h"
 #include "render/Camera.h"
 #include "render/Mesh.h"
@@ -73,6 +74,23 @@ struct OrbGain
 	float ageSec;
 };
 
+// 倒したときの演出の段（9 回目）。全部を最大にすると止まってばかりで遊べないので、敵と出来事で 3 段に分ける
+enum class KillTier
+{
+	None,	// 倒していない（ボスの前に退いた敵など）。止めない・ゆらさない
+	Small,	// Basic・弾を撃つ敵を 1 体：止まり 0.05 秒・小さなゆれ・スローなし
+	Big,	// よろい・置き物、または串刺し（1 回の片道で 2 体以上）：止まり 0.11 秒・大きなゆれ・スロー
+	Huge,	// ボスを止めた・倒した：止まり・ゆれ・スローとも最大
+};
+
+// 串刺しの数「×2」「×3」の印 1 つ。倒れた所に、小さく金で出す（GameHud が描く）
+struct MultiKillMark
+{
+	DirectX::XMFLOAT3 position;
+	int count;
+	float ageSec;
+};
+
 // 「当てた」「食らった」瞬間の手ごたえを作る演出をまとめたもの。
 //   ・ヒットストップ … 当たった瞬間に、ゲームをほんの一瞬だけ止める。止まることで「重いものに当たった」と感じる
 //   ・画面の揺れ     … 強さを出来事ごとに変える（リングが当たった＝小さく、食らった＝大きく）
@@ -89,14 +107,34 @@ public:
 	// 火花を描くものの一覧に足す。quad は 1×1 の板
 	void AddToWorld(RenderWorld& world, const Mesh* quad, const Camera& camera) const;
 
-	// 外から揺れを足す（着地・咆哮など、ここで扱わない出来事用）。amplitude は揺れ幅（m）
+	// 外から揺れを足す（着地・咆哮など、ここで扱わない出来事用）。amplitude は揺れ幅の目安（m）。
+	// 中では「ゆれの強さ（0～1）」に直して足す（ずれ = 強さの 2 乗 × いちばん大きなずれ なので、強さ = √(揺れ幅 ÷ いちばん大きなずれ)）
 	void Shake(float amplitude);
 
 	// ヒットストップ中なら true。この間、App はゲームのルールを進めない
 	bool IsFreezingGame() const;
 
-	// 今の揺れ幅（m）。時間とともに 0 へ戻る
-	float GetShakeAmplitude() const;
+	// 残りの止まる時間（秒）。倒した敵が「はじける」時刻を、実際の止まりの明けに合わせるのに使う
+	float GetHitStopRemainingSec() const;
+
+	// ルールの時間を進める速さ（1 = ふつう）。止まりが明けた後、SLOW のときだけ 1 より小さく、なめらかに 1 へ戻る
+	float GetGameTimeScale() const;
+
+	// 今のゆれの強さ（0～1）。時間とともに 0 へ戻る（0.3 秒以内）
+	float GetShakeTrauma() const;
+
+	// 画面のずれ（m）。x = 画面の横、y = 上。強さの 2 乗 × なめらかな乱数（パーリンノイズ）。本当の時間で流す
+	DirectX::XMFLOAT2 GetShakeOffset() const;
+
+	// 倒した敵の段を決める。frameMultiKill は、同じフレームに出た MultiKill のいちばん大きい数（無ければ 0）
+	static KillTier ClassifyKill(const Game& game, const GameEvent& event, int frameMultiKill);
+
+	// 串刺しの印の一覧
+	const std::vector<MultiKillMark>& GetMultiKillMarks() const;
+	static constexpr float MULTI_KILL_MARK_SEC = 0.9f;
+
+	// 1 次元のパーリンノイズ（なめらかな乱数。-1～1）。seed ごとに別の波になる
+	static float PerlinNoise1D(float x, int seed);
 
 	// 食らった直後の、HP の板をゆらす強さ（1 = 食らった瞬間、0 = 消えた）
 	float GetHurtFlash() const;
@@ -153,9 +191,36 @@ private:
 	// 拾った玉の光の数の上限（まとめて拾っても、光で画面が埋まらないように。あふれたら古いものを、着いたことにして消す）
 	static constexpr size_t MAX_ORB_GAIN_COUNT = 12;
 	float m_hitStopRemainingSec = 0.0f;
-	float m_shakeAmplitude = 0.0f;
-	float m_shakeRemainingSec = 0.0f;
 	float m_hurtFlashRemainingSec = 0.0f;
+
+	// --- 画面のゆれ（9 回目：ただの sin から、パーリンノイズに作り直した） ---
+	// ゆれの強さ（0～1）。出来事で足し、時間で一定の速さで減らす。ずれは強さの 2 乗に比べるので、弱いゆれはすぐ目立たなくなる
+	float m_shakeTrauma = 0.0f;
+	// ノイズを流す時計（本当の時間。ヒットストップの間も進める）
+	float m_shakeClockSec = 0.0f;
+
+	// --- スロー：止まりが明けてから、m_slowStartScale 倍 → 1 倍へ、m_slowRecoverSec 秒でなめらかに戻す ---
+	float m_slowStartScale = 1.0f;
+	float m_slowRecoverSec = 0.0f;
+	float m_slowElapsedSec = 0.0f;
+	bool m_isSlowPending = false;
+
+	// --- 止まりの上限：直近 1 秒に止めた時間を覚えておき、合計が HIT_STOP_BUDGET_SEC を超えないようにする ---
+	struct GrantedStop
+	{
+		float clockSec;		// 止め始めた時刻（m_shakeClockSec と同じ時計）
+		float durationSec;	// その時に延ばした止まりの長さ
+	};
+	std::vector<GrantedStop> m_grantedStops;
+
+	std::vector<MultiKillMark> m_multiKillMarks;
+
+	// 段ごとの止まり・ゆれ・スローを始める
+	void StartKillImpact(KillTier tier);
+	// ゆれの強さを足す（1 を超えない）
+	void AddTrauma(float amount);
+	// スローを始める（今のスローより遅いときだけ置きかえる）
+	void StartSlow(float startScale, float recoverSec);
 
 	// 次に出す数字の列（LANE_ORDER の何番め）
 	int m_nextLane = 0;
@@ -194,17 +259,47 @@ private:
 	// 何度も続けて起きるものほど短く、めったに起きない大きな出来事ほど長くしてある。
 	// 長くしすぎると操作が引っかかって感じるので、ふだんの命中は 2～3 フレームに抑える
 	static constexpr float HIT_STOP_RING_SEC = 0.04f;
-	static constexpr float HIT_STOP_KILL_SEC = 0.07f;
 	static constexpr float HIT_STOP_HURT_SEC = 0.10f;
-	static constexpr float HIT_STOP_BREAK_SEC = 0.16f;
 	static constexpr float HIT_STOP_FUSION_SEC = 0.20f;
+	// 倒したときの段（9 回目の仕様 F）。小 0.05 秒（3 コマ）・大 0.11 秒（7 コマ）・特大はボスを止めた 0.20 秒／倒した 0.30 秒
+	static constexpr float HIT_STOP_SMALL_KILL_SEC = 0.05f;
+	static constexpr float HIT_STOP_BIG_KILL_SEC = 0.11f;
+	static constexpr float HIT_STOP_BREAK_SEC = 0.20f;
 	static constexpr float HIT_STOP_BOSS_DEFEAT_SEC = 0.30f;
+	// 1 秒間に止めてよい時間の合計（続けて倒しても、止まってばかりにならないように）。ボスを倒した瞬間（1 回きり）だけは、この上限の外
+	static constexpr float HIT_STOP_BUDGET_SEC = 0.25f;
+	static constexpr float HIT_STOP_BUDGET_WINDOW_SEC = 1.0f;
 
-	// --- 揺れ ---
-	static constexpr float SHAKE_SEC = 0.3f;
-	static constexpr float SHAKE_RING = 0.06f;
-	static constexpr float SHAKE_KILL = 0.12f;
-	static constexpr float SHAKE_HURT = 0.30f;
+	// --- ゆれ（強さ 0～1。ずれ = 強さの 2 乗 × SHAKE_MAX_OFFSET） ---
+	// いちばん大きなずれ（m）。猫の体（直径 約 1 m）の半分より小さく
+	static constexpr float SHAKE_MAX_OFFSET = 0.40f;
+	// 強さが 1 秒に減る量。強さ 1 でも 1 ÷ 3.4 ≒ 0.29 秒で 0 に戻る（酔わないよう、0.3 秒以内に収める）
+	static constexpr float SHAKE_TRAUMA_DECAY_PER_SEC = 3.4f;
+	// ノイズの速さ（1 秒あたりの山の数）。速すぎると震え、遅すぎると船酔いのゆれになる
+	static constexpr float SHAKE_NOISE_FREQUENCY = 24.0f;
+	// 出来事ごとの強さ（ずれは 2 乗：リング 0.30 → 0.036 m、小 0.50 → 0.10 m、食らった 0.85 → 0.29 m、大 0.80 → 0.26 m、特大 1.0 → 0.40 m）
+	static constexpr float TRAUMA_RING = 0.30f;
+	static constexpr float TRAUMA_SMALL_KILL = 0.50f;
+	static constexpr float TRAUMA_BIG_KILL = 0.80f;
+	static constexpr float TRAUMA_HURT = 0.85f;
+	static constexpr float TRAUMA_HUGE = 1.0f;
+
+	// --- スロー（止まりが明けてから、何倍の速さで始めて、何秒で 1 倍へ戻すか） ---
+	static constexpr float SLOW_BIG_SCALE = 0.35f;
+	static constexpr float SLOW_BIG_RECOVER_SEC = 0.25f;
+	static constexpr float SLOW_BREAK_SCALE = 0.30f;
+	static constexpr float SLOW_BREAK_RECOVER_SEC = 0.45f;
+	static constexpr float SLOW_DEFEAT_SCALE = 0.20f;
+	static constexpr float SLOW_DEFEAT_RECOVER_SEC = 0.90f;
+
+	// 倒した瞬間の白〜金の星形の閃光（小・大）。白は一瞬だけ（止まりの長さに合わせる）
+	static constexpr float KILL_FLASH_SMALL_SIZE = 2.4f;
+	static constexpr float KILL_FLASH_BIG_SIZE = 3.8f;
+	static constexpr float KILL_FLASH_SMALL_LIFE_SEC = 0.07f;
+	static constexpr float KILL_FLASH_BIG_LIFE_SEC = 0.12f;
+	// 串刺しの印を、新しく出さずに数を増やす間（秒）。同じ片道の 2 体目・3 体目は、1 つの印の数を増やす
+	static constexpr float MULTI_KILL_MERGE_SEC = 0.6f;
+	static constexpr float MULTI_KILL_MARK_HEIGHT = 1.4f;
 
 	// --- 火花・数字・赤い光 ---
 	static constexpr float SPARK_LIFE_SEC = 0.20f;
@@ -264,10 +359,11 @@ private:
 	static constexpr size_t MAX_SPARK_COUNT = 32;
 
 public:
-	// --- 撃破の流れの時間（GameView の「つぶれる → はじける」と、ここの「得点の光が飛び立つ」が、同じ値を使う） ---
-	// 倒した敵がつぶれる時間（秒。本当の時間で進む。ヒットストップの間につぶれ始める）
-	static constexpr float KILL_SQUASH_SEC = 0.05f;
-	// 倒してから、はじけるまでの時間（秒）= 止まる時間 + つぶれる時間。得点の光も、この瞬間に飛び立つ
-	// （倒した瞬間に飛ばすと、つぶれる「溜め」の間に光が先に出て、はじける瞬間が弱くなる）
-	static constexpr float KILL_BURST_DELAY_SEC = HIT_STOP_KILL_SEC + KILL_SQUASH_SEC;
+	// --- 撃破の流れ（9 回目）：倒した瞬間に体が白く光り、止まっている間は白いままふくらんで震え（ため）、止まりが明けた瞬間にはじける ---
+	// はじけるのは「止まりの残り」が 0 になる瞬間（GameView が GetHitStopRemainingSec で合わせる）。得点の光も、その瞬間に飛び立つ。
+	// 止まりが上限で削られて短いときも、ためが見えるよう、最低この秒数は待つ
+	static constexpr float KILL_MIN_BURST_DELAY_SEC = 0.04f;
+
+	// 段ごとの止まりの長さ（上限で削られる前の値）
+	static float GetKillStopSec(KillTier tier);
 };

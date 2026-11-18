@@ -1,5 +1,7 @@
 #include "scene/ImpactEffects.h"
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 
 using namespace DirectX;
 
@@ -40,8 +42,28 @@ namespace
 void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 {
 	// 進行中の演出を進める。ゲームが止まっている間も、演出は本当の時間で進める（止まったまま固まって見えないように）
+	// スローは「止まりが明けてから」数える（止まっている間に戻りきってしまわないように）
+	const bool wasFreezing = (m_hitStopRemainingSec > 0.0f);
 	m_hitStopRemainingSec = std::max(m_hitStopRemainingSec - deltaSec, 0.0f);
-	m_shakeRemainingSec = std::max(m_shakeRemainingSec - deltaSec, 0.0f);
+	if (m_isSlowPending && !wasFreezing)
+	{
+		m_slowElapsedSec += deltaSec;
+		if (m_slowElapsedSec >= m_slowRecoverSec)
+		{
+			m_isSlowPending = false;
+		}
+	}
+	// ゆれは止まりの間も進める（止まった絵の上でゆれが続くと、衝撃が「重い」と感じる）
+	m_shakeClockSec += deltaSec;
+	m_shakeTrauma = std::max(m_shakeTrauma - SHAKE_TRAUMA_DECAY_PER_SEC * deltaSec, 0.0f);
+	m_grantedStops.erase(std::remove_if(m_grantedStops.begin(), m_grantedStops.end(),
+		[this](const GrantedStop& stop) { return m_shakeClockSec - stop.clockSec >= HIT_STOP_BUDGET_WINDOW_SEC; }), m_grantedStops.end());
+	for (MultiKillMark& mark : m_multiKillMarks)
+	{
+		mark.ageSec += deltaSec;
+	}
+	m_multiKillMarks.erase(std::remove_if(m_multiKillMarks.begin(), m_multiKillMarks.end(),
+		[](const MultiKillMark& mark) { return mark.ageSec >= MULTI_KILL_MARK_SEC; }), m_multiKillMarks.end());
 	m_hurtFlashRemainingSec = std::max(m_hurtFlashRemainingSec - deltaSec, 0.0f);
 
 	for (Spark& spark : m_sparks)
@@ -98,6 +120,16 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 	m_hasBoss = (bossBody != nullptr) && game.GetBoss().IsActive();
 	m_bossPosition = m_hasBoss ? bossBody->GetPosition() : Vec2();
 
+	// 同じフレームの串刺し（MultiKill）の、いちばん大きい数。同じフレームに倒れた敵は、まとめて「大」の段にする
+	int frameMultiKill = 0;
+	for (const GameEvent& event : game.GetEvents())
+	{
+		if (event.kind == GameEventKind::MultiKill)
+		{
+			frameMultiKill = std::max(frameMultiKill, event.value);
+		}
+	}
+
 	// このフレームの出来事から、新しい演出を始める
 	for (const GameEvent& event : game.GetEvents())
 	{
@@ -105,7 +137,7 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 		{
 		case GameEventKind::RingHit:
 			HitStop(HIT_STOP_RING_SEC);
-			Shake(SHAKE_RING);
+			AddTrauma(TRAUMA_RING);
 			// 十字の芯は「小さく・鋭く・一瞬」（直径 3.6 → 2.2 m、寿命 0.2 → 0.1 秒、白黄色 → 金）。大きく白い十字が、白猫をおおっていた
 			AddSpark(event.position, HIT_HEIGHT, RING_HIT_CORE_COLOR, RING_HIT_CORE_SIZE, random, RING_HIT_CORE_LIFE_SEC);
 			// タイミング打ちで強くなった片道の命中は、数字も大きくする（強くなったのが数字でも分かるように）
@@ -129,22 +161,51 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 			break;
 
 		case GameEventKind::LightningStruck:
-			Shake(SHAKE_RING);
+			AddTrauma(TRAUMA_RING);
 			AddSpark(event.position, HIT_HEIGHT, LIGHTNING_SPARK_COLOR, 3.6f, random);
 			AddMergedPopup(event.position, event.value, LIGHTNING_POPUP_TINT, LIGHTNING_POPUP_SCALE, true, MERGE_GROUP_SKILL, SKILL_POPUP_LIFE_SEC, random);
 			break;
 
 		case GameEventKind::EnemyKilled:
-			// 倒した瞬間は、長めに止めて、得点を飛び出させる。
-			// 白い光は、ここでは出さない（止まって・敵がつぶれた後に、GameView が白い芯と破片を出す。同じ瞬間に出すと「溜め」が無くなる）
-			HitStop(HIT_STOP_KILL_SEC);
-			Shake(SHAKE_KILL);
-			AddScoreGain(event.position, HIT_HEIGHT, event.value, KILL_BURST_DELAY_SEC);
+		{
+			// 倒した瞬間：段に合わせて止め・ゆらし（大はスローも）、白〜金の星形の閃光を一瞬だけ出す。
+			// 体が白くふくらんで震えるのと、止まりが明けてはじけるのは GameView。得点の光は、はじける瞬間に飛び立つ
+			const KillTier tier = ClassifyKill(game, event, frameMultiKill);
+			StartKillImpact(tier);
+			if (tier != KillTier::None)
+			{
+				const bool isBig = (tier != KillTier::Small);
+				// 串刺しは、数が増えるほど閃光を大きく（×2 で 1.15 倍、×3 で 1.3 倍…）
+				const float multiScale = 1.0f + 0.15f * static_cast<float>(std::max(frameMultiKill - 1, 0));
+				AddSpark(event.position, HIT_HEIGHT, KILL_SPARK_COLOR, (isBig ? KILL_FLASH_BIG_SIZE : KILL_FLASH_SMALL_SIZE) * multiScale, random,
+					isBig ? KILL_FLASH_BIG_LIFE_SEC : KILL_FLASH_SMALL_LIFE_SEC);
+			}
+			AddScoreGain(event.position, HIT_HEIGHT, event.value, std::max(m_hitStopRemainingSec, KILL_MIN_BURST_DELAY_SEC));
 			break;
+		}
+
+		case GameEventKind::MultiKill:
+		{
+			// 串刺し：倒れた所に「×2」「×3」を小さく金で出す。同じ片道で続けて出たら、新しく出さずに数を増やして、そこへ動かす
+			const XMFLOAT3 position(event.position.x, MULTI_KILL_MARK_HEIGHT, event.position.y);
+			const auto recent = std::find_if(m_multiKillMarks.begin(), m_multiKillMarks.end(),
+				[](const MultiKillMark& mark) { return mark.ageSec < MULTI_KILL_MERGE_SEC; });
+			if (recent != m_multiKillMarks.end())
+			{
+				recent->count = std::max(recent->count, event.value);
+				recent->position = position;
+				recent->ageSec = 0.0f;
+			}
+			else
+			{
+				m_multiKillMarks.push_back({ position, event.value, 0.0f });
+			}
+			break;
+		}
 
 		case GameEventKind::PlayerHurt:
 			HitStop(HIT_STOP_HURT_SEC);
-			Shake(SHAKE_HURT);
+			AddTrauma(TRAUMA_HURT);
 			AddSpark(event.position, 1.0f, HURT_SPARK_COLOR, 4.4f, random);
 			m_hurtFlashRemainingSec = HURT_FLASH_SEC;
 			break;
@@ -182,13 +243,17 @@ void ImpactEffects::Update(const Game& game, float deltaSec, Random& random)
 			break;
 
 		case GameEventKind::BossBroken:
-			HitStop(HIT_STOP_BREAK_SEC);
+			// 特大：止まり・ゆれ・スローを、倒したときと同じ仕組みで強くする
+			StartKillImpact(KillTier::Huge);
 			// 大きな金の星は、ヒットストップ（0.16 秒）の前半だけで消す（0.2 秒かけて広がると、止まっている間ずっとボスの体を白っぽい金でおおった）
 			AddSpark(event.position, 2.4f, RING_SPARK_COLOR, 8.0f, random, BREAK_SPARK_LIFE_SEC);
 			break;
 
 		case GameEventKind::BossDefeated:
-			HitStop(HIT_STOP_BOSS_DEFEAT_SEC);
+			// 1 回きりの出来事なので、止まりの上限の外で長く止める
+			m_hitStopRemainingSec = std::max(m_hitStopRemainingSec, HIT_STOP_BOSS_DEFEAT_SEC);
+			AddTrauma(TRAUMA_HUGE);
+			StartSlow(SLOW_DEFEAT_SCALE, SLOW_DEFEAT_RECOVER_SEC);
 			AddSpark(event.position, 2.4f, KILL_SPARK_COLOR, 11.0f, random);
 			AddScoreGain(event.position, 2.4f, event.value);
 			break;
@@ -216,13 +281,86 @@ void ImpactEffects::AddToWorld(RenderWorld& world, const Mesh* quad, const Camer
 
 void ImpactEffects::Shake(float amplitude)
 {
-	// 揺れている最中に小さい揺れが来ても、弱めない
-	const float current = GetShakeAmplitude();
-	if (amplitude >= current)
+	// 揺れ幅（m）を、ゆれの強さに直す（ずれ = 強さの 2 乗 × いちばん大きなずれ）
+	AddTrauma(std::sqrt(std::clamp(amplitude / SHAKE_MAX_OFFSET, 0.0f, 1.0f)));
+}
+
+void ImpactEffects::AddTrauma(float amount)
+{
+	// 揺れている最中に小さいゆれが来ても、弱めない。重なったら少しだけ強くする（足しすぎると、続けて倒したときに強く揺れ続ける）
+	constexpr float STACK_RATIO = 0.25f;
+	m_shakeTrauma = std::min(std::max(m_shakeTrauma, amount) + std::min(m_shakeTrauma, amount) * STACK_RATIO, 1.0f);
+}
+
+void ImpactEffects::StartSlow(float startScale, float recoverSec)
+{
+	// 今のスローより遅く始まるもの（大きな出来事）だけ、置きかえる
+	if (m_isSlowPending && GetGameTimeScale() <= startScale)
 	{
-		m_shakeAmplitude = amplitude;
-		m_shakeRemainingSec = SHAKE_SEC;
+		return;
 	}
+	m_slowStartScale = startScale;
+	m_slowRecoverSec = recoverSec;
+	m_slowElapsedSec = 0.0f;
+	m_isSlowPending = true;
+}
+
+float ImpactEffects::GetKillStopSec(KillTier tier)
+{
+	switch (tier)
+	{
+	case KillTier::Small:	return HIT_STOP_SMALL_KILL_SEC;
+	case KillTier::Big:		return HIT_STOP_BIG_KILL_SEC;
+	case KillTier::Huge:	return HIT_STOP_BREAK_SEC;
+	default:				return 0.0f;
+	}
+}
+
+void ImpactEffects::StartKillImpact(KillTier tier)
+{
+	switch (tier)
+	{
+	case KillTier::Small:
+		HitStop(HIT_STOP_SMALL_KILL_SEC);
+		AddTrauma(TRAUMA_SMALL_KILL);
+		break;
+	case KillTier::Big:
+		HitStop(HIT_STOP_BIG_KILL_SEC);
+		AddTrauma(TRAUMA_BIG_KILL);
+		StartSlow(SLOW_BIG_SCALE, SLOW_BIG_RECOVER_SEC);
+		break;
+	case KillTier::Huge:
+		HitStop(HIT_STOP_BREAK_SEC);
+		AddTrauma(TRAUMA_HUGE);
+		StartSlow(SLOW_BREAK_SCALE, SLOW_BREAK_RECOVER_SEC);
+		break;
+	default:
+		break;
+	}
+}
+
+KillTier ImpactEffects::ClassifyKill(const Game& game, const GameEvent& event, int frameMultiKill)
+{
+	// 得点 0 は「ボスの前に退いた」だけ。倒していないので、止めない
+	if (event.kind != GameEventKind::EnemyKilled || event.value <= 0)
+	{
+		return KillTier::None;
+	}
+	if (frameMultiKill >= 2)
+	{
+		return KillTier::Big;
+	}
+	// 出来事は敵の足元の位置を持っているので、同じ場所で倒れかけている敵の種類を見る（敵には、出来事から引ける番号が無い）
+	constexpr float SAME_PLACE = 0.01f;
+	for (const Enemy& enemy : game.GetEnemies())
+	{
+		if (enemy.IsDying() && (enemy.GetPosition() - event.position).Length() < SAME_PLACE)
+		{
+			const EnemyKind kind = enemy.GetKind();
+			return (kind == EnemyKind::Tank || kind == EnemyKind::Turret) ? KillTier::Big : KillTier::Small;
+		}
+	}
+	return KillTier::Small;
 }
 
 bool ImpactEffects::IsFreezingGame() const
@@ -230,9 +368,65 @@ bool ImpactEffects::IsFreezingGame() const
 	return m_hitStopRemainingSec > 0.0f;
 }
 
-float ImpactEffects::GetShakeAmplitude() const
+float ImpactEffects::GetHitStopRemainingSec() const
 {
-	return m_shakeAmplitude * (m_shakeRemainingSec / SHAKE_SEC);
+	return m_hitStopRemainingSec;
+}
+
+float ImpactEffects::GetGameTimeScale() const
+{
+	if (!m_isSlowPending)
+	{
+		return 1.0f;
+	}
+	// 始めの速さから 1 倍へ、なめらか（最初と最後がゆるやか）に戻す
+	const float t = std::clamp(m_slowElapsedSec / std::max(m_slowRecoverSec, 0.001f), 0.0f, 1.0f);
+	const float eased = t * t * (3.0f - 2.0f * t);
+	return m_slowStartScale + (1.0f - m_slowStartScale) * eased;
+}
+
+float ImpactEffects::GetShakeTrauma() const
+{
+	return m_shakeTrauma;
+}
+
+XMFLOAT2 ImpactEffects::GetShakeOffset() const
+{
+	if (m_shakeTrauma <= 0.0f)
+	{
+		return XMFLOAT2(0.0f, 0.0f);
+	}
+	// 横と縦で別の波（seed）を使う。ずれは強さの 2 乗に比べるので、強いゆれは大きく、弱いゆれはすぐ目立たなくなる
+	const float amount = m_shakeTrauma * m_shakeTrauma * SHAKE_MAX_OFFSET;
+	const float noiseTime = m_shakeClockSec * SHAKE_NOISE_FREQUENCY;
+	return XMFLOAT2(amount * PerlinNoise1D(noiseTime, 1), amount * PerlinNoise1D(noiseTime, 2));
+}
+
+float ImpactEffects::PerlinNoise1D(float x, int seed)
+{
+	// 整数の格子点ごとに、決まった傾き（-1～1）を置き、間を 5 次のなめらかな曲線でつなぐ（Ken Perlin の改良版と同じ曲線）。
+	// 格子点ではちょうど 0、間では隣の 2 点の傾きから出した値が、なめらかにつながる
+	const float cell = std::floor(x);
+	const float t = x - cell;
+	const auto gradient = [seed](int point)
+	{
+		// 整数をかき混ぜて 0～1 の値にする（決まった値になるので、毎回同じ波になる）
+		uint32_t hash = static_cast<uint32_t>(point) * 374761393u + static_cast<uint32_t>(seed) * 668265263u;
+		hash = (hash ^ (hash >> 13)) * 1274126177u;
+		hash ^= hash >> 16;
+		return static_cast<float>(hash & 0xFFFFu) / 65535.0f * 2.0f - 1.0f;
+	};
+	const int point = static_cast<int>(cell);
+	const float from = gradient(point) * t;
+	const float to = gradient(point + 1) * (t - 1.0f);
+	const float fade = t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
+	// 1 次元のパーリンノイズは、だいたい -0.5～0.5 に収まるので、2 倍して -1～1 にそろえる
+	return std::clamp((from + (to - from) * fade) * 2.0f, -1.0f, 1.0f);
+}
+
+const std::vector<MultiKillMark>& ImpactEffects::GetMultiKillMarks() const
+{
+	return m_multiKillMarks;
 }
 
 const std::vector<OrbGain>& ImpactEffects::GetOrbGains() const
@@ -279,8 +473,25 @@ const std::vector<HitPopup>& ImpactEffects::GetPopups() const
 
 void ImpactEffects::HitStop(float durationSec)
 {
-	// 重ねて起きても足し合わせない（長いほうだけを使う）。足すと、敵をまとめて倒したときに長く止まりすぎる
-	m_hitStopRemainingSec = std::max(m_hitStopRemainingSec, durationSec);
+	// 重ねて起きても足し合わせない（長いほうだけを使う）。足すと、敵をまとめて倒したときに長く止まりすぎる。
+	// さらに、直近 1 秒に止めた時間の合計が HIT_STOP_BUDGET_SEC を超えないよう、延ばす分を削る（続けて倒しても、止まってばかりにならない）
+	const float extendSec = std::max(durationSec - m_hitStopRemainingSec, 0.0f);
+	if (extendSec <= 0.0f)
+	{
+		return;
+	}
+	float usedSec = 0.0f;
+	for (const GrantedStop& stop : m_grantedStops)
+	{
+		usedSec += stop.durationSec;
+	}
+	const float grantedSec = std::min(extendSec, std::max(HIT_STOP_BUDGET_SEC - usedSec, 0.0f));
+	if (grantedSec <= 0.0f)
+	{
+		return;
+	}
+	m_hitStopRemainingSec += grantedSec;
+	m_grantedStops.push_back({ m_shakeClockSec, grantedSec });
 }
 
 void ImpactEffects::AddSpark(const Vec2& position, float height, const XMFLOAT3& color, float size, Random& random, float lifeSec)

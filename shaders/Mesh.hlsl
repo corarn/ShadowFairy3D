@@ -129,6 +129,20 @@ float3 ApplyPlanarNormal(float3 normal, float2 bump, float3 axisU, float3 axisV,
 // HURT_FLASH_TINT が 0 なら白、1 なら体の色そのもの。HURT_FLASH_GAIN は光の強さ
 static const float HURT_FLASH_TINT = 0.6f;
 static const float HURT_FLASH_GAIN = 3.0f;
+// 敵が倒れた瞬間からはじけるまでの「白い光」（9 回目）。effectParam が KILL_FLASH_BASE より大きいとき、(値 - KILL_FLASH_BASE) の強さで、
+// 体の色を残さず白く光らせる（GameView.h の KILL_FLASH_PARAM_BASE と同じ値にすること）。白 = 当たった芯・倒れた瞬間（一瞬だけ）の色の役割
+static const float KILL_FLASH_BASE = 2.0f;
+static const float KILL_FLASH_GAIN = 2.6f;
+
+// 体に足す光の色。ふだん（0～1）は体の色みを残した当たった光、KILL_FLASH_BASE を超えたら白い光
+float3 BodyFlashEmissive(float flashParam, float3 hue)
+{
+	if (flashParam > KILL_FLASH_BASE)
+	{
+		return float3(1.0f, 1.0f, 1.0f) * (saturate(flashParam - KILL_FLASH_BASE) * KILL_FLASH_GAIN);
+	}
+	return flashParam * lerp(float3(1.0f, 1.0f, 1.0f), hue, HURT_FLASH_TINT) * HURT_FLASH_GAIN;
+}
 
 // ---------- 石畳（ShadeStoneFloor）が使う、自分用の関数と値 ----------
 
@@ -960,7 +974,11 @@ void ShadeSlimeStone(VSOutput input, inout float3 albedo, inout float3 normal, i
 	// 後で足される光と同じ式の色を、ここで先に引いておく（足し算なので、最後は STONE_FLASH_KEEP の割合だけ残る）
 	static const float STONE_FLASH_KEEP = 0.25f;
 	const float3 stoneHue = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.05f);
-	emissive -= g_baseColor.a * lerp(float3(1.0f, 1.0f, 1.0f), stoneHue, HURT_FLASH_TINT) * HURT_FLASH_GAIN * (1.0f - STONE_FLASH_KEEP);
+	// 倒れた瞬間の白い光（KILL_FLASH_BASE を超えた値）は、石も含めて体ぜんたいを白くするので、弱めない
+	if (g_baseColor.a <= KILL_FLASH_BASE)
+	{
+		emissive -= BodyFlashEmissive(g_baseColor.a, stoneHue) * (1.0f - STONE_FLASH_KEEP);
+	}
 }
 
 // 光る水晶。平らな面ごとに明るさが変わり、ふちと先が強く光る。光の色は g_emissive.rgb（その敵の色）
@@ -1074,7 +1092,7 @@ GBufferOutput PSGBuffer(VSOutput input)
 	// ダメージを受けた瞬間などに、体全体を光らせる。真っ白に光らせると、どの種類の敵か（体の色）が分からなくなるので、
 	// 体の色みを残した明るい色で光らせる（HURT_FLASH_TINT が 0 なら白、1 なら体の色そのもの）。黒い体でも暗くならないよう、色の明るさはそろえる
 	const float3 bodyHue = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.05f);
-	emissive += g_baseColor.a * lerp(float3(1.0f, 1.0f, 1.0f), bodyHue, HURT_FLASH_TINT) * HURT_FLASH_GAIN;
+	emissive += BodyFlashEmissive(g_baseColor.a, bodyHue);
 
 	// 幾何スペキュラ AA：面の向きがピクセルごとに大きく変わる所（細かい凹凸・遠くの面）では、つるつるの面の光の点が
 	// ピクセル単位でちらつく。向きの変わり方の大きさだけ、ざらつきを少し上げて、光の点をならす（上げすぎないよう 0.18 で止める）

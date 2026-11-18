@@ -274,6 +274,9 @@ namespace
 	// 画面の上の真ん中のレベルの板：「Lv」（ゴシックの金の小さな文字）と、「3 / 8」（数字の画像）。大きさは縦 720 のとき。
 	// 文字の幅を測る関数が無いので、「Lv」の幅は撮った絵で測った値
 	const wchar_t* const LEVEL_LABEL_TEXT = L"Lv";
+	// むずかしいの残り時間の札の「ボスまで」と、串刺しの印の「×」（どちらも、遊ぶ前に Prewarm で文字の画像を作っておく）
+	const wchar_t* const FIELD_TIMER_LABEL_TEXT = L"ボスまで";
+	const wchar_t* const MULTI_KILL_X_TEXT = L"×";
 	constexpr float LEVEL_LABEL_SIZE = 20.0f;
 	constexpr float LEVEL_LABEL_WIDTH = 21.0f;
 	constexpr float LEVEL_LABEL_GAP = 6.0f;
@@ -312,6 +315,7 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 	// 敵の紹介の帯と、命中の数字は、ほかの表示の下に敷く（HP などを隠さないように、先に描く）
 	AddCutscene(view, hud, width, height, scale);
 	AddHitPopups(view, camera, images, hud, width, height, scale);
+	AddMultiKillMarks(view, camera, images, hud, width, height, scale);
 
 	// 強化を選んでいる間や演出中は、敵の HP バーを出さない（選択肢の文字と重なって読みにくいため）
 	if (game.GetState() == GameState::Playing)
@@ -518,6 +522,40 @@ void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const Hud
 	}
 }
 
+// 串刺し（リングの 1 回の片道で 2 体以上倒した）の数「×2」「×3」を、倒れた所に小さく金で出す。
+// 数は数字の画像（金）、「×」は Prewarm で作っておいた金の文字。出た瞬間は大きく、すっと縮んで、少し上へ流れて消える
+void GameHud::AddMultiKillMarks(const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud, float width, float height, float scale)
+{
+	if (view.GetCutsceneAmount() > 0.0f)
+	{
+		return;
+	}
+	for (const MultiKillMark& mark : view.GetImpact().GetMultiKillMarks())
+	{
+		XMFLOAT2 screen;
+		if (!ProjectToScreen(camera, mark.position, width, height, screen))
+		{
+			continue;
+		}
+		const float progress = mark.ageSec / ImpactEffects::MULTI_KILL_MARK_SEC;
+		constexpr float FADE_START = 0.65f;
+		const float alpha = (progress < FADE_START) ? 1.0f : std::max(1.0f - (progress - FADE_START) / (1.0f - FADE_START), 0.0f);
+		const float pop = 1.0f + (MULTI_KILL_POP_SCALE - 1.0f) * (1.0f - EaseOut(mark.ageSec / MULTI_KILL_POP_SEC));
+		const float digitHeight = MULTI_KILL_DIGIT_HEIGHT * scale * pop;
+		const float rise = MULTI_KILL_RISE_PX * scale * EaseOut(progress);
+		const float centerY = screen.y - rise;
+		// 「×」と数を、合わせた幅の真ん中が出た所に来るよう並べる（「×」の幅は、文字の大きさのおよそ 0.8 倍）
+		const int xPx = ToPixels(MULTI_KILL_X_SIZE, scale);
+		const float xWidth = static_cast<float>(xPx) * 0.8f;
+		const float numberWidth = images.MeasureLine(nullptr, mark.count, NO_NUMBER, digitHeight);
+		const float left = screen.x - (xWidth + numberWidth) * 0.5f;
+		hud.AddText(MULTI_KILL_X_TEXT, left, centerY - static_cast<float>(xPx) * 0.62f, xPx, WithAlpha(GOLD, alpha), TextAlign::Left, TextStyle::Heading);
+		hud.SetImageOutline(3.0f * scale, XMFLOAT4(0.02f, 0.01f, 0.03f, alpha));
+		images.AddLine(hud, nullptr, mark.count, NO_NUMBER, left + xWidth, centerY - digitHeight * 0.55f, digitHeight, WithAlpha(WHITE, alpha), TextAlign::Left);
+		hud.SetImageOutline(0.0f, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f));
+	}
+}
+
 // 攻撃を食らった瞬間に、画面のふちを一瞬赤くする（どこを見ていても「食らった」と分かるように）
 void GameHud::AddHurtFlash(const GameView& view, HudRenderer& hud, float width, float height)
 {
@@ -612,6 +650,8 @@ void GameHud::Prewarm(HudRenderer& hud, uint32_t screenHeight)
 
 	// 画面の上のレベルの板の「Lv」と、結果の板の「Lv 3 / 8」
 	hud.PrepareText(LEVEL_LABEL_TEXT, ToPixels(LEVEL_LABEL_SIZE, scale));
+	hud.PrepareText(FIELD_TIMER_LABEL_TEXT, ToPixels(FIELD_TIMER_LABEL_SIZE, scale));
+	hud.PrepareText(MULTI_KILL_X_TEXT, ToPixels(MULTI_KILL_X_SIZE, scale), TextStyle::Heading);
 	for (int level = 0; level <= Game::MAX_LEVEL; level++)
 	{
 		hud.PrepareText(MakePlayerLevelText(level), ToPixels(RESULT_LEVEL_SIZE, scale), TextStyle::Heading);

@@ -56,6 +56,27 @@ private:
 	static void AddControlsHint(const Game& game, HudRenderer& hud, float width, float height, float scale);
 	static void AddUpgradeChoice(const Game& game, const GameView& view, HudRenderer& hud, float width, float height, float scale);
 	static void AddResult(const Game& game, const HudImages& images, HudRenderer& hud, float width, float height, float scale, bool isCleared);
+	// 串刺しの数「×2」「×3」（倒れた所に、小さく金で）
+	static void AddMultiKillMarks(const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
+	// むずかしいの広場の「ボスまで 1:23」（レベルの板のすぐ下）。top は置く高さ
+	static void AddFieldTimer(const Game& game, const HudImages& images, HudRenderer& hud, float width, float top, float scale);
+
+	// 串刺しの印：数字の高さ・「×」の文字の大きさ・出た瞬間の大きさ・上へ流れる距離（縦 720 のとき）
+	static constexpr float MULTI_KILL_DIGIT_HEIGHT = 30.0f;
+	static constexpr float MULTI_KILL_X_SIZE = 22.0f;
+	static constexpr float MULTI_KILL_POP_SCALE = 1.7f;
+	static constexpr float MULTI_KILL_POP_SEC = 0.12f;
+	static constexpr float MULTI_KILL_RISE_PX = 22.0f;
+	// 残り時間：「ボスまで」の文字の大きさ・数字の高さ・板の高さ・経験値の棒からのすき間（縦 720 のとき）
+	static constexpr float FIELD_TIMER_LABEL_SIZE = 15.0f;
+	static constexpr float FIELD_TIMER_DIGIT_HEIGHT = 30.0f;
+	static constexpr float FIELD_TIMER_PLATE_HEIGHT = 32.0f;
+	static constexpr float FIELD_TIMER_GAP = 6.0f;
+	// 残りこの秒数から、金のまま大きく脈打たせる（赤・橙は敵の攻撃の色なので使わない）。残り FIELD_TIMER_FINAL_SEC 秒は 1 秒ごとに大きく脈打つ
+	static constexpr float FIELD_TIMER_WARN_SEC = 30.0f;
+	static constexpr float FIELD_TIMER_FINAL_SEC = 10.0f;
+	static constexpr float FIELD_TIMER_PULSE_SCALE = 0.12f;
+	static constexpr float FIELD_TIMER_FINAL_PULSE_SCALE = 0.30f;
 
 	// 3D 空間の点が、画面のどこ（ピクセル）に映るか。カメラの後ろなら false
 	static bool ProjectToScreen(const Camera& camera, const DirectX::XMFLOAT3& position, float width, float height, DirectX::XMFLOAT2& screen);
