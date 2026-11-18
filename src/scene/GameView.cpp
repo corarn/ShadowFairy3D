@@ -2229,7 +2229,7 @@ bool GameView::IsTimingRecharging(const Game& game)
 
 bool GameView::IsTimingCueAllowed(const Game& game, int index)
 {
-	// 遊んでいる最中で、タイミング打ちが使える間だけ（IsTimingReady は合体中・強くなっている 1 往復・そのあと敵を 4 体倒すまで（練習は 2 秒）は false）。
+	// 遊んでいる最中で、タイミング打ちが使える間だけ（IsTimingReady は合体中・強くなっている片道（Game::TIMING_BOOST_TRIPS = 1 回）・そのあと敵を 4 体倒すまで（練習は 2 秒）は false）。
 	// 使えない間に押しどきの輪を出すと「押せば決まる」と読めてしまう。index は、ルールの側に猫ごとの「使えるか」が足されたときに使う
 	(void)index;
 	return game.GetState() == GameState::Playing && game.IsTimingReady();
@@ -2296,7 +2296,7 @@ void GameView::AddShape(RenderWorld& world, const XMMATRIX& matrix, const XMFLOA
 }
 
 // 猫の足元の輪の外に、細い金の弧（金 = リング・強化の色）。HUD には足さず、目が向いている足元だけで「今タイミング打ちが使えるか」を伝える。
-//   使える間：出さない（満ちた瞬間の小さな光だけ）/ 強くなっている間：明るい弧（残りの片道 2 → 1 で少し暗く）/
+//   使える間：出さない（満ちた瞬間の小さな光だけ）/ 強くなっている間：明るい弧（強くなる片道は 1 回だけ）/
 //   待ちの 2 秒：12 時から時計回りに満ちていく弧
 void GameView::AddTimingArcs(const Game& game, RenderWorld& world) const
 {
@@ -3122,7 +3122,7 @@ void GameView::AddAoeWarnings(const Game& game, RenderWorld& world) const
 			Scale(AOE_COLOR, AOE_WARNING_BRIGHTNESS + progress * AOE_WARNING_BRIGHTNESS_GAIN), MaterialKind::GlowAoe, progress, facePhase);
 	}
 
-	// 持ち主が倒れて消された予告円：ぱっと消さず、外枠が切れ切れにほどけながら 0.15 秒で消える（シェーダーの GLOW_AOE がほどけ方を描く）
+	// 持ち主が倒れて消された予告円：ぱっと消さず、外枠が切れ切れにほどけながら AOE_UNRAVEL_SEC（0.10 秒）で消える（シェーダーの GLOW_AOE がほどけ方を描く）
 	for (const FadingAoe& fading : m_fadingAoes)
 	{
 		const float unravel = std::min(fading.ageSec / AOE_UNRAVEL_SEC, 1.0f);
@@ -3299,7 +3299,7 @@ void GameView::AddShells(const Game& game, RenderWorld& world, const Camera& cam
 		}
 
 		// 真下の地面に、うすい暗い楕円の影。本物の影と同じく、高いほど大きくうすく、低いほど小さく濃い（高さと、いつ着くかが読める）。
-		// 前は不透明な黒い円盤で、床に開いた穴に見えた。楕円は、飛ぶ向きに少し長い（Mesh.hlsl が、ピクセルを間引いて半透明に描く）
+		// 前は不透明な黒い円盤で、床に開いた穴に見えた。楕円は、飛ぶ向きに少し長い（光を足さず、床の色に掛け算して暗くする。下の PSGlowShade）
 		const float highness = std::clamp(position.y / SHELL_MAX_ARC, 0.0f, 1.0f);
 		const float shadowSize = SHELL_SHADOW_SIZE * (SHELL_SHADOW_LOW_SCALE + (SHELL_SHADOW_HIGH_SCALE - SHELL_SHADOW_LOW_SCALE) * highness);
 		const float shadowDensity = SHELL_SHADOW_LOW_DENSITY + (SHELL_SHADOW_HIGH_DENSITY - SHELL_SHADOW_LOW_DENSITY) * highness;
