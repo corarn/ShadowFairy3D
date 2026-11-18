@@ -77,6 +77,15 @@ LENGTH_RANGE_MS = {
     "orb_collected_step3": (60, 500),
     "level_up": (600, 3000),
     "timing_hit": (100, 700),
+    "kill_heavy": (350, 900),            # 倒した後の短いスローに合う、低音の余韻
+    "multi_kill_2": (150, 600),          # 続けて鳴るので、長くても 600ms まで
+    "multi_kill_3": (150, 600),
+    "multi_kill_4": (150, 600),
+    "multi_kill_5": (150, 600),
+    "turret_fire": (150, 500),
+    "shell_fizzle": (100, 400),
+    "timing_charged": (150, 500),        # 何度も鳴るので、短く
+    "boss_break_hit": (500, 1400),       # 長いスロー（0.45 秒）に合う、低い余韻
     MUSIC_NAME: (16000, 32000),
 }
 

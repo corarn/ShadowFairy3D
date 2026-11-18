@@ -39,6 +39,15 @@ std::vector<float> SoundSynth::Generate(SoundId id)
 	case SoundId::OrbCollectedStep3:	return MakeOrbCollected(3);
 	case SoundId::LevelUp:			return MakeLevelUp();
 	case SoundId::TimingHit:		return MakeTimingHit();
+	case SoundId::KillHeavy:		return MakeKillHeavy();
+	case SoundId::MultiKill2:		return MakeMultiKill(0);
+	case SoundId::MultiKill3:		return MakeMultiKill(1);
+	case SoundId::MultiKill4:		return MakeMultiKill(2);
+	case SoundId::MultiKill5:		return MakeMultiKill(3);
+	case SoundId::TurretFire:		return MakeTurretFire();
+	case SoundId::ShellFizzle:		return MakeShellFizzle();
+	case SoundId::TimingCharged:	return MakeTimingCharged();
+	case SoundId::BossBreakHit:		return MakeBossBreakHit();
 	default:						return std::vector<float>();
 	}
 }
@@ -93,6 +102,15 @@ const char* SoundSynth::GetName(SoundId id)
 	case SoundId::OrbCollectedStep3:	return "orb_collected_step3";
 	case SoundId::LevelUp:			return "level_up";
 	case SoundId::TimingHit:		return "timing_hit";
+	case SoundId::KillHeavy:		return "kill_heavy";
+	case SoundId::MultiKill2:		return "multi_kill_2";
+	case SoundId::MultiKill3:		return "multi_kill_3";
+	case SoundId::MultiKill4:		return "multi_kill_4";
+	case SoundId::MultiKill5:		return "multi_kill_5";
+	case SoundId::TurretFire:		return "turret_fire";
+	case SoundId::ShellFizzle:		return "shell_fizzle";
+	case SoundId::TimingCharged:	return "timing_charged";
+	case SoundId::BossBreakHit:		return "boss_break_hit";
 	default:						return "unknown";
 	}
 }
@@ -185,10 +203,11 @@ std::vector<float> SoundSynth::MakeEnemyKilled()
 	splat.endLowpassHz = 700.0f;
 	AddNoise(buffer, splat, random);
 
-	// 後に続く泡。小さな「ポン」を、高さとタイミングをばらつかせて、だんだん小さく並べる
-	constexpr int BUBBLE_COUNT = 6;
-	constexpr float BUBBLE_FIRST_SEC = 0.07f;
-	constexpr float BUBBLE_INTERVAL_SEC = 0.05f;
+	// 後に続く泡。小さな「ポン」を、高さとタイミングをばらつかせて、だんだん小さく並べる。
+	// 1 分に 80 回以上鳴るので、泡は 4 つにして間を詰め、余韻が次の「ポン」と重なって濁らないようにする
+	constexpr int BUBBLE_COUNT = 4;
+	constexpr float BUBBLE_FIRST_SEC = 0.06f;
+	constexpr float BUBBLE_INTERVAL_SEC = 0.04f;
 	for (int i = 0; i < BUBBLE_COUNT; i++)
 	{
 		const float startSec = BUBBLE_FIRST_SEC + BUBBLE_INTERVAL_SEC * static_cast<float>(i) + random.NextRange(0.0f, 0.025f);
@@ -652,6 +671,224 @@ std::vector<float> SoundSynth::MakeTimingHit()
 	AddChime(buffer, 0.03f, NoteFrequency(NOTE_A6) * 1.5f, 0.55f, 0.09f);
 
 	FinishEffect(buffer, TIMING_HIT_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeKillHeavy()
+{
+	std::vector<float> buffer;
+	Random random(NOISE_SEED);
+
+	// 低く重い「ドゥン」。小さい敵の「ポン」（高さが上がる）とは逆に、高さを一気に落として重さを出す。
+	// 倒した後の短いスローに合うよう、低音を 0.3 秒ほど残す（decay 0.1 秒 × 約 3 で、まだ聞こえる大きさ）
+	Tone thud = MakeTone(0.0f, 150.0f, 1.0f, 0.10f);
+	thud.endFrequency = 46.0f;
+	thud.glideSec = 0.12f;
+	thud.attackSec = 0.001f;
+	AddTone(buffer, thud);
+
+	// ノート PC の小さいスピーカーでも重さが分かるよう、同じ形を 1 オクターブ上にも重ねる（PlayerHurt と同じ考え方）
+	Tone knock = MakeTone(0.0f, 300.0f, 0.5f, 0.04f);
+	knock.endFrequency = 110.0f;
+	knock.glideSec = 0.06f;
+	knock.attackSec = 0.001f;
+	AddTone(buffer, knock);
+
+	// よろいが割れる、高い成分だけの鋭いノイズ
+	Noise crack;
+	crack.amplitude = 0.55f;
+	crack.decaySec = 0.025f;
+	crack.lowpassHz = 11000.0f;
+	crack.highpassHz = 3000.0f;
+	AddNoise(buffer, crack, random);
+
+	// 割れた破片の、短い金属の響き。整数倍でない高さを重ねて「カシャン」にする。
+	// 敵の攻撃ではないので明るくてよいが、リングの「キン」と混ざらないよう短く切る
+	static constexpr Partial SHARD[] =
+	{
+		{ 1.000f, 1.00f, 1.00f },
+		{ 2.317f, 0.60f, 0.70f },
+		{ 3.891f, 0.35f, 0.45f },
+	};
+	Tone shard = MakeTone(0.008f, 1650.0f, 0.22f, 0.03f);
+	shard.attackSec = 0.0005f;
+	AddPartials(buffer, shard, SHARD, std::size(SHARD));
+
+	// 砕けた中身が落ちる、こもっていくノイズ。低音の余韻に厚みを足す
+	Noise debris;
+	debris.amplitude = 0.4f;
+	debris.decaySec = 0.06f;
+	debris.lowpassHz = 2400.0f;
+	debris.endLowpassHz = 150.0f;
+	AddNoise(buffer, debris, random);
+
+	SoftClip(buffer, 1.8f);
+	FinishEffect(buffer, KILL_HEAVY_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeMultiKill(int step)
+{
+	std::vector<float> buffer;
+
+	// 段ごとの高さ。ラ → 上のレ → ファ → ラ と、BGM と同じニ短調の和音（レ・ファ・ラ）の音だけで 1 段ずつ上がる。
+	// 和音の仲間どうしなので、2 体目の音が鳴っている所に 3 体目の音が重なっても濁らない
+	static constexpr int NOTES[MULTI_KILL_STEP_COUNT] = { NOTE_A5, NOTE_D6, NOTE_F6, NOTE_A6 };
+	const int clampedStep = std::clamp(step, 0, MULTI_KILL_STEP_COUNT - 1);
+	const float level = static_cast<float>(clampedStep);
+	const float frequency = NoteFrequency(NOTES[clampedStep]);
+
+	// リングの命中と同じ「金属の棒」の鳴り方（整数倍でない倍音）。段が上がるほど上の倍音を強く・長く残して、明るくする
+	const float brightness = 1.0f + 0.25f * level;
+	const Partial metalBar[] =
+	{
+		{ 1.000f, 1.00f, 1.00f },
+		{ 2.756f, 0.30f * brightness, 0.55f },
+		{ 5.404f, 0.10f * brightness, 0.30f + 0.05f * level },
+	};
+
+	// 段が上がるほど、少しずつ長く伸ばす
+	Tone strike = MakeTone(0.0f, frequency, 1.0f, 0.055f + 0.01f * level);
+	strike.attackSec = 0.0005f;
+	AddPartials(buffer, strike, metalBar, std::size(metalBar));
+
+	// ほんの少しだけ高さをずらした音を重ねて、余韻をゆらして光らせる（RingHit と同じ方法）
+	Tone shimmer = strike;
+	shimmer.frequency *= 1.004f;
+	shimmer.amplitude = 0.3f;
+	AddTone(buffer, shimmer);
+
+	// 4 体目からは 1 オクターブ上のきらめきを、5 体目はさらにもう 1 つ（上の和音の音）を、少し遅らせて足す。いちばん華やかにする
+	if (clampedStep >= 2)
+	{
+		AddChime(buffer, 0.035f, frequency * 2.0f, 0.30f, 0.05f);
+	}
+	if (clampedStep >= 3)
+	{
+		AddChime(buffer, 0.07f, NoteFrequency(NOTE_D6) * 4.0f, 0.22f, 0.05f);
+	}
+
+	FinishEffect(buffer, MULTI_KILL_PEAK + MULTI_KILL_PEAK_PER_STEP * level);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeTurretFire()
+{
+	std::vector<float> buffer;
+	Random random(NOISE_SEED);
+
+	// 筒から玉が飛び出す「ポン」。栓を抜いたように、高さが少し上がってからすぐ消える。
+	// 敵の攻撃なので、FM の倍率を半端な数にして、にごった暗い音色にする（敵の弾の音と同じ考え方）
+	Tone pop = MakeTone(0.0f, 140.0f, 1.0f, 0.045f);
+	pop.endFrequency = 200.0f;
+	pop.glideSec = 0.025f;
+	pop.attackSec = 0.002f;
+	pop.fmRatio = 0.71f;
+	pop.fmDepth = 1.2f;
+	pop.fmDecaySec = 0.03f;
+	AddTone(buffer, pop);
+
+	// 筒の中で空気がはじける、こもった短いノイズ
+	Noise burst;
+	burst.amplitude = 0.5f;
+	burst.decaySec = 0.015f;
+	burst.lowpassHz = 1400.0f;
+	burst.endLowpassHz = 500.0f;
+	AddNoise(buffer, burst, random);
+
+	// 玉が飛んでいく短い風切り。こもった所から少しだけ明るくして消す（明るくしすぎると味方の音に聞こえるので、上は 1800Hz まで）
+	Noise whoosh;
+	whoosh.startSec = 0.02f;
+	whoosh.amplitude = 0.28f;
+	whoosh.attackSec = 0.03f;
+	whoosh.decaySec = 0.045f;
+	whoosh.lowpassHz = 900.0f;
+	whoosh.endLowpassHz = 1800.0f;
+	whoosh.highpassHz = 400.0f;
+	AddNoise(buffer, whoosh, random);
+
+	FinishEffect(buffer, TURRET_FIRE_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeShellFizzle()
+{
+	std::vector<float> buffer;
+	Random random(NOISE_SEED);
+
+	// 空気が抜ける「シュ…」。少し明るい所から始めて、こもっていくノイズ。立ち上がりをゆるめて、爆発や命中の音と区別する
+	Noise hiss;
+	hiss.amplitude = 0.6f;
+	hiss.attackSec = 0.012f;
+	hiss.decaySec = 0.04f;
+	hiss.lowpassHz = 5000.0f;
+	hiss.endLowpassHz = 900.0f;
+	hiss.highpassHz = 700.0f;
+	AddNoise(buffer, hiss, random);
+
+	// しぼむ感じを出す、高さが下がっていく小さな音（風船の空気が抜けるように）
+	Tone deflate = MakeTone(0.0f, 620.0f, 0.35f, 0.035f);
+	deflate.endFrequency = 240.0f;
+	deflate.glideSec = 0.12f;
+	deflate.attackSec = 0.008f;
+	AddTone(buffer, deflate);
+
+	FinishEffect(buffer, SHELL_FIZZLE_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeTimingCharged()
+{
+	std::vector<float> buffer;
+
+	// 上のレ → ラ と、5 度上がる小さな 2 音の「キラン」。上がる音は「戻った・使える」と聞こえる。
+	// BGM と同じ和音の音なので、ほかの音と重なっても濁らない。目は猫とリングを見ているので、耳だけで気づければよい
+	AddChime(buffer, 0.0f, NoteFrequency(NOTE_D6), 0.7f, 0.04f);
+	AddChime(buffer, 0.055f, NoteFrequency(NOTE_A6), 1.0f, 0.06f);
+
+	FinishEffect(buffer, TIMING_CHARGED_PEAK);
+	return buffer;
+}
+
+std::vector<float> SoundSynth::MakeBossBreakHit()
+{
+	std::vector<float> buffer;
+	Random random(NOISE_SEED);
+
+	// 深い「ズドン」。ボスの着地（BossSlam、110→38Hz）よりさらに低い所から落として、いちばん重い一撃にする。
+	// 長いスロー（0.45 秒）の間ずっと低音が残るよう、消える速さをゆっくりにする
+	Tone boom = MakeTone(0.0f, 95.0f, 1.0f, 0.18f);
+	boom.endFrequency = 34.0f;
+	boom.glideSec = 0.3f;
+	boom.attackSec = 0.001f;
+	AddTone(buffer, boom);
+
+	// ノート PC の小さいスピーカーでも「ズドン」が聞こえるよう、1 オクターブ上にも短く重ねる
+	Tone punch = MakeTone(0.0f, 220.0f, 0.55f, 0.05f);
+	punch.endFrequency = 75.0f;
+	punch.glideSec = 0.08f;
+	punch.attackSec = 0.001f;
+	AddTone(buffer, punch);
+
+	// 当たった瞬間の「ガッ」。高い所は BossBreak のガラスの音が受け持つので、こちらは中くらいの高さまでにする
+	Noise impact;
+	impact.amplitude = 0.6f;
+	impact.decaySec = 0.02f;
+	impact.lowpassHz = 3500.0f;
+	impact.highpassHz = 600.0f;
+	AddNoise(buffer, impact, random);
+
+	// 地面と空気がふるえる、こもっていく長いとどろき
+	Noise rumble;
+	rumble.amplitude = 0.45f;
+	rumble.attackSec = 0.01f;
+	rumble.decaySec = 0.14f;
+	rumble.lowpassHz = 1200.0f;
+	rumble.endLowpassHz = 90.0f;
+	AddNoise(buffer, rumble, random);
+
+	SoftClip(buffer, 2.2f);
+	FinishEffect(buffer, BOSS_BREAK_HIT_PEAK);
 	return buffer;
 }
 
