@@ -19,11 +19,13 @@ namespace
 	const PhaseSpec PHASE_SPECS[SpawnDirector::PHASE_COUNT] =
 	{
 		//  波   Tank Ranged Turret
-		{   4,   0,   0,     0 },	// 1: Basic だけ（Lv 0～1）
-		{   5,   1,   0,     0 },	// 2: ＋Tank（Lv 2）
-		{   6,   1,   1,     0 },	// 3: ＋Ranged（Lv 3～4。初めて出る段階は 1 体ずつ覚えさせる）
-		{   7,   1,   1,     1 },	// 4: ＋Turret（Lv 5～6。新しい Turret と同時に、弾の敵を 2 体にしない）
-		{   8,   2,   2,     2 },	// 5: 全部混ぜる（Lv 7）
+		// 波の大きさは 4/5/6/7/8 → 5/6/8/9/10（敵が 0～1 体の時間が広場の 14%、息つぎが 34% あり、
+		// 「画面がさびしい・待たされる」時間が長すぎた。ふつうの腕前のボットが広場で減らす HP は 1.9 しか無く、余裕があった）
+		{   5,   0,   0,     0 },	// 1: Basic だけ（Lv 0～1）
+		{   6,   1,   0,     0 },	// 2: ＋Tank（Lv 2）
+		{   8,   1,   1,     0 },	// 3: ＋Ranged（Lv 3～4。初めて出る段階は 1 体ずつ覚えさせる）
+		{   9,   1,   1,     1 },	// 4: ＋Turret（Lv 5～6。新しい Turret と同時に、弾の敵を 2 体にしない）
+		{  10,   2,   2,     2 },	// 5: 全部混ぜる（Lv 7）
 	};
 
 	// レベル（0～8）ごとの段階
@@ -40,9 +42,10 @@ namespace
 	};
 	const DirectorSpec DIRECTOR_SPECS[DIFFICULTY_COUNT] =
 	{
-		{ 2.8f, 16.0f,  7, -1, -1 },	// Easy
-		{ 2.2f, 13.0f, 10, -1,  0 },	// Normal
-		{ 2.0f, 10.0f, 12,  1,  1 },	// Hard
+		// 息つぎは 2.8 / 2.2 / 2.0 → 1.8 / 1.0 / 0.8 秒、同時にいてよい数は 7 / 10 / 12 → 9 / 12 / 14（上と同じ理由）
+		{ 1.8f, 16.0f,  9, -1, -1 },	// Easy
+		{ 1.0f, 13.0f, 12, -1,  0 },	// Normal
+		{ 0.8f, 10.0f, 14,  1,  1 },	// Hard
 	};
 
 	constexpr float TWO_PI = 6.2831853f;
@@ -314,7 +317,7 @@ int SpawnDirector::GetMaxAlive() const
 int SpawnDirector::GetWaveTriggerLeft() const
 {
 	// 段階 1 は、前の波をほぼ倒しきってから。段階が上がるほど、前の波が残っているうちに次が来る（重なる）
-	constexpr int TRIGGER_LEFT_BY_PHASE[PHASE_COUNT] = { 1, 2, 3, 3, 3 };
+	constexpr int TRIGGER_LEFT_BY_PHASE[PHASE_COUNT] = { 2, 3, 4, 4, 5 };
 	return TRIGGER_LEFT_BY_PHASE[m_phase - 1];
 }
 
