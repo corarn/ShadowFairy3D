@@ -148,6 +148,11 @@ private:
 	static constexpr float ENEMY_SMALL_BAR_HEIGHT = 4.0f;
 	// 手前の棒と重なる、奥の棒の濃さ（積み重なって読めなくならないよう、うすくする）
 	static constexpr float ENEMY_BAR_COVERED_ALPHA = 0.35f;
+	// 猫に重なる敵の体力の棒をうすくする範囲。猫の体の下の端・上の端は GameView の値を使う。
+	// 内側の半径（画面上の猫の大きさに対する割合。これより近い棒は消す）と、外側の半径（内側の何倍から前と同じ濃さか）
+	// （猫の足の先から耳の先までの長さが基準。羽は体より上・横へ広がるので、0.8 では羽の上の棒が残った。1.0 に）
+	static constexpr float ENEMY_BAR_CAT_CLEAR_RATIO = 1.0f;
+	static constexpr float ENEMY_BAR_CAT_FADE_RATIO = 1.6f;
 	static constexpr float BOSS_BAR_WIDTH = 520.0f;
 	// 攻撃の進み具合の棒の長さ（名前の右に並べる）
 	static constexpr float BOSS_CAST_BAR_WIDTH = 220.0f;

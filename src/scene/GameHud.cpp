@@ -1489,7 +1489,36 @@ void GameHud::AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer
 		float width;
 		float height;
 		float ratio;
+		float catFade;	// 猫に重なるほど 0（猫の体を棒で隠さないため）
 	};
+
+	// 猫（合体中は合体した 1 体）の体の真ん中の画面の位置と、内側の半径（画面上の猫の大きさに合わせる。カメラの寄り引きで変わるため）
+	struct CatSpot
+	{
+		XMFLOAT2 center;
+		float innerRadius;
+	};
+	CatSpot cats[Game::PLAYER_COUNT];
+	int catSpotCount = 0;
+	const int catCount = game.IsFused() ? 1 : Game::PLAYER_COUNT;
+	for (int i = 0; i < catCount; i++)
+	{
+		const Vec2 position = game.GetPlayer(i).position;
+		XMFLOAT2 foot;
+		XMFLOAT2 head;
+		if (!ProjectToScreen(camera, XMFLOAT3(position.x, GameView::GetCatBodyBottomHeight(), position.y), width, height, foot) ||
+			!ProjectToScreen(camera, XMFLOAT3(position.x, GameView::GetCatBodyTopHeight(), position.y), width, height, head))
+		{
+			continue;
+		}
+		const float dx = head.x - foot.x;
+		const float dy = head.y - foot.y;
+		const float catPx = std::sqrt(dx * dx + dy * dy);
+		const XMFLOAT2 body((foot.x + head.x) * 0.5f, (foot.y + head.y) * 0.5f);
+		cats[catSpotCount] = { body, catPx * ENEMY_BAR_CAT_CLEAR_RATIO };
+		catSpotCount++;
+	}
+
 	std::vector<EnemyBar> bars;
 	for (const Enemy& enemy : game.GetEnemies())
 	{
@@ -1513,8 +1542,24 @@ void GameHud::AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer
 		const bool isSmall = (enemy.GetKind() == EnemyKind::Basic || enemy.GetKind() == EnemyKind::Ranged);
 		const float barWidth = (isSmall ? ENEMY_SMALL_BAR_WIDTH : ENEMY_BAR_WIDTH) * scale;
 		const float barHeight = (isSmall ? ENEMY_SMALL_BAR_HEIGHT : ENEMY_BAR_HEIGHT) * scale;
+		// 棒の真ん中が猫に近いほど、うすくする（内側の半径より近ければ 0、外側より遠ければ 1、間はなめらかに）
+		float catFade = 1.0f;
+		for (int i = 0; i < catSpotCount; i++)
+		{
+			const float dx = screen.x - cats[i].center.x;
+			const float dy = screen.y + barHeight * 0.5f - cats[i].center.y;
+			const float distance = std::sqrt(dx * dx + dy * dy);
+			const float inner = cats[i].innerRadius;
+			const float outer = inner * ENEMY_BAR_CAT_FADE_RATIO;
+			const float t = std::clamp((distance - inner) / std::max(outer - inner, 1.0f), 0.0f, 1.0f);
+			catFade = std::min(catFade, t * t * (3.0f - 2.0f * t));
+		}
+		if (catFade <= 0.0f)
+		{
+			continue;
+		}
 		bars.push_back({ screen.x - barWidth / 2.0f, screen.y, barWidth, barHeight,
-			static_cast<float>(enemy.GetHp()) / static_cast<float>(maxHp) });
+			static_cast<float>(enemy.GetHp()) / static_cast<float>(maxHp), catFade });
 	}
 
 	// 画面の上ほど奥（遊ぶときのカメラは斜め上から見下ろす）。奥の物から描き、手前の棒と重なる奥の棒はうすくする
@@ -1531,7 +1576,7 @@ void GameHud::AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer
 			const bool overlapsY = (bar.top - frameMargin < front.top + front.height + frameMargin) && (front.top - frameMargin < bar.top + bar.height + frameMargin);
 			isCovered |= (overlapsX && overlapsY);
 		}
-		const float alpha = isCovered ? ENEMY_BAR_COVERED_ALPHA : 1.0f;
+		const float alpha = (isCovered ? ENEMY_BAR_COVERED_ALPHA : 1.0f) * bar.catFade;
 
 		// 減っても元の長さが分かるよう、下地はいつも全部の幅で描く
 		// 暗い受け皿に、細い金色のふちを付けて、ほかの表示と同じ調子にする
