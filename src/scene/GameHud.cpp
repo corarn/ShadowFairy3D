@@ -329,8 +329,13 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 
 	// 敵の紹介の帯と、命中の数字は、ほかの表示の下に敷く（HP などを隠さないように、先に描く）
 	AddCutscene(view, hud, width, height, scale);
-	AddHitPopups(view, camera, images, hud, width, height, scale);
-	AddMultiKillMarks(view, camera, images, hud, width, height, scale);
+	// 強化を選ぶ画面の間は、命中の数字とまとめ倒しの「×5」を出さない（暗い幕ごしに「レベルアップ！」の文字の後ろへ透けていた）。
+	// どちらも本当の時間で進んで消える（0.9 秒以内）ので、選び終わって戻ったときに古い文字がまた出ることはほぼ無い
+	if (game.GetState() != GameState::UpgradeChoice)
+	{
+		AddHitPopups(view, camera, images, hud, width, height, scale);
+		AddMultiKillMarks(view, camera, images, hud, width, height, scale);
+	}
 
 	// 強化を選んでいる間や演出中は、敵の HP バーを出さない（選択肢の文字と重なって読みにくいため）
 	if (game.GetState() == GameState::Playing)
