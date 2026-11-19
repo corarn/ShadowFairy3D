@@ -277,8 +277,13 @@ namespace
 	constexpr float RESULT_TIME_LABEL_WIDTH = 52.0f;
 	constexpr float RESULT_TIME_LABEL_GAP = 10.0f;
 	constexpr float RESULT_TIME_DIGIT_HEIGHT = 32.0f;
-	// 2 行目の高さ
-	constexpr float RESULT_SECOND_ROW_HEIGHT = 52.0f;
+	// 結果の板（1 行）の高さ・板と札の間・いちばん下の札の下の余白・板の左右に空ける最小の余白
+	constexpr float RESULT_ROW_HEIGHT = 74.0f;
+	constexpr float RESULT_CHIP_GAP = 18.0f;
+	constexpr float RESULT_BOTTOM_MARGIN = 24.0f;
+	constexpr float RESULT_SIDE_MARGIN = 24.0f;
+	// 結果の板のスキルの記号と段階の点を、HUD（HP の板の下の札）の何倍で描くか（TIME の数字の高さくらい）
+	constexpr float RESULT_SKILL_SCALE = 1.6f;
 
 	// 画面の上の真ん中のレベルの板：「Lv」（ゴシックの金の小さな文字）と、「3 / 8」（数字の画像）。大きさは縦 720 のとき。
 	// 文字の幅を測る関数が無いので、「Lv」の幅は撮った絵で測った値
@@ -324,10 +329,19 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 	const float scale = height / REFERENCE_HEIGHT;
 	const bool isTutorial = (tutorial != nullptr);
 
+	// 食らったときのふちの赤は、HUD のどれよりも先に塗る（後に塗ると、HP の板・SCORE・下の文字まで赤く染まった）
+	AddHurtFlash(view, hud, width, height);
+
 	// 敵の紹介の帯と、命中の数字は、ほかの表示の下に敷く（HP などを隠さないように、先に描く）
 	AddCutscene(view, hud, width, height, scale);
-	AddHitPopups(view, camera, images, hud, width, height, scale);
-	AddMultiKillMarks(view, camera, images, hud, width, height, scale);
+	// 強化を選ぶ画面の間は、命中の数字とまとめ倒しの「×5」を出さない（暗い幕ごしに「レベルアップ！」の文字の後ろへ透けていた）。
+	// どちらも本当の時間で進んで消える（0.9 秒以内）ので、選び終わって戻ったときに古い文字がまた出ることはほぼ無い
+	if (game.GetState() != GameState::UpgradeChoice)
+	{
+		const bool isBossStunned = game.GetBoss().IsActive() && (game.GetBoss().GetState() == BossState::Stunned);
+		AddHitPopups(view, camera, images, hud, width, height, scale, isBossStunned);
+		AddMultiKillMarks(view, camera, images, hud, width, height, scale);
+	}
 
 	// 強化を選んでいる間や演出中は、敵の HP バーを出さない（選択肢の文字と重なって読みにくいため）
 	if (game.GetState() == GameState::Playing)
@@ -342,7 +356,6 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 	if (isTutorial)
 	{
 		AddTutorial(*tutorial, images, hud, width, height, scale);
-		AddHurtFlash(view, hud, width, height);
 		return;
 	}
 	// ボスの登場の演出の間は、HUD（HP・スコア・ボスの札・合体ゲージ）を隠して、下の黒い帯の中に名前だけを 1 行で出す
@@ -351,7 +364,6 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 	if (game.GetState() == GameState::Playing && boss.IsActive() && boss.GetState() == BossState::Intro)
 	{
 		AddBossIntro(game, view, hud, width, height, scale);
-		AddHurtFlash(view, hud, width, height);
 		return;
 	}
 	// ゲームオーバー・クリアの画面では、結果の板に同じ得点とステージを出すので、上の HUD は出さない（同じ数が 2 か所に並んでいた）
@@ -396,7 +408,6 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 	default:
 		break;
 	}
-	AddHurtFlash(view, hud, width, height);
 }
 
 // 敵の紹介：映画のように上下へ黒い帯を出し、下に敵の名前と特徴を出す
@@ -455,13 +466,15 @@ void GameHud::AddBossIntro(const Game& game, const GameView& view, HudRenderer& 
 }
 
 // 命中の数字：当てた敵の頭の上に、与えたダメージを飛び出させる（得点は、SCORE へ飛ばす）
-void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud, float width, float height, float scale)
+void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud, float width, float height, float scale, bool isBossStunned)
 {
 	// カメラが寄っている演出（敵の紹介など）の最中は、数字を出さない
 	if (view.GetCutsceneAmount() > 0.0f)
 	{
 		return;
 	}
+	const XMFLOAT3 cameraRight = camera.GetRightAxis();
+	const float stunRingRadius = BossView::GetDizzyRingOuterRadius();
 	for (const HitPopup& popup : view.GetImpact().GetPopups())
 	{
 		XMFLOAT2 screen;
@@ -484,7 +497,27 @@ void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const Hud
 		// 右の列は左ぞろえ・左の列は右ぞろえにして、大きく出た瞬間も、外側へだけ広がるようにする
 		float x = screen.x;
 		TextAlign align = TextAlign::Center;
-		if (popup.lane > 0)
+		XMFLOAT2 ringEdge;
+		const XMFLOAT3 ringEdgeWorld(popup.position.x + cameraRight.x * stunRingRadius, popup.position.y + cameraRight.y * stunRingRadius,
+			popup.position.z + cameraRight.z * stunRingRadius);
+		if (popup.isOnBoss && isBossStunned && ProjectToScreen(camera, ringEdgeWorld, width, height, ringEdge))
+		{
+			// 気絶の間のボスへの数字は、星の輪（金の星 5 つ）の中に出すと、星と数字が同じ金で混ざる。輪の外の左右へ出す。
+			// 左の列は左へ、真ん中と右の列は右へ（続けて当たっても、列ごとに場所が分かれて重ならない）。外側へだけ広がるようにそろえる
+			const float ringPx = std::abs(ringEdge.x - screen.x) + POPUP_STUN_GAP * scale;
+			const float laneShift = std::abs(static_cast<float>(popup.lane)) * POPUP_LANE_GAP * scale;
+			if (popup.lane < 0)
+			{
+				x -= ringPx + laneShift;
+				align = TextAlign::Right;
+			}
+			else
+			{
+				x += ringPx + laneShift;
+				align = TextAlign::Left;
+			}
+		}
+		else if (popup.lane > 0)
 		{
 			x += POPUP_LANE_GAP * scale;
 			align = TextAlign::Left;
@@ -1489,7 +1522,36 @@ void GameHud::AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer
 		float width;
 		float height;
 		float ratio;
+		float catFade;	// 猫に重なるほど 0（猫の体を棒で隠さないため）
 	};
+
+	// 猫（合体中は合体した 1 体）の体の真ん中の画面の位置と、内側の半径（画面上の猫の大きさに合わせる。カメラの寄り引きで変わるため）
+	struct CatSpot
+	{
+		XMFLOAT2 center;
+		float innerRadius;
+	};
+	CatSpot cats[Game::PLAYER_COUNT];
+	int catSpotCount = 0;
+	const int catCount = game.IsFused() ? 1 : Game::PLAYER_COUNT;
+	for (int i = 0; i < catCount; i++)
+	{
+		const Vec2 position = game.GetPlayer(i).position;
+		XMFLOAT2 foot;
+		XMFLOAT2 head;
+		if (!ProjectToScreen(camera, XMFLOAT3(position.x, GameView::GetCatBodyBottomHeight(), position.y), width, height, foot) ||
+			!ProjectToScreen(camera, XMFLOAT3(position.x, GameView::GetCatBodyTopHeight(), position.y), width, height, head))
+		{
+			continue;
+		}
+		const float dx = head.x - foot.x;
+		const float dy = head.y - foot.y;
+		const float catPx = std::sqrt(dx * dx + dy * dy);
+		const XMFLOAT2 body((foot.x + head.x) * 0.5f, (foot.y + head.y) * 0.5f);
+		cats[catSpotCount] = { body, catPx * ENEMY_BAR_CAT_CLEAR_RATIO };
+		catSpotCount++;
+	}
+
 	std::vector<EnemyBar> bars;
 	for (const Enemy& enemy : game.GetEnemies())
 	{
@@ -1513,8 +1575,24 @@ void GameHud::AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer
 		const bool isSmall = (enemy.GetKind() == EnemyKind::Basic || enemy.GetKind() == EnemyKind::Ranged);
 		const float barWidth = (isSmall ? ENEMY_SMALL_BAR_WIDTH : ENEMY_BAR_WIDTH) * scale;
 		const float barHeight = (isSmall ? ENEMY_SMALL_BAR_HEIGHT : ENEMY_BAR_HEIGHT) * scale;
+		// 棒の真ん中が猫に近いほど、うすくする（内側の半径より近ければ 0、外側より遠ければ 1、間はなめらかに）
+		float catFade = 1.0f;
+		for (int i = 0; i < catSpotCount; i++)
+		{
+			const float dx = screen.x - cats[i].center.x;
+			const float dy = screen.y + barHeight * 0.5f - cats[i].center.y;
+			const float distance = std::sqrt(dx * dx + dy * dy);
+			const float inner = cats[i].innerRadius;
+			const float outer = inner * ENEMY_BAR_CAT_FADE_RATIO;
+			const float t = std::clamp((distance - inner) / std::max(outer - inner, 1.0f), 0.0f, 1.0f);
+			catFade = std::min(catFade, t * t * (3.0f - 2.0f * t));
+		}
+		if (catFade <= 0.0f)
+		{
+			continue;
+		}
 		bars.push_back({ screen.x - barWidth / 2.0f, screen.y, barWidth, barHeight,
-			static_cast<float>(enemy.GetHp()) / static_cast<float>(maxHp) });
+			static_cast<float>(enemy.GetHp()) / static_cast<float>(maxHp), catFade });
 	}
 
 	// 画面の上ほど奥（遊ぶときのカメラは斜め上から見下ろす）。奥の物から描き、手前の棒と重なる奥の棒はうすくする
@@ -1531,7 +1609,7 @@ void GameHud::AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer
 			const bool overlapsY = (bar.top - frameMargin < front.top + front.height + frameMargin) && (front.top - frameMargin < bar.top + bar.height + frameMargin);
 			isCovered |= (overlapsX && overlapsY);
 		}
-		const float alpha = isCovered ? ENEMY_BAR_COVERED_ALPHA : 1.0f;
+		const float alpha = (isCovered ? ENEMY_BAR_COVERED_ALPHA : 1.0f) * bar.catFade;
 
 		// 減っても元の長さが分かるよう、下地はいつも全部の幅で描く
 		// 暗い受け皿に、細い金色のふちを付けて、ほかの表示と同じ調子にする
@@ -1769,41 +1847,60 @@ void GameHud::AddResult(const Game& game, const GameView& view, const HudImages&
 	const float timeLabelWidth = (RESULT_TIME_LABEL_WIDTH + RESULT_TIME_LABEL_GAP) * scale;
 	const float timeWidth = timeLabelWidth + images.MeasureLine(nullptr, minutes, NO_NUMBER, timeDigitHeight) + colonWidth
 		+ images.MeasureLine(nullptr, seconds / 10, NO_NUMBER, timeDigitHeight) + images.MeasureLine(nullptr, seconds % 10, NO_NUMBER, timeDigitHeight);
-	const int ownedCount = CountOwnedSkills(game);
-	const float skillSlotWidth = SKILL_SLOT_WIDTH * scale;
+	// 板は 1 行：左から「Lv 8 / 8 ｜ SCORE 27150 ｜ TIME 3:06 ｜ スキルの記号の列」。
+	// （前は 2 行で、画面の縦の 68% から始まり、ボス戦で倒れたときの猫 2 体を隠していた。スキルの記号も HUD と同じ大きさで、何のスキルか読めなかった）
+	// スキルの記号は HUD の RESULT_SKILL_SCALE 倍。板が画面の横に収まらないときは、収まるまで小さくし（HUD と同じ大きさまで）、それでも収まらなければ列を出さない
+	int ownedCount = CountOwnedSkills(game);
+	const float baseRowWidth = stageWidth + columnGap + scoreWidth + columnGap + timeWidth;
+	const float maxPlateWidth = width - RESULT_SIDE_MARGIN * scale * 2.0f;
+	float skillScale = RESULT_SKILL_SCALE;
+	if (ownedCount > 0)
+	{
+		const float roomForSkills = maxPlateWidth - padding * 2.0f - baseRowWidth - columnGap;
+		const float fitScale = roomForSkills / (SKILL_SLOT_WIDTH * scale * static_cast<float>(ownedCount));
+		skillScale = std::min(skillScale, fitScale);
+		if (skillScale < 1.0f)
+		{
+			ownedCount = 0;
+		}
+	}
+	const float skillSlotWidth = SKILL_SLOT_WIDTH * scale * skillScale;
 	const float skillsWidth = skillSlotWidth * static_cast<float>(ownedCount);
-	const float secondRowWidth = timeWidth + ((ownedCount > 0) ? columnGap + skillsWidth : 0.0f);
-	const float firstRowHeight = 74.0f * scale;
-	const float secondRowHeight = RESULT_SECOND_ROW_HEIGHT * scale;
+	const float rowWidth = baseRowWidth + ((ownedCount > 0) ? columnGap + skillsWidth : 0.0f);
+	const float rowHeight = RESULT_ROW_HEIGHT * scale;
 
-	const float plateWidth = std::max(stageWidth + scoreWidth + columnGap, secondRowWidth) + padding * 2.0f;
-	const float plateHeight = firstRowHeight + secondRowHeight;
-	// 板は、真ん中の猫に重ならない高さに置く（カメラが寄って猫が大きく映るようになり、0.62 では猫の足元に板が重なった）
-	const float plateTop = height * 0.68f + resultRise;
+	const float plateWidth = rowWidth + padding * 2.0f;
+	const float plateHeight = rowHeight;
+	// 板と札 2 つを、まとめて画面の下へ寄せる（下から：余白・札・すき間・板）。真ん中の猫には何も重ねない
+	const float chipHeight = 40.0f * scale;
+	const float plateTop = height - (RESULT_BOTTOM_MARGIN + RESULT_CHIP_GAP + RESULT_ROW_HEIGHT) * scale - chipHeight + resultRise;
 	const float plateLeft = centerX - plateWidth / 2.0f;
 	AddStyledPanel(hud, plateLeft, plateTop, plateWidth, plateHeight, scale, resultAppear, isCleared ? PANEL_BORDER_STRONG : PANEL_BORDER);
 	const XMFLOAT4 noBorder(0.0f, 0.0f, 0.0f, 0.0f);
-	hud.AddDiamond(plateLeft, plateTop + firstRowHeight / 2.0f, 12.0f * scale, 18.0f * scale, WithAlpha(PANEL_BORDER_STRONG, resultAppear), noBorder, 0.0f);
-	hud.AddDiamond(plateLeft + plateWidth, plateTop + firstRowHeight / 2.0f, 12.0f * scale, 18.0f * scale, WithAlpha(PANEL_BORDER_STRONG, resultAppear), noBorder, 0.0f);
-	// 1 行目（レベルと得点）は、2 行目が広いときも、真ん中にまとめて置く
-	const float firstLeft = centerX - (stageWidth + scoreWidth + columnGap) / 2.0f;
-	const float firstRight = centerX + (stageWidth + scoreWidth + columnGap) / 2.0f;
-	const float lineTop = plateTop + (firstRowHeight - lineHeight) / 2.0f + 2.0f * scale;
-	hud.AddText(MakePlayerLevelText(game.GetLevel()), firstLeft + stageWidth / 2.0f, lineTop + 4.0f * scale, ToPixels(RESULT_LEVEL_SIZE, scale),
-		WithAlpha(WHITE, resultAppear * 0.8f), TextAlign::Center, TextStyle::Heading);
-	// 2 つの欄の間の、縦の区切り線
+	hud.AddDiamond(plateLeft, plateTop + rowHeight / 2.0f, 12.0f * scale, 18.0f * scale, WithAlpha(PANEL_BORDER_STRONG, resultAppear), noBorder, 0.0f);
+	hud.AddDiamond(plateLeft + plateWidth, plateTop + rowHeight / 2.0f, 12.0f * scale, 18.0f * scale, WithAlpha(PANEL_BORDER_STRONG, resultAppear), noBorder, 0.0f);
+	const float rowCenterY = plateTop + rowHeight / 2.0f;
 	const float lineThickness = std::max(1.0f * scale, 1.0f);
-	hud.AddRect(firstLeft + stageWidth + columnGap / 2.0f, plateTop + 14.0f * scale, lineThickness, firstRowHeight - 28.0f * scale,
-		WithAlpha(PANEL_BORDER, resultAppear * 1.5f));
-	images.AddLine(hud, &images.GetScore(), game.GetScore(), NO_NUMBER, firstRight, lineTop, lineHeight, WithAlpha(WHITE, resultAppear), TextAlign::Right);
+	// 欄と欄の間の、縦の区切り線（細い線。今までと同じ形）
+	const auto addDivider = [&](float dividerX)
+	{
+		hud.AddRect(dividerX, plateTop + 14.0f * scale, lineThickness, rowHeight - 28.0f * scale, WithAlpha(PANEL_BORDER, resultAppear * 1.5f));
+	};
 
-	// 1 行目と 2 行目の間の、横の細い区切り線
-	hud.AddRect(plateLeft + padding, plateTop + firstRowHeight - 2.0f * scale, plateWidth - padding * 2.0f, lineThickness, WithAlpha(PANEL_BORDER, resultAppear));
+	// レベルと得点
+	float x = centerX - rowWidth / 2.0f;
+	const float lineTop = plateTop + (rowHeight - lineHeight) / 2.0f + 2.0f * scale;
+	hud.AddText(MakePlayerLevelText(game.GetLevel()), x + stageWidth / 2.0f, lineTop + 4.0f * scale, ToPixels(RESULT_LEVEL_SIZE, scale),
+		WithAlpha(WHITE, resultAppear * 0.8f), TextAlign::Center, TextStyle::Heading);
+	x += stageWidth;
+	addDivider(x + columnGap / 2.0f);
+	x += columnGap;
+	images.AddLine(hud, &images.GetScore(), game.GetScore(), NO_NUMBER, x, lineTop, lineHeight, WithAlpha(WHITE, resultAppear), TextAlign::Left);
+	x += scoreWidth;
+	addDivider(x + columnGap / 2.0f);
+	x += columnGap;
 
-	// 2 行目：左に「TIME 3:42」、右にスキルの記号の列。まとめて真ん中に置く
-	const float rowTop = plateTop + firstRowHeight;
-	const float rowCenterY = rowTop + secondRowHeight * 0.45f;
-	float x = centerX - secondRowWidth / 2.0f;
+	// 「TIME 3:42」
 	const int timeLabelPx = ToPixels(RESULT_TIME_LABEL_SIZE, scale);
 	hud.AddText(RESULT_TIME_LABEL_TEXT, x, rowCenterY - static_cast<float>(timeLabelPx) * 0.55f, timeLabelPx, WithAlpha(GOLD, resultAppear), TextAlign::Left, TextStyle::Heading);
 	x += timeLabelWidth;
@@ -1823,10 +1920,12 @@ void GameHud::AddResult(const Game& game, const GameView& view, const HudImages&
 	x += images.MeasureLine(nullptr, seconds % 10, NO_NUMBER, timeDigitHeight);
 	if (ownedCount > 0)
 	{
-		// 時間とスキルの間の、縦の区切り線
-		hud.AddRect(x + columnGap / 2.0f, rowTop + 10.0f * scale, lineThickness, secondRowHeight - 20.0f * scale, WithAlpha(PANEL_BORDER, resultAppear * 1.5f));
-		const float pipSize = SKILL_PIP_SIZE * scale;
-		AddSkillIcons(game, hud, x + columnGap, skillSlotWidth, rowCenterY - 4.0f * scale, rowCenterY + SKILL_ICON_SIZE * scale * 0.5f + pipSize * 0.5f, scale, resultAppear);
+		// 時間とスキルの間の、縦の区切り線。記号と段階の点を合わせた高さを、板の縦の真ん中にそろえる
+		addDivider(x + columnGap / 2.0f);
+		const float iconToPip = (SKILL_ICON_SIZE + SKILL_PIP_SIZE) * 0.5f * scale * skillScale;
+		// （0.45 では、雷の記号の上の端が板のふちに触れた）
+		const float iconCenterY = rowCenterY - iconToPip * 0.30f;
+		AddSkillIcons(game, hud, x + columnGap, skillSlotWidth, iconCenterY, iconCenterY + iconToPip, scale * skillScale, resultAppear);
 	}
 
 	// 演出が落ち着いてから、次の操作を 2 つの札で出す（ルールの側も、この時間までは受け付けない）
@@ -1835,13 +1934,12 @@ void GameHud::AddResult(const Game& game, const GameView& view, const HudImages&
 		// ボス戦で倒れたときは、ボス戦の最初からやり直せる
 		const bool isBossRetry = (!isCleared && game.IsBossStage());
 		const float hintAlpha = EaseOut((elapsedSec - RETRY_HINT_DELAY_SEC) / 0.4f);
-		const float chipTop = plateTop + plateHeight + 26.0f * scale;
+		const float chipTop = plateTop + plateHeight + RESULT_CHIP_GAP * scale;
 		// 札の中は「キーの名前｜何をするか」。キーの欄の幅を決めて区切りの線を引き、説明は残りの欄の真ん中に置く
 		// （前は、キーを左端・説明を右端に寄せていて、間が大きく空き、2 つの別の物に見えた）
 		const float keyAreaWidth = 150.0f * scale;
 		const float labelAreaWidth = (isBossRetry ? 200.0f : 130.0f) * scale;
 		const float chipWidth = keyAreaWidth + labelAreaWidth;
-		const float chipHeight = 40.0f * scale;
 		const float chipGap = 24.0f * scale;
 		const wchar_t* const labels[2] = { isBossRetry ? RESULT_BOSS_RETRY_TEXT : RESULT_RETRY_TEXT, RESULT_TITLE_TEXT };
 		const wchar_t* const keys[2] = { RESULT_RETRY_KEY_TEXT, RESULT_TITLE_KEY_TEXT };

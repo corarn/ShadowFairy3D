@@ -33,6 +33,9 @@ public:
 	// GameView が、跳んでいるボスを画面に収めるのに使う
 	static constexpr float SLAM_JUMP_HEIGHT = 3.2f;
 
+	// 気絶の星の輪の、外の端までの半径（m。輪の半径 + 星の板の半分）。GameHud が、気絶の間のボスへの数字を輪の外へ出すのに使う
+	static float GetDizzyRingOuterRadius();
+
 private:
 	// ネズミの姿勢。角度はラジアン、長さは m
 	struct Pose

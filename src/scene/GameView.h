@@ -78,6 +78,10 @@ public:
 	// 画面の外にいる敵の数・画面の外にはみ出した予告の数。screenHeight は描いた画面の縦のピクセル数
 	std::string GetCameraReport(const Game& game, const Camera& camera, int screenHeight) const;
 
+	// 遊んでいるときの猫の体の、下の端と上の端の高さ（m。浮いている高さ込み）。HUD が、猫に重なる表示をうすくするのに使う
+	static float GetCatBodyBottomHeight();
+	static float GetCatBodyTopHeight();
+
 private:
 	// ---------------------------------------------------------------------------------------------
 	// 演出の設計：「光る円盤」をやめ、6 つの「形の部品」を、出来事ごとに選んで・順番に出す。

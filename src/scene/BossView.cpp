@@ -1282,6 +1282,11 @@ void BossView::AddDizzyStars(const Boss& boss, const XMMATRIX& headMatrix, Rende
 	}
 }
 
+float BossView::GetDizzyRingOuterRadius()
+{
+	return DIZZY_RING_RADIUS + DIZZY_STAR_SIZE * 0.5f;
+}
+
 XMMATRIX BossView::MakeBodyMatrix(const Pose& pose, float yawRad, const Vec2& position)
 {
 	return XMMatrixScaling(pose.inflate * pose.widen, pose.inflate * pose.squash, pose.inflate * pose.widen * pose.bodyStretch)

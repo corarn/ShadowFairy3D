@@ -47,7 +47,8 @@ private:
 	static void AddOrbLights(const Game& game, const GameView& view, const Camera& camera, HudRenderer& hud, float width, float height, float scale);
 	static void AddCutscene(const GameView& view, HudRenderer& hud, float width, float height, float scale);
 	static void AddBossIntro(const Game& game, const GameView& view, HudRenderer& hud, float width, float height, float scale);
-	static void AddHitPopups(const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
+	// isBossStunned が true（ボスが気絶している）の間は、ボスへの数字を、頭の上の星の輪の外（左右）へ出す
+	static void AddHitPopups(const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud, float width, float height, float scale, bool isBossStunned);
 	static void AddHurtFlash(const GameView& view, HudRenderer& hud, float width, float height);
 	static void AddTutorial(const Tutorial& tutorial, const HudImages& images, HudRenderer& hud, float width, float height, float scale);
 	static void AddEnemyHpBars(const Game& game, const Camera& camera, HudRenderer& hud, float width, float height, float scale);
@@ -148,6 +149,11 @@ private:
 	static constexpr float ENEMY_SMALL_BAR_HEIGHT = 4.0f;
 	// 手前の棒と重なる、奥の棒の濃さ（積み重なって読めなくならないよう、うすくする）
 	static constexpr float ENEMY_BAR_COVERED_ALPHA = 0.35f;
+	// 猫に重なる敵の体力の棒をうすくする範囲。猫の体の下の端・上の端は GameView の値を使う。
+	// 内側の半径（画面上の猫の大きさに対する割合。これより近い棒は消す）と、外側の半径（内側の何倍から前と同じ濃さか）
+	// （猫の足の先から耳の先までの長さが基準。羽は体より上・横へ広がるので、0.8 では羽の上の棒が残った。1.0 に）
+	static constexpr float ENEMY_BAR_CAT_CLEAR_RATIO = 1.0f;
+	static constexpr float ENEMY_BAR_CAT_FADE_RATIO = 1.6f;
 	static constexpr float BOSS_BAR_WIDTH = 520.0f;
 	// 攻撃の進み具合の棒の長さ（名前の右に並べる）
 	static constexpr float BOSS_CAST_BAR_WIDTH = 220.0f;
@@ -198,6 +204,9 @@ private:
 	static constexpr float POPUP_OUTLINE_MIN_SIZE = 0.85f;
 	// ボスへの数字を、HUD の帯の下端からどれだけ離して置くか（ピクセル）
 	static constexpr float POPUP_BOSS_GAP = 6.0f;
+	// 気絶の間、ボスへの数字を、星の輪の外の端からさらに横へ離す長さ（ピクセル。縦 720 のとき）。
+	// 輪の中心は頭（ボスの立つ位置より少し前）なので、そのずれの分も空けておく
+	static constexpr float POPUP_STUN_GAP = 24.0f;
 
 	// 得点の光（倒した場所から SCORE へ飛ぶ）の大きさと、飛ぶ道の、上へのふくらみ（ピクセル。縦 720 のとき）
 	static constexpr float SCORE_ORB_SIZE = 32.0f;

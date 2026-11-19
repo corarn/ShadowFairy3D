@@ -648,6 +648,17 @@ float GameView::GetPlayElapsedSec() const
 	return m_playElapsedSec;
 }
 
+// カメラの報告で猫の高さを測るのと同じ線（足の先から耳の先まで）
+float GameView::GetCatBodyBottomHeight()
+{
+	return CAT_HOVER_HEIGHT - CAT_SCALE * CAT_REPORT_BELOW;
+}
+
+float GameView::GetCatBodyTopHeight()
+{
+	return CAT_HOVER_HEIGHT + CAT_SCALE * CAT_REPORT_ABOVE;
+}
+
 void GameView::UpdateCamera(const Game& game, float deltaSec)
 {
 	const Vec2 position1 = game.GetPlayer(0).position;
