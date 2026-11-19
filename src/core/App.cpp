@@ -1076,10 +1076,22 @@ int App::RunCapture(const CommandLine& commandLine)
 		stepWithHistory(CAPTURE_HISTORY_FRAME_COUNT, stepIdle);
 		RenderGameFrame();
 	}
-	else if (scene == "game_boss_over" || scene == "game_boss_retry")
+	else if (scene == "game_boss_over" || scene == "game_boss_retry" || scene == "game_boss_over_skills")
 	{
 		// ボス戦で、何も操作せずに倒れた所。game_boss_retry は、そこから「もう一度」を押して少し進めた所まで撮る
 		m_game.StartBossFight(false);
+		if (scene == "game_boss_over_skills")
+		{
+			// 結果の板で、スキルの記号の列がいちばん長いとき（選べる 7 種類を全部持っている）の収まり方を確かめる用。
+			// 結びの糸は、選ぶ画面に出ない（外したまま）ので、持たせない
+			for (int kind = 0; kind < static_cast<int>(UpgradeKind::Count); kind++)
+			{
+				if (static_cast<UpgradeKind>(kind) != UpgradeKind::BindingThread)
+				{
+					m_game.GrantUpgrade(static_cast<UpgradeKind>(kind));
+				}
+			}
+		}
 		m_gameView.SnapCamera();
 		m_renderer.ResetTemporalHistory();
 		const bool isRetry = (scene == "game_boss_retry");
@@ -1754,7 +1766,7 @@ void App::GrantShowcasePowers()
 bool App::IsGameScene(const std::string& sceneName)
 {
 	return sceneName.empty() || sceneName == "game" || sceneName == "game_upgrade" || sceneName == "game_over" || sceneName == "game_clear" || sceneName == "game_close"
-		|| sceneName == "game_powers" || sceneName == "game_boss" || sceneName == "game_boss_over" || sceneName == "game_boss_retry"
+		|| sceneName == "game_powers" || sceneName == "game_boss" || sceneName == "game_boss_over" || sceneName == "game_boss_over_skills" || sceneName == "game_boss_retry"
 		|| sceneName == "game_fusion" || sceneName == "game_fusion_close" || sceneName == "game_fusion_front"
 		|| sceneName == "lobby" || sceneName == "lobby_wide" || sceneName == "lobby_portal" || sceneName == "game_wide"
 		|| sceneName == "title" || sceneName == "tutorial" || sceneName == "game_bullets" || sceneName == "game_orbs" || sceneName == "game_pinch" || sceneName == "game_turret" || sceneName == "game_double_hurt" || sceneName == "game_double_hurt_hp";
