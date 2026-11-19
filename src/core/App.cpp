@@ -12,6 +12,7 @@
 #include "core/KeyboardInput.h"
 #include "core/PngWriter.h"
 #include "core/Window.h"
+#include "game/BotPlayer.h"
 #include "render/ScreenCapture.h"
 #include "scene/GameHud.h"
 
@@ -1047,6 +1048,34 @@ int App::RunCapture(const CommandLine& commandLine)
 		stepWithHistory(CAPTURE_HISTORY_FRAME_COUNT, stepIdle);
 		RenderGameFrame();
 	}
+	else if (scene == "game_clear")
+	{
+		// クリアの板の確認用（前は撮る場面が無くて、クリアの板を誰も絵で見ていなかった）。
+		// ボットの検査と同じ「上手な腕前」に、広場の最初からボスを倒す所まで遊ばせる。スキルを選んで 8 個そろえるので、
+		// かかった時間・組んだスキルの並んだ、本物の結果の板になる。
+		// HP が減らない設定にして、必ずクリアまで進める（いつもの自動操縦は、400 秒かけてもボスを倒せなかった）
+		constexpr int CLEAR_BOT_SKILL_INDEX = BotPlayer::SKILL_COUNT - 1;	// 腕前の表の最後 = いちばん上手
+		constexpr uint32_t CLEAR_BOT_SEED = 1;
+		constexpr uint64_t CLEAR_MAX_STEP_COUNT = 60 * 900;	// ここまでにクリアしなければ、あきらめてそのまま撮る（ボットの検査の時間切れと同じ 900 秒）
+		const float stepSec = static_cast<float>(FIXED_STEP_US) / US_PER_SEC;
+		m_game.SetInvincible(true);
+		m_gameView.SetCameraMode(CameraMode::Follow);
+		BotPlayer bot(BotPlayer::GetSkill(CLEAR_BOT_SKILL_INDEX), CLEAR_BOT_SEED);
+		for (uint64_t step = 0; step < CLEAR_MAX_STEP_COUNT && m_game.GetState() != GameState::Cleared; step++)
+		{
+			StepGame(bot.MakeInput(m_game, stepSec), FIXED_STEP_US);
+		}
+		std::cout << "[capture] game_clear: " << ((m_game.GetState() == GameState::Cleared) ? "cleared" : "NOT cleared")
+			<< " at " << m_game.GetElapsedSec() << " sec, level " << m_game.GetLevel() << ", score " << m_game.GetScore() << std::endl;
+
+		// 板と 2 つの札が出そろうまで待ってから撮る（ゲームオーバーの場面と同じ待ち方）
+		for (uint64_t step = 0; step < HOLD_STEP_COUNT - CAPTURE_HISTORY_FRAME_COUNT; step++)
+		{
+			StepGame(GameInput(), FIXED_STEP_US);
+		}
+		stepWithHistory(CAPTURE_HISTORY_FRAME_COUNT, stepIdle);
+		RenderGameFrame();
+	}
 	else if (scene == "game_boss_over" || scene == "game_boss_retry")
 	{
 		// ボス戦で、何も操作せずに倒れた所。game_boss_retry は、そこから「もう一度」を押して少し進めた所まで撮る
@@ -1168,7 +1197,7 @@ int App::RunCapture(const CommandLine& commandLine)
 		std::cout << "[capture] pinched enemies: " << pinchedCount << ", aiming enemies: " << aimingCount << std::endl;
 		RenderGameFrame();
 	}
-	else if (scene == "game_turret" || scene == "game_double_hurt")
+	else if (scene == "game_turret" || scene == "game_double_hurt" || scene == "game_double_hurt_hp")
 	{
 		// 置き物の敵（固定砲台）の砲弾の見た目の確認用。練習用の状態（HP が減らない・敵は勝手に出ない）で、猫は動かさない。
 		// 砲台を 2 体、猫から離して置く。砲台は 2 体の真ん中をねらうので、猫の間に予告円が出て、そこへ砲弾が飛んで来る
@@ -1176,8 +1205,14 @@ int App::RunCapture(const CommandLine& commandLine)
 		// 「2 体が同時に食らった」ときの見せ方（2 体とも のけぞる・ふちの赤が濃い）を撮れる（記録に player hurt … (hp -2) と出る）
 		constexpr float CAT_HALF_GAP = 2.5f;
 		constexpr float CAT_HALF_GAP_DOUBLE_HURT = 1.0f;
-		const float catHalfGap = (scene == "game_double_hurt") ? CAT_HALF_GAP_DOUBLE_HURT : CAT_HALF_GAP;
-		m_game.StartTutorial();
+		// game_double_hurt_hp は、同じ置き方で、練習用の状態にしない（HP が本当に 2 減る。敵もふつうに出る）。
+		// HP の板で「減った 2 マスが光る」所を撮れる（練習用の状態では HP が減らないので、マスは光らない）
+		const bool isCatsClose = (scene != "game_turret");
+		const float catHalfGap = isCatsClose ? CAT_HALF_GAP_DOUBLE_HURT : CAT_HALF_GAP;
+		if (scene != "game_double_hurt_hp")
+		{
+			m_game.StartTutorial();
+		}
 		m_game.PlacePlayers(Vec2(-catHalfGap, 0.0f), Vec2(catHalfGap, 0.0f));
 		m_gameView.SetCameraMode(CameraMode::Follow);
 		m_gameView.SnapCamera();
@@ -1718,9 +1753,9 @@ void App::GrantShowcasePowers()
 
 bool App::IsGameScene(const std::string& sceneName)
 {
-	return sceneName.empty() || sceneName == "game" || sceneName == "game_upgrade" || sceneName == "game_over" || sceneName == "game_close"
+	return sceneName.empty() || sceneName == "game" || sceneName == "game_upgrade" || sceneName == "game_over" || sceneName == "game_clear" || sceneName == "game_close"
 		|| sceneName == "game_powers" || sceneName == "game_boss" || sceneName == "game_boss_over" || sceneName == "game_boss_retry"
 		|| sceneName == "game_fusion" || sceneName == "game_fusion_close" || sceneName == "game_fusion_front"
 		|| sceneName == "lobby" || sceneName == "lobby_wide" || sceneName == "lobby_portal" || sceneName == "game_wide"
-		|| sceneName == "title" || sceneName == "tutorial" || sceneName == "game_bullets" || sceneName == "game_orbs" || sceneName == "game_pinch" || sceneName == "game_turret" || sceneName == "game_double_hurt";
+		|| sceneName == "title" || sceneName == "tutorial" || sceneName == "game_bullets" || sceneName == "game_orbs" || sceneName == "game_pinch" || sceneName == "game_turret" || sceneName == "game_double_hurt" || sceneName == "game_double_hurt_hp";
 }
