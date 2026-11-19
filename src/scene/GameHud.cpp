@@ -333,7 +333,8 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 	// どちらも本当の時間で進んで消える（0.9 秒以内）ので、選び終わって戻ったときに古い文字がまた出ることはほぼ無い
 	if (game.GetState() != GameState::UpgradeChoice)
 	{
-		AddHitPopups(view, camera, images, hud, width, height, scale);
+		const bool isBossStunned = game.GetBoss().IsActive() && (game.GetBoss().GetState() == BossState::Stunned);
+		AddHitPopups(view, camera, images, hud, width, height, scale, isBossStunned);
 		AddMultiKillMarks(view, camera, images, hud, width, height, scale);
 	}
 
@@ -460,13 +461,15 @@ void GameHud::AddBossIntro(const Game& game, const GameView& view, HudRenderer& 
 }
 
 // 命中の数字：当てた敵の頭の上に、与えたダメージを飛び出させる（得点は、SCORE へ飛ばす）
-void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud, float width, float height, float scale)
+void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const HudImages& images, HudRenderer& hud, float width, float height, float scale, bool isBossStunned)
 {
 	// カメラが寄っている演出（敵の紹介など）の最中は、数字を出さない
 	if (view.GetCutsceneAmount() > 0.0f)
 	{
 		return;
 	}
+	const XMFLOAT3 cameraRight = camera.GetRightAxis();
+	const float stunRingRadius = BossView::GetDizzyRingOuterRadius();
 	for (const HitPopup& popup : view.GetImpact().GetPopups())
 	{
 		XMFLOAT2 screen;
@@ -489,7 +492,27 @@ void GameHud::AddHitPopups(const GameView& view, const Camera& camera, const Hud
 		// 右の列は左ぞろえ・左の列は右ぞろえにして、大きく出た瞬間も、外側へだけ広がるようにする
 		float x = screen.x;
 		TextAlign align = TextAlign::Center;
-		if (popup.lane > 0)
+		XMFLOAT2 ringEdge;
+		const XMFLOAT3 ringEdgeWorld(popup.position.x + cameraRight.x * stunRingRadius, popup.position.y + cameraRight.y * stunRingRadius,
+			popup.position.z + cameraRight.z * stunRingRadius);
+		if (popup.isOnBoss && isBossStunned && ProjectToScreen(camera, ringEdgeWorld, width, height, ringEdge))
+		{
+			// 気絶の間のボスへの数字は、星の輪（金の星 5 つ）の中に出すと、星と数字が同じ金で混ざる。輪の外の左右へ出す。
+			// 左の列は左へ、真ん中と右の列は右へ（続けて当たっても、列ごとに場所が分かれて重ならない）。外側へだけ広がるようにそろえる
+			const float ringPx = std::abs(ringEdge.x - screen.x) + POPUP_STUN_GAP * scale;
+			const float laneShift = std::abs(static_cast<float>(popup.lane)) * POPUP_LANE_GAP * scale;
+			if (popup.lane < 0)
+			{
+				x -= ringPx + laneShift;
+				align = TextAlign::Right;
+			}
+			else
+			{
+				x += ringPx + laneShift;
+				align = TextAlign::Left;
+			}
+		}
+		else if (popup.lane > 0)
 		{
 			x += POPUP_LANE_GAP * scale;
 			align = TextAlign::Left;
