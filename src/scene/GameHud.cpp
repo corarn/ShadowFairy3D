@@ -324,6 +324,9 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 	const float scale = height / REFERENCE_HEIGHT;
 	const bool isTutorial = (tutorial != nullptr);
 
+	// 食らったときのふちの赤は、HUD のどれよりも先に塗る（後に塗ると、HP の板・SCORE・下の文字まで赤く染まった）
+	AddHurtFlash(view, hud, width, height);
+
 	// 敵の紹介の帯と、命中の数字は、ほかの表示の下に敷く（HP などを隠さないように、先に描く）
 	AddCutscene(view, hud, width, height, scale);
 	AddHitPopups(view, camera, images, hud, width, height, scale);
@@ -342,7 +345,6 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 	if (isTutorial)
 	{
 		AddTutorial(*tutorial, images, hud, width, height, scale);
-		AddHurtFlash(view, hud, width, height);
 		return;
 	}
 	// ボスの登場の演出の間は、HUD（HP・スコア・ボスの札・合体ゲージ）を隠して、下の黒い帯の中に名前だけを 1 行で出す
@@ -351,7 +353,6 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 	if (game.GetState() == GameState::Playing && boss.IsActive() && boss.GetState() == BossState::Intro)
 	{
 		AddBossIntro(game, view, hud, width, height, scale);
-		AddHurtFlash(view, hud, width, height);
 		return;
 	}
 	// ゲームオーバー・クリアの画面では、結果の板に同じ得点とステージを出すので、上の HUD は出さない（同じ数が 2 か所に並んでいた）
@@ -396,7 +397,6 @@ void GameHud::Build(const Game& game, const Tutorial* tutorial, const GameView& 
 	default:
 		break;
 	}
-	AddHurtFlash(view, hud, width, height);
 }
 
 // 敵の紹介：映画のように上下へ黒い帯を出し、下に敵の名前と特徴を出す
