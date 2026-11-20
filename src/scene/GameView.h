@@ -359,16 +359,6 @@ private:
 	void UpdateEnemyGaits(const Game& game, float deltaSec);
 	// 番号 id の敵の走り方を探す。まだ無ければ nullptr
 	const EnemyGait* FindEnemyGait(uint32_t id) const;
-	static constexpr float NEVER_THROWN_SEC = 1000.0f;
-	// 手の爆弾が、着いてから出てくるまでの待ち（秒）・出てくる長さ（秒）・出てくるときに大きくなりすぎる割合
-	static constexpr float TURRET_BOMB_RETURN_DELAY_SEC = 0.20f;
-	static constexpr float TURRET_BOMB_POP_SEC = 0.22f;
-	static constexpr float TURRET_BOMB_POP_OVERSHOOT = 0.25f;
-	std::vector<EnemyGait> m_enemyGaits;
-	// 敵の位置の変わり方から、走っている割合と、はねる動きの進み具合を更新する（いなくなった敵の分は消す）
-	void UpdateEnemyGaits(const Game& game, float deltaSec);
-	// 番号 id の敵の走り方を探す。まだ無ければ nullptr
-	const EnemyGait* FindEnemyGait(uint32_t id) const;
 
 	// 前のフレームの自分の弾と、今のフレームの弾それぞれの撃ち手（game.GetBullets() と同じ並び。敵の弾は -1）
 	std::vector<BulletTrack> m_bulletTracks;
@@ -492,13 +482,6 @@ private:
 		float ageSec;
 	};
 	std::vector<FadingAoe> m_fadingAoes;
-	// 撃った砲台（場所）と、撃ってからの秒数。口の光と、少し沈んで戻る反動に使う
-	struct TurretShot
-	{
-		Vec2 origin;
-		float ageSec;
-	};
-	std::vector<TurretShot> m_turretShots;
 	// 予告円の出来事（出た・消えた）を見て、口の光・砲弾のはじけ・ほどける円を出す。最後に、今のフレームの予告を覚える
 	void UpdateAoeEffects(const Game& game, float deltaSec);
 	// 砲弾（山なりに飛ぶ赤橙の玉・短い尾・真下の影）を描く
@@ -554,10 +537,6 @@ private:
 	static constexpr float SHELL_SHADOW_STRETCH = 1.25f;
 	// うすい影の印（GlowAoe の animationPhase。Mesh.hlsl の BLOB_SHADOW_PHASE（-0.5）より小さい値）
 	static constexpr float SHELL_SHADOW_PHASE = -1.0f;
-	// 投げた直後の、体の小さな反動（沈む深さの割合・沈むまでの秒数・戻るまでの秒数）。口の光は無くした（導火線の火花で足りる）
-	static constexpr float TURRET_RECOIL_SQUASH = 0.16f;
-	static constexpr float TURRET_RECOIL_DOWN_SEC = 0.05f;
-	static constexpr float TURRET_RECOIL_BACK_SEC = 0.30f;
 	// 消された予告円が、ほどけて消えるまでの秒数。Mesh の GLOW_AOE に AOE_UNRAVEL_PARAM_BASE + 進み具合（0～1）を渡すと、ほどける絵になる
 	// 10 回目：0.15 秒・予告のいちばん明るい色（AOE_COLOR × 0.65。トーンマップで白っぽく飛んだ）で、倒した後に灰白の輪が残って見えた。
 	// 0.10 秒に短くし、色は元の赤をうすくしたもの（AOE_COLOR × AOE_UNRAVEL_BRIGHTNESS）にする。白は「当たった芯・倒れた瞬間」だけ
@@ -1168,6 +1147,32 @@ private:
 	static constexpr float RANGED_PRESSED_STAFF_RAD = 0.70f;
 	static constexpr float RANGED_PRESSED_LEAN_RAD = 0.22f;
 	static constexpr float RANGED_PRESSED_SQUASH = 0.05f;
+	// ばくだんネズミ：持ち上げる → よろよろ抱える → 振りかぶる → 投げる → つんのめる → 一息
+	// 持ち上げる：着いてから TURRET_PICKUP_SEC（次に振りかぶるまでの間が短ければ、それに合わせて短く）で、木箱の爆弾を頭の上へ。前半で沈み、後半で伸び上がる
+	static constexpr float TURRET_PICKUP_SEC = 0.40f;
+	static constexpr float TURRET_PICKUP_MIN_SEC = 0.15f;
+	static constexpr float TURRET_PICKUP_DIP = 0.12f;
+	static constexpr float TURRET_PICKUP_STRETCH = 0.06f;
+	static constexpr float TURRET_PICKUP_ARC = 0.45f;	// 持ち上げる爆弾の道の、ふくらみ（モデルの単位）
+	// 抱える：重くて左右によろよろ（角度・速さ）・ひざがぷるぷる（縦の伸び縮みの割合・速さ）
+	static constexpr float TURRET_HOLD_SWAY_RAD = 0.06f;
+	static constexpr float TURRET_HOLD_SWAY_SPEED = 3.4f;
+	static constexpr float TURRET_KNEE_SHAKE = 0.015f;
+	static constexpr float TURRET_KNEE_SPEED = 45.0f;
+	// 振りかぶる：投げる TURRET_WINDUP_SEC 前から、後ろへ反る。投げる TURRET_SWING_SEC 前から、全身で前へ振る
+	static constexpr float TURRET_WINDUP_SEC = 0.35f;
+	static constexpr float TURRET_SWING_SEC = 0.08f;
+	static constexpr float TURRET_WINDUP_BACK_RAD = 0.40f;
+	static constexpr float TURRET_THROW_FORWARD_RAD = 0.32f;
+	// 投げた直後：足が一瞬浮く（高さ・秒）、勢いあまって前へ倒れかけ（追加の角度）、手をばたばたさせて戻る（TURRET_STUMBLE_SEC）。そのあと一息（沈む）
+	static constexpr float TURRET_THROW_HOP = 0.14f;
+	static constexpr float TURRET_THROW_HOP_SEC = 0.16f;
+	static constexpr float TURRET_STUMBLE_SEC = 0.30f;
+	static constexpr float TURRET_STUMBLE_RAD = 0.18f;
+	static constexpr float TURRET_FLAIL_RAD = 0.10f;
+	static constexpr float TURRET_FLAIL_SPEED = 48.0f;
+	static constexpr float TURRET_SIGH_SEC = 0.20f;
+	static constexpr float TURRET_SIGH_SQUASH = 0.08f;
 	// 攻撃が当たった瞬間の砂ぼこり（床になじむ淡い灰茶。白・遊びの色にしない）：粒の数（ちび・よろい）・広がる速さ（m/秒）・寿命（秒）・大きさ（m）
 	static constexpr int BASIC_DUST_COUNT = 6;
 	static constexpr int TANK_DUST_COUNT = 16;

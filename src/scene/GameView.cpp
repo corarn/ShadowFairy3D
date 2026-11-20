@@ -313,7 +313,6 @@ void GameView::Update(const Game& game, float deltaSec)
 		m_slashes.clear();
 		m_lastAoes.clear();
 		m_fadingAoes.clear();
-		m_turretShots.clear();
 		m_enemyGaits.clear();
 		m_secondsSinceBossBroken = NEVER_BROKEN_SEC;
 		// やり直した後、前の回で 2 体が同時に食らった時刻を過ぎたときに、のけぞりが出ないように
@@ -652,6 +651,67 @@ GameView::EnemyAttackPose GameView::ComputeEnemyAttackPose(const Game& game, con
 		pose.scaleY = 1.0f - RANGED_PRESSED_SQUASH * pressed;
 		result.held = AroundPoint(RANGED_STAFF_GRIP, staffRad, 1.0f);
 		result.orbScale = orbScale;
+	}
+
+	else if (enemy.GetKind() == EnemyKind::Turret)
+	{
+		bool isBombFlying = false;
+		for (const AoeWarning& warning : game.GetAoeWarnings())
+		{
+			isBombFlying |= (warning.isLobbed && warning.ownerId == enemy.GetId());
+		}
+		const float remainingSec = enemy.GetCastRemainingSec();
+		float holding = 1.0f;	// 頭の上で抱えている割合（よろよろ・ぷるぷるの強さ）
+		if (gait->hasAttacked)
+		{
+			// 投げた直後：一瞬浮いて、前へ倒れかけ、手をばたばた → 一息
+			if (sinceCastSec >= 0.0f && sinceCastSec < TURRET_STUMBLE_SEC + TURRET_SIGH_SEC)
+			{
+				const float stumble = std::clamp(sinceCastSec / TURRET_STUMBLE_SEC, 0.0f, 1.0f);
+				pose.pitchRad = (TURRET_THROW_FORWARD_RAD + TURRET_STUMBLE_RAD * std::sin(stumble * XM_PI)) * (1.0f - Ease(stumble));
+				pose.offset.y = TURRET_THROW_HOP * std::sin(std::clamp(sinceCastSec / TURRET_THROW_HOP_SEC, 0.0f, 1.0f) * XM_PI);
+				pose.rollRad = TURRET_FLAIL_RAD * std::sin(sinceCastSec * TURRET_FLAIL_SPEED) * (1.0f - stumble);
+				const float sigh = std::clamp((sinceCastSec - TURRET_STUMBLE_SEC) / TURRET_SIGH_SEC, 0.0f, 1.0f);
+				pose.scaleY = 1.0f - TURRET_SIGH_SQUASH * std::sin(sigh * XM_PI);
+			}
+			if (isBombFlying)
+			{
+				result.isBombShown = false;
+				holding = 0.0f;
+			}
+			else
+			{
+				// 着いてから、木箱の爆弾を頭の上へ持ち上げる（次の振りかぶりに間に合う長さで）
+				const float landSec = sinceCastSec - warningSec;
+				const float pickupSec = std::clamp(spec.castIntervalSec - warningSec - TURRET_WINDUP_SEC, TURRET_PICKUP_MIN_SEC, TURRET_PICKUP_SEC);
+				const float pickup = std::clamp(landSec / pickupSec, 0.0f, 1.0f);
+				if (pickup < 1.0f)
+				{
+					const XMFLOAT3 along = LerpPoint(TURRET_BOMB_PICKUP, TURRET_BOMB_HOLD, Ease(pickup));
+					const float arc = TURRET_PICKUP_ARC * std::sin(pickup * XM_PI);
+					result.bomb = XMMatrixTranslation(along.x - TURRET_BOMB_HOLD.x, along.y - TURRET_BOMB_HOLD.y + arc, along.z - TURRET_BOMB_HOLD.z);
+					// 前半で沈んで（ふんばる）、後半で伸び上がる（よいしょ）
+					const float dip = std::sin(std::clamp(pickup * 2.0f, 0.0f, 1.0f) * XM_PI);
+					const float lift = std::sin(std::clamp(pickup * 2.0f - 1.0f, 0.0f, 1.0f) * XM_PI);
+					pose.scaleY *= 1.0f - TURRET_PICKUP_DIP * dip + TURRET_PICKUP_STRETCH * lift;
+					holding = pickup;
+				}
+			}
+		}
+		if (result.isBombShown)
+		{
+			// 抱えている間：重くて左右によろよろ・ひざがぷるぷる（個体ごとにずらす）
+			const float phase = enemy.GetAnimationPhase();
+			pose.rollRad += TURRET_HOLD_SWAY_RAD * holding * std::sin(m_timeSec * TURRET_HOLD_SWAY_SPEED + phase);
+			pose.scaleY *= 1.0f + TURRET_KNEE_SHAKE * holding * std::sin(m_timeSec * TURRET_KNEE_SPEED + phase);
+			// 振りかぶる：後ろへ反ってから、全身で前へ振る（投げる瞬間 = 残り 0 に、いちばん前）
+			if (remainingSec < TURRET_WINDUP_SEC)
+			{
+				const float back = std::clamp((TURRET_WINDUP_SEC - remainingSec) / (TURRET_WINDUP_SEC - TURRET_SWING_SEC), 0.0f, 1.0f);
+				const float swing = std::clamp((TURRET_SWING_SEC - remainingSec) / TURRET_SWING_SEC, 0.0f, 1.0f);
+				pose.pitchRad = -TURRET_WINDUP_BACK_RAD * Ease(back) + (TURRET_WINDUP_BACK_RAD + TURRET_THROW_FORWARD_RAD) * EaseIn(swing);
+			}
+		}
 	}
 
 	result.body = ToMatrix(pose);
@@ -3297,21 +3357,6 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		// モデルは足元の半径が 1 で、原点が接地面の中心、前が +Z。大きさを掛けて向きを変え、そのまま地面に置く。
 		// 部品は全部同じ座標で作ってあるので、同じ行列で重ねれば組み上がる
 		const float bodyRadius = size * ENEMY_WIDTH_RATIO;
-		// 置き物の敵が撃った直後の反動：0.05 秒で縦につぶれて少し横へ広がり、0.3 秒でなめらかに戻る
-		float recoil = 0.0f;
-		if (enemy.GetKind() == EnemyKind::Turret)
-		{
-			for (const TurretShot& shot : m_turretShots)
-			{
-				if (Vec2::Distance(shot.origin, enemy.GetPosition()) < SAME_PLACE_DISTANCE)
-				{
-					recoil = (shot.ageSec < TURRET_RECOIL_DOWN_SEC) ? Ease(shot.ageSec / TURRET_RECOIL_DOWN_SEC)
-						: 1.0f - Ease((shot.ageSec - TURRET_RECOIL_DOWN_SEC) / TURRET_RECOIL_BACK_SEC);
-				}
-			}
-		}
-		const float recoilTall = 1.0f - TURRET_RECOIL_SQUASH * recoil;
-		const float recoilWide = 1.0f + TURRET_RECOIL_SQUASH * 0.5f * recoil;
 		// ネズミの動き（見た目だけ）：走るときは、小さく はねながら前のめりになり、止まっているときは呼吸でふくらむ。
 		// 速さは UpdateEnemyGaits が位置の変わり方から測る（その種類の決まった速さで走っているとき 1。置き物の敵はいつも 0）
 		const EnemyGait* gait = FindEnemyGait(enemy.GetId());
@@ -3326,8 +3371,8 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		const float leanPivot = bodyRadius * MOUSE_LEAN_PIVOT;
 		// 攻撃の動き（ため → 攻撃 → 余韻）の姿勢を、モデルの座標で先に掛ける（当たり判定は動かない。飛び出しは予告円の中に収める）
 		const EnemyAttackPose attackPose = ComputeEnemyAttackPose(game, enemy);
-		const XMMATRIX placement = attackPose.body * XMMatrixScaling(bodyRadius * (1.0f + wobble) * recoilWide, bodyRadius * squash * spawnTall * gaitTall * (1.0f - wobble) * recoilTall,
-			bodyRadius * (1.0f + wobble) * recoilWide)
+		const XMMATRIX placement = attackPose.body * XMMatrixScaling(bodyRadius * (1.0f + wobble), bodyRadius * squash * spawnTall * gaitTall * (1.0f - wobble),
+			bodyRadius * (1.0f + wobble))
 			* XMMatrixTranslation(0.0f, 0.0f, -leanPivot) * XMMatrixRotationX(gaitLean) * XMMatrixTranslation(0.0f, 0.0f, leanPivot)
 			* XMMatrixRotationY(YawFromDirection(facing)) * XMMatrixTranslation(position.x, spawnHeight + gaitHop, position.y);
 
@@ -3383,20 +3428,14 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 			else if (enemy.GetKind() == EnemyKind::Turret)
 			{
 				// ばくだんネズミの手の爆弾：材質は白（色は頂点の色）、夜に沈まない弱い光だけ。投げている間（この敵の山なりの予告が出ている間）は描かず、
-				// 着いた後 TURRET_BOMB_RETURN_DELAY_SEC 待ってから、TURRET_BOMB_POP_SEC かけて、少し大きくなりすぎてから元の大きさに ぽんと出る
-				const EnemyGait* bombGait = FindEnemyGait(enemy.GetId());
-				const float sinceLandSec = (bombGait != nullptr) ? bombGait->bombReturnSec : NEVER_THROWN_SEC;
-				const float bombPop = std::clamp((sinceLandSec - TURRET_BOMB_RETURN_DELAY_SEC) / TURRET_BOMB_POP_SEC, 0.0f, 1.0f);
-				if (bombPop <= 0.0f)
+				// 着いた後は、木箱の中から頭の上へ持ち上げる（attackPose.bomb。ComputeEnemyAttackPose）
+				if (!attackPose.isBombShown)
 				{
 					continue;
 				}
-				const float bombScale = Ease(bombPop) + TURRET_BOMB_POP_OVERSHOOT * std::sin(bombPop * XM_PI);
 				glow.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
 				glow.emissive = enemyLook.glowColor;
-				const XMMATRIX aroundBomb = XMMatrixTranslation(-TURRET_BOMB_HOLD.x, -TURRET_BOMB_HOLD.y, -TURRET_BOMB_HOLD.z)
-					* XMMatrixScaling(bombScale, bombScale, bombScale) * XMMatrixTranslation(TURRET_BOMB_HOLD.x, TURRET_BOMB_HOLD.y, TURRET_BOMB_HOLD.z);
-				world.AddMesh(&m_enemyGlow[look], aroundBomb * placement, glow, false);
+				world.AddMesh(&m_enemyGlow[look], attackPose.bomb * placement, glow, false);
 				continue;
 			}
 			else if (enemy.IsPressed())
@@ -3571,12 +3610,6 @@ XMFLOAT3 GameView::ShellDirection(const Vec2& origin, const Vec2& center, float 
 
 void GameView::UpdateAoeEffects(const Game& game, float deltaSec)
 {
-	for (TurretShot& shot : m_turretShots)
-	{
-		shot.ageSec += deltaSec;
-	}
-	m_turretShots.erase(std::remove_if(m_turretShots.begin(), m_turretShots.end(),
-		[](const TurretShot& shot) { return shot.ageSec >= TURRET_RECOIL_DOWN_SEC + TURRET_RECOIL_BACK_SEC; }), m_turretShots.end());
 	for (FadingAoe& fading : m_fadingAoes)
 	{
 		fading.ageSec += deltaSec;
@@ -3588,14 +3621,13 @@ void GameView::UpdateAoeEffects(const Game& game, float deltaSec)
 	{
 		if (event.kind == GameEventKind::AoeStarted)
 		{
-			// ばくだんネズミが投げた：手元から火の粉を少しだけ散らし、体を少し沈ませる（口の光は無くした。飛ぶ爆弾の導火線の火花で足りる）
+			// ばくだんネズミが投げた：手元から火の粉を少しだけ散らす（口の光は無くした。飛ぶ爆弾の導火線の火花で足りる。投げる体の動きは ComputeEnemyAttackPose）
 			for (const AoeWarning& warning : game.GetAoeWarnings())
 			{
 				if (!warning.isLobbed || warning.ownerId != static_cast<uint32_t>(event.detail))
 				{
 					continue;
 				}
-				m_turretShots.push_back({ warning.origin, 0.0f });
 				const XMFLOAT3 muzzle = ToWorld(warning.origin, TURRET_MUZZLE_HEIGHT);
 				m_particles.EmitBurst(muzzle, Scale(AOE_COLOR, AOE_BURST_SPARK_BRIGHTNESS), 6, 3.0f, 0.25f, 0.10f, m_random);
 				break;
