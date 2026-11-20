@@ -1,0 +1,17 @@
+﻿このフォルダ：assets\models_src\enemy\basic
+中身：ちびネズミ（ふつうの敵。ゲームの中の名前は Basic）
+
+ボス「おおネズミ王」の手下の、いちばん小さくて丸いネズミです。四つんばいで走り、耳がいちばん大きく、何も持ちません。
+（13 回目にスライムから作り替えました。スライムの版は、保存版 09 と git の履歴に残っています）
+■ 入っているファイル（.fbx = 元データ。Maya や Blender でそのまま開けます）
+  mouse_basic_body.fbx  毛の体・頭・耳・手足・しっぽ（頂点の色に毛と肌の色。a は毛の量）
+  mouse_basic_face.fbx  目・鼻・前歯
+
+■ 対になるフォルダ
+  ゲームが読む形（同じ名前の .gmdl）は assets\models\enemy\basic にあります。
+■ 作り直すとき
+  tools\blender\make_enemies.py（Blender のスクリプト。ネズミに共通の体は tools\blender\mouse_parts.py）→ .fbx → tools\convert_models.ps1 → .gmdl
+  スクリプトが .fbx を書く場所は、tools\blender\make_models.py の MODEL_FOLDERS の表で決まります。
+
+■ ゲームのどこで読むか
+  src\scene\GameView.cpp の ENEMY_LOOKS の表

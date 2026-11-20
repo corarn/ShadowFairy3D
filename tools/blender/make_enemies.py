@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
-"""敵（ゼリー状の魔物の一族）4種類のモデルを作って、FBX（assets/models_src）に書き出す。
+"""敵 4 種類のモデルを作って、FBX（assets/models_src）に書き出す。
+
+13 回目から、敵をスライムから「おおネズミ王の手下のネズミ」へ 1 種類ずつ作り替えている（計画は w13_plan.md）。
+ネズミに共通の体（頭・耳・手足・しっぽ）は mouse_parts.py にある。今ネズミになっているのは basic（ちびネズミ）だけで、
+tank・ranged・turret はまだ下のスライムのまま。
 
 使い方（ShadowFairy3D フォルダで。ウィンドウは出ない）:
     blender -b -P tools/blender/make_enemies.py
@@ -9,14 +13,17 @@
 形の作り方は make_models.py と同じ（距離の式 → surface nets → 頂点色 → export_fbx）。道具もそこから借りる。
 
 4種類は、遊ぶときの見下ろしカメラで「影絵だけで」見分けられるように、形の目印を変えてある。
-    basic   … ふつうのスライム。しずく形で、頭の先が後ろへ少し巻く。目2つ
+    basic   … ちびネズミ。四つんばいで走る、いちばん小さくて丸い子。耳がいちばん大きい。何も持たない
+              （上から見て、丸い体 + 大きい耳 2 つ + しっぽ）
     tank    … 背中に石のよろいと赤い水晶のトゲ、前に2本の角。横に広くて低い。怒った目
     ranged  … 縦に細長く、前に弾を撃つ筒（口）が突き出ている。頭の上に光る水晶と輪が浮かぶ。大きな目1つ
     turret  … 石のつぼから生えて、ふちからゼリーがたれている（動かない敵）
 
 1種類は、いくつかの部品（FBX → .gmdl）でできている。エンジンが材質を部品ごとに変えるため（ゼリー・顔・石・水晶）。
 どの部品も同じ座標で作ってあるので、エンジンは同じ行列で重ねて置けばよい（ぷるぷる揺れても部品がずれない）。
-    slime.fbx / enemy_<種類>_body.fbx   ゼリーの体（basic の体は、前からある slime.fbx の名前のまま）
+    mouse_<種類>_body.fbx               ネズミの毛の体（頂点色に毛と肌の色。a は毛の量）
+    mouse_<種類>_face.fbx               ネズミの目・鼻・前歯（頂点色に色）
+    enemy_<種類>_body.fbx               ゼリーの体（まだスライムの種類）
     enemy_<種類>_face.fbx               目・口（頂点色に、黒目・白目・光の点の色が入っている）
     enemy_<種類>_stone.fbx              石の部品（よろい・角・つぼ）。頂点色に石の色
     enemy_<種類>_crystal.fbx            光る水晶。頂点色は明るさ（先ほど明るい）
@@ -43,6 +50,7 @@ from make_models import (FLOAT, Noise3D, build_object, compute_occlusion, export
                          get_vertex_normals, length, normalized, numeric_gradient, rotation, sd_box, sd_ellipsoid,
                          sd_round_cone, sd_sphere, set_colors, set_positions, smooth_intersect,
                          smooth_subtract, smooth_union, smoothstep, to_local, vec)
+import mouse_parts as mp
 
 # ---------- 設定 ----------
 
@@ -340,31 +348,73 @@ def normalize_kind(parts, reference_name, footprint_height, by_width=False, targ
     print(f"[enemies] {reference_name}: scale {scale:.3f}")
 
 
-# ---------- basic：ふつうのスライム ----------
+# ---------- ネズミに共通の作り（体と顔） ----------
 
-# 頭の先から後ろへたなびく尾（関節の位置と太さ）。先は下へ巻く
-BASIC_TAIL_JOINTS = [(0.0, -0.05, 0.98), (0.0, -0.62, 1.12), (0.0, -1.12, 0.98), (0.0, -1.42, 0.72)]
-BASIC_TAIL_RADII = [0.34, 0.26, 0.17, 0.07]
+# ネズミの体の格子の細かさ（m）と三角形の目安。しっぽ・耳が細いので、スライムの体（0.022・3200）より少し細かく・多く
+MOUSE_BODY_VOXEL = 0.018
+MOUSE_BODY_TRIANGLES = 4800
+# 目の大きさ（横, 縦, 厚み。大きさ 1 のとき）と、頭の中心から見た目の向き（横へ, 前へ, 上へ）
+MOUSE_EYE_RADII = (0.13, 0.155, 0.07)
+MOUSE_EYE_LOOK = (0.46, 0.82, 0.24)
+
+
+def mouse_body(name, shape):
+    """ネズミの毛の体。頂点色に毛と肌の色、a に毛の量（エンジンの毛の描き方が使う）。足の裏を高さ 0 に合わせる。"""
+    s = shape.style.scale
+    obj = build_object(name, shape.distance, (-1.15 * s, -2.25 * s, -0.10 * s), (1.15 * s, 1.60 * s, 2.45 * s),
+                       MOUSE_BODY_VOXEL, MOUSE_BODY_TRIANGLES, smooth_iterations=2)
+    rgb, fur = shape.colors(obj.data)
+    mm.set_colors(obj.data, rgb)
+    rgba = np.empty(len(obj.data.vertices) * 4, dtype=FLOAT)
+    obj.data.color_attributes["Col"].data.foreach_get("color", rgba)
+    rgba = rgba.reshape(-1, 4)
+    rgba[:, 3] = np.clip(fur, 0.0, 1.0)
+    obj.data.color_attributes["Col"].data.foreach_set("color", rgba.ravel())
+    return obj
+
+
+def mouse_face(name, shape):
+    """ネズミの顔：丸い黒い目（白い光の点 2 つ）・ピンクの鼻・小さい前歯 2 本。体の表面に半分うめて置く。"""
+    s = shape.style.scale
+    body = shape.smooth_distance
+    features = []
+    for side in (1.0, -1.0):
+        look = (side * MOUSE_EYE_LOOK[0], MOUSE_EYE_LOOK[1], MOUSE_EYE_LOOK[2])
+        eye = face_feature(body, shape.head_center, look, np.asarray(MOUSE_EYE_RADII) * s, mp.COLOR_EYE_BLACK, depth=0.45)
+        features.append(eye)
+        # 大きい光の点（上・外より）と、小さい光の点（下・内より）。丸い目がうるんで見える
+        features.append(shine_feature(eye, (side * 0.28, 0.40, 0.66), MOUSE_EYE_RADII[0] * s * 0.36))
+        features.append(shine_feature(eye, (-side * 0.26, -0.42, 0.74), MOUSE_EYE_RADII[0] * s * 0.16))
+    nose_frame = surface_frame(normalized(shape.nose_center - shape.snout[0]))
+    features.append({"center": shape.nose_center, "frame": nose_frame, "radii": np.array((0.115, 0.09, 0.09), dtype=FLOAT) * s,
+                     "color": mp.COLOR_NOSE, "cut": None, "iris": False})
+    tooth_frame = surface_frame((0.0, 1.0, 0.0))
+    for center in shape.tooth_centers:
+        features.append({"center": center, "frame": tooth_frame, "radii": np.array((0.030, 0.060, 0.022), dtype=FLOAT) * s,
+                         "color": mp.COLOR_TOOTH, "cut": None, "iris": False})
+    return build_face(name, features)
+
+
+def place_on_ground(parts, reference_name):
+    """reference の底を高さ 0 にそろえる（大きさは、mouse_parts の座標が初めから「足元の半径 1」の単位なので変えない）。"""
+    bottom = get_positions(parts[reference_name].data)[:, 2].min()
+    for obj in parts.values():
+        positions = get_positions(obj.data)
+        positions[:, 2] -= bottom
+        set_positions(obj.data, positions)
+
+
+# ---------- basic：ちびネズミ ----------
+
+# 体の色：明るめの灰茶（ミルクティーより暗い）。背中は一段暗く、おなか・口もとは明るい灰茶（白・クリームにはしない。白猫とまぎれる）
+BASIC_STYLE = mp.MouseStyle(fur=mp.display_color(0.62, 0.53, 0.46), back=mp.display_color(0.47, 0.39, 0.34),
+                            belly=mp.display_color(0.78, 0.69, 0.60), scale=1.0, plump=1.0, ear_scale=1.0, stance="run")
+
 
 def build_basic(seed):
-    noise = Noise3D(seed)
-
-    @ground
-    def body(points):
-        # どっしりした下の玉と、上の玉をなめらかにつなぎ、頭の先を後ろへ長くたなびかせて巻かせる。
-        # 尾は体の輪郭より後ろへ出るので、上から見ても「しずく形」になり、進む向き（尾の反対）が分かる
-        d = sd_ellipsoid(points - vec(0.0, 0.0, 0.52), (1.0, 1.0, 0.74))
-        d = smooth_union(d, sd_sphere(points, (0.0, -0.04, 0.80), 0.52), 0.30)
-        d = smooth_union(d, mm.sd_chain(points, BASIC_TAIL_JOINTS, BASIC_TAIL_RADII, 0.10), 0.22)
-        return d + noise.fbm(points, 1.1, 2) * 0.04
-
-    center = (0.0, 0.0, 0.62)
-    features = eye_pair(body, center, 0.36, 0.10, (0.13, 0.17, 0.07))
-    # にっこりした小さい口
-    features.append(face_feature(body, center, (0.0, 1.0, -0.26), (0.14, 0.065, 0.04), COLOR_MOUTH, cut=((0.0, 1.0, 0.0), 0.15)))
-
-    parts = {"slime": jelly_body("slime", body), "enemy_basic_face": build_face("enemy_basic_face", features)}
-    normalize_kind(parts, "slime", FOOTPRINT_HEIGHT, by_width=True)
+    shape = mp.MouseShape(seed, BASIC_STYLE)
+    parts = {"mouse_basic_body": mouse_body("mouse_basic_body", shape), "mouse_basic_face": mouse_face("mouse_basic_face", shape)}
+    place_on_ground(parts, "mouse_basic_body")
     return parts
 
 
@@ -687,7 +737,8 @@ def main():
         for name, obj in parts.items():
             obj.data.calc_loop_triangles()
             total += len(obj.data.loop_triangles)
-            export_fbx(obj.data, mm.model_source_path(name))
+            # ネズミの体だけ、頂点色の a（毛の量）を残す
+            export_fbx(obj.data, mm.model_source_path(name), keep_alpha=name.startswith("mouse_"))
         print(f"[build] {kind}: {total} triangles in all, {time.time() - start:.1f} s")
         if preview:
             mm.render_preview(list(parts.values()), camera, "enemy_" + kind)

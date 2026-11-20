@@ -46,8 +46,7 @@ PREVIEW_DIR = os.path.join(PROJECT_DIR, "captures", "models")
 MODEL_FOLDERS = (
     ("cat_", "cat"),                            # 猫（プレイヤーの 2 体）
     ("fusion_", "fused_cat"),                   # 合体した猫
-    ("slime", "enemy/slime"),                   # スライム（Basic）。体だけ、前からの名前 slime のまま
-    ("enemy_basic_", "enemy/slime"),
+    ("mouse_basic_", "enemy/basic"),            # ちびネズミ（Basic）。13 回目にスライムから作り替えた
     ("enemy_tank_", "enemy/tank"),              # よろいの敵
     ("enemy_ranged_", "enemy/ranged"),          # 弾を撃つ敵
     ("enemy_turret_", "enemy/turret"),          # 固定砲台
