@@ -555,21 +555,24 @@ def build_tank(seed):
 # 後ろ足で立つ細い体。暗めの灰の毛（真っ黒にはしない = 黒猫）。帽子とマントは苔色（紫・紺・水色にしない = 猫の色）
 # 大きさ 0.85：頭の上の HP のバー（地面から 半径 × 2 + 0.35 m）に帽子の先がかからない高さ
 RANGED_STYLE = mp.MouseStyle(fur=mp.display_color(0.47, 0.45, 0.44), back=mp.display_color(0.37, 0.35, 0.34),
-                             belly=mp.display_color(0.60, 0.57, 0.54), scale=0.85, plump=0.85, ear_scale=0.85, stance="stand")
+                             belly=mp.display_color(0.60, 0.57, 0.54), scale=0.85, plump=0.95, ear_scale=0.85, stance="stand")
 COLOR_MOSS = mp.display_color(0.33, 0.46, 0.24)
 COLOR_MOSS_DARK = mp.display_color(0.20, 0.29, 0.15)
 COLOR_WOOD = mp.display_color(0.40, 0.28, 0.19)
 # 帽子：つば（頭の中心からの高さ, 半径, 厚みの半分）と、とんがりの 2 本の棒（頭の中心から：付け根, 折れ目, 先と、太さ 3 つ）
-RANGED_BRIM = (0.34, 0.40, 0.035)
-RANGED_HAT_JOINTS = ((0.0, -0.03, 0.34), (0.0, -0.08, 0.70), (0.0, -0.30, 0.84))
-RANGED_HAT_RADII = (0.30, 0.12, 0.03)
+# （つば 0.40・とんがり 0.30 では帽子が小さく、先の折れも読めなかった。先は HP のバーにかからない高さまで）
+RANGED_BRIM = (0.34, 0.47, 0.035)
+RANGED_HAT_JOINTS = ((0.0, -0.03, 0.34), (0.0, -0.06, 0.74), (0.0, -0.38, 0.86))
+RANGED_HAT_RADII = (0.34, 0.13, 0.03)
 # マント：胴より少し大きい殻の後ろ半分を、肩から背中の中ほどまで
 RANGED_CAPE_GROW = 0.07
 RANGED_CAPE_THICKNESS = 0.04
 # 杖：右の手先を通って、前（+Y）・少し上へ突き出す（付け根, 先）。先に光る玉
-RANGED_STAFF = ((0.20, 0.05, 0.55), (0.18, 1.02, 1.20))
+# （先を顔の高さ (1.20) にしたら、前から見て玉が顔にかぶったので、横へ・低く）
+RANGED_STAFF = ((0.24, 0.05, 0.58), (0.32, 1.02, 1.00))
 RANGED_STAFF_RADIUS = 0.045
-RANGED_ORB_RADIUS = 0.13
+# （0.13 では、遊ぶカメラで構えの光が 2〜3 画素の点だった）
+RANGED_ORB_RADIUS = 0.18
 
 
 def build_ranged(seed):
@@ -592,7 +595,7 @@ def build_ranged(seed):
         d = np.maximum(outer, -(outer + RANGED_CAPE_THICKNESS))
         # 後ろ半分（少し横まで回り込む）・肩から下 0.55 まで。すそを波打たせる
         d = np.maximum(d, points[:, 1] - (shape.torso_center[1] - 0.05))
-        hem = shape.torso_center[2] - 0.20 + 0.04 * np.sin(points[:, 0] * 18.0)
+        hem = shape.torso_center[2] - 0.32 + 0.04 * np.sin(points[:, 0] * 18.0)
         d = np.maximum(d, hem - points[:, 2])
         return d
 

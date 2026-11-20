@@ -161,8 +161,10 @@ namespace
 		//  鉄のかぶと・甲らは少しつや（metallic 0.15。0.35 では夜の舞台で黒猫と同じ黒に沈んだ）。背中のトゲは、ふだんは光らない骨の色で、範囲攻撃の予告の間だけ赤橙（castColor）
 		{ L"/enemy/tank/mouse_tank_body.gmdl", L"/enemy/tank/mouse_tank_face.gmdl", L"/enemy/tank/mouse_tank_armor.gmdl", L"/enemy/tank/mouse_tank_spikes.gmdl", 0.0f, 0.0f,
 			XMFLOAT3(0.15f, 0.075f, 0.04f), XMFLOAT3(0.85f, 0.78f, 0.62f), 0.35f, XMFLOAT3(0.95f, 0.16f, 0.05f), 1.0f, true, 0.5f, 0.15f },
-		{ L"/enemy/ranged/enemy_ranged_body.gmdl", L"/enemy/ranged/enemy_ranged_face.gmdl", nullptr, L"/enemy/ranged/enemy_ranged_crystal.gmdl", 0.80f, 0.26f,
-			XMFLOAT3(0.20f, 0.23f, 0.20f), XMFLOAT3(0.05f, 0.045f, 0.04f), 0.5f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, false, 0.82f, 0.0f },
+		//  まほうつかいネズミ（Ranged）：暗めの灰の毛。帽子・マント・杖は布と木（つやなし）。杖の先の玉は、ふだんは光らない暗い色で、
+		//  構えの間だけ赤 → 橙、はさまれている間は消して暗く（今の発射口と同じ決まり）
+		{ L"/enemy/ranged/mouse_ranged_body.gmdl", L"/enemy/ranged/mouse_ranged_face.gmdl", L"/enemy/ranged/mouse_ranged_robe.gmdl", L"/enemy/ranged/mouse_ranged_orb.gmdl", 0.0f, 0.0f,
+			XMFLOAT3(0.19f, 0.17f, 0.16f), XMFLOAT3(0.05f, 0.045f, 0.04f), 0.5f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, true, 0.85f, 0.0f },
 		{ L"/enemy/turret/enemy_turret_body.gmdl", L"/enemy/turret/enemy_turret_face.gmdl", L"/enemy/turret/enemy_turret_stone.gmdl", nullptr, 1.00f, 0.28f,
 			XMFLOAT3(0.13f, 0.28f, 0.04f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 0.6f, false, 0.82f, 0.0f },
 	};
