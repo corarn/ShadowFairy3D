@@ -323,6 +323,20 @@ private:
 	};
 	std::vector<KillSquash> m_killSquashes;
 
+	// ネズミの敵の走り方（見た目だけ）。敵 1 体ごとに、前のフレームの位置から速さを測り、はねる動きの進み具合を数える
+	struct EnemyGait
+	{
+		uint32_t id;			// 敵の番号（Enemy::GetId）
+		Vec2 lastPosition;
+		float runAmount;		// 0 = 止まっている、1 = その種類の決まった速さで走っている（なめらかにならした値）
+		float strideCycles;		// はねた回数（1 で 1 回はねる。走った距離に合わせて進む）
+	};
+	std::vector<EnemyGait> m_enemyGaits;
+	// 敵の位置の変わり方から、走っている割合と、はねる動きの進み具合を更新する（いなくなった敵の分は消す）
+	void UpdateEnemyGaits(const Game& game, float deltaSec);
+	// 番号 id の敵の走り方を探す。まだ無ければ nullptr
+	const EnemyGait* FindEnemyGait(uint32_t id) const;
+
 	// 前のフレームの自分の弾と、今のフレームの弾それぞれの撃ち手（game.GetBullets() と同じ並び。敵の弾は -1）
 	std::vector<BulletTrack> m_bulletTracks;
 	std::vector<int> m_bulletOwners;
@@ -1032,6 +1046,27 @@ private:
 
 	// 顔の光の点・虹彩を、少しだけ自分で光らせる強さ（夜の暗さでも目が見えるように）
 	static constexpr float ENEMY_FACE_GLOW = 0.25f;
+
+	// --- ネズミの敵（13 回目） ---
+	// 毛並みの描き方の印（材質の textureScale）。Mesh.hlsl の BOSS_FUR_STYLE_THRESHOLD（1.5）以上なら、ボスと同じ毛（ShadeBossFur）で描く
+	static constexpr float ENEMY_FUR_STYLE = 2.0f;
+	// 毛と顔のざらつき（毛はボスと同じ。顔は少しつやを付けて、黒い目に光が入るように）
+	static constexpr float MOUSE_FUR_ROUGHNESS = 0.72f;
+	static constexpr float MOUSE_FACE_ROUGHNESS = 0.25f;
+	// 走るときの はね：1 回はねる間に進む距離（m）・はねる高さ（体の横幅の半径に対する割合）・宙で伸びて着地でつぶれる割合・前のめりの角度（ラジアン。約 8 度）
+	static constexpr float MOUSE_HOP_LENGTH = 0.30f;
+	static constexpr float MOUSE_HOP_HEIGHT_RATIO = 0.16f;
+	static constexpr float MOUSE_HOP_STRETCH = 0.10f;
+	static constexpr float MOUSE_RUN_LEAN_RAD = 0.14f;
+	// 前のめりの回転の中心（モデルの前の位置。足元の半径 1 の単位。前足の先あたり）
+	static constexpr float MOUSE_LEAN_PIVOT = 0.70f;
+	// 止まっているときの呼吸：縦にふくらむ割合と、速さ（ラジアン/秒。約 2.2 秒に 1 回）
+	static constexpr float MOUSE_BREATH_SCALE = 0.03f;
+	static constexpr float MOUSE_BREATH_SPEED = 2.9f;
+	// 走っている割合をならす時間（秒）。押し合いで一瞬動いただけでは、はねないように
+	static constexpr float MOUSE_RUN_SMOOTH_SEC = 0.12f;
+	// 1 フレームでこれより大きく動いたら（出てきた・やり直した）、走ったとみなさない（m）
+	static constexpr float MOUSE_MAX_STEP = 1.0f;
 
 	// 弾を撃つ敵（暗い灰緑の体）だけ、輪郭の光（月明かりの青白）を強める倍率。夜の床に溶けないように
 	static constexpr float RANGED_RIM_BOOST = 2.0f;

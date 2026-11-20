@@ -407,8 +407,10 @@ def place_on_ground(parts, reference_name):
 # ---------- basic：ちびネズミ ----------
 
 # 体の色：明るめの灰茶（ミルクティーより暗い）。背中は一段暗く、おなか・口もとは明るい灰茶（白・クリームにはしない。白猫とまぎれる）
-BASIC_STYLE = mp.MouseStyle(fur=mp.display_color(0.62, 0.53, 0.46), back=mp.display_color(0.47, 0.39, 0.34),
-                            belly=mp.display_color(0.78, 0.69, 0.60), scale=1.0, plump=1.0, ear_scale=1.0, stance="run")
+# （(0.62, 0.53, 0.46) では、毛の補助の光とふちの光で、遊ぶカメラではミルクティーより明るく見えたので、一段暗くした）
+# 大きさ：大きさ 1・太り具合 1 では、遊ぶカメラでスライムより細く小さく見えたので、少し大きく・太らせた（耳の外側まで足元の半径の約 1.1）
+BASIC_STYLE = mp.MouseStyle(fur=mp.display_color(0.55, 0.46, 0.40), back=mp.display_color(0.42, 0.34, 0.30),
+                            belly=mp.display_color(0.70, 0.60, 0.52), scale=1.10, plump=1.15, ear_scale=1.0, stance="run")
 
 
 def build_basic(seed):

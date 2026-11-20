@@ -131,6 +131,7 @@ namespace
 		float coreGlowScale;			// 体の中の核の明るさの倍率。焦げ茶の体の核は、強く光ると顔の真ん中が橙（攻撃の色）に見えるので弱める
 		XMFLOAT3 castColor;				// 黒でなければ、水晶はふだん光らず（crystalColor の石）、範囲攻撃の予告の間だけ、この色で光る
 		float stoneShade;				// 石の部品の明るさの倍率（台が石畳・手すりに溶けないよう、暗くする種類がある）
+		bool isMouse;					// true = ネズミ（毛並みの体・つやのある顔・走るはね）、false = まだスライム（ゼリーの体・ぷるぷる）
 	};
 	// 色の役割：赤・橙は敵の攻撃（予告と弾）だけ、金はリング・得点・強化だけ。だから体には使わない。
 	// 体は中間の明るさのくすんだ色にして、明るく彩度の高い予告の色と分ける。
@@ -147,16 +148,19 @@ namespace
 	//  8 回目：撃つ前の「構え」（Enemy::GetAimProgress）の間だけ赤 → 橙に光らせ、はさまれて撃てない間（Enemy::IsPressed）は光を消す（AddEnemies）。
 	//  輪郭の光をこの敵だけ強めて、夜の床から浮かせる
 	//  8 回目の 3：弾を撃つ敵の体 (0.13, 0.15, 0.13) が暗い床に沈んで黒に見えたので、色味（灰緑）はそのままで明るさだけ約 1.5 倍にする
+	//  13 回目：敵を、ボス「おおネズミ王」の手下のネズミへ 1 種類ずつ作り替えている（w13_plan.md）。ネズミの種類（isMouse）は、
+	//  体の色をモデルの頂点の色で付け、bodyColor は、倒したときのしぶき・出てくるときの輪の色にだけ使う（毛の色に合わせる）。核は無い（0）
+	//  ちびネズミ（Basic）の毛：明るめの灰茶（make_enemies.py の BASIC_STYLE の fur (0.55, 0.46, 0.40) を、光の計算の値に直した色）
 	const EnemyLook ENEMY_LOOKS[] =
 	{
-		{ L"/enemy/slime/slime.gmdl", L"/enemy/slime/enemy_basic_face.gmdl", nullptr, nullptr, 0.55f, 0.30f,
-			XMFLOAT3(0.10f, 0.70f, 0.14f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
+		{ L"/enemy/basic/mouse_basic_body.gmdl", L"/enemy/basic/mouse_basic_face.gmdl", nullptr, nullptr, 0.0f, 0.0f,
+			XMFLOAT3(0.27f, 0.18f, 0.13f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, true },
 		{ L"/enemy/tank/enemy_tank_body.gmdl", L"/enemy/tank/enemy_tank_face.gmdl", L"/enemy/tank/enemy_tank_stone.gmdl", L"/enemy/tank/enemy_tank_crystal.gmdl", 0.42f, 0.32f,
-			XMFLOAT3(0.30f, 0.11f, 0.07f), XMFLOAT3(0.85f, 0.78f, 0.62f), 0.35f, XMFLOAT3(0.95f, 0.16f, 0.05f), 1.0f },
+			XMFLOAT3(0.30f, 0.11f, 0.07f), XMFLOAT3(0.85f, 0.78f, 0.62f), 0.35f, XMFLOAT3(0.95f, 0.16f, 0.05f), 1.0f, false },
 		{ L"/enemy/ranged/enemy_ranged_body.gmdl", L"/enemy/ranged/enemy_ranged_face.gmdl", nullptr, L"/enemy/ranged/enemy_ranged_crystal.gmdl", 0.80f, 0.26f,
-			XMFLOAT3(0.20f, 0.23f, 0.20f), XMFLOAT3(0.05f, 0.045f, 0.04f), 0.5f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
+			XMFLOAT3(0.20f, 0.23f, 0.20f), XMFLOAT3(0.05f, 0.045f, 0.04f), 0.5f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, false },
 		{ L"/enemy/turret/enemy_turret_body.gmdl", L"/enemy/turret/enemy_turret_face.gmdl", L"/enemy/turret/enemy_turret_stone.gmdl", nullptr, 1.00f, 0.28f,
-			XMFLOAT3(0.13f, 0.28f, 0.04f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 0.6f },
+			XMFLOAT3(0.13f, 0.28f, 0.04f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 0.6f, false },
 	};
 
 	// 敵の輪郭の光（月明かりの青白。紫・水色・赤・金にしない。猫の輪郭の光よりずっと弱く）。置き物の敵が石畳・手すりに溶けないように
@@ -251,6 +255,7 @@ void GameView::Update(const Game& game, float deltaSec)
 		m_lastAoes.clear();
 		m_fadingAoes.clear();
 		m_turretShots.clear();
+		m_enemyGaits.clear();
 		m_secondsSinceBossBroken = NEVER_BROKEN_SEC;
 		// やり直した後、前の回で 2 体が同時に食らった時刻を過ぎたときに、のけぞりが出ないように
 		m_doubleHurtGameSec = -NEVER_DOUBLE_HURT_SEC;
@@ -304,6 +309,7 @@ void GameView::Update(const Game& game, float deltaSec)
 	m_impact.Update(game, deltaSec, m_random);
 	HandleEvents(game);
 	UpdateAoeEffects(game, deltaSec);
+	UpdateEnemyGaits(game, deltaSec);
 	UpdateBindMarks(game, deltaSec);
 	UpdateTimingCue(game, deltaSec);
 	UpdateBulletOwners(game, deltaSec);
@@ -360,6 +366,62 @@ void GameView::Update(const Game& game, float deltaSec)
 	m_killSquashes.erase(std::remove_if(m_killSquashes.begin(), m_killSquashes.end(),
 		[](const KillSquash& squash) { return squash.ageSec >= KILL_SQUASH_MEMORY_SEC; }), m_killSquashes.end());
 	UpdateDebris(deltaSec);
+}
+
+void GameView::UpdateEnemyGaits(const Game& game, float deltaSec)
+{
+	const std::vector<Enemy>& enemies = game.GetEnemies();
+	// いなくなった敵の分を消す（敵は多くて十数体なので、毎回探す）
+	m_enemyGaits.erase(std::remove_if(m_enemyGaits.begin(), m_enemyGaits.end(), [&enemies](const EnemyGait& gait)
+		{
+			return std::none_of(enemies.begin(), enemies.end(), [&gait](const Enemy& enemy) { return enemy.GetId() == gait.id; });
+		}), m_enemyGaits.end());
+
+	for (const Enemy& enemy : enemies)
+	{
+		if (enemy.GetKind() == EnemyKind::Boss || !ENEMY_LOOKS[static_cast<int>(enemy.GetKind())].isMouse)
+		{
+			continue;
+		}
+		EnemyGait* gait = nullptr;
+		for (EnemyGait& candidate : m_enemyGaits)
+		{
+			if (candidate.id == enemy.GetId())
+			{
+				gait = &candidate;
+			}
+		}
+		if (gait == nullptr)
+		{
+			m_enemyGaits.push_back({ enemy.GetId(), enemy.GetPosition(), 0.0f, 0.0f });
+			continue;
+		}
+		const float step = Vec2::Distance(enemy.GetPosition(), gait->lastPosition);
+		gait->lastPosition = enemy.GetPosition();
+		// 止まっている間（ヒットストップなど、時間が進まないフレーム）は、走り方を変えない
+		if (deltaSec <= 0.0f || step > MOUSE_MAX_STEP)
+		{
+			continue;
+		}
+		// 決まった速さで走っていれば 1。速さの無い種類（置き物）は、いつも 0
+		const float specSpeed = enemy.GetSpec().moveSpeed;
+		const float target = (specSpeed > 0.0f) ? std::min(step / deltaSec / specSpeed, 1.0f) : 0.0f;
+		const float follow = 1.0f - std::exp(-deltaSec / MOUSE_RUN_SMOOTH_SEC);
+		gait->runAmount += (target - gait->runAmount) * follow;
+		gait->strideCycles = std::fmod(gait->strideCycles + step / MOUSE_HOP_LENGTH, 2.0f);
+	}
+}
+
+const GameView::EnemyGait* GameView::FindEnemyGait(uint32_t id) const
+{
+	for (const EnemyGait& gait : m_enemyGaits)
+	{
+		if (gait.id == id)
+		{
+			return &gait;
+		}
+	}
+	return nullptr;
 }
 
 void GameView::UpdateDebris(float deltaSec)
@@ -2972,9 +3034,53 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		}
 		const float recoilTall = 1.0f - TURRET_RECOIL_SQUASH * recoil;
 		const float recoilWide = 1.0f + TURRET_RECOIL_SQUASH * 0.5f * recoil;
-		const XMMATRIX placement = XMMatrixScaling(bodyRadius * (1.0f + wobble) * recoilWide, bodyRadius * squash * spawnTall * (1.0f - wobble) * recoilTall,
+		// ネズミの動き（見た目だけ）：走るときは、小さく はねながら前のめりになり、止まっているときは呼吸でふくらむ。
+		// 速さは UpdateEnemyGaits が位置の変わり方から測る（その種類の決まった速さで走っているとき 1）
+		const bool isMouse = ENEMY_LOOKS[look].isMouse;
+		float gaitHop = 0.0f;
+		float gaitTall = 1.0f;
+		float gaitLean = 0.0f;
+		if (isMouse)
+		{
+			const EnemyGait* gait = FindEnemyGait(enemy.GetId());
+			const float run = (gait != nullptr) ? gait->runAmount : 0.0f;
+			const float hopWave = (gait != nullptr) ? std::abs(std::sin(gait->strideCycles * XM_PI)) : 0.0f;
+			gaitHop = MOUSE_HOP_HEIGHT_RATIO * bodyRadius * run * hopWave;
+			// 宙にいる間は少し縦に伸び、着地でつぶれる。止まっている間は、ゆっくりの呼吸だけ
+			gaitTall = (1.0f + MOUSE_HOP_STRETCH * run * (hopWave - 0.5f))
+				* (1.0f + MOUSE_BREATH_SCALE * (1.0f - run) * std::sin(m_timeSec * MOUSE_BREATH_SPEED + enemy.GetAnimationPhase()));
+			gaitLean = MOUSE_RUN_LEAN_RAD * run;
+		}
+		// 前のめりは、前足（モデルの前 MOUSE_LEAN_PIVOT）を中心に倒す。体の真ん中で倒すと、前足が床にもぐる
+		const float leanPivot = bodyRadius * MOUSE_LEAN_PIVOT;
+		const XMMATRIX placement = XMMatrixScaling(bodyRadius * (1.0f + wobble) * recoilWide, bodyRadius * squash * spawnTall * gaitTall * (1.0f - wobble) * recoilTall,
 			bodyRadius * (1.0f + wobble) * recoilWide)
-			* XMMatrixRotationY(YawFromDirection(facing)) * XMMatrixTranslation(position.x, spawnHeight, position.y);
+			* XMMatrixTranslation(0.0f, 0.0f, -leanPivot) * XMMatrixRotationX(gaitLean) * XMMatrixTranslation(0.0f, 0.0f, leanPivot)
+			* XMMatrixRotationY(YawFromDirection(facing)) * XMMatrixTranslation(position.x, spawnHeight + gaitHop, position.y);
+
+		if (isMouse)
+		{
+			// ネズミの体：ボスと同じ毛並み（Mesh.hlsl の ShadeBossFur）。毛と肌の色はモデルの頂点の色に入っているので、材質の色は白。
+			// ゼリーの揺れ（Slime の AnimatePosition）はかけない
+			Material fur = part;
+			fur.kind = MaterialKind::Fur;
+			fur.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+			fur.roughness = MOUSE_FUR_ROUGHNESS;
+			fur.textureScale = ENEMY_FUR_STYLE;
+			fur.animationPhase = 0.0f;
+			world.AddMesh(&m_enemyBody[look], placement, fur);
+
+			// 目・鼻・前歯。色は頂点の色。少しつやを付けて、目の光の点を少し自分で光らせる（夜でも目が読める）
+			Material face = part;
+			face.kind = MaterialKind::Plain;
+			face.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+			face.roughness = MOUSE_FACE_ROUGHNESS;
+			face.textureScale = 1.0f;
+			face.animationPhase = 0.0f;
+			face.emissive = XMFLOAT3(ENEMY_FACE_GLOW, ENEMY_FACE_GLOW, ENEMY_FACE_GLOW);
+			world.AddMesh(&m_enemyFace[look], placement, face, false);
+			continue;
+		}
 
 		// ゼリーの体。emissive には、光る核の場所と明るさを入れる（Mesh.hlsl の ShadeSlimeJelly が読む）
 		Material jelly = part;
