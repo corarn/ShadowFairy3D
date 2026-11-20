@@ -453,8 +453,10 @@ def place_on_ground(parts, reference_name):
 # 体の色：明るめの灰茶（ミルクティーより暗い）。背中は一段暗く、おなか・口もとは明るい灰茶（白・クリームにはしない。白猫とまぎれる）
 # （(0.62, 0.53, 0.46) では、毛の補助の光とふちの光で、遊ぶカメラではミルクティーより明るく見えたので、一段暗くした）
 # 大きさ：大きさ 1・太り具合 1 では、遊ぶカメラでスライムより細く小さく見えたので、少し大きく・太らせた（耳の外側まで足元の半径の約 1.1）
-BASIC_STYLE = mp.MouseStyle(fur=mp.display_color(0.55, 0.46, 0.40), back=mp.display_color(0.42, 0.34, 0.30),
-                            belly=mp.display_color(0.70, 0.60, 0.52), scale=1.10, plump=1.15, ear_scale=1.0, stance="run")
+# 13 回目の持ち主の注文「stage と色が似ていて見分けがつかないから色を変えて」：灰茶は舞台の石（青灰）と同じ仲間だったので、
+# 暖かくて色味のはっきりした茶の仲間にし、明るさも床より明るく。ちびネズミは明るいキャラメル色（きつね色）
+BASIC_STYLE = mp.MouseStyle(fur=mp.display_color(0.80, 0.55, 0.32), back=mp.display_color(0.66, 0.43, 0.24),
+                            belly=mp.display_color(0.90, 0.70, 0.48), scale=1.10, plump=1.15, ear_scale=1.0, stance="run")
 
 
 def build_basic(seed):
@@ -467,17 +469,19 @@ def build_basic(seed):
 # ---------- tank：よろいネズミ ----------
 
 # ずんぐり大きく、横に広くて低い。こげ茶の毛。耳は小さめ（かぶとの横から出る）
-TANK_STYLE = mp.MouseStyle(fur=mp.display_color(0.42, 0.30, 0.22), back=mp.display_color(0.32, 0.23, 0.17),
-                           belly=mp.display_color(0.55, 0.42, 0.32), scale=1.12, plump=1.55, ear_scale=0.80, stance="run")
+# 毛は、赤みのある濃い栗色（灰茶のこげ茶は舞台に溶けた）
+TANK_STYLE = mp.MouseStyle(fur=mp.display_color(0.52, 0.27, 0.14), back=mp.display_color(0.42, 0.21, 0.11),
+                           belly=mp.display_color(0.66, 0.40, 0.24), scale=1.12, plump=1.55, ear_scale=0.80, stance="run")
 # （大きさ 1・太り具合 1.40 では、当たり判定の半径が 1.5 倍なのに、ちびネズミと同じくらいに見えた）
-# 鉄の色（かぶと・甲ら）と、上を向いた縁の明るい色。少し暖かい灰にして、冷たい青灰の床と分ける
-# （(0.40, 0.39, 0.38) では、夜の舞台で黒猫と同じ黒に見えた）
-COLOR_IRON = mp.display_color(0.49, 0.48, 0.46)
-COLOR_IRON_EDGE = mp.display_color(0.80, 0.79, 0.76)
-COLOR_IRON_DARK = mp.display_color(0.24, 0.23, 0.23)
-# かぶとの角（骨の色。先は暗く）
+# かぶと・甲らは「ネズミ軍の緑」の、塗った鉄（灰の鉄は舞台の石と同じ色の仲間で、見分けがつかなかった。緑は遊びの色のどれにも使っていない）。
+# 上を向いた所は明るい緑、板の境の溝は濃い緑、殻とかぶとのふちは明るい骨色
+COLOR_IRON = mp.display_color(0.14, 0.46, 0.22)
+COLOR_IRON_EDGE = mp.display_color(0.30, 0.64, 0.36)
+COLOR_IRON_DARK = mp.display_color(0.07, 0.25, 0.12)
+COLOR_RIM_BONE = mp.display_color(0.88, 0.80, 0.64)
+# かぶとの角（骨の色。先は少し濃い骨色）
 COLOR_HORN = display_color(0.86, 0.78, 0.62)
-COLOR_HORN_TIP = display_color(0.40, 0.32, 0.28)
+COLOR_HORN_TIP = display_color(0.62, 0.48, 0.34)
 # 背中の甲ら：胴とおしりをまとめて包む殻（胴の中心からのずれ, 胴の半径に足す大きさ）。胴の上半分・頭より後ろだけ残す
 # （胴だけを包む大きさでは、太らせたおしりが甲らの上から毛のまま突き出た）
 TANK_SHELL_SHIFT = (0.0, -0.20, 0.04)
@@ -526,6 +530,11 @@ def build_tank(seed):
         # 甲らの帯の境（溝）と、殻のふちは暗く
         band = np.abs(np.mod(positions[:, 1] - shell_center[1], TANK_PLATE_LENGTH) - TANK_PLATE_LENGTH * 0.5)
         color = mix(color, COLOR_IRON_DARK, smoothstep(TANK_PLATE_LENGTH * 0.40, TANK_PLATE_LENGTH * 0.5, band) * 0.8)
+        # 甲らの下のふちと、かぶとのふちは明るい骨色の帯（緑の形の輪郭が読める）
+        shell_rim = smoothstep(0.07, 0.0, positions[:, 2] - shape.torso_center[2]) * smoothstep(0.03, 0.0, np.abs(shell_outer(positions)) - 0.05)
+        helmet_rim = smoothstep(0.03, 0.0, helmet_distance(positions, shape)) * smoothstep(0.06, 0.0, positions[:, 2] - (shape.head_center[2] + 0.15 + 0.15 * np.clip(
+            (positions[:, 1] - shape.head_center[1]) / (shape.head_radius + 0.07), -1.0, 1.0)))
+        color = mix(color, COLOR_RIM_BONE, np.maximum(shell_rim, helmet_rim))
         horn = np.zeros(len(positions), dtype=FLOAT)
         for side in (1.0, -1.0):
             horn = np.maximum(horn, 1.0 - smoothstep(0.0, 0.03, horn_distance(positions, side)))
@@ -555,13 +564,16 @@ def build_tank(seed):
 
 # 後ろ足で立つ細い体。中くらいの灰の毛（真っ黒・白っぽくはしない = 猫）。帽子とマントは苔色（紫・紺・水色にしない = 猫の色）
 # （大きさ 0.85・暗めの灰 (0.47) では、遊ぶカメラで小さく、床に沈んだ。帽子の先が体力の棒に少しかかるのは構わない（棒は減った敵にしか出ない））
-RANGED_STYLE = mp.MouseStyle(fur=mp.display_color(0.60, 0.58, 0.56), back=mp.display_color(0.48, 0.46, 0.45),
-                             belly=mp.display_color(0.70, 0.67, 0.63), scale=1.0, plump=0.95, ear_scale=0.85, stance="stand")
+# （中くらいの灰 (0.60) も、舞台の石と同じ色の仲間で見分けがつかなかった → 明るい小麦色（ミルクティー）。白・クリームまでは明るくしない）
+RANGED_STYLE = mp.MouseStyle(fur=mp.display_color(0.76, 0.62, 0.46), back=mp.display_color(0.63, 0.50, 0.36),
+                             belly=mp.display_color(0.84, 0.72, 0.56), scale=1.0, plump=0.95, ear_scale=0.85, stance="stand")
 # 下の帽子・杖の長さは、大きさ 0.85 のときに決めた。大きさを変えても形が同じになるよう、この倍率を掛ける
 RANGED_SIZE = RANGED_STYLE.scale / 0.85
-COLOR_MOSS = mp.display_color(0.33, 0.46, 0.24)
-COLOR_MOSS_DARK = mp.display_color(0.20, 0.29, 0.15)
-COLOR_WOOD = mp.display_color(0.40, 0.28, 0.19)
+# 帽子とマントは、苔色よりはっきりした葉の緑（ネズミ軍の緑の仲間）。帽子の帯は明るい骨色、杖は明るい木の色
+COLOR_MOSS = mp.display_color(0.16, 0.56, 0.20)
+COLOR_MOSS_DARK = mp.display_color(0.09, 0.34, 0.12)
+COLOR_HAT_BAND = mp.display_color(0.88, 0.80, 0.64)
+COLOR_WOOD = mp.display_color(0.72, 0.52, 0.30)
 # 帽子：つば（頭の中心からの高さ, 半径, 厚みの半分）と、とんがりの 2 本の棒（頭の中心から：付け根, 折れ目, 先と、太さ 3 つ）
 # （つば 0.40・とんがり 0.30 では帽子が小さく、先の折れも読めなかった。先は HP のバーにかからない高さまで）
 RANGED_BRIM = (0.34, 0.47, 0.035)
@@ -607,18 +619,28 @@ def build_ranged(seed):
         return sd_round_cone(points, staff_start, staff_end, RANGED_STAFF_RADIUS * k, RANGED_STAFF_RADIUS * 0.8 * k)
 
     def robe(points):
-        return np.minimum(np.minimum(hat(points), cape(points)), staff(points)) + noise.fbm(points + 4.0, 5.0, 2) * 0.004
+        return np.minimum(hat(points), cape(points)) + noise.fbm(points + 4.0, 5.0, 2) * 0.004
 
     def robe_colors(positions, normals):
         color = np.repeat(COLOR_MOSS[None, :], len(positions), axis=0)
-        # 帽子のつばの上の帯と、マントの内側（下を向いた面）は濃い苔色
-        band = smoothstep(0.05, 0.0, np.abs(positions[:, 2] - (head[2] + (RANGED_BRIM[0] + 0.08) * k)))
-        color = mix(color, COLOR_MOSS_DARK, np.maximum(band, smoothstep(-0.2, -0.7, normals[:, 2])))
-        color = color * (0.9 + noise.fbm(positions, 4.0, 2)[:, None] * 0.2)
-        wood = 1.0 - smoothstep(0.0, 0.02, staff(positions))
-        return color * (1.0 - wood[:, None]) + COLOR_WOOD[None, :] * wood[:, None]
+        # マントの内側（下を向いた面）は濃い緑、帽子のつばの上の帯は明るい骨色
+        band = smoothstep(0.05, 0.0, np.abs(positions[:, 2] - (head[2] + (RANGED_BRIM[0] + 0.08) * k))) * smoothstep(0.02, 0.0, hat(positions))
+        color = mix(color, COLOR_MOSS_DARK, smoothstep(-0.2, -0.7, normals[:, 2]))
+        color = mix(color, COLOR_HAT_BAND, band)
+        return color * (0.9 + noise.fbm(positions, 4.0, 2)[:, None] * 0.2)
+
+    def staff_colors(positions, normals):
+        # 明るい木の色。木目の細かい明暗だけ
+        return np.repeat(COLOR_WOOD[None, :], len(positions), axis=0) * (0.9 + noise.fbm(positions * 3.0 + 2.0, 6.0, 2)[:, None] * 0.2)
 
     robe_obj = prop_object("mouse_ranged_robe", robe, np.array((-0.9, -1.0, 0.3)) * k, np.array((0.9, 1.3, 2.45)) * k, robe_colors)
+    # 杖は、帽子・マントとは別の部品（動きの担当が、手で握っている所 RANGED_GRIP を中心に回して掲げるため。座標は体と同じ）
+    staff_obj = prop_object("mouse_ranged_staff", staff, np.minimum(staff_start, staff_end) - 0.1, np.maximum(staff_start, staff_end) + 0.1,
+                            staff_colors, triangles=600)
+    # 手で握っている所（杖の線の上で、右の手先にいちばん近い点）。GameView.h の RANGED_STAFF_GRIP に写す（エンジンの座標は (x, z, y)）
+    along = staff_end - staff_start
+    grip_t = float(np.clip((shape.paw[0] - staff_start) @ along / (along @ along), 0.0, 1.0))
+    print(f"[ranged] staff grip (blender) {np.round(staff_start + along * grip_t, 3)}")
 
     # 杖の先の玉（構えの間だけ光る）：上下にとがった、面の平らな水晶の玉
     orb_center = staff_end + normalized(staff_end - staff_start) * RANGED_ORB_RADIUS * 0.9
@@ -626,139 +648,138 @@ def build_ranged(seed):
                            RANGED_ORB_RADIUS * 0.9, RANGED_ORB_RADIUS * 0.8, 6, bottom_tip=RANGED_ORB_RADIUS * 0.8)
 
     parts = {"mouse_ranged_body": mouse_body("mouse_ranged_body", shape), "mouse_ranged_face": mouse_face("mouse_ranged_face", shape),
-             "mouse_ranged_robe": robe_obj, "mouse_ranged_orb": build_crystals("mouse_ranged_orb", [orb])}
+             "mouse_ranged_robe": robe_obj, "mouse_ranged_staff": staff_obj, "mouse_ranged_orb": build_crystals("mouse_ranged_orb", [orb])}
     place_on_ground(parts, "mouse_ranged_body")
     return parts
 
 
-# ---------- turret：たいほうネズミ ----------
+# ---------- turret：ばくだんネズミ ----------
 
-# 主役はネズミ：木の台車にのった太く短い臼砲の横（右）に、ちびネズミくらいの大きさの薄い茶のネズミが立って、砲に手をかける。
-# 前（猫の側）からも、斜め上からも、顔と耳が見える。浅い鉄のヘルメットを後ろ頭にのせる（目にかからない）。
-# （前の作り：ネズミ 0.62 倍を砲の後ろに隠し、黒い大砲を真ん中に立てたら「黒い置き物・チェスの駒」に見えた）
-# （ネズミを X 0.86・大きさ 1.0 に置いたら、遊ぶカメラで当たり判定の円から大きくはみ出したので、0.62・0.9 に寄せた）
-TURRET_MOUSE_SIDE = 0.62
-TURRET_STYLE = mp.MouseStyle(fur=mp.display_color(0.64, 0.51, 0.39), back=mp.display_color(0.52, 0.40, 0.31),
-                             belly=mp.display_color(0.76, 0.64, 0.52), scale=0.9, plump=0.95, ear_scale=1.0, stance="stand",
-                             offset=(TURRET_MOUSE_SIDE, 0.12, 0.0))
-COLOR_STONE = mp.display_color(0.42, 0.41, 0.44)
-COLOR_STONE_DARK = mp.display_color(0.28, 0.27, 0.30)
-# 鉄はよろいネズミのかぶとと同じくらいの灰（黒にしない）。口のふちは明るい太い輪（金・真ちゅうにはしない = 金はリングの色）
-COLOR_CANNON = mp.display_color(0.49, 0.48, 0.46)
-COLOR_CANNON_EDGE = mp.display_color(0.80, 0.79, 0.76)
-COLOR_MUZZLE_LIP = mp.display_color(0.86, 0.85, 0.82)
-COLOR_BORE = mp.display_color(0.05, 0.04, 0.04)
-COLOR_CARRIAGE = mp.display_color(0.50, 0.34, 0.22)
-COLOR_CARRIAGE_DARK = mp.display_color(0.34, 0.22, 0.14)
-# 石の台：低い 1 段（足元の半径 1 に収まる四角）
-TURRET_BASE_HALF = 0.62
-TURRET_BASE_HEIGHT = 0.16
-# 砲の口の真ん中は、敵の真ん中の真上・モデルの高さ TURRET_MUZZLE_Z。
-# ゲームでは、当たり判定の半径 0.50 × 1.18 = 0.59 m 倍で置くので、口の高さ 1.25 m（GameView.h の TURRET_MUZZLE_HEIGHT）÷ 0.59 = 2.12
-TURRET_MUZZLE_Z = 2.12
-# 臼砲：前へ 25 度傾けた、太く短いバケツ形（口ほど太い）。長さ・砲尾と口の太さ・口の輪の太さ・穴の太さと深さ
-# （25 度・長さ 0.78 の太いバケツ形は、遊ぶカメラで「台に載ったコップ」に見えたので、40 度に寝かせて長く細くし、砲尾を低く後ろへ）
-TURRET_TILT_DEG = 40.0
-TURRET_BARREL_LENGTH = 1.10
-TURRET_BREECH_RADIUS = 0.36
-TURRET_MOUTH_RADIUS = 0.34
-TURRET_LIP_TUBE = 0.075
-TURRET_BORE_RADIUS = 0.25
-TURRET_BORE_DEPTH = 0.50
-# 木の台車：厚い板 2 枚（横の位置・前後の中心・半分の厚み）と、小さな車輪 2 つ（横の位置・前後・半径・半分の厚み）
-TURRET_CHEEK_X = 0.40
-TURRET_CHEEK_HALF = (0.10, 0.42, 0.62)
-TURRET_WHEEL = (0.52, -0.92, 0.25, 0.06)
+# 持ち主の注文（2026-11-20）：「固定砲台は爆弾を持って投げてくるような感じがいい」。大砲はやめた。
+# 後ろ足で立ったネズミ（ちびネズミくらいの大きさ。顔がよく見える）が、頭の前上に丸い爆弾を両手で持ち上げている。
+# 浅い緑のヘルメット（目にかからない。耳は横から出る）。足元に爆弾の入った木箱（動かない理由が見て分かる）。石の台は無し（石 = 舞台の色）。
+# 毛は黄土色〜明るい茶（舞台の青灰の反対側の、暖かい色）
+TURRET_STYLE = mp.MouseStyle(fur=mp.display_color(0.70, 0.48, 0.26), back=mp.display_color(0.57, 0.37, 0.19),
+                             belly=mp.display_color(0.82, 0.62, 0.40), scale=1.0, plump=1.0, ear_scale=0.95, stance="lift",
+                             offset=(-0.12, 0.0, 0.0))
+# ネズミ軍の緑（ヘルメット）。ふちは明るい骨色
+COLOR_ARMY_GREEN = mp.display_color(0.14, 0.46, 0.22)
+COLOR_ARMY_GREEN_EDGE = mp.display_color(0.30, 0.64, 0.36)
+COLOR_BONE = mp.display_color(0.88, 0.80, 0.64)
+# 木箱（明るい木）と、板のすき間・ふちの濃い木
+COLOR_CRATE = mp.display_color(0.78, 0.56, 0.32)
+COLOR_CRATE_DARK = mp.display_color(0.50, 0.32, 0.17)
+# 爆弾：黒に近いが、床に沈まないよう少しだけ明るい青みのない黒。上の口金は暗い鉄、導火線は麻の色。光の点（つや）は白
+COLOR_BOMB = mp.display_color(0.12, 0.11, 0.12)
+COLOR_BOMB_CAP = mp.display_color(0.36, 0.34, 0.33)
+COLOR_FUSE = mp.display_color(0.80, 0.66, 0.42)
+COLOR_BOMB_SHINE = mp.display_color(0.92, 0.92, 0.92)
+# 手に持った爆弾（中心, 半径）。中心の高さ × 0.59 m（当たり判定の半径 0.50 × 1.18）が、GameView.h の TURRET_MUZZLE_HEIGHT（砲弾が出る高さ）
+TURRET_BOMB_CENTER = (-0.12, 0.40, 2.56)
+TURRET_BOMB_RADIUS = 0.40
+# 木箱（中心, 半分の大きさ）と、中からのぞく爆弾 3 つ（中心, 半径）
+TURRET_CRATE = ((0.60, -0.40, 0.22), (0.26, 0.24, 0.22))
+TURRET_CRATE_BOMBS = (((0.52, -0.46, 0.46), 0.13), ((0.70, -0.34, 0.45), 0.12), ((0.62, -0.52, 0.43), 0.11))
+TURRET_CRATE_WALL = 0.035
+
+
+def bomb_shape(center, radius):
+    """丸い爆弾（玉・上の口金・少し後ろへ曲がった導火線）の距離の式と、部品ごとの距離を返す関数。"""
+    center = np.asarray(center, dtype=FLOAT)
+    up = normalized((0.0, -0.25, 1.0))
+    cap_center = center + up * radius * 0.92
+    fuse_start = center + up * radius * 1.05
+    fuse_mid = fuse_start + vec(0.0, -0.06, 0.12) * (radius / 0.40)
+    fuse_end = fuse_mid + vec(0.0, -0.10, 0.06) * (radius / 0.40)
+
+    def ball(points):
+        return sd_sphere(points, center, radius)
+
+    def cap(points):
+        return sd_round_cone(points, cap_center - up * 0.03, cap_center + up * 0.07 * (radius / 0.40), radius * 0.30, radius * 0.28)
+
+    def fuse(points):
+        thick = 0.035 * (radius / 0.40)
+        return smooth_union(sd_round_cone(points, fuse_start, fuse_mid, thick, thick), sd_round_cone(points, fuse_mid, fuse_end, thick, thick * 0.8), 0.02)
+
+    def distance(points):
+        return np.minimum(np.minimum(ball(points), cap(points)), fuse(points))
+
+    return distance, ball, cap, fuse, fuse_end
 
 
 def build_turret(seed):
     noise = Noise3D(seed)
     shape = mp.MouseShape(seed, TURRET_STYLE)
-    tilt = math.radians(TURRET_TILT_DEG)
-    axis = np.array((0.0, math.sin(tilt), math.cos(tilt)), dtype=FLOAT)
-    mouth = vec(0.0, 0.0, TURRET_MUZZLE_Z)
-    breech = mouth - axis * TURRET_BARREL_LENGTH
-    cheek_center_z = TURRET_BASE_HEIGHT + TURRET_CHEEK_HALF[2]
 
-    def base(points):
-        return sd_box(points - vec(0.0, 0.0, TURRET_BASE_HEIGHT * 0.5), (TURRET_BASE_HALF, TURRET_BASE_HALF, TURRET_BASE_HEIGHT * 0.5), 0.04)
+    # ---- 手に持った爆弾（別の部品。投げる瞬間に、ゲームの側が描くのをやめる） ----
+    bomb_distance, ball, cap, fuse, fuse_end = bomb_shape(TURRET_BOMB_CENTER, TURRET_BOMB_RADIUS)
 
-    def lip(points):
-        # 口のふちの太い輪（砲身の向きに垂直な輪）
-        rel = points - (mouth - axis * TURRET_LIP_TUBE * 0.6)
-        along = rel @ axis
-        radial = np.sqrt(np.maximum(np.einsum("ij,ij->i", rel, rel) - along * along, 0.0))
-        return np.sqrt((radial - TURRET_MOUTH_RADIUS) ** 2 + along ** 2) - TURRET_LIP_TUBE
-
-    def bore(points):
-        return sd_round_cone(points, mouth - axis * TURRET_BORE_DEPTH, mouth + axis * 0.4, TURRET_BORE_RADIUS, TURRET_BORE_RADIUS)
-
-    def barrel(points):
-        d = sd_sphere(points, breech, TURRET_BREECH_RADIUS)
-        d = smooth_union(d, sd_round_cone(points, breech, mouth - axis * 0.08, TURRET_BREECH_RADIUS, TURRET_MOUTH_RADIUS - 0.02), 0.06)
-        d = smooth_union(d, lip(points), 0.02)
-        # 砲尾の両横の軸（台車の板にのせる）
-        d = np.minimum(d, sd_round_cone(points, breech + vec(-TURRET_CHEEK_X, 0.0, 0.0), breech + vec(TURRET_CHEEK_X, 0.0, 0.0), 0.08, 0.08))
-        return smooth_subtract(d, bore(points), 0.02)
-
-    def carriage(points):
-        d = np.full(len(points), 10.0, dtype=FLOAT)
-        for side in (1.0, -1.0):
-            plank = sd_box(points - vec(side * TURRET_CHEEK_X, breech[1] + 0.02, cheek_center_z), TURRET_CHEEK_HALF, 0.03)
-            # 板の上の後ろを斜めに落とす（台車らしい形）
-            plank = np.maximum(plank, (points[:, 2] - (breech[2] + 0.10)) * 0.8 - (points[:, 1] - breech[1]) * 0.6)
-            d = np.minimum(d, plank)
-        return d
-
-    def wheels(points):
-        d = np.full(len(points), 10.0, dtype=FLOAT)
-        side_x, along, radius, half = TURRET_WHEEL
-        for side in (1.0, -1.0):
-            # 横向きの円盤（軸は X）。角を少し丸める
-            rel = points - vec(side * side_x, along, TURRET_BASE_HEIGHT + radius)
-            radial = np.sqrt(rel[:, 1] ** 2 + rel[:, 2] ** 2) - (radius - 0.02)
-            across = np.abs(rel[:, 0]) - (half - 0.02)
-            disc = np.sqrt(np.maximum(radial, 0.0) ** 2 + np.maximum(across, 0.0) ** 2) + np.minimum(np.maximum(radial, across), 0.0) - 0.02
-            d = np.minimum(d, disc)
-        return d
-
-    def helmet(points):
-        return helmet_distance(points, shape, rim_rise=0.22, thickness=0.05, grow=0.05, back_shift=0.14)
-
-    def cannon(points):
-        d = np.minimum(base(points), barrel(points))
-        d = np.minimum(d, np.minimum(carriage(points), wheels(points)))
-        d = np.minimum(d, helmet(points))
-        return d + noise.fbm(points + 3.0, 5.0, 2) * 0.006
-
-    def cannon_colors(positions, normals):
-        parts = np.stack([base(positions), barrel(positions), carriage(positions), wheels(positions), helmet(positions)], axis=1)
+    def bomb_colors(positions, normals):
+        parts = np.stack([ball(positions), cap(positions), fuse(positions)], axis=1)
         owner = np.argmin(parts, axis=1)
-        stone = mix(np.repeat(COLOR_STONE[None, :], len(positions), axis=0), COLOR_STONE_DARK,
-                    smoothstep(0.0, 0.3, noise.fbm(positions, 3.5, 3)) * 0.7)
-        iron = iron_color(positions, normals, noise, COLOR_CANNON, COLOR_CANNON_EDGE)
-        # 口のふちの明るい輪と、口の中の暗さ
-        iron = mix(iron, COLOR_MUZZLE_LIP, smoothstep(0.03, 0.0, lip(positions)))
-        iron = mix(iron, COLOR_BORE, smoothstep(0.03, 0.0, bore(positions) - 0.005) * smoothstep(0.02, 0.06, -lip(positions)))
-        # 木の板：木目（縦の筋）と、板のふちを暗く
-        grain = noise.fbm(positions * np.array((1.0, 6.0, 1.0)) + 9.0, 3.0, 2)
-        wood = mix(np.repeat(COLOR_CARRIAGE[None, :], len(positions), axis=0), COLOR_CARRIAGE_DARK, smoothstep(0.35, 0.7, grain))
-        # 車輪：こげ茶の木に、外まわりだけ鉄の輪
-        wheel_reach = np.sqrt((positions[:, 1] - TURRET_WHEEL[1]) ** 2 + (positions[:, 2] - TURRET_BASE_HEIGHT - TURRET_WHEEL[2]) ** 2)
-        wheel = mix(np.repeat(COLOR_CARRIAGE_DARK[None, :], len(positions), axis=0), COLOR_CANNON,
-                    smoothstep(TURRET_WHEEL[2] - 0.06, TURRET_WHEEL[2] - 0.03, wheel_reach))
-        helmet_color = iron_color(positions, normals, noise, COLOR_CANNON, COLOR_CANNON_EDGE)
-        choices = [stone, iron, wood, wheel, helmet_color]
-        color = np.zeros_like(stone)
-        for index, choice in enumerate(choices):
-            color[owner == index] = choice[owner == index]
+        color = np.repeat(COLOR_BOMB[None, :], len(positions), axis=0)
+        # 玉の左上前に、つやの白い点（黒い玉が、夜の床の上でも「丸い爆弾」と読める）
+        to_point = normalized((-0.45, 0.55, 0.70))
+        rel = positions - np.asarray(TURRET_BOMB_CENTER, dtype=FLOAT)
+        shine = smoothstep(0.90, 0.97, (rel @ to_point) / TURRET_BOMB_RADIUS)
+        color = mix(color, COLOR_BOMB_SHINE, shine * (owner == 0))
+        color[owner == 1] = COLOR_BOMB_CAP
+        color[owner == 2] = COLOR_FUSE
         return color
 
-    cannon_obj = prop_object("mouse_turret_cannon", cannon, (-1.0, -1.1, -0.05), (1.6, 1.0, 2.6), cannon_colors, triangles=4000)
+    bomb_obj = prop_object("mouse_turret_bomb", bomb_distance, np.asarray(TURRET_BOMB_CENTER) - 0.6, np.asarray(TURRET_BOMB_CENTER) + 0.6,
+                           bomb_colors, triangles=900)
+    print(f"[turret] bomb center {TURRET_BOMB_CENTER}, fuse tip {np.round(fuse_end, 3)}")
+
+    # ---- ヘルメット・木箱・箱の中の爆弾 ----
+    crate_center, crate_half = TURRET_CRATE
+
+    def helmet(points):
+        return helmet_distance(points, shape, rim_rise=0.22, thickness=0.05, grow=0.05, back_shift=0.12)
+
+    def crate(points):
+        box = sd_box(points - vec(*crate_center), crate_half, 0.03)
+        # 上を開けた箱：内側をくり抜く
+        inner = sd_box(points - (vec(*crate_center) + vec(0.0, 0.0, TURRET_CRATE_WALL * 2.0)),
+                       np.asarray(crate_half) - TURRET_CRATE_WALL, 0.02)
+        return np.maximum(box, -inner)
+
+    def crate_bombs(points):
+        d = np.full(len(points), 10.0, dtype=FLOAT)
+        for center, radius in TURRET_CRATE_BOMBS:
+            d = np.minimum(d, sd_sphere(points, center, radius))
+        return d
+
+    def gear(points):
+        d = np.minimum(np.minimum(helmet(points), crate(points)), crate_bombs(points))
+        return d + noise.fbm(points + 3.0, 5.0, 2) * 0.005
+
+    def gear_colors(positions, normals):
+        parts = np.stack([helmet(positions), crate(positions), crate_bombs(positions)], axis=1)
+        owner = np.argmin(parts, axis=1)
+        green = mix(np.repeat(COLOR_ARMY_GREEN[None, :], len(positions), axis=0), COLOR_ARMY_GREEN_EDGE,
+                    smoothstep(0.6, 0.95, normals[:, 2]) * 0.6)
+        # ヘルメットのふちは明るい骨色の帯
+        rim_height = shape.head_center[2] + 0.22 * 2.0 * 0.0
+        rim = smoothstep(0.05, 0.0, helmet(positions)) * smoothstep(0.06, 0.0, np.abs(
+            positions[:, 2] - (shape.head_center[2] + 0.22 + 0.22 * np.clip((positions[:, 1] - shape.head_center[1] + 0.12) / shape.head_radius, -1.0, 1.0)) - 0.02))
+        green = mix(green, COLOR_BONE, rim)
+        # 木箱：板の段（横の溝）と、ふちを濃く
+        board = np.abs(np.mod(positions[:, 2] + 0.02, 0.15) - 0.075)
+        wood = mix(np.repeat(COLOR_CRATE[None, :], len(positions), axis=0), COLOR_CRATE_DARK, smoothstep(0.055, 0.075, board) * 0.8)
+        bomb = np.repeat(COLOR_BOMB[None, :], len(positions), axis=0)
+        bomb = mix(bomb, COLOR_BOMB_SHINE, smoothstep(0.75, 0.95, normals[:, 2]) * 0.25)
+        color = green.copy()
+        color[owner == 1] = wood[owner == 1]
+        color[owner == 2] = bomb[owner == 2]
+        return color
+
+    gear_obj = prop_object("mouse_turret_gear", gear, (-1.0, -1.0, -0.05), (1.0, 1.0, 2.6), gear_colors, triangles=3000)
 
     parts = {"mouse_turret_body": mouse_body("mouse_turret_body", shape), "mouse_turret_face": mouse_face("mouse_turret_face", shape),
-             "mouse_turret_cannon": cannon_obj}
-    place_on_ground(parts, "mouse_turret_cannon")
+             "mouse_turret_gear": gear_obj, "mouse_turret_bomb": bomb_obj}
+    place_on_ground(parts, "mouse_turret_body")
     return parts
 
 

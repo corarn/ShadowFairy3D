@@ -122,36 +122,53 @@ namespace
 	{
 		const wchar_t* bodyFile;		// 毛の体（毛と肌の色は頂点の色。a は毛の量）
 		const wchar_t* faceFile;		// 目・鼻・前歯（色は頂点の色）
-		const wchar_t* propFile;		// 持ち物（かぶと・甲ら・帽子・杖・大砲・台。色は頂点の色）
-		const wchar_t* glowFile;		// 攻撃の合図で光る所（よろいのトゲ・杖の先の玉）
+		const wchar_t* propFile;		// 身に着けた物（かぶと・甲ら・帽子・マント・ヘルメット・木箱。色は頂点の色）
+		const wchar_t* heldFile;		// 手に持つ物（まほうつかいの杖。動きの担当が、握る所を中心に回せるよう、別の部品にしてある）
+		const wchar_t* glowFile;		// 攻撃の合図の部品（よろいのトゲ・杖の先の玉・ばくだんネズミが手に持った爆弾）
 		XMFLOAT3 furColor;				// 毛の色（倒したときのしぶき・出てくるときの輪の色。体そのものの色はモデルの頂点の色）
 		XMFLOAT3 glowColor;				// 光る所の、ふだんの色。castColor が黒なら、この色で少し光る（構えの間は赤 → 橙）
 		XMFLOAT3 castColor;				// 黒でなければ、光る所はふだん光らず（glowColor）、範囲攻撃の予告の間だけ、この色で光る
-		float propShade;				// 持ち物の明るさの倍率（台が石畳・手すりに溶けないよう、暗くする種類がある）
-		float propRoughness;			// 持ち物のざらつきと金属っぽさ（鉄は少しつや）
+		float propShade;				// 持ち物の明るさの倍率
+		float propRoughness;			// 持ち物のざらつきと金属っぽさ（塗った鉄は少しつや）
 		float propMetallic;
 	};
-	// 色の役割：赤・橙は敵の攻撃（予告と弾）だけ、金はリング・得点・強化だけ。紫・水色は猫。白・真っ黒も猫とまぎれる。だから体と持ち物には使わない。
-	// 13 回目：敵をスライムから、ボスと同じ一族のネズミに作り替えた（w13_plan.md）。毛は、ボスと同じ系統の灰茶〜茶。
+	// 色の役割：赤・橙は敵の攻撃（予告と弾）だけ、金・黄色はリング・得点・強化だけ。紫・水色は猫。白・クリーム・真っ黒も猫とまぎれる。
+	// ピンクの毛は回復の玉の色。だから体と持ち物には使わない（耳の内側・鼻・しっぽのピンクだけは、ボスと同じ一族の印として小さく使う）。
+	// 13 回目：敵をスライムから、ボスと同じ一族のネズミに作り替えた（w13_plan.md）。
+	// 持ち主の注文「stage と色が似ていて見分けがつかないから色を変えて」：灰茶・灰の毛と、灰の鉄・石は、舞台の石（青灰）と同じ色の仲間だった。
+	// 毛は、暖かくて色味のはっきりした茶の仲間（床の青灰の反対側）にし、種類ごとに明るさを変える。持ち物は「ネズミ軍の緑」でそろえる
+	// （緑は遊びの色のどれにも使っていない。前のスライムの緑は、舞台でよく見えた）。
 	// 毛の色 furColor は、make_enemies.py の各 STYLE の fur（画面で見せたい色）を、光の計算の値（リニア）に直した色。
 	// よろいネズミのトゲは、ふだんは光らない骨色にし、範囲攻撃の予告の間だけ赤橙に光らせる（橙 = 敵の攻撃。色に意味を持たせる）。
 	// まほうつかいネズミの杖の玉は、撃つ前の「構え」（Enemy::GetAimProgress）の間だけ赤 → 橙に光らせ、はさまれて撃てない間（Enemy::IsPressed）は光を消す（AddEnemies）
 	const EnemyLook ENEMY_LOOKS[] =
 	{
-		//  ちびネズミ（Basic）：明るめの灰茶の毛。持ち物なし
-		{ L"/enemy/basic/mouse_basic_body.gmdl", L"/enemy/basic/mouse_basic_face.gmdl", nullptr, nullptr,
-			XMFLOAT3(0.27f, 0.18f, 0.13f), XMFLOAT3(0.0f, 0.0f, 0.0f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, 0.6f, 0.0f },
-		//  よろいネズミ（Tank）：こげ茶の毛。鉄のかぶと・甲らは少しつや（metallic 0.15。0.35 では夜の舞台で黒猫と同じ黒に沈んだ）
-		{ L"/enemy/tank/mouse_tank_body.gmdl", L"/enemy/tank/mouse_tank_face.gmdl", L"/enemy/tank/mouse_tank_armor.gmdl", L"/enemy/tank/mouse_tank_spikes.gmdl",
-			XMFLOAT3(0.15f, 0.075f, 0.04f), XMFLOAT3(0.85f, 0.78f, 0.62f), XMFLOAT3(0.95f, 0.16f, 0.05f), 1.0f, 0.5f, 0.15f },
-		//  まほうつかいネズミ（Ranged）：中くらいの灰の毛。帽子・マント・杖は布と木（つやなし）。杖の玉は、ふだんは暗い色
-		{ L"/enemy/ranged/mouse_ranged_body.gmdl", L"/enemy/ranged/mouse_ranged_face.gmdl", L"/enemy/ranged/mouse_ranged_robe.gmdl", L"/enemy/ranged/mouse_ranged_orb.gmdl",
-			XMFLOAT3(0.30f, 0.27f, 0.25f), XMFLOAT3(0.05f, 0.045f, 0.04f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, 0.85f, 0.0f },
-		//  たいほうネズミ（Turret）：薄い茶の毛。石の台・木の台車と車輪・鉄の臼砲・ネズミのヘルメットは 1 つの部品（頂点の色で塗り分け）。
-		//  光る所の部品は無い（撃つ瞬間の口の光は AddShells の仕組み。口は高さ TURRET_MUZZLE_HEIGHT・敵の真ん中の真上に作ってある）
-		{ L"/enemy/turret/mouse_turret_body.gmdl", L"/enemy/turret/mouse_turret_face.gmdl", L"/enemy/turret/mouse_turret_cannon.gmdl", nullptr,
-			XMFLOAT3(0.37f, 0.22f, 0.13f), XMFLOAT3(0.0f, 0.0f, 0.0f), XMFLOAT3(0.0f, 0.0f, 0.0f), 0.85f, 0.55f, 0.15f },
+		//  ちびネズミ（Basic）：明るいキャラメル色（きつね色）(0.80, 0.55, 0.32)。持ち物なし
+		{ L"/enemy/basic/mouse_basic_body.gmdl", L"/enemy/basic/mouse_basic_face.gmdl", nullptr, nullptr, nullptr,
+			XMFLOAT3(0.60f, 0.26f, 0.08f), XMFLOAT3(0.0f, 0.0f, 0.0f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, 0.6f, 0.0f },
+		//  よろいネズミ（Tank）：赤みのある濃い栗色 (0.52, 0.27, 0.14)。かぶと・甲らは深い緑の塗った鉄（少しつや）、ふちは骨色
+		{ L"/enemy/tank/mouse_tank_body.gmdl", L"/enemy/tank/mouse_tank_face.gmdl", L"/enemy/tank/mouse_tank_armor.gmdl", nullptr, L"/enemy/tank/mouse_tank_spikes.gmdl",
+			XMFLOAT3(0.23f, 0.06f, 0.02f), XMFLOAT3(0.85f, 0.78f, 0.62f), XMFLOAT3(0.95f, 0.16f, 0.05f), 1.0f, 0.5f, 0.15f },
+		//  まほうつかいネズミ（Ranged）：明るい小麦色 (0.76, 0.62, 0.46)。帽子・マントは葉の緑（つやなし）、杖は明るい木。杖の玉は、ふだんは暗い色
+		{ L"/enemy/ranged/mouse_ranged_body.gmdl", L"/enemy/ranged/mouse_ranged_face.gmdl", L"/enemy/ranged/mouse_ranged_robe.gmdl", L"/enemy/ranged/mouse_ranged_staff.gmdl", L"/enemy/ranged/mouse_ranged_orb.gmdl",
+			XMFLOAT3(0.54f, 0.34f, 0.18f), XMFLOAT3(0.05f, 0.045f, 0.04f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, 0.85f, 0.0f },
+		//  ばくだんネズミ（Turret）：黄土色 (0.70, 0.48, 0.26)。緑のヘルメット・爆弾の入った木箱。手に持った爆弾は、攻撃の合図の部品（glowFile）で、
+		//  投げた瞬間に消えて（山なりに飛ぶのは AddShells の砲弾）、着いた後に次の爆弾が手に出る（AddEnemies）。glowColor は爆弾が夜に沈まないための弱い光
+		{ L"/enemy/turret/mouse_turret_body.gmdl", L"/enemy/turret/mouse_turret_face.gmdl", L"/enemy/turret/mouse_turret_gear.gmdl", nullptr, L"/enemy/turret/mouse_turret_bomb.gmdl",
+			XMFLOAT3(0.45f, 0.20f, 0.055f), XMFLOAT3(0.05f, 0.05f, 0.05f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, 0.6f, 0.0f },
 	};
+
+	// --- 動きの担当のための座標（モデルの座標 = エンジンの座標。足元の半径 1・原点は接地面の中心・前は +Z・上は +Y。
+	//     make_enemies.py の Blender の座標 (x, y, z) を (x, z, y) に入れ替えた値。ゲームでは、当たり判定の半径 × ENEMY_WIDTH_RATIO 倍して置く） ---
+	// まほうつかいの杖を、右手で握っている所（杖 mouse_ranged_staff と玉 mouse_ranged_orb を、ここを中心に回して掲げる）
+	const XMFLOAT3 RANGED_STAFF_GRIP(0.323f, 0.893f, 0.546f);
+	// ばくだんネズミの爆弾 mouse_turret_bomb の中心：頭の前上で両手で持っている位置（モデルはこの位置で作ってある）と、
+	// 木箱の中から持ち上げ始める位置（木箱の中の爆弾の 1 つ目の中心）。爆弾の半径は 0.40（モデルの座標）
+	const XMFLOAT3 TURRET_BOMB_HOLD(-0.12f, 2.56f, 0.40f);
+	const XMFLOAT3 TURRET_BOMB_PICKUP(0.52f, 0.46f, -0.46f);
+	// 後ろ足の接地点（右足の足先の楕円の中心。左は X の符号を逆に）。体を起こす・のしかかる動きの、回す中心の目安
+	const XMFLOAT3 BASIC_HIND_FOOT(0.506f, 0.066f, -0.484f);
+	const XMFLOAT3 TANK_HIND_FOOT(0.694f, 0.067f, -0.493f);
 
 	// 敵の輪郭の光（月明かりの青白。紫・水色・赤・金にしない。猫の輪郭の光よりずっと弱く）。置き物の敵が石畳・手すりに溶けないように
 	const XMFLOAT3 ENEMY_RIM_COLOR(0.16f, 0.19f, 0.27f);
@@ -194,6 +211,10 @@ bool GameView::Initialize(ID3D11Device* device, const std::wstring& modelDirecto
 		if (files.propFile != nullptr)
 		{
 			isCreated &= ModelLoader::Load(device, modelDirectory + files.propFile, m_enemyProp[look]);
+		}
+		if (files.heldFile != nullptr)
+		{
+			isCreated &= ModelLoader::Load(device, modelDirectory + files.heldFile, m_enemyHeld[look]);
 		}
 		if (files.glowFile != nullptr)
 		{
@@ -383,9 +404,16 @@ void GameView::UpdateEnemyGaits(const Game& game, float deltaSec)
 		}
 		if (gait == nullptr)
 		{
-			m_enemyGaits.push_back({ enemy.GetId(), enemy.GetPosition(), 0.0f, 0.0f });
+			m_enemyGaits.push_back({ enemy.GetId(), enemy.GetPosition(), 0.0f, 0.0f, NEVER_THROWN_SEC });
 			continue;
 		}
+		// ばくだんネズミ：自分の山なりの予告が出ている間は「投げて、飛んでいる最中」（手の爆弾は描かない）。消えたら、着いてからの秒数を数える
+		bool isBombFlying = false;
+		for (const AoeWarning& warning : game.GetAoeWarnings())
+		{
+			isBombFlying |= (warning.isLobbed && warning.ownerId == enemy.GetId());
+		}
+		gait->bombReturnSec = isBombFlying ? 0.0f : std::min(gait->bombReturnSec + deltaSec, NEVER_THROWN_SEC);
 		const float step = Vec2::Distance(enemy.GetPosition(), gait->lastPosition);
 		gait->lastPosition = enemy.GetPosition();
 		// 止まっている間（ヒットストップなど、時間が進まないフレーム）は、走り方を変えない
@@ -3064,6 +3092,11 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 			prop.metallic = enemyLook.propMetallic;
 			prop.emissive = Scale(prop.baseColor, MOUSE_PROP_FILL);
 			world.AddMesh(&m_enemyProp[look], placement, prop);
+			// 手に持つ物（まほうつかいの杖）も、同じ材質で描く
+			if (m_enemyHeld[look].IsValid())
+			{
+				world.AddMesh(&m_enemyHeld[look], placement, prop);
+			}
 		}
 
 		// 攻撃の合図で光る所（よろいのトゲ・杖の先の玉）。光は emissive（頂点の色の明るさが掛かるので、先ほど明るい）
@@ -3080,6 +3113,25 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 				const float castProgress = castProgressOf[enemyIndex];
 				glow.emissive = (castProgress > 0.0f) ? Scale(enemyLook.castColor, ENEMY_CRYSTAL_GLOW * (CAST_GLOW_MIN + (1.0f - CAST_GLOW_MIN) * castProgress))
 					: Scale(enemyLook.glowColor, MOUSE_PROP_FILL);
+			}
+			else if (enemy.GetKind() == EnemyKind::Turret)
+			{
+				// ばくだんネズミの手の爆弾：材質は白（色は頂点の色）、夜に沈まない弱い光だけ。投げている間（この敵の山なりの予告が出ている間）は描かず、
+				// 着いた後 TURRET_BOMB_RETURN_DELAY_SEC 待ってから、TURRET_BOMB_POP_SEC かけて、少し大きくなりすぎてから元の大きさに ぽんと出る
+				const EnemyGait* bombGait = FindEnemyGait(enemy.GetId());
+				const float sinceLandSec = (bombGait != nullptr) ? bombGait->bombReturnSec : NEVER_THROWN_SEC;
+				const float bombPop = std::clamp((sinceLandSec - TURRET_BOMB_RETURN_DELAY_SEC) / TURRET_BOMB_POP_SEC, 0.0f, 1.0f);
+				if (bombPop <= 0.0f)
+				{
+					continue;
+				}
+				const float bombScale = Ease(bombPop) + TURRET_BOMB_POP_OVERSHOOT * std::sin(bombPop * XM_PI);
+				glow.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+				glow.emissive = enemyLook.glowColor;
+				const XMMATRIX aroundBomb = XMMatrixTranslation(-TURRET_BOMB_HOLD.x, -TURRET_BOMB_HOLD.y, -TURRET_BOMB_HOLD.z)
+					* XMMatrixScaling(bombScale, bombScale, bombScale) * XMMatrixTranslation(TURRET_BOMB_HOLD.x, TURRET_BOMB_HOLD.y, TURRET_BOMB_HOLD.z);
+				world.AddMesh(&m_enemyGlow[look], aroundBomb * placement, glow, false);
+				continue;
 			}
 			else if (enemy.IsPressed())
 			{
@@ -3250,7 +3302,7 @@ void GameView::UpdateAoeEffects(const Game& game, float deltaSec)
 	{
 		if (event.kind == GameEventKind::AoeStarted)
 		{
-			// 置き物の敵が撃った：口を赤橙に光らせ（敵の攻撃の色。白にはしない）、火の粉を上へ散らし、砲台を少し沈ませる
+			// ばくだんネズミが投げた：手元から火の粉を少しだけ散らし、体を少し沈ませる（口の光は無くした。飛ぶ爆弾の導火線の火花で足りる）
 			for (const AoeWarning& warning : game.GetAoeWarnings())
 			{
 				if (!warning.isLobbed || warning.ownerId != static_cast<uint32_t>(event.detail))
@@ -3259,9 +3311,7 @@ void GameView::UpdateAoeEffects(const Game& game, float deltaSec)
 				}
 				m_turretShots.push_back({ warning.origin, 0.0f });
 				const XMFLOAT3 muzzle = ToWorld(warning.origin, TURRET_MUZZLE_HEIGHT);
-				AddCore(warning.origin, TURRET_MUZZLE_HEIGHT, Scale(ENEMY_BULLET_HOT_COLOR, 2.2f), MUZZLE_FLASH_SIZE, MUZZLE_FLASH_LIFE_SEC);
-				m_particles.EmitBurst(muzzle, Scale(AOE_COLOR, AOE_BURST_SPARK_BRIGHTNESS), 14, 5.0f, 0.35f, 0.12f, m_random);
-				AddFlash(warning.origin, TURRET_MUZZLE_HEIGHT, Scale(ENEMY_BULLET_COLOR, 1.2f), 3.0f, 0.15f);
+				m_particles.EmitBurst(muzzle, Scale(AOE_COLOR, AOE_BURST_SPARK_BRIGHTNESS), 6, 3.0f, 0.25f, 0.10f, m_random);
 				break;
 			}
 		}
@@ -3334,6 +3384,11 @@ void GameView::AddShells(const Game& game, RenderWorld& world, const Camera& cam
 		shell.emissive = Scale(SHELL_HOT_GLOW_COLOR, SHELL_EMBER_GLOW + (1.0f - SHELL_EMBER_GLOW) * landing * landing);
 		shell.rimColor = Scale(SHELL_HOT_GLOW_COLOR, SHELL_RIM_GLOW);
 		world.AddMesh(&m_sphere, XMMatrixScaling(SHELL_SIZE, SHELL_SIZE, SHELL_SIZE) * XMMatrixTranslation(position.x, position.y, position.z), shell, false);
+		// 導火線の火花：玉の真上で、ちらつく橙の光（爆弾に見せる。橙 = 敵の攻撃の色）
+		const XMFLOAT3 fuse(position.x, position.y + SHELL_SIZE * 1.1f, position.z);
+		const float flicker = 0.75f + 0.25f * std::sin(m_timeSec * SHELL_FUSE_FLICKER_SPEED + warning.origin.x * 3.0f);
+		world.AddGlow(&m_quad, MakeBillboard(fuse, SHELL_FUSE_SPARK_SIZE * flicker, SHELL_FUSE_SPARK_SIZE * flicker, camera),
+			Scale(ENEMY_BULLET_HOT_COLOR, SHELL_FUSE_SPARK_GLOW * flicker), MaterialKind::GlowSoft);
 		const float haloSize = SHELL_HALO_SIZE * (1.0f + SHELL_LANDING_HALO_GROW * landing);
 		world.AddGlow(&m_quad, MakeBillboard(position, haloSize, haloSize, camera), Scale(SHELL_HOT_GLOW_COLOR, SHELL_HALO_GLOW + SHELL_LANDING_HALO_GLOW * landing), MaterialKind::GlowSoft);
 

@@ -268,7 +268,8 @@ private:
 	// どの部品も同じ座標で作ってあるので、同じ行列で重ねて置く。その種類にない部品（Basic の持ち物など）は読み込まない
 	Mesh m_enemyBody[ENEMY_LOOK_COUNT];		// 毛の体
 	Mesh m_enemyFace[ENEMY_LOOK_COUNT];		// 目・鼻・前歯
-	Mesh m_enemyProp[ENEMY_LOOK_COUNT];		// 持ち物
+	Mesh m_enemyProp[ENEMY_LOOK_COUNT];		// 身に着けた物
+	Mesh m_enemyHeld[ENEMY_LOOK_COUNT];		// 手に持つ物（まほうつかいの杖）
 	Mesh m_enemyGlow[ENEMY_LOOK_COUNT];		// 攻撃の合図で光る所
 
 	// 猫の部品。色を変える所（毛・羽・宝石）と変えない所（金・ピンク）でモデルを分けてあるので、
@@ -330,7 +331,13 @@ private:
 		Vec2 lastPosition;
 		float runAmount;		// 0 = 止まっている、1 = その種類の決まった速さで走っている（なめらかにならした値）
 		float strideCycles;		// はねた回数（1 で 1 回はねる。走った距離に合わせて進む）
+		float bombReturnSec;	// ばくだんネズミ：投げた爆弾が着いてからの秒数（投げている間は 0。まだ投げていなければ NEVER_THROWN_SEC）
 	};
+	static constexpr float NEVER_THROWN_SEC = 1000.0f;
+	// 手の爆弾が、着いてから出てくるまでの待ち（秒）・出てくる長さ（秒）・出てくるときに大きくなりすぎる割合
+	static constexpr float TURRET_BOMB_RETURN_DELAY_SEC = 0.20f;
+	static constexpr float TURRET_BOMB_POP_SEC = 0.22f;
+	static constexpr float TURRET_BOMB_POP_OVERSHOOT = 0.25f;
 	std::vector<EnemyGait> m_enemyGaits;
 	// 敵の位置の変わり方から、走っている割合と、はねる動きの進み具合を更新する（いなくなった敵の分は消す）
 	void UpdateEnemyGaits(const Game& game, float deltaSec);
@@ -475,13 +482,19 @@ private:
 	// 進み具合 progress（0～1）のときの砲弾の位置と、進む向き（長さ 1）
 	static DirectX::XMFLOAT3 ShellPosition(const Vec2& origin, const Vec2& center, float progress);
 	static DirectX::XMFLOAT3 ShellDirection(const Vec2& origin, const Vec2& center, float progress);
-	// 砲弾が出る口の高さ（m。置き物の敵の頭の上）。撃った瞬間の光もここに出す
-	static constexpr float TURRET_MUZZLE_HEIGHT = 1.25f;
+	// 爆弾（砲弾）が飛び出す高さ（m）。ばくだんネズミが頭の前上で持っている爆弾の中心の高さ（モデルの TURRET_BOMB_HOLD.y 2.56 × 半径 0.50 × 1.18 = 1.51）。
+	// 見た目だけの数字（山なりの式がこの高さから始まる）
+	static constexpr float TURRET_MUZZLE_HEIGHT = 1.51f;
 	// 山なりの高さ = 飛ぶ距離 × この割合（上限 SHELL_MAX_ARC m）。遠いほど高く上がる
 	static constexpr float SHELL_ARC_RATIO = 0.35f;
 	static constexpr float SHELL_MAX_ARC = 4.0f;
-	// 砲弾の鉄の玉の大きさ（半径 m。敵の弾 ENEMY_BULLET_SHELL_SIZE 0.29 の約 1.6 倍）と、鉄の金属っぽさ・ざらつき
-	static constexpr float SHELL_SIZE = 0.46f;
+	// 爆弾の玉の大きさ（半径 m）と、鉄の金属っぽさ・ざらつき
+	// （0.46 の大きな鉄の玉は、手に持った爆弾（半径 約 0.24 m）とつながらなかったので、少し大きいくらいに）
+	static constexpr float SHELL_SIZE = 0.30f;
+	// 爆弾の導火線の火花（玉の真上に出す、ちらつく橙の光。直径 m・明るさ・ちらつく速さ（ラジアン/秒））
+	static constexpr float SHELL_FUSE_SPARK_SIZE = 0.55f;
+	static constexpr float SHELL_FUSE_SPARK_GLOW = 1.6f;
+	static constexpr float SHELL_FUSE_FLICKER_SPEED = 37.0f;
 	static constexpr float SHELL_IRON_METALLIC = 0.8f;
 	static constexpr float SHELL_IRON_ROUGHNESS = 0.4f;
 	// 鉄の玉が自分で光る強さ（ふだんは、熾火のようにほんのり。着く直前は 1 まで上げる）と、ふちの橙の光の強さ
@@ -489,7 +502,7 @@ private:
 	static constexpr float SHELL_EMBER_GLOW = 0.0f;
 	static constexpr float SHELL_RIM_GLOW = 0.30f;
 	// まわりの橙の光（直径 m と強さ）。着く直前は、この割合だけ大きく・この強さだけ足して明るくする
-	static constexpr float SHELL_HALO_SIZE = 2.6f;
+	static constexpr float SHELL_HALO_SIZE = 1.8f;
 	static constexpr float SHELL_HALO_GLOW = 0.9f;
 	static constexpr float SHELL_LANDING_HALO_GROW = 0.5f;
 	static constexpr float SHELL_LANDING_HALO_GLOW = 0.45f;
@@ -515,9 +528,7 @@ private:
 	static constexpr float SHELL_SHADOW_STRETCH = 1.25f;
 	// うすい影の印（GlowAoe の animationPhase。Mesh.hlsl の BLOB_SHADOW_PHASE（-0.5）より小さい値）
 	static constexpr float SHELL_SHADOW_PHASE = -1.0f;
-	// 撃った瞬間の口の光（芯の大きさ・寿命）と、反動（沈む深さの割合・沈むまでの秒数・戻るまでの秒数）
-	static constexpr float MUZZLE_FLASH_SIZE = 1.6f;
-	static constexpr float MUZZLE_FLASH_LIFE_SEC = 0.12f;
+	// 投げた直後の、体の小さな反動（沈む深さの割合・沈むまでの秒数・戻るまでの秒数）。口の光は無くした（導火線の火花で足りる）
 	static constexpr float TURRET_RECOIL_SQUASH = 0.16f;
 	static constexpr float TURRET_RECOIL_DOWN_SEC = 0.05f;
 	static constexpr float TURRET_RECOIL_BACK_SEC = 0.30f;

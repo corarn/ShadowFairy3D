@@ -111,6 +111,14 @@ STANCES = {
                  ((0.25, -1.45, 0.30), 0.045), ((0.30, -1.50, 0.52), 0.035)],
     },
 }
+# 後ろ足で立ち、両手で頭の前上に爆弾を持ち上げる姿（ばくだんネズミ用）。立つ姿と同じ体で、腕だけ変える。
+# 腕は、肩 → ひじ（耳より下で外へ張る）→ 手首の 2 本。頭と耳に腕がめり込まないよう、ひじを外へ出す
+STANCES["lift"] = dict(STANCES["stand"])
+STANCES["lift"].update({
+    "arm": ((0.40, 0.12, 1.12), (0.66, 0.24, 1.70), 0.11, 0.10),
+    "forearm": ((0.66, 0.24, 1.70), (0.44, 0.40, 2.42), 0.10, 0.09),
+    "paw": ((0.40, 0.42, 2.50), (0.09, 0.10, 0.11)),
+})
 
 
 def mirrored(point, side):
@@ -153,6 +161,11 @@ class MouseShape:
         self.ear_half_thickness = 0.06 * s
         start, end, radius_start, radius_end = stance["arm"]
         self.arm = (point(start, p), point(end, p), radius_start * s, radius_end * s)
+        # 前腕（ひじから先）。腕を曲げる姿だけにある
+        self.forearm = None
+        if "forearm" in stance:
+            start, end, radius_start, radius_end = stance["forearm"]
+            self.forearm = (point(start, p), point(end, p), radius_start * s, radius_end * s)
         center, radii = stance["paw"]
         self.paw = (point(center, p), np.asarray(radii, dtype=FLOAT) * s)
         center, radius = stance["haunch"]
@@ -221,6 +234,10 @@ class MouseShape:
         for side in (1.0, -1.0):
             start, end, radius_start, radius_end = self.arm
             d = np.minimum(d, sd_round_cone(points, self.mirror(start, side), self.mirror(end, side), radius_start, radius_end))
+            if self.forearm is not None:
+                start, end, radius_start, radius_end = self.forearm
+                d = smooth_union(d, sd_round_cone(points, self.mirror(start, side), self.mirror(end, side), radius_start, radius_end),
+                                 0.04 * self.style.scale)
             start, end, radius_start, radius_end = self.leg
             d = np.minimum(d, sd_round_cone(points, self.mirror(start, side), self.mirror(end, side), radius_start, radius_end))
             center, radius = self.haunch
