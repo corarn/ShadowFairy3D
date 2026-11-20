@@ -1209,6 +1209,56 @@ int App::RunCapture(const CommandLine& commandLine)
 		std::cout << "[capture] pinched enemies: " << pinchedCount << ", aiming enemies: " << aimingCount << std::endl;
 		RenderGameFrame();
 	}
+	else if (scene.rfind("game_attack_", 0) == 0)
+	{
+		// 敵の攻撃の動き（ため → 攻撃 → 余韻）を確かめる用。練習用の状態（HP が減らない・敵は勝手に出ない）で、猫は動かさない。
+		// 名前の後ろで種類を選ぶ（game_attack_basic / _tank / _ranged / _turret）。その種類の敵を 1 体だけ出す。
+		// 近づく敵（basic・tank）は、画面の左から左の猫へ寄って来て、猫の左どなりで攻撃をくり返す（猫の奥から来ると、猫に隠れて見えない）。
+		// リングに当たって倒れたら、同じ所からまた 1 体出す（何回でも攻撃を見られる）。
+		// 弾を撃つ敵と置き物の敵は、2 体を結ぶ線から離して奥に置くので、リングに当たらず、撃ち続ける
+		constexpr float CAT_HALF_GAP = 1.6f;
+		constexpr float MELEE_SPAWN_X = -5.2f;
+		EnemyKind kind = EnemyKind::Basic;
+		Vec2 spawnPosition(MELEE_SPAWN_X, 0.0f);
+		if (scene == "game_attack_tank")
+		{
+			kind = EnemyKind::Tank;
+		}
+		else if (scene == "game_attack_ranged")
+		{
+			// 敵が保ちたい距離（5.5 m）の所に置く。線から離れているので、はさまれない
+			kind = EnemyKind::Ranged;
+			spawnPosition = Vec2(0.0f, 5.5f);
+		}
+		else if (scene == "game_attack_turret")
+		{
+			kind = EnemyKind::Turret;
+			spawnPosition = Vec2(0.0f, 4.5f);
+		}
+		m_game.StartTutorial();
+		m_game.PlacePlayers(Vec2(-CAT_HALF_GAP, 0.0f), Vec2(CAT_HALF_GAP, 0.0f));
+		m_gameView.SetCameraMode(CameraMode::Follow);
+		m_gameView.SnapCamera();
+		m_renderer.ResetTemporalHistory();
+
+		const uint64_t stepCount = static_cast<uint64_t>(commandLine.GetSimulateSec() * US_PER_SEC) / FIXED_STEP_US;
+		stepWithHistory(stepCount + 1, [&](uint64_t step)
+		{
+			// その種類の生きている敵がいなければ、出す（最初の 1 体と、倒れた後の次の 1 体）
+			bool hasEnemy = false;
+			for (const Enemy& enemy : m_game.GetEnemies())
+			{
+				hasEnemy = hasEnemy || (enemy.GetKind() == kind && !enemy.IsDying());
+			}
+			if (!hasEnemy)
+			{
+				m_game.SpawnEnemyAt(kind, spawnPosition, false);
+			}
+			StepGame(GameInput(), FIXED_STEP_US);
+			LogShortLivedEvents(static_cast<float>(step * FIXED_STEP_US) / US_PER_SEC);
+		});
+		RenderGameFrame();
+	}
 	else if (scene == "game_turret" || scene == "game_double_hurt" || scene == "game_double_hurt_hp")
 	{
 		// 置き物の敵（固定砲台）の砲弾の見た目の確認用。練習用の状態（HP が減らない・敵は勝手に出ない）で、猫は動かさない。
@@ -1765,7 +1815,7 @@ void App::GrantShowcasePowers()
 
 bool App::IsGameScene(const std::string& sceneName)
 {
-	return sceneName.empty() || sceneName == "game" || sceneName == "game_upgrade" || sceneName == "game_over" || sceneName == "game_clear" || sceneName == "game_close"
+	return sceneName.empty() || sceneName.rfind("game_attack_", 0) == 0 || sceneName == "game" || sceneName == "game_upgrade" || sceneName == "game_over" || sceneName == "game_clear" || sceneName == "game_close"
 		|| sceneName == "game_powers" || sceneName == "game_boss" || sceneName == "game_boss_over" || sceneName == "game_boss_over_skills" || sceneName == "game_boss_retry"
 		|| sceneName == "game_fusion" || sceneName == "game_fusion_close" || sceneName == "game_fusion_front"
 		|| sceneName == "lobby" || sceneName == "lobby_wide" || sceneName == "lobby_portal" || sceneName == "game_wide"
