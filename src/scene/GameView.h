@@ -351,6 +351,14 @@ private:
 	EnemyAttackPose ComputeEnemyAttackPose(const Game& game, const Enemy& enemy) const;
 	// 足元の範囲攻撃が当たった瞬間（ちびがぶつかった・よろいが倒れ込んだ）の、足元の淡い砂ぼこり
 	void EmitAttackLanding(const Enemy& enemy);
+	// まほうつかいネズミのチャージで、杖の先の玉へ吸い込まれる光の粒
+	void EmitChargeMotes(const Game& game);
+	static constexpr float NEVER_THROWN_SEC = 1000.0f;
+	std::vector<EnemyGait> m_enemyGaits;
+	// 敵の位置の変わり方から、走っている割合と、はねる動きの進み具合を更新する（いなくなった敵の分は消す）
+	void UpdateEnemyGaits(const Game& game, float deltaSec);
+	// 番号 id の敵の走り方を探す。まだ無ければ nullptr
+	const EnemyGait* FindEnemyGait(uint32_t id) const;
 	static constexpr float NEVER_THROWN_SEC = 1000.0f;
 	// 手の爆弾が、着いてから出てくるまでの待ち（秒）・出てくる長さ（秒）・出てくるときに大きくなりすぎる割合
 	static constexpr float TURRET_BOMB_RETURN_DELAY_SEC = 0.20f;
@@ -1131,6 +1139,35 @@ private:
 	static constexpr float TANK_RECOVER_SEC = 0.36f;
 	static constexpr float TANK_RECOVER_HOP = 0.12f;
 	static constexpr float TANK_OVERSHOOT_RELAX_SEC = 0.15f;
+	// まほうつかいネズミの詠唱 → チャージ → 撃つ。詠唱：構えの RANGED_CHANT_LEAD_SEC 前から杖を少し上げ始め（RANGED_LEAD_RAISE まで）、構えの間に掲げきる（RANGED_RAISE_RAD。握る所で回す）。
+	// 体は唱えるリズムで上下に揺れる（進むほど速く。全部で RANGED_CHANT_TURNS 回）
+	static constexpr float RANGED_CHANT_LEAD_SEC = 0.45f;
+	static constexpr float RANGED_LEAD_RAISE = 0.35f;
+	static constexpr float RANGED_RAISE_RAD = 0.85f;
+	static constexpr float RANGED_BOB_HEIGHT = 0.05f;
+	static constexpr float RANGED_BOB_SWAY_RAD = 0.06f;
+	static constexpr float RANGED_CHANT_TURNS = 5.0f;
+	// チャージ：玉が 1 + RANGED_ORB_CHARGE_SCALE 倍まで大きくなる。玉のまわりの回る輪（半径 m・回る速さ ラジアン/秒・明るさ）と、吸い込まれる粒（1/60 秒ごとの最大の数・出す距離 m・大きさ m）
+	static constexpr float RANGED_ORB_CHARGE_SCALE = 0.5f;
+	static constexpr float RANGED_CHARGE_RING_RADIUS = 0.17f;
+	static constexpr float RANGED_CHARGE_RING_SPIN = 7.0f;
+	static constexpr float RANGED_CHARGE_RING_GLOW = 0.9f;
+	// 輪を出し始めるチャージの進み具合（輪は透けないので、暗い黒い輪に見えないよう、ある程度ためてから明るく出す）・吸い込まれる粒の明るさ（敵の弾の色に掛ける）
+	static constexpr float RANGED_CHARGE_RING_START = 0.15f;
+	static constexpr float RANGED_CHARGE_MOTE_GLOW = 0.6f;
+	static constexpr int RANGED_CHARGE_MOTE_COUNT = 2;
+	static constexpr float RANGED_CHARGE_MOTE_DISTANCE = 0.60f;
+	static constexpr float RANGED_CHARGE_MOTE_SIZE = 0.10f;
+	// 撃つ：RANGED_SWING_SEC で杖を前へ振り下ろし（掲げた所から RANGED_SWING_DOWN_RAD まで）、体は反動で後ろへのけぞり、玉は一瞬しぼむ。RANGED_RETURN_SEC で戻る
+	static constexpr float RANGED_SWING_SEC = 0.08f;
+	static constexpr float RANGED_SWING_DOWN_RAD = 0.45f;
+	static constexpr float RANGED_RECOIL_RAD = 0.16f;
+	static constexpr float RANGED_ORB_SHRINK = 0.4f;
+	static constexpr float RANGED_RETURN_SEC = 0.30f;
+	// はさまれて撃てない間：杖が下がり、体がしょんぼり前へ傾いて、少し縮む
+	static constexpr float RANGED_PRESSED_STAFF_RAD = 0.70f;
+	static constexpr float RANGED_PRESSED_LEAN_RAD = 0.22f;
+	static constexpr float RANGED_PRESSED_SQUASH = 0.05f;
 	// 攻撃が当たった瞬間の砂ぼこり（床になじむ淡い灰茶。白・遊びの色にしない）：粒の数（ちび・よろい）・広がる速さ（m/秒）・寿命（秒）・大きさ（m）
 	static constexpr int BASIC_DUST_COUNT = 6;
 	static constexpr int TANK_DUST_COUNT = 16;

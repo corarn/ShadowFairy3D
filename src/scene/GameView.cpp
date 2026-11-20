@@ -164,6 +164,8 @@ namespace
 	const XMFLOAT3 RANGED_STAFF_GRIP(0.323f, 0.893f, 0.546f);
 	// ばくだんネズミの爆弾 mouse_turret_bomb の中心：頭の前上で両手で持っている位置（モデルはこの位置で作ってある）と、
 	// 木箱の中から持ち上げ始める位置（木箱の中の爆弾の 1 つ目の中心）。爆弾の半径は 0.40（モデルの座標）
+	// まほうつかいの杖の先の玉の中心（make_enemies.py の orb_center を、RANGED_STAFF_GRIP から逆算した杖の大きさ 1.178 で写した値）。チャージで、ここを中心にふくらませる
+	const XMFLOAT3 RANGED_ORB_CENTER(0.394f, 1.27f, 1.41f);
 	const XMFLOAT3 TURRET_BOMB_HOLD(-0.12f, 2.56f, 0.40f);
 	const XMFLOAT3 TURRET_BOMB_PICKUP(0.52f, 0.46f, -0.46f);
 	// 後ろ足の接地点（右足の足先の楕円の中心。左は X の符号を逆に）。体を起こす・のしかかる動きの、回す中心の目安
@@ -612,6 +614,44 @@ GameView::EnemyAttackPose GameView::ComputeEnemyAttackPose(const Game& game, con
 				pose.pitchRad = TANK_SLAM_OVERSHOOT_RAD * (1.0f - Ease(afterSec / TANK_OVERSHOOT_RELAX_SEC));
 			}
 		}
+	}
+
+	else if (enemy.GetKind() == EnemyKind::Ranged)
+	{
+		const float aim = enemy.GetAimProgress();
+		const float remainingSec = enemy.GetCastRemainingSec();
+		// 詠唱の進み具合：構えの RANGED_CHANT_LEAD_SEC 前から 0 → 構えの終わり（撃つ瞬間）で 1
+		const float chantSpanSec = Enemy::AIM_SEC + RANGED_CHANT_LEAD_SEC;
+		const float chant = std::clamp((chantSpanSec - remainingSec) / chantSpanSec, 0.0f, 1.0f);
+		const float lead = std::clamp((chantSpanSec - remainingSec) / RANGED_CHANT_LEAD_SEC, 0.0f, 1.0f);
+		const float pressed = gait->pressedAmount;
+		float raise = (aim > 0.0f) ? RANGED_LEAD_RAISE + (1.0f - RANGED_LEAD_RAISE) * Ease(aim) : RANGED_LEAD_RAISE * Ease(lead);
+		raise *= (1.0f - pressed);
+		float staffRad = -RANGED_RAISE_RAD * raise;
+		// 唱えるリズム：位相は進み具合の 2 次式（後ほど速い）。揺れの大きさは杖を上げた量に合わせる
+		const float chantPhase = XM_2PI * RANGED_CHANT_TURNS * chant * (0.4f + 0.6f * chant);
+		pose.offset.y = RANGED_BOB_HEIGHT * raise * std::abs(std::sin(chantPhase));
+		pose.pitchRad = RANGED_BOB_SWAY_RAD * raise * std::sin(chantPhase + 1.0f);
+		float orbScale = 1.0f + RANGED_ORB_CHARGE_SCALE * Ease(aim) * (1.0f - pressed);
+		result.chargeAmount = aim * (1.0f - pressed);
+
+		// 撃った直後：杖を振り下ろして、戻す。体はのけぞって戻る。玉は一瞬しぼむ
+		const float sinceShotSec = sinceCastSec;
+		if (gait->hasAttacked && aim <= 0.0f && sinceShotSec >= 0.0f && sinceShotSec < RANGED_SWING_SEC + RANGED_RETURN_SEC)
+		{
+			const float swing = std::clamp(sinceShotSec / RANGED_SWING_SEC, 0.0f, 1.0f);
+			const float back = std::clamp((sinceShotSec - RANGED_SWING_SEC) / RANGED_RETURN_SEC, 0.0f, 1.0f);
+			const float swungRad = -RANGED_RAISE_RAD + (RANGED_SWING_DOWN_RAD + RANGED_RAISE_RAD) * EaseOut(swing);
+			staffRad = swungRad * (1.0f - Ease(back));
+			pose.pitchRad = -RANGED_RECOIL_RAD * EaseOut(swing) * (1.0f - Ease(back));
+			orbScale = 1.0f - RANGED_ORB_SHRINK * std::sin(swing * XM_PI * 0.5f) * (1.0f - Ease(back));
+		}
+		// はさまれて撃てない：杖が下がり、前へしょんぼり
+		staffRad += RANGED_PRESSED_STAFF_RAD * pressed;
+		pose.pitchRad += RANGED_PRESSED_LEAN_RAD * pressed;
+		pose.scaleY = 1.0f - RANGED_PRESSED_SQUASH * pressed;
+		result.held = AroundPoint(RANGED_STAFF_GRIP, staffRad, 1.0f);
+		result.orbScale = orbScale;
 	}
 
 	result.body = ToMatrix(pose);
@@ -1874,6 +1914,46 @@ void GameView::EmitAmbient(const Game& game)
 	EmitShellTrails(game);
 	EmitOrbTrails(game);
 	EmitThreadMotes(game);
+	EmitChargeMotes(game);
+}
+
+// まほうつかいネズミのチャージ：まわりから杖の先の玉へ、赤〜橙の光の粒が吸い込まれる（構えが進むほど多く・速く）
+void GameView::EmitChargeMotes(const Game& game)
+{
+	for (const Enemy& enemy : game.GetEnemies())
+	{
+		if (enemy.GetKind() != EnemyKind::Ranged || enemy.IsDying() || enemy.IsPressed())
+		{
+			continue;
+		}
+		const float aim = enemy.GetAimProgress();
+		if (aim <= 0.0f)
+		{
+			continue;
+		}
+		// 玉の中心（地面の上）：体の姿勢と杖の回りを掛けて、置く行列（大きさ・向き・場所）で写す。走る はねなどの小さなずれは無視する
+		const EnemyAttackPose pose = ComputeEnemyAttackPose(game, enemy);
+		const float bodyRadius = enemy.GetSpec().radius * ENEMY_WIDTH_RATIO;
+		const XMMATRIX placement = pose.held * pose.body * XMMatrixScaling(bodyRadius, bodyRadius, bodyRadius)
+			* XMMatrixRotationY(YawFromDirection(enemy.GetAimDirection())) * XMMatrixTranslation(enemy.GetPosition().x, 0.0f, enemy.GetPosition().y);
+		XMFLOAT3 orb;
+		XMStoreFloat3(&orb, XMVector3TransformCoord(XMLoadFloat3(&RANGED_ORB_CENTER), placement));
+		const XMFLOAT3 color = Scale(LerpPoint(ENEMY_BULLET_COLOR, ENEMY_BULLET_HOT_COLOR, aim), RANGED_CHARGE_MOTE_GLOW);
+		const int count = 1 + static_cast<int>(aim * static_cast<float>(RANGED_CHARGE_MOTE_COUNT));
+		for (int i = 0; i < count; i++)
+		{
+			// 玉のまわりの球の上の 1 点から、玉へまっすぐ。着くころに消える寿命にする
+			const float angle = m_random.NextRange(0.0f, XM_2PI);
+			const float height = m_random.NextRange(-0.6f, 0.8f);
+			const float across = std::sqrt(std::max(1.0f - height * height, 0.0f));
+			const XMFLOAT3 direction(std::cos(angle) * across, height, std::sin(angle) * across);
+			const float distance = RANGED_CHARGE_MOTE_DISTANCE * m_random.NextRange(0.7f, 1.0f);
+			const float speed = 1.5f + 3.0f * aim;
+			const XMFLOAT3 start(orb.x + direction.x * distance, orb.y + direction.y * distance, orb.z + direction.z * distance);
+			const XMFLOAT3 velocity(-direction.x * speed, -direction.y * speed, -direction.z * speed);
+			m_particles.EmitOne(start, velocity, color, distance / speed, RANGED_CHARGE_MOTE_SIZE, 0.0f);
+		}
+	}
 }
 
 // 吸い寄せられている玉は、通った所に小さな粒を残す（止めた粒を並べると、猫へ向かう光の尾になる）
@@ -3278,9 +3358,10 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 			prop.emissive = Scale(prop.baseColor, MOUSE_PROP_FILL);
 			world.AddMesh(&m_enemyProp[look], placement, prop);
 			// 手に持つ物（まほうつかいの杖）も、同じ材質で描く
+			// （杖は、握る所を中心に回して掲げる・振り下ろす。attackPose.held）
 			if (m_enemyHeld[look].IsValid())
 			{
-				world.AddMesh(&m_enemyHeld[look], placement, prop);
+				world.AddMesh(&m_enemyHeld[look], attackPose.held * placement, prop);
 			}
 		}
 
@@ -3329,6 +3410,26 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 				// 構えの間は、進み具合に合わせて赤 → 橙に光らせる（撃つ直前がいちばん明るい。白にはしない）
 				const XMFLOAT3 aimColor = LerpPoint(ENEMY_BULLET_COLOR, ENEMY_BULLET_HOT_COLOR, aimProgress);
 				glow.emissive = LerpPoint(Scale(enemyLook.glowColor, ENEMY_CRYSTAL_GLOW), Scale(aimColor, ENEMY_CRYSTAL_GLOW * AIM_CRYSTAL_GLOW), aimProgress);
+			}
+			if (enemy.GetKind() == EnemyKind::Ranged)
+			{
+				// 杖の先の玉：杖と一緒に回し、チャージで大きく・撃った瞬間に一瞬しぼむ（玉の中心でふくらませる）
+				const XMMATRIX orbMatrix = AroundPoint(RANGED_ORB_CENTER, 0.0f, attackPose.orbScale) * attackPose.held * placement;
+				world.AddMesh(&m_enemyGlow[look], orbMatrix, glow, false);
+				// チャージの間だけ、玉のまわりに小さな回る輪（杖の先に。地面には出さない = 地面の赤い輪は範囲攻撃の予告と読まれるため）
+				if (attackPose.chargeAmount > RANGED_CHARGE_RING_START)
+				{
+					const XMFLOAT3 aimColor = LerpPoint(ENEMY_BULLET_COLOR, ENEMY_BULLET_HOT_COLOR, aimProgress);
+					Material ring;
+					ring.baseColor = XMFLOAT3(0.0f, 0.0f, 0.0f);
+					ring.emissive = Scale(aimColor, RANGED_CHARGE_RING_GLOW * (0.5f + 0.5f * attackPose.chargeAmount));
+					// 輪の大きさ（m）を、モデルの単位に直す（置く行列が bodyRadius 倍するため）。チャージが進むほど、外から玉へ縮まる
+					const float ringScale = RANGED_CHARGE_RING_RADIUS * (1.6f - 0.6f * attackPose.chargeAmount) / Game::RING_RADIUS / bodyRadius;
+					const XMMATRIX ringLocal = XMMatrixScaling(ringScale, ringScale, ringScale) * XMMatrixRotationY(m_timeSec * RANGED_CHARGE_RING_SPIN)
+						* XMMatrixRotationX(XM_PIDIV2 * 0.6f) * XMMatrixTranslation(RANGED_ORB_CENTER.x, RANGED_ORB_CENTER.y, RANGED_ORB_CENTER.z);
+					world.AddMesh(&m_ringMesh, ringLocal * attackPose.held * placement, ring, false);
+				}
+				continue;
 			}
 			world.AddMesh(&m_enemyGlow[look], placement, glow, false);
 		}
