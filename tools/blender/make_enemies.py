@@ -636,10 +636,11 @@ def build_ranged(seed):
 # 主役はネズミ：木の台車にのった太く短い臼砲の横（右）に、ちびネズミくらいの大きさの薄い茶のネズミが立って、砲に手をかける。
 # 前（猫の側）からも、斜め上からも、顔と耳が見える。浅い鉄のヘルメットを後ろ頭にのせる（目にかからない）。
 # （前の作り：ネズミ 0.62 倍を砲の後ろに隠し、黒い大砲を真ん中に立てたら「黒い置き物・チェスの駒」に見えた）
-TURRET_MOUSE_SIDE = 0.86
+# （ネズミを X 0.86・大きさ 1.0 に置いたら、遊ぶカメラで当たり判定の円から大きくはみ出したので、0.62・0.9 に寄せた）
+TURRET_MOUSE_SIDE = 0.62
 TURRET_STYLE = mp.MouseStyle(fur=mp.display_color(0.64, 0.51, 0.39), back=mp.display_color(0.52, 0.40, 0.31),
-                             belly=mp.display_color(0.76, 0.64, 0.52), scale=1.0, plump=1.0, ear_scale=1.0, stance="stand",
-                             offset=(TURRET_MOUSE_SIDE, -0.05, 0.0))
+                             belly=mp.display_color(0.76, 0.64, 0.52), scale=0.9, plump=0.95, ear_scale=1.0, stance="stand",
+                             offset=(TURRET_MOUSE_SIDE, 0.12, 0.0))
 COLOR_STONE = mp.display_color(0.42, 0.41, 0.44)
 COLOR_STONE_DARK = mp.display_color(0.28, 0.27, 0.30)
 # 鉄はよろいネズミのかぶとと同じくらいの灰（黒にしない）。口のふちは明るい太い輪（金・真ちゅうにはしない = 金はリングの色）
@@ -656,17 +657,18 @@ TURRET_BASE_HEIGHT = 0.16
 # ゲームでは、当たり判定の半径 0.50 × 1.18 = 0.59 m 倍で置くので、口の高さ 1.25 m（GameView.h の TURRET_MUZZLE_HEIGHT）÷ 0.59 = 2.12
 TURRET_MUZZLE_Z = 2.12
 # 臼砲：前へ 25 度傾けた、太く短いバケツ形（口ほど太い）。長さ・砲尾と口の太さ・口の輪の太さ・穴の太さと深さ
-TURRET_TILT_DEG = 25.0
-TURRET_BARREL_LENGTH = 0.78
-TURRET_BREECH_RADIUS = 0.34
-TURRET_MOUTH_RADIUS = 0.40
+# （25 度・長さ 0.78 の太いバケツ形は、遊ぶカメラで「台に載ったコップ」に見えたので、40 度に寝かせて長く細くし、砲尾を低く後ろへ）
+TURRET_TILT_DEG = 40.0
+TURRET_BARREL_LENGTH = 1.10
+TURRET_BREECH_RADIUS = 0.36
+TURRET_MOUTH_RADIUS = 0.34
 TURRET_LIP_TUBE = 0.075
-TURRET_BORE_RADIUS = 0.30
+TURRET_BORE_RADIUS = 0.25
 TURRET_BORE_DEPTH = 0.50
 # 木の台車：厚い板 2 枚（横の位置・前後の中心・半分の厚み）と、小さな車輪 2 つ（横の位置・前後・半径・半分の厚み）
-TURRET_CHEEK_X = 0.42
+TURRET_CHEEK_X = 0.40
 TURRET_CHEEK_HALF = (0.10, 0.42, 0.62)
-TURRET_WHEEL = (0.57, 0.12, 0.25, 0.06)
+TURRET_WHEEL = (0.52, -0.92, 0.25, 0.06)
 
 
 def build_turret(seed):
