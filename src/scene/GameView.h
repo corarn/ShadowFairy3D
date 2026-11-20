@@ -1117,6 +1117,20 @@ private:
 	static constexpr float BASIC_SHAKE_SEC = 0.26f;
 	static constexpr float BASIC_SHAKE_RAD = 0.30f;
 	static constexpr float BASIC_SHAKE_TURNS = 2.0f;	// 頭を振る回数（左右 1 往復で 1）
+	// よろいネズミののしかかり。ため：後ろ足を中心に体を起こす（予告の TANK_REAR_FRACTION までに TANK_REAR_RAD まで。重そうにゆっくり）、
+	// 起こしきった所で止まって、ぐらっと後ろへ揺れる。攻撃：予告の最後の TANK_SLAM_SEC で前へ倒れ込み（少し行きすぎる）、爆発の瞬間に着く
+	static constexpr float TANK_REAR_FRACTION = 0.6f;
+	static constexpr float TANK_REAR_RAD = 0.96f;		// 約 55 度
+	static constexpr float TANK_TOP_SWAY_RAD = 0.10f;	// 起こしきった所で、後ろへ揺れる角度
+	static constexpr float TANK_GATHER_SQUASH = 0.08f;	// 起こし始めに、ぐっと沈む割合
+	static constexpr float TANK_SLAM_SEC = 0.10f;
+	static constexpr float TANK_SLAM_OVERSHOOT_RAD = 0.10f;
+	// 余韻：着いた瞬間に横 1 + TANK_IMPACT_WIDEN・縦 1 - TANK_IMPACT_SQUASH につぶれ、TANK_RECOVER_SEC かけて戻る（途中で 1 回だけ小さく浮く）
+	static constexpr float TANK_IMPACT_WIDEN = 0.30f;
+	static constexpr float TANK_IMPACT_SQUASH = 0.35f;
+	static constexpr float TANK_RECOVER_SEC = 0.36f;
+	static constexpr float TANK_RECOVER_HOP = 0.12f;
+	static constexpr float TANK_OVERSHOOT_RELAX_SEC = 0.15f;
 	// 攻撃が当たった瞬間の砂ぼこり（床になじむ淡い灰茶。白・遊びの色にしない）：粒の数（ちび・よろい）・広がる速さ（m/秒）・寿命（秒）・大きさ（m）
 	static constexpr int BASIC_DUST_COUNT = 6;
 	static constexpr int TANK_DUST_COUNT = 16;

@@ -581,6 +581,39 @@ GameView::EnemyAttackPose GameView::ComputeEnemyAttackPose(const Game& game, con
 		}
 	}
 
+	else if (enemy.GetKind() == EnemyKind::Tank)
+	{
+		// のしかかり：後ろ足を中心に回す（負の角度で、前が持ち上がる）
+		pose.pivot = XMFLOAT3(0.0f, TANK_HIND_FOOT.y, TANK_HIND_FOOT.z);
+		if (ownAoeSec >= 0.0f)
+		{
+			const float slamStartSec = std::max(warningSec - TANK_SLAM_SEC, 0.01f);
+			const float rear = std::clamp(ownAoeSec / (slamStartSec * TANK_REAR_FRACTION), 0.0f, 1.0f);
+			const float top = std::clamp((ownAoeSec - slamStartSec * TANK_REAR_FRACTION) / (slamStartSec * (1.0f - TANK_REAR_FRACTION)), 0.0f, 1.0f);
+			const float slam = std::clamp((ownAoeSec - slamStartSec) / TANK_SLAM_SEC, 0.0f, 1.0f);
+			// 起こす（ゆっくり S 字）→ 起こしきった所で後ろへぐらっと揺れて戻る → 加速しながら倒れ込み、少し前へ行きすぎる
+			const float raised = -TANK_REAR_RAD * Ease(rear) - TANK_TOP_SWAY_RAD * std::sin(top * XM_PI);
+			pose.pitchRad = raised + (TANK_SLAM_OVERSHOOT_RAD - raised) * EaseIn(slam);
+			pose.scaleY = 1.0f - TANK_GATHER_SQUASH * std::sin(std::min(rear * 2.0f, 1.0f) * XM_PI);
+		}
+		else if (gait->hasAttacked)
+		{
+			const float afterSec = sinceCastSec - warningSec;
+			if (afterSec >= 0.0f && afterSec < TANK_RECOVER_SEC)
+			{
+				// つぶれ（1 → 0 → 少し伸びる → 0。伸びる所で 1 回だけ小さく浮く）
+				const float recover = afterSec / TANK_RECOVER_SEC;
+				const float squash = (1.0f - recover) * std::cos(recover * XM_PI * 1.5f);
+				pose.pivot = XMFLOAT3(0.0f, 0.0f, 0.0f);
+				pose.scaleY = 1.0f - TANK_IMPACT_SQUASH * squash;
+				pose.scaleX = 1.0f + TANK_IMPACT_WIDEN * squash;
+				pose.scaleZ = 1.0f + TANK_IMPACT_WIDEN * 0.7f * squash;
+				pose.offset.y = TANK_RECOVER_HOP * std::max(-squash, 0.0f) / 0.33f;
+				pose.pitchRad = TANK_SLAM_OVERSHOOT_RAD * (1.0f - Ease(afterSec / TANK_OVERSHOOT_RELAX_SEC));
+			}
+		}
+	}
+
 	result.body = ToMatrix(pose);
 	return result;
 }
