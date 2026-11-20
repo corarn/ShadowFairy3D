@@ -165,8 +165,10 @@ namespace
 		//  構えの間だけ赤 → 橙、はさまれている間は消して暗く（今の発射口と同じ決まり）
 		{ L"/enemy/ranged/mouse_ranged_body.gmdl", L"/enemy/ranged/mouse_ranged_face.gmdl", L"/enemy/ranged/mouse_ranged_robe.gmdl", L"/enemy/ranged/mouse_ranged_orb.gmdl", 0.0f, 0.0f,
 			XMFLOAT3(0.19f, 0.17f, 0.16f), XMFLOAT3(0.05f, 0.045f, 0.04f), 0.5f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, true, 0.85f, 0.0f },
-		{ L"/enemy/turret/enemy_turret_body.gmdl", L"/enemy/turret/enemy_turret_face.gmdl", L"/enemy/turret/enemy_turret_stone.gmdl", nullptr, 1.00f, 0.28f,
-			XMFLOAT3(0.13f, 0.28f, 0.04f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 0.6f, false, 0.82f, 0.0f },
+		//  たいほうネズミ（Turret）：薄い茶の毛。石の台・鉄の大砲・ネズミのヘルメットは 1 つの部品（頂点の色で石と鉄を塗り分け）。
+		//  光る所の部品は無い（撃つ瞬間の口の光は、今の仕組み。口は高さ TURRET_MUZZLE_HEIGHT・敵の真ん中の真上に作ってある）
+		{ L"/enemy/turret/mouse_turret_body.gmdl", L"/enemy/turret/mouse_turret_face.gmdl", L"/enemy/turret/mouse_turret_cannon.gmdl", nullptr, 0.0f, 0.0f,
+			XMFLOAT3(0.37f, 0.22f, 0.13f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 0.7f, true, 0.55f, 0.15f },
 	};
 
 	// 敵の輪郭の光（月明かりの青白。紫・水色・赤・金にしない。猫の輪郭の光よりずっと弱く）。置き物の敵が石畳・手すりに溶けないように

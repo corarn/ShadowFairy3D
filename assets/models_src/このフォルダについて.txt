@@ -7,7 +7,7 @@
   enemy\basic     ちびネズミ（ふつうの敵）
   enemy\tank      よろいネズミ（硬くて大きい敵）
   enemy\ranged    まほうつかいネズミ（弾を撃つ敵）
-  enemy\turret    固定砲台（動かない敵）
+  enemy\turret    たいほうネズミ（動かない敵）
   boss            ボス「おおネズミ王」と、ボスが投げるチーズ
   item            拾う物（合体のかけら）
   stage\ground    舞台「月の広場」の地面（崖・庭・浮き島・橋・石段）

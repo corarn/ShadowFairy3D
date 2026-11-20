@@ -632,11 +632,11 @@ def build_ranged(seed):
 # 石の台に、上を向いた太い大砲。その後ろ（-Y）で、鉄の丸いヘルメットのネズミが砲にしがみつく。薄い茶の毛
 TURRET_STYLE = mp.MouseStyle(fur=mp.display_color(0.64, 0.51, 0.39), back=mp.display_color(0.52, 0.40, 0.31),
                              belly=mp.display_color(0.76, 0.64, 0.52), scale=0.62, plump=1.0, ear_scale=1.0, stance="stand",
-                             offset=(0.0, -0.66, 0.66))
+                             offset=(0.0, -0.84, 0.66))
 COLOR_STONE = mp.display_color(0.50, 0.49, 0.52)
 COLOR_STONE_DARK = mp.display_color(0.32, 0.31, 0.34)
-COLOR_CANNON = mp.display_color(0.30, 0.30, 0.32)
-COLOR_CANNON_EDGE = mp.display_color(0.55, 0.55, 0.56)
+COLOR_CANNON = mp.display_color(0.36, 0.35, 0.36)
+COLOR_CANNON_EDGE = mp.display_color(0.62, 0.61, 0.60)
 # 足元の横幅の半分（四角の台の辺まで）。角までは 1.4 倍なので、当たり判定の円（1）より少し小さくする
 TURRET_HALF_WIDTH = 0.88
 TURRET_BASE_HEIGHT = 0.50
@@ -644,10 +644,18 @@ TURRET_TOP_TIER = (0.58, 0.66, 0.09)
 # 大砲：砲尾の玉（中心, 半径）と、砲身（付け根, 先, 太さ 2 つ）。砲の口の真ん中は、敵の真ん中の真上・高さ TURRET_MUZZLE_Z。
 # ゲームでは、当たり判定の半径 0.50 × 1.18 = 0.59 m 倍で置くので、口の高さ 1.25 m（GameView.h の TURRET_MUZZLE_HEIGHT）÷ 0.59 = 2.12
 TURRET_MUZZLE_Z = 2.12
-TURRET_BREECH = ((0.0, 0.04, 0.98), 0.42)
-TURRET_BARREL = ((0.0, 0.04, 0.98), (0.0, 0.0, TURRET_MUZZLE_Z - 0.06), 0.36, 0.30)
-TURRET_MUZZLE_RING = 0.37
-TURRET_BORE_RADIUS = 0.20
+# 砲身は少し前へ傾ける（砲尾が後ろ、口が真ん中の真上）。たが・口の広がりで「大砲」と読ませる
+# （まっすぐ立てて、たがを太くしたら、でこぼこの柱・落花生に見えた）
+# （砲身を 0.38 → 0.27 の太さにしたら、砲尾と同じ太さで、ソーセージに見えた。砲尾より はっきり細くする）
+TURRET_BREECH = ((0.0, -0.16, 1.00), 0.50)
+TURRET_BARREL = ((0.0, -0.12, 1.20), (0.0, 0.0, TURRET_MUZZLE_Z - 0.10), 0.27, 0.21)
+TURRET_MUZZLE_FLARE = 0.32
+TURRET_HOOPS = (0.30, 0.65)
+TURRET_BORE_RADIUS = 0.17
+# 砲尾を載せる台（中心, 半分の大きさ）
+TURRET_CRADLE = ((0.0, -0.12, 0.76), (0.46, 0.50, 0.12))
+# 砲尾の両横の軸（台に載せる耳）
+TURRET_TRUNNION = (0.58, 0.11)
 
 
 def build_turret(seed):
@@ -663,14 +671,27 @@ def build_turret(seed):
         center, radius = TURRET_BREECH
         d = sd_sphere(points, center, radius)
         start, end, radius_start, radius_end = TURRET_BARREL
-        d = smooth_union(d, sd_round_cone(points, start, end, radius_start, radius_end), 0.10)
-        # 砲の口の太い輪と、2 本のたが
-        d = smooth_union(d, sd_round_cone(points, (0.0, 0.0, TURRET_MUZZLE_Z - 0.10), (0.0, 0.0, TURRET_MUZZLE_Z + 0.02),
-                                          TURRET_MUZZLE_RING, TURRET_MUZZLE_RING), 0.03)
-        for height in (1.30, 1.62):
-            d = smooth_union(d, sd_round_cone(points, (0.0, 0.0, height - 0.03), (0.0, 0.0, height + 0.03), 0.37, 0.37), 0.02)
-        # 口の穴
-        bore = sd_round_cone(points, (0.0, 0.0, TURRET_MUZZLE_Z - 0.45), (0.0, 0.0, TURRET_MUZZLE_Z + 0.4), TURRET_BORE_RADIUS, TURRET_BORE_RADIUS)
+        start = np.asarray(start, dtype=FLOAT)
+        end = np.asarray(end, dtype=FLOAT)
+        axis = normalized(end - start)
+        d = smooth_union(d, sd_round_cone(points, start, end, radius_start, radius_end), 0.12)
+        # 口の広がり（砲身の先から、少し太くなって終わる）
+        mouth = vec(0.0, 0.0, TURRET_MUZZLE_Z)
+        d = smooth_union(d, sd_round_cone(points, end - axis * 0.04, mouth + axis * 0.02, radius_end + 0.02, TURRET_MUZZLE_FLARE), 0.03)
+        # 細いたが 2 本（砲身の途中。砲身より少しだけ太い）
+        for along in TURRET_HOOPS:
+            middle = start + (end - start) * along
+            hoop_radius = radius_start + (radius_end - radius_start) * along + 0.035
+            d = smooth_union(d, sd_round_cone(points, middle - axis * 0.035, middle + axis * 0.035, hoop_radius, hoop_radius), 0.01)
+        # 砲尾を載せる鉄の台
+        cradle_center, cradle_half = TURRET_CRADLE
+        d = np.minimum(d, sd_box(points - vec(*cradle_center), cradle_half, 0.05))
+        # 砲尾の両横の軸
+        side, axle_radius = TURRET_TRUNNION
+        d = np.minimum(d, sd_round_cone(points, np.asarray(center) + vec(-side, 0.0, 0.0), np.asarray(center) + vec(side, 0.0, 0.0),
+                                        axle_radius, axle_radius))
+        # 口の穴（砲身と同じ向きに掘る）
+        bore = sd_round_cone(points, mouth - axis * 0.5, mouth + axis * 0.4, TURRET_BORE_RADIUS, TURRET_BORE_RADIUS)
         return smooth_subtract(d, bore, 0.02)
 
     def cannon(points):
