@@ -76,8 +76,8 @@ namespace
 	const XMFLOAT3 EXP_ORB_GLOW(2.4f, 1.45f, 0.30f);
 	const XMFLOAT3 EXP_ORB_HALO_COLOR(2.2f, 1.3f, 0.30f);
 	const XMFLOAT3 EXP_ORB_TWINKLE_COLOR(4.5f, 2.9f, 0.8f);
-	// 回復の玉：桃色がかった白のハート。スライムの緑・置き物の敵の黄緑・攻撃の赤橙・猫の紫と水色・金のどれとも別の色と形にする
-	// （前は大きな黄緑の玉で、スライムの敵と紛れた）
+	// 回復の玉：桃色がかった白のハート。敵の毛の灰茶・攻撃の赤橙・猫の紫と水色・金のどれとも別の色と形にする
+	// （前は大きな黄緑の玉で、そのころの緑の敵（スライム）と紛れた）
 	const XMFLOAT3 HEAL_ORB_COLOR(2.3f, 1.25f, 1.45f);
 
 
@@ -116,51 +116,67 @@ namespace
 		{ XMFLOAT3(0.060f, 0.150f, -0.185f), 0.80f, 0.0f, 0.70f, 0.5f },
 	};
 
-	// 敵の種類ごとのモデルのファイル（tools/blender/make_enemies.py で作る）・体の中の光る核の場所・色。並び順は EnemyKind と同じ。
-	// ファイル名が nullptr の部品は、その種類にはない
+	// 敵（ボス「おおネズミ王」の手下のネズミ 4 種類）のモデルのファイル（tools/blender/make_enemies.py で作る）と色。並び順は EnemyKind と同じ。
+	// ファイル名が nullptr の部品は、その種類にはない。どの部品も同じ座標で作ってあるので、同じ行列で重ねて置けば組み上がる
 	struct EnemyLook
 	{
-		const wchar_t* bodyFile;
-		const wchar_t* faceFile;
-		const wchar_t* stoneFile;		// 石の部品（よろい・角・台座）
-		const wchar_t* crystalFile;		// 光る水晶
-		float coreHeight;				// 核の高さ（モデルの座標。足元の半径を 1 とした長さ）
-		float coreRadius;
-		XMFLOAT3 bodyColor;				// ゼリーの体の色（倒したときのしぶき・出てくるときの輪もこの色）
-		XMFLOAT3 crystalColor;			// 水晶の色（水晶のない種類は使わない）。castColor が黒なら、この色でいつも光る
-		float coreGlowScale;			// 体の中の核の明るさの倍率。焦げ茶の体の核は、強く光ると顔の真ん中が橙（攻撃の色）に見えるので弱める
-		XMFLOAT3 castColor;				// 黒でなければ、水晶はふだん光らず（crystalColor の石）、範囲攻撃の予告の間だけ、この色で光る
-		float stoneShade;				// 石の部品の明るさの倍率（台が石畳・手すりに溶けないよう、暗くする種類がある）
+		const wchar_t* bodyFile;		// 毛の体（毛と肌の色は頂点の色。a は毛の量）
+		const wchar_t* faceFile;		// 目・鼻・前歯（色は頂点の色）
+		const wchar_t* propFile;		// 身に着けた物（かぶと・甲ら・帽子・マント・ヘルメット・木箱。色は頂点の色）
+		const wchar_t* heldFile;		// 手に持つ物（まほうつかいの杖。動きの担当が、握る所を中心に回せるよう、別の部品にしてある）
+		const wchar_t* glowFile;		// 攻撃の合図の部品（よろいのトゲ・杖の先の玉・ばくだんネズミが手に持った爆弾）
+		XMFLOAT3 furColor;				// 毛の色（倒したときのしぶき・出てくるときの輪の色。体そのものの色はモデルの頂点の色）
+		XMFLOAT3 glowColor;				// 光る所の、ふだんの色。castColor が黒なら、この色で少し光る（構えの間は赤 → 橙）
+		XMFLOAT3 castColor;				// 黒でなければ、光る所はふだん光らず（glowColor）、範囲攻撃の予告の間だけ、この色で光る
+		float propShade;				// 持ち物の明るさの倍率
+		float propRoughness;			// 持ち物のざらつきと金属っぽさ（塗った鉄は少しつや）
+		float propMetallic;
 	};
-	// 色の役割：赤・橙は敵の攻撃（予告と弾）だけ、金はリング・得点・強化だけ。だから体には使わない。
-	// 体は中間の明るさのくすんだ色にして、明るく彩度の高い予告の色と分ける。
-	// 赤い敵（Tank）は焦げ茶の体にし、赤は「攻撃の部品」の背中の水晶のトゲだけに残す。
-	// 置き物の敵（Turret）は、暗くくすんだ青緑（苔むした銅の色）にする。
-	// （生成り (0.70, 0.67, 0.56) とくすんだ琥珀 (0.48, 0.42, 0.30) は、夜の舞台で白い真珠に見え、白猫や「当たった瞬間の白」とまぎれた。
-	//  オリーブ (0.30, 0.26, 0.11) は、灯籠の暖かい光の下で金の玉（リングの色）に見えた。藤色 (0.34, 0.20, 0.30) は黒猫の紫・桃色に近かった）
-	// よろいの敵（Tank）の背中のトゲは、ふだんは光らない骨色にし、範囲攻撃の予告の間だけ赤橙に光らせる（橙 = 敵の攻撃。色に意味を持たせる）。
-	// 弾を撃つ敵（Ranged）は、白猫の水色と近かった青 (0.08, 0.28, 0.90) を、暗めの藍色にする（黒猫の紫にも寄せない）。
-	// 置き物の敵（Turret）の石の台は、石畳・手すりに溶けないよう 1 段暗くする
-	// 7 回目：直すたびに別の「遊びの色」へ寄ったので、体は緑～黄緑・灰の仲間だけにし、種類は形と明るさで見分ける。
-	//  置き物の敵（Turret）：暗い青緑 (0.09, 0.23, 0.22) は白猫の水色に近かった → 彩度のある苔色の黄緑（スライムの緑より暗い）。
-	//  弾を撃つ敵（Ranged）：藍色 (0.09, 0.11, 0.46) は黒猫の紫・夜の舞台に溶けた → 暗い灰緑の体。水晶（口）は、ふだんは光らない暗い色にする。
-	//  8 回目：撃つ前の「構え」（Enemy::GetAimProgress）の間だけ赤 → 橙に光らせ、はさまれて撃てない間（Enemy::IsPressed）は光を消す（AddEnemies）。
-	//  輪郭の光をこの敵だけ強めて、夜の床から浮かせる
-	//  8 回目の 3：弾を撃つ敵の体 (0.13, 0.15, 0.13) が暗い床に沈んで黒に見えたので、色味（灰緑）はそのままで明るさだけ約 1.5 倍にする
+	// 色の役割：赤・橙は敵の攻撃（予告と弾）だけ、金・黄色はリング・得点・強化だけ。紫・水色は猫。白・クリーム・真っ黒も猫とまぎれる。
+	// ピンクの毛は回復の玉の色。だから体と持ち物には使わない（耳の内側・鼻・しっぽのピンクだけは、ボスと同じ一族の印として小さく使う）。
+	// 13 回目：敵をスライムから、ボスと同じ一族のネズミに作り替えた（w13_plan.md）。
+	// 持ち主の注文「stage と色が似ていて見分けがつかないから色を変えて」：灰茶・灰の毛と、灰の鉄・石は、舞台の石（青灰）と同じ色の仲間だった。
+	// 毛は、暖かくて色味のはっきりした茶の仲間（床の青灰の反対側）にし、種類ごとに明るさを変える。持ち物は「ネズミ軍の緑」でそろえる
+	// （緑は遊びの色のどれにも使っていない。前のスライムの緑は、舞台でよく見えた）。
+	// 毛の色 furColor は、make_enemies.py の各 STYLE の fur（画面で見せたい色）を、光の計算の値（リニア）に直した色。
+	// よろいネズミのトゲは、ふだんは光らない骨色にし、範囲攻撃の予告の間だけ赤橙に光らせる（橙 = 敵の攻撃。色に意味を持たせる）。
+	// まほうつかいネズミの杖の玉は、撃つ前の「構え」（Enemy::GetAimProgress）の間だけ赤 → 橙に光らせ、はさまれて撃てない間（Enemy::IsPressed）は光を消す（AddEnemies）
 	const EnemyLook ENEMY_LOOKS[] =
 	{
-		{ L"/enemy/slime/slime.gmdl", L"/enemy/slime/enemy_basic_face.gmdl", nullptr, nullptr, 0.55f, 0.30f,
-			XMFLOAT3(0.10f, 0.70f, 0.14f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
-		{ L"/enemy/tank/enemy_tank_body.gmdl", L"/enemy/tank/enemy_tank_face.gmdl", L"/enemy/tank/enemy_tank_stone.gmdl", L"/enemy/tank/enemy_tank_crystal.gmdl", 0.42f, 0.32f,
-			XMFLOAT3(0.30f, 0.11f, 0.07f), XMFLOAT3(0.85f, 0.78f, 0.62f), 0.35f, XMFLOAT3(0.95f, 0.16f, 0.05f), 1.0f },
-		{ L"/enemy/ranged/enemy_ranged_body.gmdl", L"/enemy/ranged/enemy_ranged_face.gmdl", nullptr, L"/enemy/ranged/enemy_ranged_crystal.gmdl", 0.80f, 0.26f,
-			XMFLOAT3(0.20f, 0.23f, 0.20f), XMFLOAT3(0.05f, 0.045f, 0.04f), 0.5f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f },
-		{ L"/enemy/turret/enemy_turret_body.gmdl", L"/enemy/turret/enemy_turret_face.gmdl", L"/enemy/turret/enemy_turret_stone.gmdl", nullptr, 1.00f, 0.28f,
-			XMFLOAT3(0.13f, 0.28f, 0.04f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 0.6f },
+		//  ちびネズミ（Basic）：明るいキャラメル色（きつね色）(0.80, 0.55, 0.32)。持ち物なし
+		{ L"/enemy/basic/mouse_basic_body.gmdl", L"/enemy/basic/mouse_basic_face.gmdl", nullptr, nullptr, nullptr,
+			XMFLOAT3(0.60f, 0.26f, 0.08f), XMFLOAT3(0.0f, 0.0f, 0.0f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, 0.6f, 0.0f },
+		//  よろいネズミ（Tank）：赤みのある濃い栗色 (0.52, 0.27, 0.14)。かぶと・甲らは深い緑の塗った鉄（少しつや）、ふちは骨色
+		{ L"/enemy/tank/mouse_tank_body.gmdl", L"/enemy/tank/mouse_tank_face.gmdl", L"/enemy/tank/mouse_tank_armor.gmdl", nullptr, L"/enemy/tank/mouse_tank_spikes.gmdl",
+			XMFLOAT3(0.23f, 0.06f, 0.02f), XMFLOAT3(0.85f, 0.78f, 0.62f), XMFLOAT3(0.95f, 0.16f, 0.05f), 1.0f, 0.5f, 0.15f },
+		//  まほうつかいネズミ（Ranged）：明るい小麦色 (0.76, 0.62, 0.46)。帽子・マントは葉の緑（つやなし）、杖は明るい木。杖の玉は、ふだんは暗い色
+		{ L"/enemy/ranged/mouse_ranged_body.gmdl", L"/enemy/ranged/mouse_ranged_face.gmdl", L"/enemy/ranged/mouse_ranged_robe.gmdl", L"/enemy/ranged/mouse_ranged_staff.gmdl", L"/enemy/ranged/mouse_ranged_orb.gmdl",
+			XMFLOAT3(0.54f, 0.34f, 0.18f), XMFLOAT3(0.05f, 0.045f, 0.04f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, 0.85f, 0.0f },
+		//  ばくだんネズミ（Turret）：黄土色 (0.70, 0.48, 0.26)。緑のヘルメット・爆弾の入った木箱。手に持った爆弾は、攻撃の合図の部品（glowFile）で、
+		//  投げた瞬間に消えて（山なりに飛ぶのは AddShells の砲弾）、着いた後に次の爆弾が手に出る（AddEnemies）。glowColor は爆弾が夜に沈まないための弱い光
+		{ L"/enemy/turret/mouse_turret_body.gmdl", L"/enemy/turret/mouse_turret_face.gmdl", L"/enemy/turret/mouse_turret_gear.gmdl", nullptr, L"/enemy/turret/mouse_turret_bomb.gmdl",
+			XMFLOAT3(0.45f, 0.20f, 0.055f), XMFLOAT3(0.05f, 0.05f, 0.05f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, 0.6f, 0.0f },
 	};
+
+	// --- 動きの担当のための座標（モデルの座標 = エンジンの座標。足元の半径 1・原点は接地面の中心・前は +Z・上は +Y。
+	//     make_enemies.py の Blender の座標 (x, y, z) を (x, z, y) に入れ替えた値。ゲームでは、当たり判定の半径 × ENEMY_WIDTH_RATIO 倍して置く） ---
+	// まほうつかいの杖を、右手で握っている所（杖 mouse_ranged_staff と玉 mouse_ranged_orb を、ここを中心に回して掲げる）
+	const XMFLOAT3 RANGED_STAFF_GRIP(0.323f, 0.893f, 0.546f);
+	// ばくだんネズミの爆弾 mouse_turret_bomb の中心：頭の前上で両手で持っている位置（モデルはこの位置で作ってある）と、
+	// 木箱の中から持ち上げ始める位置（木箱の中の爆弾の 1 つ目の中心）。爆弾の半径は 0.40（モデルの座標）
+	// まほうつかいの杖の先の玉の中心（make_enemies.py の orb_center を、RANGED_STAFF_GRIP から逆算した杖の大きさ 1.178 で写した値）。チャージで、ここを中心にふくらませる
+	const XMFLOAT3 RANGED_ORB_CENTER(0.394f, 1.27f, 1.41f);
+	const XMFLOAT3 TURRET_BOMB_HOLD(-0.12f, 2.56f, 0.40f);
+	const XMFLOAT3 TURRET_BOMB_PICKUP(0.52f, 0.46f, -0.46f);
+	// 後ろ足の接地点（右足の足先の楕円の中心。左は X の符号を逆に）。体を起こす・のしかかる動きの、回す中心の目安
+	const XMFLOAT3 BASIC_HIND_FOOT(0.506f, 0.066f, -0.484f);
+	const XMFLOAT3 TANK_HIND_FOOT(0.694f, 0.067f, -0.493f);
 
 	// 敵の輪郭の光（月明かりの青白。紫・水色・赤・金にしない。猫の輪郭の光よりずっと弱く）。置き物の敵が石畳・手すりに溶けないように
 	const XMFLOAT3 ENEMY_RIM_COLOR(0.16f, 0.19f, 0.27f);
+
+	// 敵の攻撃が当たった瞬間の砂ぼこりの色（床の石になじむ、暗めの淡い灰茶。白・赤・金にしない）
+	const XMFLOAT3 ATTACK_DUST_COLOR(0.20f, 0.18f, 0.15f);
 
 	XMFLOAT3 ToWorld(const Vec2& position, float height)
 	{
@@ -184,6 +200,49 @@ namespace
 	{
 		return XMFLOAT3(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t);
 	}
+
+	// 0→1 へ、最初は速く・最後がゆるやかに進むカーブ（飛び出す・振り下ろす動きの「一気に」）
+	float EaseOut(float t)
+	{
+		const float clamped = std::clamp(t, 0.0f, 1.0f);
+		return 1.0f - (1.0f - clamped) * (1.0f - clamped);
+	}
+
+	// 0→1 へ、最初はゆっくり・最後が速く進むカーブ（倒れ込む・落ちる動き）
+	float EaseIn(float t)
+	{
+		const float clamped = std::clamp(t, 0.0f, 1.0f);
+		return clamped * clamped;
+	}
+
+	// 敵の攻撃の動きの、体全体の姿勢（モデルの座標）。回す中心 pivot のまわりに、伸び縮み → 左右の傾き（Z）→ 前後の傾き（X。正で前へ倒れる）→ 首振り（Y）をして、
+	// 最後に offset だけずらす
+	struct BodyPose
+	{
+		XMFLOAT3 pivot = XMFLOAT3(0.0f, 0.0f, 0.0f);
+		XMFLOAT3 offset = XMFLOAT3(0.0f, 0.0f, 0.0f);
+		float pitchRad = 0.0f;
+		float rollRad = 0.0f;
+		float yawRad = 0.0f;
+		float scaleX = 1.0f;
+		float scaleY = 1.0f;
+		float scaleZ = 1.0f;
+	};
+
+	XMMATRIX ToMatrix(const BodyPose& pose)
+	{
+		return XMMatrixTranslation(-pose.pivot.x, -pose.pivot.y, -pose.pivot.z)
+			* XMMatrixScaling(pose.scaleX, pose.scaleY, pose.scaleZ)
+			* XMMatrixRotationZ(pose.rollRad) * XMMatrixRotationX(pose.pitchRad) * XMMatrixRotationY(pose.yawRad)
+			* XMMatrixTranslation(pose.pivot.x + pose.offset.x, pose.pivot.y + pose.offset.y, pose.pivot.z + pose.offset.z);
+	}
+
+	// 点 center のまわりに、X 軸で回してから大きさを掛ける行列（杖を握る所で回す・玉をふくらませる）
+	XMMATRIX AroundPoint(const XMFLOAT3& center, float pitchRad, float scale)
+	{
+		return XMMatrixTranslation(-center.x, -center.y, -center.z) * XMMatrixScaling(scale, scale, scale) * XMMatrixRotationX(pitchRad)
+			* XMMatrixTranslation(center.x, center.y, center.z);
+	}
 }
 
 bool GameView::Initialize(ID3D11Device* device, const std::wstring& modelDirectory)
@@ -197,13 +256,17 @@ bool GameView::Initialize(ID3D11Device* device, const std::wstring& modelDirecto
 		const EnemyLook& files = ENEMY_LOOKS[look];
 		isCreated &= ModelLoader::Load(device, modelDirectory + files.bodyFile, m_enemyBody[look]);
 		isCreated &= ModelLoader::Load(device, modelDirectory + files.faceFile, m_enemyFace[look]);
-		if (files.stoneFile != nullptr)
+		if (files.propFile != nullptr)
 		{
-			isCreated &= ModelLoader::Load(device, modelDirectory + files.stoneFile, m_enemyStone[look]);
+			isCreated &= ModelLoader::Load(device, modelDirectory + files.propFile, m_enemyProp[look]);
 		}
-		if (files.crystalFile != nullptr)
+		if (files.heldFile != nullptr)
 		{
-			isCreated &= ModelLoader::Load(device, modelDirectory + files.crystalFile, m_enemyCrystal[look]);
+			isCreated &= ModelLoader::Load(device, modelDirectory + files.heldFile, m_enemyHeld[look]);
+		}
+		if (files.glowFile != nullptr)
+		{
+			isCreated &= ModelLoader::Load(device, modelDirectory + files.glowFile, m_enemyGlow[look]);
 		}
 	}
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat/cat_skin.gmdl", m_catSkin);
@@ -250,7 +313,7 @@ void GameView::Update(const Game& game, float deltaSec)
 		m_slashes.clear();
 		m_lastAoes.clear();
 		m_fadingAoes.clear();
-		m_turretShots.clear();
+		m_enemyGaits.clear();
 		m_secondsSinceBossBroken = NEVER_BROKEN_SEC;
 		// やり直した後、前の回で 2 体が同時に食らった時刻を過ぎたときに、のけぞりが出ないように
 		m_doubleHurtGameSec = -NEVER_DOUBLE_HURT_SEC;
@@ -304,6 +367,7 @@ void GameView::Update(const Game& game, float deltaSec)
 	m_impact.Update(game, deltaSec, m_random);
 	HandleEvents(game);
 	UpdateAoeEffects(game, deltaSec);
+	UpdateEnemyGaits(game, deltaSec);
 	UpdateBindMarks(game, deltaSec);
 	UpdateTimingCue(game, deltaSec);
 	UpdateBulletOwners(game, deltaSec);
@@ -360,6 +424,305 @@ void GameView::Update(const Game& game, float deltaSec)
 	m_killSquashes.erase(std::remove_if(m_killSquashes.begin(), m_killSquashes.end(),
 		[](const KillSquash& squash) { return squash.ageSec >= KILL_SQUASH_MEMORY_SEC; }), m_killSquashes.end());
 	UpdateDebris(deltaSec);
+}
+
+void GameView::UpdateEnemyGaits(const Game& game, float deltaSec)
+{
+	const std::vector<Enemy>& enemies = game.GetEnemies();
+	// いなくなった敵の分を消す（敵は多くて十数体なので、毎回探す）
+	m_enemyGaits.erase(std::remove_if(m_enemyGaits.begin(), m_enemyGaits.end(), [&enemies](const EnemyGait& gait)
+		{
+			return std::none_of(enemies.begin(), enemies.end(), [&gait](const Enemy& enemy) { return enemy.GetId() == gait.id; });
+		}), m_enemyGaits.end());
+
+	for (const Enemy& enemy : enemies)
+	{
+		if (enemy.GetKind() == EnemyKind::Boss)
+		{
+			continue;
+		}
+		EnemyGait* gait = nullptr;
+		for (EnemyGait& candidate : m_enemyGaits)
+		{
+			if (candidate.id == enemy.GetId())
+			{
+				gait = &candidate;
+			}
+		}
+		if (gait == nullptr)
+		{
+			m_enemyGaits.push_back({ enemy.GetId(), enemy.GetPosition(), 0.0f, 0.0f, NEVER_THROWN_SEC, false, false, 0.0f });
+			continue;
+		}
+		// ばくだんネズミ：自分の山なりの予告が出ている間は「投げて、飛んでいる最中」（手の爆弾は描かない）。消えたら、着いてからの秒数を数える
+		bool isBombFlying = false;
+		bool hasOwnAoe = false;
+		for (const AoeWarning& warning : game.GetAoeWarnings())
+		{
+			isBombFlying |= (warning.isLobbed && warning.ownerId == enemy.GetId());
+			hasOwnAoe |= (!warning.isLobbed && warning.ownerId == enemy.GetId());
+		}
+		gait->bombReturnSec = isBombFlying ? 0.0f : std::min(gait->bombReturnSec + deltaSec, NEVER_THROWN_SEC);
+		// 攻撃の動き：一度でも攻撃したか（余韻はその後だけ出す）・自分の足元の予告が消えた瞬間（攻撃が当たった瞬間の砂ぼこり）
+		gait->hasAttacked = gait->hasAttacked || isBombFlying || hasOwnAoe || (enemy.GetAimProgress() > 0.0f);
+		if (gait->hadOwnAoe && !hasOwnAoe && !enemy.IsDying())
+		{
+			EmitAttackLanding(enemy);
+		}
+		gait->hadOwnAoe = hasOwnAoe;
+		// はさまれて撃てない割合は、なめらかに追いかける（杖が下がって、しょんぼりするまでの間）
+		if (deltaSec > 0.0f)
+		{
+			const float pressedFollow = 1.0f - std::exp(-deltaSec / RANGED_PRESSED_SMOOTH_SEC);
+			gait->pressedAmount += ((enemy.IsPressed() ? 1.0f : 0.0f) - gait->pressedAmount) * pressedFollow;
+		}
+		const float step = Vec2::Distance(enemy.GetPosition(), gait->lastPosition);
+		gait->lastPosition = enemy.GetPosition();
+		// 止まっている間（ヒットストップなど、時間が進まないフレーム）は、走り方を変えない
+		if (deltaSec <= 0.0f || step > MOUSE_MAX_STEP)
+		{
+			continue;
+		}
+		// 決まった速さで走っていれば 1。速さの無い種類（置き物）は、いつも 0
+		const float specSpeed = enemy.GetSpec().moveSpeed;
+		const float target = (specSpeed > 0.0f) ? std::min(step / deltaSec / specSpeed, 1.0f) : 0.0f;
+		const float follow = 1.0f - std::exp(-deltaSec / MOUSE_RUN_SMOOTH_SEC);
+		gait->runAmount += (target - gait->runAmount) * follow;
+		gait->strideCycles = std::fmod(gait->strideCycles + step / MOUSE_HOP_LENGTH, 2.0f);
+	}
+}
+
+const GameView::EnemyGait* GameView::FindEnemyGait(uint32_t id) const
+{
+	for (const EnemyGait& gait : m_enemyGaits)
+	{
+		if (gait.id == id)
+		{
+			return &gait;
+		}
+	}
+	return nullptr;
+}
+
+GameView::EnemyAttackPose GameView::ComputeEnemyAttackPose(const Game& game, const Enemy& enemy) const
+{
+	EnemyAttackPose result;
+	result.body = XMMatrixIdentity();
+	result.held = XMMatrixIdentity();
+	result.bomb = XMMatrixIdentity();
+	result.orbScale = 1.0f;
+	result.chargeAmount = 0.0f;
+	result.isBombShown = true;
+	// 倒れている間は、攻撃の姿勢をやめる（白く光ってはじける演出に任せる）
+	const EnemyGait* gait = FindEnemyGait(enemy.GetId());
+	if (enemy.IsDying() || gait == nullptr)
+	{
+		return result;
+	}
+
+	const EnemySpec& spec = enemy.GetSpec();
+	const float warningSec = game.GetAoeWarningSec();
+	// 最後に攻撃を出してからの秒数（ゲームの時間）。攻撃を出した瞬間に、残り秒が攻撃の間隔に戻るので、その差
+	const float sinceCastSec = spec.castIntervalSec - enemy.GetCastRemainingSec();
+	// 自分の足元の予告円が出ていれば、その経過秒（出ていなければ負）
+	float ownAoeSec = -1.0f;
+	for (const AoeWarning& warning : game.GetAoeWarnings())
+	{
+		if (!warning.isLobbed && warning.ownerId == enemy.GetId())
+		{
+			ownAoeSec = warning.elapsedSec;
+		}
+	}
+	const float bodyRadius = spec.radius * ENEMY_WIDTH_RATIO;
+	BodyPose pose;
+
+	if (enemy.GetKind() == EnemyKind::Basic)
+	{
+		// 体当たり：予告の間 ため（後ろへ引いて低く構え、ふるえる）→ 予告の最後の BASIC_LUNGE_SEC で頭から飛び出し、爆発の瞬間に届く
+		// → 余韻（ぶつかってつぶれ、はね返って、小さくはねて、頭を振る）
+		pose.pivot = XMFLOAT3(0.0f, 0.0f, MOUSE_LEAN_PIVOT);
+		const float reach = BASIC_LUNGE_REACH * spec.castRadius / bodyRadius;
+		if (ownAoeSec >= 0.0f)
+		{
+			const float windupSec = std::max(warningSec - BASIC_LUNGE_SEC, 0.01f);
+			const float windup = std::clamp(ownAoeSec / windupSec, 0.0f, 1.0f);
+			const float lunge = std::clamp((ownAoeSec - windupSec) / BASIC_LUNGE_SEC, 0.0f, 1.0f);
+			const float crouch = Ease(windup) * (1.0f - lunge);
+			pose.offset.z = -BASIC_CROUCH_BACK * crouch + reach * EaseOut(lunge);
+			pose.pitchRad = BASIC_CROUCH_PITCH_RAD * crouch + BASIC_LUNGE_PITCH_RAD * lunge;
+			pose.scaleY = 1.0f - BASIC_CROUCH_SQUASH * crouch - BASIC_CROUCH_SQUASH * lunge;
+			pose.scaleZ = 1.0f + BASIC_LUNGE_STRETCH * lunge;
+			// ふるえ：ためが進むほど大きく（2 乗）
+			const float shiver = std::sin(m_timeSec * BASIC_SHIVER_SPEED) * windup * windup * (1.0f - lunge);
+			pose.rollRad = BASIC_SHIVER_RAD * shiver;
+			pose.offset.x = BASIC_SHIVER_RAD * 0.5f * shiver;
+		}
+		else if (gait->hasAttacked)
+		{
+			const float afterSec = sinceCastSec - warningSec;
+			const float recoverSec = BASIC_BOUNCE_START_SEC + BASIC_BOUNCE_SEC + BASIC_SHAKE_SEC;
+			if (afterSec >= 0.0f && afterSec < recoverSec)
+			{
+				// ぶつかった：縦につぶれて横へ広がる（すぐ戻る）
+				const float impact = std::max(1.0f - afterSec / BASIC_IMPACT_SEC, 0.0f);
+				pose.scaleY = 1.0f - BASIC_IMPACT_SQUASH * impact;
+				pose.scaleX = 1.0f + BASIC_IMPACT_SQUASH * 0.6f * impact;
+				// はね返る：飛び出した所から元の場所へ、少し浮きながら戻る
+				const float bounce = std::clamp((afterSec - BASIC_BOUNCE_START_SEC) / BASIC_BOUNCE_SEC, 0.0f, 1.0f);
+				pose.offset.z = reach * (1.0f - Ease(bounce));
+				pose.pitchRad = BASIC_LUNGE_PITCH_RAD * (1.0f - Ease(bounce)) - BASIC_LUNGE_PITCH_RAD * 0.5f * std::sin(bounce * XM_PI);
+				pose.offset.y = BASIC_BOUNCE_HEIGHT * std::sin(bounce * XM_PI);
+				// 小さく 1 回はねて、頭をぷるっと振る（だんだん小さく）
+				const float settleStartSec = BASIC_BOUNCE_START_SEC + BASIC_BOUNCE_SEC;
+				const float hop = std::clamp((afterSec - settleStartSec) / BASIC_SMALL_HOP_SEC, 0.0f, 1.0f);
+				pose.offset.y += BASIC_SMALL_HOP_HEIGHT * std::sin(hop * XM_PI);
+				const float shake = std::clamp((afterSec - settleStartSec) / BASIC_SHAKE_SEC, 0.0f, 1.0f);
+				pose.yawRad = BASIC_SHAKE_RAD * std::sin(shake * XM_2PI * BASIC_SHAKE_TURNS) * (1.0f - shake);
+			}
+		}
+	}
+
+	else if (enemy.GetKind() == EnemyKind::Tank)
+	{
+		// のしかかり：後ろ足を中心に回す（負の角度で、前が持ち上がる）
+		pose.pivot = XMFLOAT3(0.0f, TANK_HIND_FOOT.y, TANK_HIND_FOOT.z);
+		if (ownAoeSec >= 0.0f)
+		{
+			const float slamStartSec = std::max(warningSec - TANK_SLAM_SEC, 0.01f);
+			const float rear = std::clamp(ownAoeSec / (slamStartSec * TANK_REAR_FRACTION), 0.0f, 1.0f);
+			const float top = std::clamp((ownAoeSec - slamStartSec * TANK_REAR_FRACTION) / (slamStartSec * (1.0f - TANK_REAR_FRACTION)), 0.0f, 1.0f);
+			const float slam = std::clamp((ownAoeSec - slamStartSec) / TANK_SLAM_SEC, 0.0f, 1.0f);
+			// 起こす（ゆっくり S 字）→ 起こしきった所で後ろへぐらっと揺れて戻る → 加速しながら倒れ込み、少し前へ行きすぎる
+			const float raised = -TANK_REAR_RAD * Ease(rear) - TANK_TOP_SWAY_RAD * std::sin(top * XM_PI);
+			pose.pitchRad = raised + (TANK_SLAM_OVERSHOOT_RAD - raised) * EaseIn(slam);
+			pose.scaleY = 1.0f - TANK_GATHER_SQUASH * std::sin(std::min(rear * 2.0f, 1.0f) * XM_PI);
+		}
+		else if (gait->hasAttacked)
+		{
+			const float afterSec = sinceCastSec - warningSec;
+			if (afterSec >= 0.0f && afterSec < TANK_RECOVER_SEC)
+			{
+				// つぶれ（1 → 0 → 少し伸びる → 0。伸びる所で 1 回だけ小さく浮く）
+				const float recover = afterSec / TANK_RECOVER_SEC;
+				const float squash = (1.0f - recover) * std::cos(recover * XM_PI * 1.5f);
+				pose.pivot = XMFLOAT3(0.0f, 0.0f, 0.0f);
+				pose.scaleY = 1.0f - TANK_IMPACT_SQUASH * squash;
+				pose.scaleX = 1.0f + TANK_IMPACT_WIDEN * squash;
+				pose.scaleZ = 1.0f + TANK_IMPACT_WIDEN * 0.7f * squash;
+				pose.offset.y = TANK_RECOVER_HOP * std::max(-squash, 0.0f) / 0.33f;
+				pose.pitchRad = TANK_SLAM_OVERSHOOT_RAD * (1.0f - Ease(afterSec / TANK_OVERSHOOT_RELAX_SEC));
+			}
+		}
+	}
+
+	else if (enemy.GetKind() == EnemyKind::Ranged)
+	{
+		const float aim = enemy.GetAimProgress();
+		const float remainingSec = enemy.GetCastRemainingSec();
+		// 詠唱の進み具合：構えの RANGED_CHANT_LEAD_SEC 前から 0 → 構えの終わり（撃つ瞬間）で 1
+		const float chantSpanSec = Enemy::AIM_SEC + RANGED_CHANT_LEAD_SEC;
+		const float chant = std::clamp((chantSpanSec - remainingSec) / chantSpanSec, 0.0f, 1.0f);
+		const float lead = std::clamp((chantSpanSec - remainingSec) / RANGED_CHANT_LEAD_SEC, 0.0f, 1.0f);
+		const float pressed = gait->pressedAmount;
+		float raise = (aim > 0.0f) ? RANGED_LEAD_RAISE + (1.0f - RANGED_LEAD_RAISE) * Ease(aim) : RANGED_LEAD_RAISE * Ease(lead);
+		raise *= (1.0f - pressed);
+		float staffRad = -RANGED_RAISE_RAD * raise;
+		// 唱えるリズム：位相は進み具合の 2 次式（後ほど速い）。揺れの大きさは杖を上げた量に合わせる
+		const float chantPhase = XM_2PI * RANGED_CHANT_TURNS * chant * (0.4f + 0.6f * chant);
+		pose.offset.y = RANGED_BOB_HEIGHT * raise * std::abs(std::sin(chantPhase));
+		pose.pitchRad = RANGED_BOB_SWAY_RAD * raise * std::sin(chantPhase + 1.0f);
+		float orbScale = 1.0f + RANGED_ORB_CHARGE_SCALE * Ease(aim) * (1.0f - pressed);
+		result.chargeAmount = aim * (1.0f - pressed);
+
+		// 撃った直後：杖を振り下ろして、戻す。体はのけぞって戻る。玉は一瞬しぼむ
+		const float sinceShotSec = sinceCastSec;
+		if (gait->hasAttacked && aim <= 0.0f && sinceShotSec >= 0.0f && sinceShotSec < RANGED_SWING_SEC + RANGED_RETURN_SEC)
+		{
+			const float swing = std::clamp(sinceShotSec / RANGED_SWING_SEC, 0.0f, 1.0f);
+			const float back = std::clamp((sinceShotSec - RANGED_SWING_SEC) / RANGED_RETURN_SEC, 0.0f, 1.0f);
+			const float swungRad = -RANGED_RAISE_RAD + (RANGED_SWING_DOWN_RAD + RANGED_RAISE_RAD) * EaseOut(swing);
+			staffRad = swungRad * (1.0f - Ease(back));
+			pose.pitchRad = -RANGED_RECOIL_RAD * EaseOut(swing) * (1.0f - Ease(back));
+			orbScale = 1.0f - RANGED_ORB_SHRINK * std::sin(swing * XM_PI * 0.5f) * (1.0f - Ease(back));
+		}
+		// はさまれて撃てない：杖が下がり、前へしょんぼり
+		staffRad += RANGED_PRESSED_STAFF_RAD * pressed;
+		pose.pitchRad += RANGED_PRESSED_LEAN_RAD * pressed;
+		pose.scaleY = 1.0f - RANGED_PRESSED_SQUASH * pressed;
+		result.held = AroundPoint(RANGED_STAFF_GRIP, staffRad, 1.0f);
+		result.orbScale = orbScale;
+	}
+
+	else if (enemy.GetKind() == EnemyKind::Turret)
+	{
+		bool isBombFlying = false;
+		for (const AoeWarning& warning : game.GetAoeWarnings())
+		{
+			isBombFlying |= (warning.isLobbed && warning.ownerId == enemy.GetId());
+		}
+		const float remainingSec = enemy.GetCastRemainingSec();
+		float holding = 1.0f;	// 頭の上で抱えている割合（よろよろ・ぷるぷるの強さ）
+		if (gait->hasAttacked)
+		{
+			// 投げた直後：一瞬浮いて、前へ倒れかけ、手をばたばた → 一息
+			if (sinceCastSec >= 0.0f && sinceCastSec < TURRET_STUMBLE_SEC + TURRET_SIGH_SEC)
+			{
+				const float stumble = std::clamp(sinceCastSec / TURRET_STUMBLE_SEC, 0.0f, 1.0f);
+				pose.pitchRad = (TURRET_THROW_FORWARD_RAD + TURRET_STUMBLE_RAD * std::sin(stumble * XM_PI)) * (1.0f - Ease(stumble));
+				pose.offset.y = TURRET_THROW_HOP * std::sin(std::clamp(sinceCastSec / TURRET_THROW_HOP_SEC, 0.0f, 1.0f) * XM_PI);
+				pose.rollRad = TURRET_FLAIL_RAD * std::sin(sinceCastSec * TURRET_FLAIL_SPEED) * (1.0f - stumble);
+				const float sigh = std::clamp((sinceCastSec - TURRET_STUMBLE_SEC) / TURRET_SIGH_SEC, 0.0f, 1.0f);
+				pose.scaleY = 1.0f - TURRET_SIGH_SQUASH * std::sin(sigh * XM_PI);
+			}
+			if (isBombFlying)
+			{
+				result.isBombShown = false;
+				holding = 0.0f;
+			}
+			else
+			{
+				// 着いてから、木箱の爆弾を頭の上へ持ち上げる（次の振りかぶりに間に合う長さで）
+				const float landSec = sinceCastSec - warningSec;
+				const float pickupSec = std::clamp(spec.castIntervalSec - warningSec - TURRET_WINDUP_SEC, TURRET_PICKUP_MIN_SEC, TURRET_PICKUP_SEC);
+				const float pickup = std::clamp(landSec / pickupSec, 0.0f, 1.0f);
+				if (pickup < 1.0f)
+				{
+					const XMFLOAT3 along = LerpPoint(TURRET_BOMB_PICKUP, TURRET_BOMB_HOLD, Ease(pickup));
+					const float arc = TURRET_PICKUP_ARC * std::sin(pickup * XM_PI);
+					result.bomb = XMMatrixTranslation(along.x - TURRET_BOMB_HOLD.x, along.y - TURRET_BOMB_HOLD.y + arc, along.z - TURRET_BOMB_HOLD.z);
+					// 前半で沈んで（ふんばる）、後半で伸び上がる（よいしょ）
+					const float dip = std::sin(std::clamp(pickup * 2.0f, 0.0f, 1.0f) * XM_PI);
+					const float lift = std::sin(std::clamp(pickup * 2.0f - 1.0f, 0.0f, 1.0f) * XM_PI);
+					pose.scaleY *= 1.0f - TURRET_PICKUP_DIP * dip + TURRET_PICKUP_STRETCH * lift;
+					holding = pickup;
+				}
+			}
+		}
+		if (result.isBombShown)
+		{
+			// 抱えている間：重くて左右によろよろ・ひざがぷるぷる（個体ごとにずらす）
+			const float phase = enemy.GetAnimationPhase();
+			pose.rollRad += TURRET_HOLD_SWAY_RAD * holding * std::sin(m_timeSec * TURRET_HOLD_SWAY_SPEED + phase);
+			pose.scaleY *= 1.0f + TURRET_KNEE_SHAKE * holding * std::sin(m_timeSec * TURRET_KNEE_SPEED + phase);
+			// 振りかぶる：後ろへ反ってから、全身で前へ振る（投げる瞬間 = 残り 0 に、いちばん前）
+			if (remainingSec < TURRET_WINDUP_SEC)
+			{
+				const float back = std::clamp((TURRET_WINDUP_SEC - remainingSec) / (TURRET_WINDUP_SEC - TURRET_SWING_SEC), 0.0f, 1.0f);
+				const float swing = std::clamp((TURRET_SWING_SEC - remainingSec) / TURRET_SWING_SEC, 0.0f, 1.0f);
+				pose.pitchRad = -TURRET_WINDUP_BACK_RAD * Ease(back) + (TURRET_WINDUP_BACK_RAD + TURRET_THROW_FORWARD_RAD) * EaseIn(swing);
+			}
+		}
+	}
+
+	result.body = ToMatrix(pose);
+	return result;
+}
+
+void GameView::EmitAttackLanding(const Enemy& enemy)
+{
+	const int count = (enemy.GetKind() == EnemyKind::Tank) ? TANK_DUST_COUNT : BASIC_DUST_COUNT;
+	const float radius = enemy.GetSpec().radius;
+	EmitGroundRing(enemy.GetPosition(), radius * 0.8f, ATTACK_DUST_SPEED * radius, ATTACK_DUST_COLOR, count, ATTACK_DUST_LIFE_SEC, ATTACK_DUST_SIZE);
 }
 
 void GameView::UpdateDebris(float deltaSec)
@@ -528,7 +891,7 @@ void GameView::EmitDebris(const Vec2& center, float spread, const XMFLOAT3& colo
 		piece.pitchSpeed = m_random.NextRange(-DEBRIS_MAX_SPIN, DEBRIS_MAX_SPIN);
 		piece.size = (isJelly ? JELLY_DEBRIS_SIZE : STONE_DEBRIS_SIZE) * m_random.NextRange(0.6f, 1.4f);
 		piece.ageSec = 0.0f;
-		// ゼリーは空中ではじけて消える（短く）、石は地面に落ちて転がってから消える（長く）
+		// 毛のかたまり（ゼリーの破片と同じ作り）は空中ではじけて消える（短く）、石は地面に落ちて転がってから消える（長く）
 		piece.lifeSec = isJelly ? m_random.NextRange(JELLY_DEBRIS_MIN_LIFE_SEC, JELLY_DEBRIS_MAX_LIFE_SEC) : m_random.NextRange(STONE_DEBRIS_MIN_LIFE_SEC, STONE_DEBRIS_MAX_LIFE_SEC);
 		piece.color = color;
 		if (isJelly)
@@ -1318,7 +1681,7 @@ void GameView::HandleEvents(const Game& game)
 		{
 			// 倒した瞬間：体が白く光り、止まっている間は白いままふくらんで震える（ため。AddEnemies）。
 			// 止まりが明けた瞬間（ImpactEffects が決めた実際の止まりの残り）に、敵の色ではじけさせる。大の段は、破片・粒・輪を大きく多く
-			XMFLOAT3 bodyColor(0.10f, 0.70f, 0.14f);
+			XMFLOAT3 bodyColor = EnemyColor(EnemyKind::Basic);
 			for (const Enemy& enemy : game.GetEnemies())
 			{
 				if (enemy.IsDying() && Vec2::Distance(enemy.GetPosition(), event.position) < 0.01f)
@@ -1611,6 +1974,46 @@ void GameView::EmitAmbient(const Game& game)
 	EmitShellTrails(game);
 	EmitOrbTrails(game);
 	EmitThreadMotes(game);
+	EmitChargeMotes(game);
+}
+
+// まほうつかいネズミのチャージ：まわりから杖の先の玉へ、赤〜橙の光の粒が吸い込まれる（構えが進むほど多く・速く）
+void GameView::EmitChargeMotes(const Game& game)
+{
+	for (const Enemy& enemy : game.GetEnemies())
+	{
+		if (enemy.GetKind() != EnemyKind::Ranged || enemy.IsDying() || enemy.IsPressed())
+		{
+			continue;
+		}
+		const float aim = enemy.GetAimProgress();
+		if (aim <= 0.0f)
+		{
+			continue;
+		}
+		// 玉の中心（地面の上）：体の姿勢と杖の回りを掛けて、置く行列（大きさ・向き・場所）で写す。走る はねなどの小さなずれは無視する
+		const EnemyAttackPose pose = ComputeEnemyAttackPose(game, enemy);
+		const float bodyRadius = enemy.GetSpec().radius * ENEMY_WIDTH_RATIO;
+		const XMMATRIX placement = pose.held * pose.body * XMMatrixScaling(bodyRadius, bodyRadius, bodyRadius)
+			* XMMatrixRotationY(YawFromDirection(enemy.GetAimDirection())) * XMMatrixTranslation(enemy.GetPosition().x, 0.0f, enemy.GetPosition().y);
+		XMFLOAT3 orb;
+		XMStoreFloat3(&orb, XMVector3TransformCoord(XMLoadFloat3(&RANGED_ORB_CENTER), placement));
+		const XMFLOAT3 color = Scale(LerpPoint(ENEMY_BULLET_COLOR, ENEMY_BULLET_HOT_COLOR, aim), RANGED_CHARGE_MOTE_GLOW);
+		const int count = 1 + static_cast<int>(aim * static_cast<float>(RANGED_CHARGE_MOTE_COUNT));
+		for (int i = 0; i < count; i++)
+		{
+			// 玉のまわりの球の上の 1 点から、玉へまっすぐ。着くころに消える寿命にする
+			const float angle = m_random.NextRange(0.0f, XM_2PI);
+			const float height = m_random.NextRange(-0.6f, 0.8f);
+			const float across = std::sqrt(std::max(1.0f - height * height, 0.0f));
+			const XMFLOAT3 direction(std::cos(angle) * across, height, std::sin(angle) * across);
+			const float distance = RANGED_CHARGE_MOTE_DISTANCE * m_random.NextRange(0.7f, 1.0f);
+			const float speed = 1.5f + 3.0f * aim;
+			const XMFLOAT3 start(orb.x + direction.x * distance, orb.y + direction.y * distance, orb.z + direction.z * distance);
+			const XMFLOAT3 velocity(-direction.x * speed, -direction.y * speed, -direction.z * speed);
+			m_particles.EmitOne(start, velocity, color, distance / speed, RANGED_CHARGE_MOTE_SIZE, 0.0f);
+		}
+	}
 }
 
 // 吸い寄せられている玉は、通った所に小さな粒を残す（止めた粒を並べると、猫へ向かう光の尾になる）
@@ -2854,7 +3257,7 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 	for (size_t enemyIndex = 0; enemyIndex < enemies.size(); enemyIndex++)
 	{
 		const Enemy& enemy = enemies[enemyIndex];
-		// ボスはスライムではないので、BossView が描く
+		// ボスは BossView が描く
 		if (enemy.GetKind() == EnemyKind::Boss)
 		{
 			continue;
@@ -2870,7 +3273,8 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		const float spawnScale = rise;
 		const float spawnHeight = SPAWN_HOP_HEIGHT * std::sin(std::min(hopProgress / HOP_AIR_FRACTION, 1.0f) * XM_PI);
 		const float landProgress = std::clamp((hopProgress - HOP_AIR_FRACTION) / (1.0f - HOP_AIR_FRACTION), 0.0f, 1.0f);
-		const float spawnTall = (1.0f + SPAWN_STRETCH * std::sin(rise * XM_PI)) * (1.0f - SPAWN_LAND_SQUASH * std::sin(landProgress * XM_PI));
+		// ネズミは縦に伸ばさない（伸ばすと耳が長くなってウサギに見えた）。全体が同じ割合でふくらんで出て、跳ねて、着地で少しつぶれる
+		const float spawnTall = 1.0f - SPAWN_LAND_SQUASH * std::sin(landProgress * XM_PI);
 
 		// 倒されたら、まず 0.05 秒で縦 0.6 倍・横 1.4 倍までつぶれ（溜め）、そこで、はじけてすぐ消える（解放は EnemyBurst の破片と輪）
 		const float death = enemy.GetDeathProgress();
@@ -2923,16 +3327,12 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		}
 
 		const int look = static_cast<int>(enemy.GetKind());
-		const XMFLOAT3 bodyColor = EnemyColor(enemy.GetKind());
-
-		// どの部品にも同じ揺れ（animationPhase）と同じ白い光り方（effectParam）を付ける。
-		// ダメージを受けた直後だけ白く光る
+		// どの部品にも同じ白い光り方（effectParam）を付ける。ダメージを受けた直後だけ白く光る
 		// （残りを3乗して、最初の一瞬だけ強く・すぐ弱くなるようにする。弾は自動で当たり続けるので、
 		//   ゆっくり消すと敵がずっと白いままになって、種類を見分ける色が分からなくなる）
 		const float hurtRemaining = 1.0f - enemy.GetHurtProgress();
 		Material part;
-		part.kind = MaterialKind::Slime;
-		part.animationPhase = enemy.GetAnimationPhase();
+		part.kind = MaterialKind::Plain;
 		part.effectParam = hurtRemaining * hurtRemaining * hurtRemaining * HURT_FLASH_STRENGTH;
 		// 倒れた瞬間からはじけるまでは、体の色を残さず白く光らせる（Mesh.hlsl：KILL_FLASH_PARAM_BASE より大きい値は「白い光」と読む）
 		if (killWhite > 0.0f)
@@ -2956,82 +3356,121 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 
 		// モデルは足元の半径が 1 で、原点が接地面の中心、前が +Z。大きさを掛けて向きを変え、そのまま地面に置く。
 		// 部品は全部同じ座標で作ってあるので、同じ行列で重ねれば組み上がる
-		const float bodyRadius = size * SLIME_WIDTH_RATIO;
-		// 置き物の敵が撃った直後の反動：0.05 秒で縦につぶれて少し横へ広がり、0.3 秒でなめらかに戻る
-		float recoil = 0.0f;
-		if (enemy.GetKind() == EnemyKind::Turret)
-		{
-			for (const TurretShot& shot : m_turretShots)
-			{
-				if (Vec2::Distance(shot.origin, enemy.GetPosition()) < SAME_PLACE_DISTANCE)
-				{
-					recoil = (shot.ageSec < TURRET_RECOIL_DOWN_SEC) ? Ease(shot.ageSec / TURRET_RECOIL_DOWN_SEC)
-						: 1.0f - Ease((shot.ageSec - TURRET_RECOIL_DOWN_SEC) / TURRET_RECOIL_BACK_SEC);
-				}
-			}
-		}
-		const float recoilTall = 1.0f - TURRET_RECOIL_SQUASH * recoil;
-		const float recoilWide = 1.0f + TURRET_RECOIL_SQUASH * 0.5f * recoil;
-		const XMMATRIX placement = XMMatrixScaling(bodyRadius * (1.0f + wobble) * recoilWide, bodyRadius * squash * spawnTall * (1.0f - wobble) * recoilTall,
-			bodyRadius * (1.0f + wobble) * recoilWide)
-			* XMMatrixRotationY(YawFromDirection(facing)) * XMMatrixTranslation(position.x, spawnHeight, position.y);
+		const float bodyRadius = size * ENEMY_WIDTH_RATIO;
+		// ネズミの動き（見た目だけ）：走るときは、小さく はねながら前のめりになり、止まっているときは呼吸でふくらむ。
+		// 速さは UpdateEnemyGaits が位置の変わり方から測る（その種類の決まった速さで走っているとき 1。置き物の敵はいつも 0）
+		const EnemyGait* gait = FindEnemyGait(enemy.GetId());
+		const float run = (gait != nullptr) ? gait->runAmount : 0.0f;
+		const float hopWave = (gait != nullptr) ? std::abs(std::sin(gait->strideCycles * XM_PI)) : 0.0f;
+		const float gaitHop = MOUSE_HOP_HEIGHT_RATIO * bodyRadius * run * hopWave;
+		// 宙にいる間は少し縦に伸び、着地でつぶれる。止まっている間は、ゆっくりの呼吸だけ
+		const float gaitTall = (1.0f + MOUSE_HOP_STRETCH * run * (hopWave - 0.5f))
+			* (1.0f + MOUSE_BREATH_SCALE * (1.0f - run) * std::sin(m_timeSec * MOUSE_BREATH_SPEED + enemy.GetAnimationPhase()));
+		const float gaitLean = MOUSE_RUN_LEAN_RAD * run;
+		// 前のめりは、前足（モデルの前 MOUSE_LEAN_PIVOT）を中心に倒す。体の真ん中で倒すと、前足が床にもぐる
+		const float leanPivot = bodyRadius * MOUSE_LEAN_PIVOT;
+		// 攻撃の動き（ため → 攻撃 → 余韻）の姿勢を、モデルの座標で先に掛ける（当たり判定は動かない。飛び出しは予告円の中に収める）
+		const EnemyAttackPose attackPose = ComputeEnemyAttackPose(game, enemy);
+		const XMMATRIX placement = attackPose.body * XMMatrixScaling(bodyRadius * (1.0f + wobble), bodyRadius * squash * spawnTall * gaitTall * (1.0f - wobble),
+			bodyRadius * (1.0f + wobble))
+			* XMMatrixTranslation(0.0f, 0.0f, -leanPivot) * XMMatrixRotationX(gaitLean) * XMMatrixTranslation(0.0f, 0.0f, leanPivot)
+			* XMMatrixRotationY(YawFromDirection(facing)) * XMMatrixTranslation(position.x, spawnHeight + gaitHop, position.y);
 
-		// ゼリーの体。emissive には、光る核の場所と明るさを入れる（Mesh.hlsl の ShadeSlimeJelly が読む）
-		Material jelly = part;
-		jelly.baseColor = bodyColor;
-		// 置き物の敵だけ、つやを抑える（つるつるだと、月明かりの照り返しで白い真珠・金の玉に見えた）
-		jelly.roughness = (enemy.GetKind() == EnemyKind::Turret) ? TURRET_JELLY_ROUGHNESS : JELLY_ROUGHNESS;
-		jelly.textureScale = SLIME_PART_JELLY;
-		jelly.emissive = XMFLOAT3(ENEMY_LOOKS[look].coreHeight, ENEMY_LOOKS[look].coreRadius, ENEMY_CORE_BRIGHTNESS * ENEMY_LOOKS[look].coreGlowScale);
-		world.AddMesh(&m_enemyBody[look], placement, jelly);
+		// 毛の体：ボスと同じ毛並み（Mesh.hlsl の ShadeBossFur）。毛と肌の色はモデルの頂点の色に入っているので、材質の色は白
+		Material fur = part;
+		fur.kind = MaterialKind::Fur;
+		fur.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+		fur.roughness = MOUSE_FUR_ROUGHNESS;
+		fur.textureScale = ENEMY_FUR_STYLE;
+		world.AddMesh(&m_enemyBody[look], placement, fur);
 
-		// 目・口。色は頂点の色に入っているので、材質は白
+		// 目・鼻・前歯。色は頂点の色。少しつやを付けて、目の光の点を少し自分で光らせる（夜でも目が読める）
 		Material face = part;
 		face.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
-		face.roughness = 0.08f;
-		face.textureScale = SLIME_PART_FACE;
+		face.roughness = MOUSE_FACE_ROUGHNESS;
 		face.emissive = XMFLOAT3(ENEMY_FACE_GLOW, ENEMY_FACE_GLOW, ENEMY_FACE_GLOW);
 		world.AddMesh(&m_enemyFace[look], placement, face, false);
 
-		// 石の部品（よろい・角・つぼ）。色は頂点の色
-		if (m_enemyStone[look].IsValid())
+		const EnemyLook& enemyLook = ENEMY_LOOKS[look];
+		// 持ち物（かぶと・甲ら・帽子・杖・大砲・台）。色は頂点の色。
+		// 夜の舞台で、月の当たらない側が黒くつぶれないよう、自分の色で少しだけ光らせる（Plain の材質には夜の補助の光が無いため）
+		if (m_enemyProp[look].IsValid())
 		{
-			Material stone = part;
-			const float stoneShade = ENEMY_LOOKS[look].stoneShade;
-			stone.baseColor = XMFLOAT3(stoneShade, stoneShade, stoneShade);
-			stone.roughness = 0.82f;
-			stone.textureScale = SLIME_PART_STONE;
-			world.AddMesh(&m_enemyStone[look], placement, stone);
+			Material prop = part;
+			prop.baseColor = XMFLOAT3(enemyLook.propShade, enemyLook.propShade, enemyLook.propShade);
+			prop.roughness = enemyLook.propRoughness;
+			prop.metallic = enemyLook.propMetallic;
+			prop.emissive = Scale(prop.baseColor, MOUSE_PROP_FILL);
+			world.AddMesh(&m_enemyProp[look], placement, prop);
+			// 手に持つ物（まほうつかいの杖）も、同じ材質で描く
+			// （杖は、握る所を中心に回して掲げる・振り下ろす。attackPose.held）
+			if (m_enemyHeld[look].IsValid())
+			{
+				world.AddMesh(&m_enemyHeld[look], attackPose.held * placement, prop);
+			}
 		}
 
-		// 水晶。色は見た目の表で種類ごとに決める
-		if (m_enemyCrystal[look].IsValid())
+		// 攻撃の合図で光る所（よろいのトゲ・杖の先の玉）。光は emissive（頂点の色の明るさが掛かるので、先ほど明るい）
+		if (m_enemyGlow[look].IsValid())
 		{
-			const EnemyLook& enemyLook = ENEMY_LOOKS[look];
-			Material crystal = part;
-			crystal.baseColor = enemyLook.crystalColor;
-			crystal.roughness = 0.06f;
-			crystal.textureScale = SLIME_PART_CRYSTAL;
+			Material glow = part;
+			glow.baseColor = enemyLook.glowColor;
+			glow.roughness = MOUSE_GLOW_PART_ROUGHNESS;
 			const bool glowsOnlyWhenCasting = (enemyLook.castColor.x + enemyLook.castColor.y + enemyLook.castColor.z) > 0.0f;
 			if (glowsOnlyWhenCasting)
 			{
-				// ふだんは光らない。この敵が持ち主の予告（ループの前で決めた）があれば、その進み具合だけ光らせる
+				// この敵が持ち主の予告（ループの前で決めた）があれば、その進み具合だけ光らせる。
+				// 予告の無い間は、夜に黒くつぶれないよう、骨の色で少しだけ光らせる（持ち物と同じ補助の光）
 				const float castProgress = castProgressOf[enemyIndex];
-				crystal.emissive = Scale(enemyLook.castColor, ENEMY_CRYSTAL_GLOW * (CAST_GLOW_MIN + (1.0f - CAST_GLOW_MIN) * castProgress) * ((castProgress > 0.0f) ? 1.0f : 0.0f));
+				glow.emissive = (castProgress > 0.0f) ? Scale(enemyLook.castColor, ENEMY_CRYSTAL_GLOW * (CAST_GLOW_MIN + (1.0f - CAST_GLOW_MIN) * castProgress))
+					: Scale(enemyLook.glowColor, MOUSE_PROP_FILL);
+			}
+			else if (enemy.GetKind() == EnemyKind::Turret)
+			{
+				// ばくだんネズミの手の爆弾：材質は白（色は頂点の色）、夜に沈まない弱い光だけ。投げている間（この敵の山なりの予告が出ている間）は描かず、
+				// 着いた後は、木箱の中から頭の上へ持ち上げる（attackPose.bomb。ComputeEnemyAttackPose）
+				if (!attackPose.isBombShown)
+				{
+					continue;
+				}
+				glow.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+				glow.emissive = enemyLook.glowColor;
+				world.AddMesh(&m_enemyGlow[look], attackPose.bomb * placement, glow, false);
+				continue;
 			}
 			else if (enemy.IsPressed())
 			{
-				// 2 体の線にはさまれて撃てない間は、発射口の光を消して、さらに暗くする（足元の金の輪と合わせて「封じた」と読ませる）
-				crystal.baseColor = Scale(enemyLook.crystalColor, 0.5f);
-				crystal.emissive = XMFLOAT3(0.0f, 0.0f, 0.0f);
+				// 2 体の線にはさまれて撃てない間は、玉の光を消して、さらに暗くする（足元の金の輪と合わせて「封じた」と読ませる）
+				glow.baseColor = Scale(enemyLook.glowColor, 0.5f);
+				glow.emissive = XMFLOAT3(0.0f, 0.0f, 0.0f);
 			}
 			else
 			{
 				// 構えの間は、進み具合に合わせて赤 → 橙に光らせる（撃つ直前がいちばん明るい。白にはしない）
 				const XMFLOAT3 aimColor = LerpPoint(ENEMY_BULLET_COLOR, ENEMY_BULLET_HOT_COLOR, aimProgress);
-				crystal.emissive = LerpPoint(Scale(enemyLook.crystalColor, ENEMY_CRYSTAL_GLOW), Scale(aimColor, ENEMY_CRYSTAL_GLOW * AIM_CRYSTAL_GLOW), aimProgress);
+				glow.emissive = LerpPoint(Scale(enemyLook.glowColor, ENEMY_CRYSTAL_GLOW), Scale(aimColor, ENEMY_CRYSTAL_GLOW * AIM_CRYSTAL_GLOW), aimProgress);
 			}
-			world.AddMesh(&m_enemyCrystal[look], placement, crystal, false);
+			if (enemy.GetKind() == EnemyKind::Ranged)
+			{
+				// 杖の先の玉：杖と一緒に回し、チャージで大きく・撃った瞬間に一瞬しぼむ（玉の中心でふくらませる）
+				const XMMATRIX orbMatrix = AroundPoint(RANGED_ORB_CENTER, 0.0f, attackPose.orbScale) * attackPose.held * placement;
+				world.AddMesh(&m_enemyGlow[look], orbMatrix, glow, false);
+				// チャージの間だけ、玉のまわりに小さな回る輪（杖の先に。地面には出さない = 地面の赤い輪は範囲攻撃の予告と読まれるため）
+				if (attackPose.chargeAmount > RANGED_CHARGE_RING_START)
+				{
+					const XMFLOAT3 aimColor = LerpPoint(ENEMY_BULLET_COLOR, ENEMY_BULLET_HOT_COLOR, aimProgress);
+					Material ring;
+					ring.baseColor = XMFLOAT3(0.0f, 0.0f, 0.0f);
+					ring.emissive = Scale(aimColor, RANGED_CHARGE_RING_GLOW * (0.5f + 0.5f * attackPose.chargeAmount));
+					// 輪の大きさ（m）を、モデルの単位に直す（置く行列が bodyRadius 倍するため）。チャージが進むほど、外から玉へ縮まる
+					const float ringScale = RANGED_CHARGE_RING_RADIUS * (1.6f - 0.6f * attackPose.chargeAmount) / Game::RING_RADIUS / bodyRadius;
+					const XMMATRIX ringLocal = XMMatrixScaling(ringScale, ringScale, ringScale) * XMMatrixRotationY(m_timeSec * RANGED_CHARGE_RING_SPIN)
+						* XMMatrixRotationX(XM_PIDIV2 * 0.6f) * XMMatrixTranslation(RANGED_ORB_CENTER.x, RANGED_ORB_CENTER.y, RANGED_ORB_CENTER.z);
+					world.AddMesh(&m_ringMesh, ringLocal * attackPose.held * placement, ring, false);
+				}
+				continue;
+			}
+			world.AddMesh(&m_enemyGlow[look], placement, glow, false);
 		}
 	}
 }
@@ -3171,12 +3610,6 @@ XMFLOAT3 GameView::ShellDirection(const Vec2& origin, const Vec2& center, float 
 
 void GameView::UpdateAoeEffects(const Game& game, float deltaSec)
 {
-	for (TurretShot& shot : m_turretShots)
-	{
-		shot.ageSec += deltaSec;
-	}
-	m_turretShots.erase(std::remove_if(m_turretShots.begin(), m_turretShots.end(),
-		[](const TurretShot& shot) { return shot.ageSec >= TURRET_RECOIL_DOWN_SEC + TURRET_RECOIL_BACK_SEC; }), m_turretShots.end());
 	for (FadingAoe& fading : m_fadingAoes)
 	{
 		fading.ageSec += deltaSec;
@@ -3188,18 +3621,15 @@ void GameView::UpdateAoeEffects(const Game& game, float deltaSec)
 	{
 		if (event.kind == GameEventKind::AoeStarted)
 		{
-			// 置き物の敵が撃った：口を赤橙に光らせ（敵の攻撃の色。白にはしない）、火の粉を上へ散らし、砲台を少し沈ませる
+			// ばくだんネズミが投げた：手元から火の粉を少しだけ散らす（口の光は無くした。飛ぶ爆弾の導火線の火花で足りる。投げる体の動きは ComputeEnemyAttackPose）
 			for (const AoeWarning& warning : game.GetAoeWarnings())
 			{
 				if (!warning.isLobbed || warning.ownerId != static_cast<uint32_t>(event.detail))
 				{
 					continue;
 				}
-				m_turretShots.push_back({ warning.origin, 0.0f });
 				const XMFLOAT3 muzzle = ToWorld(warning.origin, TURRET_MUZZLE_HEIGHT);
-				AddCore(warning.origin, TURRET_MUZZLE_HEIGHT, Scale(ENEMY_BULLET_HOT_COLOR, 2.2f), MUZZLE_FLASH_SIZE, MUZZLE_FLASH_LIFE_SEC);
-				m_particles.EmitBurst(muzzle, Scale(AOE_COLOR, AOE_BURST_SPARK_BRIGHTNESS), 14, 5.0f, 0.35f, 0.12f, m_random);
-				AddFlash(warning.origin, TURRET_MUZZLE_HEIGHT, Scale(ENEMY_BULLET_COLOR, 1.2f), 3.0f, 0.15f);
+				m_particles.EmitBurst(muzzle, Scale(AOE_COLOR, AOE_BURST_SPARK_BRIGHTNESS), 6, 3.0f, 0.25f, 0.10f, m_random);
 				break;
 			}
 		}
@@ -3272,6 +3702,11 @@ void GameView::AddShells(const Game& game, RenderWorld& world, const Camera& cam
 		shell.emissive = Scale(SHELL_HOT_GLOW_COLOR, SHELL_EMBER_GLOW + (1.0f - SHELL_EMBER_GLOW) * landing * landing);
 		shell.rimColor = Scale(SHELL_HOT_GLOW_COLOR, SHELL_RIM_GLOW);
 		world.AddMesh(&m_sphere, XMMatrixScaling(SHELL_SIZE, SHELL_SIZE, SHELL_SIZE) * XMMatrixTranslation(position.x, position.y, position.z), shell, false);
+		// 導火線の火花：玉の真上で、ちらつく橙の光（爆弾に見せる。橙 = 敵の攻撃の色）
+		const XMFLOAT3 fuse(position.x, position.y + SHELL_SIZE * 1.1f, position.z);
+		const float flicker = 0.75f + 0.25f * std::sin(m_timeSec * SHELL_FUSE_FLICKER_SPEED + warning.origin.x * 3.0f);
+		world.AddGlow(&m_quad, MakeBillboard(fuse, SHELL_FUSE_SPARK_SIZE * flicker, SHELL_FUSE_SPARK_SIZE * flicker, camera),
+			Scale(ENEMY_BULLET_HOT_COLOR, SHELL_FUSE_SPARK_GLOW * flicker), MaterialKind::GlowSoft);
 		const float haloSize = SHELL_HALO_SIZE * (1.0f + SHELL_LANDING_HALO_GROW * landing);
 		world.AddGlow(&m_quad, MakeBillboard(position, haloSize, haloSize, camera), Scale(SHELL_HOT_GLOW_COLOR, SHELL_HALO_GLOW + SHELL_LANDING_HALO_GLOW * landing), MaterialKind::GlowSoft);
 
@@ -3338,9 +3773,9 @@ XMMATRIX GameView::MakeBillboard(const XMFLOAT3& position, float width, float he
 
 XMFLOAT3 GameView::EnemyColor(EnemyKind kind)
 {
-	// 見た目の表にない種類（ボス）は、ふつうのスライムの色にする
+	// 見た目の表にない種類（ボス）は、ちびネズミの毛の色にする
 	const int look = static_cast<int>(kind);
-	return (look < ENEMY_LOOK_COUNT) ? ENEMY_LOOKS[look].bodyColor : ENEMY_LOOKS[0].bodyColor;
+	return (look < ENEMY_LOOK_COUNT) ? ENEMY_LOOKS[look].furColor : ENEMY_LOOKS[0].furColor;
 }
 
 XMFLOAT3 GameView::Scale(const XMFLOAT3& color, float scale)

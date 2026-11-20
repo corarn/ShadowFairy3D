@@ -187,6 +187,11 @@ float Enemy::GetAimProgress() const
 	return std::clamp(1.0f - m_castRemainingSec / AIM_SEC, 0.0f, 1.0f);
 }
 
+float Enemy::GetCastRemainingSec() const
+{
+	return m_castRemainingSec;
+}
+
 const Vec2& Enemy::GetAimDirection() const
 {
 	return m_aimDirection;

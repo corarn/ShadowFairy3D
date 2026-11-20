@@ -79,6 +79,10 @@ public:
 	// 弾を撃つ敵が、撃つ前に構える秒数
 	static constexpr float AIM_SEC = 0.5f;
 
+	// 次の攻撃までの残り秒（ゲームの時間）。攻撃を出した瞬間に GetSpec().castIntervalSec に戻る。
+	// 読むだけ（見た目の側が、攻撃の前の「ため」と、攻撃した後の「余韻」の時刻を知るのに使う）
+	float GetCastRemainingSec() const;
+
 	EnemyKind GetKind() const;
 	const EnemySpec& GetSpec() const;
 	const Vec2& GetPosition() const;

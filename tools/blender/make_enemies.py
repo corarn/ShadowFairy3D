@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
-"""敵（ゼリー状の魔物の一族）4種類のモデルを作って、FBX（assets/models_src）に書き出す。
+"""敵 4 種類のモデルを作って、FBX（assets/models_src）に書き出す。
+
+13 回目から、敵をスライムから「おおネズミ王の手下のネズミ」へ 1 種類ずつ作り替えている（計画は w13_plan.md）。
+ネズミに共通の体（頭・耳・手足・しっぽ）は mouse_parts.py にある。今ネズミになっているのは basic（ちびネズミ）だけで、
+tank・ranged・turret はまだ下のスライムのまま。
 
 使い方（ShadowFairy3D フォルダで。ウィンドウは出ない）:
     blender -b -P tools/blender/make_enemies.py
@@ -9,14 +13,17 @@
 形の作り方は make_models.py と同じ（距離の式 → surface nets → 頂点色 → export_fbx）。道具もそこから借りる。
 
 4種類は、遊ぶときの見下ろしカメラで「影絵だけで」見分けられるように、形の目印を変えてある。
-    basic   … ふつうのスライム。しずく形で、頭の先が後ろへ少し巻く。目2つ
+    basic   … ちびネズミ。四つんばいで走る、いちばん小さくて丸い子。耳がいちばん大きい。何も持たない
+              （上から見て、丸い体 + 大きい耳 2 つ + しっぽ）
     tank    … 背中に石のよろいと赤い水晶のトゲ、前に2本の角。横に広くて低い。怒った目
     ranged  … 縦に細長く、前に弾を撃つ筒（口）が突き出ている。頭の上に光る水晶と輪が浮かぶ。大きな目1つ
     turret  … 石のつぼから生えて、ふちからゼリーがたれている（動かない敵）
 
 1種類は、いくつかの部品（FBX → .gmdl）でできている。エンジンが材質を部品ごとに変えるため（ゼリー・顔・石・水晶）。
 どの部品も同じ座標で作ってあるので、エンジンは同じ行列で重ねて置けばよい（ぷるぷる揺れても部品がずれない）。
-    slime.fbx / enemy_<種類>_body.fbx   ゼリーの体（basic の体は、前からある slime.fbx の名前のまま）
+    mouse_<種類>_body.fbx               ネズミの毛の体（頂点色に毛と肌の色。a は毛の量）
+    mouse_<種類>_face.fbx               ネズミの目・鼻・前歯（頂点色に色）
+    enemy_<種類>_body.fbx               ゼリーの体（まだスライムの種類）
     enemy_<種類>_face.fbx               目・口（頂点色に、黒目・白目・光の点の色が入っている）
     enemy_<種類>_stone.fbx              石の部品（よろい・角・つぼ）。頂点色に石の色
     enemy_<種類>_crystal.fbx            光る水晶。頂点色は明るさ（先ほど明るい）
@@ -43,6 +50,7 @@ from make_models import (FLOAT, Noise3D, build_object, compute_occlusion, export
                          get_vertex_normals, length, normalized, numeric_gradient, rotation, sd_box, sd_ellipsoid,
                          sd_round_cone, sd_sphere, set_colors, set_positions, smooth_intersect,
                          smooth_subtract, smooth_union, smoothstep, to_local, vec)
+import mouse_parts as mp
 
 # ---------- 設定 ----------
 
@@ -340,279 +348,438 @@ def normalize_kind(parts, reference_name, footprint_height, by_width=False, targ
     print(f"[enemies] {reference_name}: scale {scale:.3f}")
 
 
-# ---------- basic：ふつうのスライム ----------
+# ---------- ネズミに共通の作り（体と顔） ----------
 
-# 頭の先から後ろへたなびく尾（関節の位置と太さ）。先は下へ巻く
-BASIC_TAIL_JOINTS = [(0.0, -0.05, 0.98), (0.0, -0.62, 1.12), (0.0, -1.12, 0.98), (0.0, -1.42, 0.72)]
-BASIC_TAIL_RADII = [0.34, 0.26, 0.17, 0.07]
+# ネズミの体の格子の細かさ（m）と三角形の目安。しっぽ・耳が細いので、スライムの体（0.022・3200）より少し細かく・多く
+MOUSE_BODY_VOXEL = 0.018
+MOUSE_BODY_TRIANGLES = 4800
+# 目の大きさ（横, 縦, 厚み。大きさ 1 のとき）と、頭の中心から見た目の向き（横へ, 前へ, 上へ）
+MOUSE_EYE_RADII = (0.13, 0.155, 0.07)
+MOUSE_EYE_LOOK = (0.46, 0.82, 0.24)
+
+
+def mouse_body(name, shape):
+    """ネズミの毛の体。頂点色に毛と肌の色、a に毛の量（エンジンの毛の描き方が使う）。足の裏を高さ 0 に合わせる。"""
+    s = shape.style.scale
+    offset = shape.style.offset
+    obj = build_object(name, shape.distance, np.array((-1.15 * s, -2.25 * s, -0.10 * s)) + offset,
+                       np.array((1.15 * s, 1.60 * s, 2.80 * s)) + offset, MOUSE_BODY_VOXEL, MOUSE_BODY_TRIANGLES, smooth_iterations=2)
+    rgb, fur = shape.colors(obj.data)
+    mm.set_colors(obj.data, rgb)
+    rgba = np.empty(len(obj.data.vertices) * 4, dtype=FLOAT)
+    obj.data.color_attributes["Col"].data.foreach_get("color", rgba)
+    rgba = rgba.reshape(-1, 4)
+    rgba[:, 3] = np.clip(fur, 0.0, 1.0)
+    obj.data.color_attributes["Col"].data.foreach_set("color", rgba.ravel())
+    return obj
+
+
+def mouse_face(name, shape, angry=False):
+    """ネズミの顔：丸い黒い目（白い光の点 2 つ）・ピンクの鼻・小さい前歯 2 本。体の表面に半分うめて置く。
+
+    angry = True なら、目の上の内側を斜めに切り（怒り目）、前歯の代わりに「への字」の口にする（よろいネズミ。怒っているが、目は丸く大きいまま）。
+    """
+    s = shape.style.scale
+    body = shape.smooth_distance
+    features = []
+    for side in (1.0, -1.0):
+        look = (side * MOUSE_EYE_LOOK[0], MOUSE_EYE_LOOK[1], MOUSE_EYE_LOOK[2])
+        cut = ((side * 0.6, 1.0, 0.0), 0.42) if angry else None
+        eye = face_feature(body, shape.head_center, look, np.asarray(MOUSE_EYE_RADII) * s, mp.COLOR_EYE_BLACK, depth=0.45, cut=cut)
+        features.append(eye)
+        # 大きい光の点（上・外より）と、小さい光の点（下・内より）。丸い目がうるんで見える（怒り目は、切った所より下に置く）
+        features.append(shine_feature(eye, (side * 0.28, 0.12 if angry else 0.40, 0.66), MOUSE_EYE_RADII[0] * s * 0.36))
+        features.append(shine_feature(eye, (-side * 0.26, -0.42, 0.74), MOUSE_EYE_RADII[0] * s * 0.16))
+    nose_frame = surface_frame(normalized(shape.nose_center - shape.snout[0]))
+    features.append({"center": shape.nose_center, "frame": nose_frame, "radii": np.array((0.115, 0.09, 0.09), dtype=FLOAT) * s,
+                     "color": mp.COLOR_NOSE, "cut": None, "iris": False})
+    if angry:
+        # への字の口：鼻の下に、真ん中が高い 2 本の短い線（左右で逆に傾ける）
+        snout_start, snout_end, _, tip_radius = shape.snout
+        for side in (1.0, -1.0):
+            center = snout_end + vec(side * 0.055 * s, -0.02 * s, -tip_radius - 0.01 * s)
+            features.append({"center": center.astype(FLOAT), "frame": surface_frame((0.0, 1.0, 0.0), side * 28.0),
+                             "radii": np.array((0.065, 0.018, 0.03), dtype=FLOAT) * s,
+                             "color": COLOR_MOUTH, "cut": None, "iris": False})
+    else:
+        tooth_frame = surface_frame((0.0, 1.0, 0.0))
+        for center in shape.tooth_centers:
+            features.append({"center": center, "frame": tooth_frame, "radii": np.array((0.030, 0.060, 0.022), dtype=FLOAT) * s,
+                             "color": mp.COLOR_TOOTH, "cut": None, "iris": False})
+    return build_face(name, features)
+
+
+def prop_object(name, distance, bounds_min, bounds_max, color_function, triangles=None):
+    """持ち物（かぶと・甲ら・帽子・杖・大砲・台）を作る。色は color_function(positions, normals) が返す N×3。陰も付ける。"""
+    obj = build_object(name, distance, bounds_min, bounds_max, PART_VOXEL, triangles or STONE_TRIANGLES,
+                       smooth_iterations=1, sharp_angle_deg=50.0)
+    mesh = obj.data
+    positions = get_positions(mesh)
+    normals = get_vertex_normals(mesh)
+    set_colors(mesh, color_function(positions, normals) * occlusion_shade(distance, mesh)[:, None])
+    return obj
+
+
+def iron_color(positions, normals, noise, base, edge):
+    """鉄の色：上を向いた所ほど月明かりで明るい縁の色、細かいむら付き。"""
+    color = mix(np.repeat(np.asarray(base)[None, :], len(positions), axis=0), edge, smoothstep(0.55, 0.95, normals[:, 2]) * 0.5)
+    return color * (0.88 + noise.fbm(positions, 5.0, 2)[:, None] * 0.24)
+
+
+def helmet_distance(points, shape, rim_rise=0.15, thickness=0.06, grow=0.07, back_shift=0.0):
+    """頭にかぶせる、まるい鉄のかぶと（頭より少し大きい球の上のほうの殻）。
+
+    ふちは、前は目の上（頭の中心 + rim_rise × 2）、後ろは頭の中心の高さで切る。目を隠さないため。
+    back_shift > 0 なら、かぶと全体を後ろへずらす（浅く、後ろ頭にのせる形。たいほうネズミ）。
+    """
+    center = shape.head_center - vec(0.0, back_shift * shape.style.scale, 0.0)
+    radius = shape.head_radius + grow * shape.style.scale
+    shell = np.abs(length(points - center) - radius) - thickness * shape.style.scale * 0.5
+    cut_height = center[2] + (rim_rise + rim_rise * np.clip((points[:, 1] - center[1]) / radius, -1.0, 1.0)) * shape.style.scale
+    return np.maximum(shell, cut_height - points[:, 2])
+
+
+def place_on_ground(parts, reference_name):
+    """reference の底を高さ 0 にそろえる（大きさは、mouse_parts の座標が初めから「足元の半径 1」の単位なので変えない）。"""
+    bottom = get_positions(parts[reference_name].data)[:, 2].min()
+    for obj in parts.values():
+        positions = get_positions(obj.data)
+        positions[:, 2] -= bottom
+        set_positions(obj.data, positions)
+
+
+# ---------- basic：ちびネズミ ----------
+
+# 体の色：明るめの灰茶（ミルクティーより暗い）。背中は一段暗く、おなか・口もとは明るい灰茶（白・クリームにはしない。白猫とまぎれる）
+# （(0.62, 0.53, 0.46) では、毛の補助の光とふちの光で、遊ぶカメラではミルクティーより明るく見えたので、一段暗くした）
+# 大きさ：大きさ 1・太り具合 1 では、遊ぶカメラでスライムより細く小さく見えたので、少し大きく・太らせた（耳の外側まで足元の半径の約 1.1）
+# 13 回目の持ち主の注文「stage と色が似ていて見分けがつかないから色を変えて」：灰茶は舞台の石（青灰）と同じ仲間だったので、
+# 暖かくて色味のはっきりした茶の仲間にし、明るさも床より明るく。ちびネズミは明るいキャラメル色（きつね色）
+BASIC_STYLE = mp.MouseStyle(fur=mp.display_color(0.80, 0.55, 0.32), back=mp.display_color(0.66, 0.43, 0.24),
+                            belly=mp.display_color(0.90, 0.70, 0.48), scale=1.10, plump=1.15, ear_scale=1.0, stance="run")
+
 
 def build_basic(seed):
-    noise = Noise3D(seed)
-
-    @ground
-    def body(points):
-        # どっしりした下の玉と、上の玉をなめらかにつなぎ、頭の先を後ろへ長くたなびかせて巻かせる。
-        # 尾は体の輪郭より後ろへ出るので、上から見ても「しずく形」になり、進む向き（尾の反対）が分かる
-        d = sd_ellipsoid(points - vec(0.0, 0.0, 0.52), (1.0, 1.0, 0.74))
-        d = smooth_union(d, sd_sphere(points, (0.0, -0.04, 0.80), 0.52), 0.30)
-        d = smooth_union(d, mm.sd_chain(points, BASIC_TAIL_JOINTS, BASIC_TAIL_RADII, 0.10), 0.22)
-        return d + noise.fbm(points, 1.1, 2) * 0.04
-
-    center = (0.0, 0.0, 0.62)
-    features = eye_pair(body, center, 0.36, 0.10, (0.13, 0.17, 0.07))
-    # にっこりした小さい口
-    features.append(face_feature(body, center, (0.0, 1.0, -0.26), (0.14, 0.065, 0.04), COLOR_MOUTH, cut=((0.0, 1.0, 0.0), 0.15)))
-
-    parts = {"slime": jelly_body("slime", body), "enemy_basic_face": build_face("enemy_basic_face", features)}
-    normalize_kind(parts, "slime", FOOTPRINT_HEIGHT, by_width=True)
+    shape = mp.MouseShape(seed, BASIC_STYLE)
+    parts = {"mouse_basic_body": mouse_body("mouse_basic_body", shape), "mouse_basic_face": mouse_face("mouse_basic_face", shape)}
+    place_on_ground(parts, "mouse_basic_body")
     return parts
 
 
-# ---------- tank：石のよろいを背負った、角のあるスライム ----------
+# ---------- tank：よろいネズミ ----------
 
-# よろい：体の上に、上から見て六角形のふたのような甲羅をかぶせる（丸いかたまりに見せないため。ほかの3種類は丸い）。
-# 甲羅は、体より大きなドームを六角柱で切った形。ふちは体の横へ張り出し、その下に赤いゼリーがのぞく。
-# 角度は、体の中心から見て「真上 = 0 度、後ろ向きがプラス」。これより前は切り落として、顔を出す
-TANK_SHELL_FRONT_DEG = -36.0
-# 甲羅のふちの高さ。これより下は赤い体
-TANK_SHELL_RIM_HEIGHT = 0.46
-# 切る前のドーム（中心, 半径）。体（半径 1）より大きいので、六角形の角まで甲羅が届く
-TANK_SHELL_DOME_CENTER = (0.0, -0.05, 0.36)
-TANK_SHELL_DOME_RADII = (1.32, 1.32, 0.80)
-# 上から見た六角形の、中心から辺までの距離（角までは 1.15 倍）。角は左右（x 方向）に向ける
-TANK_HEX_INRADIUS = 1.02
-# 帯1枚の幅（度）。各帯は前のふちが低く、後ろのふちが高い。後ろのふちが段になる。
-# （21 度では帯が細かすぎて、上から見るとパンの焼き目のような格子に見えた）
-TANK_BAND_DEG = 42.0
-TANK_BAND_STEP = 0.12
-# 帯を左右3列に割る溝の位置（中心からの横の距離）と幅
-TANK_COLUMN_X = 0.42
-TANK_GROOVE_HALF_WIDTH = 0.036
-# 背中の水晶のトゲ（真上からの角度, 長さ）。背骨の線に沿って並べる
-TANK_SPIKES = [(-14.0, 0.50), (22.0, 0.66), (58.0, 0.50)]
-# 角の付け根・曲がり目・先と、それぞれの太さ（右の角。左は x の符号を逆にする）。
-# 上から見て、甲羅の輪郭（角まで 1.17）の外へはっきり飛び出す長さにする
-TANK_HORN_JOINTS = ((0.55, 0.32, 0.66), (1.05, 0.52, 0.86), (1.40, 0.92, 1.10))
-TANK_HORN_RADII = (0.20, 0.13, 0.03)
+# ずんぐり大きく、横に広くて低い。こげ茶の毛。耳は小さめ（かぶとの横から出る）
+# 毛は、赤みのある濃い栗色（灰茶のこげ茶は舞台に溶けた）
+TANK_STYLE = mp.MouseStyle(fur=mp.display_color(0.52, 0.27, 0.14), back=mp.display_color(0.42, 0.21, 0.11),
+                           belly=mp.display_color(0.66, 0.40, 0.24), scale=1.12, plump=1.55, ear_scale=0.80, stance="run")
+# （大きさ 1・太り具合 1.40 では、当たり判定の半径が 1.5 倍なのに、ちびネズミと同じくらいに見えた）
+# かぶと・甲らは「ネズミ軍の緑」の、塗った鉄（灰の鉄は舞台の石と同じ色の仲間で、見分けがつかなかった。緑は遊びの色のどれにも使っていない）。
+# 上を向いた所は明るい緑、板の境の溝は濃い緑、殻とかぶとのふちは明るい骨色
+COLOR_IRON = mp.display_color(0.14, 0.46, 0.22)
+COLOR_IRON_EDGE = mp.display_color(0.30, 0.64, 0.36)
+COLOR_IRON_DARK = mp.display_color(0.07, 0.25, 0.12)
+COLOR_RIM_BONE = mp.display_color(0.88, 0.80, 0.64)
+# かぶとの角（骨の色。先は少し濃い骨色）
+COLOR_HORN = display_color(0.86, 0.78, 0.62)
+COLOR_HORN_TIP = display_color(0.62, 0.48, 0.34)
+# 背中の甲ら：胴とおしりをまとめて包む殻（胴の中心からのずれ, 胴の半径に足す大きさ）。胴の上半分・頭より後ろだけ残す
+# （胴だけを包む大きさでは、太らせたおしりが甲らの上から毛のまま突き出た）
+TANK_SHELL_SHIFT = (0.0, -0.20, 0.04)
+TANK_SHELL_GROW = np.array((0.16, 0.28, 0.26))
+TANK_SHELL_THICKNESS = 0.07
+# 甲らの板の帯の幅（前後）と、帯の境の溝の深さ
+TANK_PLATE_LENGTH = 0.34
+TANK_PLATE_GROOVE = 0.018
+# 背中のトゲ（胴の中心から見た前後の位置, 長さ）。背骨の線に沿って 3 本
+# （長さ 0.44〜0.56・太さ 0.11 では、遊ぶカメラで予告の光が 1 本しか読めなかった）
+TANK_SPIKES = [(0.15, 0.58), (-0.32, 0.72), (-0.78, 0.58)]
+TANK_SPIKE_RADIUS = 0.14
+# かぶとの角（頭の中心からの付け根, 先, 太さ 2 つ。右側。左は X の符号を逆にする）
+TANK_HORN = ((0.26, 0.10, 0.52), (0.44, 0.30, 0.86), 0.10, 0.025)
 
 
 def build_tank(seed):
     noise = Noise3D(seed)
+    shape = mp.MouseShape(seed, TANK_STYLE)
+    shell_center = shape.torso_center + vec(*TANK_SHELL_SHIFT)
+    shell_radii = shape.torso_radii + TANK_SHELL_GROW
 
-    @ground
-    def body(points):
-        # 横に広くて低いかたまり
-        d = sd_ellipsoid(points - vec(0.0, 0.0, 0.40), (1.0, 1.05, 0.62))
-        d = smooth_union(d, sd_ellipsoid(points - vec(0.0, -0.10, 0.62), (0.74, 0.80, 0.46)), 0.25)
-        return d + noise.fbm(points, 1.0, 2) * 0.035
-
-    core = (0.0, -0.05, 0.42)
-    core_array = np.asarray(core, dtype=FLOAT)
-
-    def shell_pitch(points):
-        """体の中心から見た、前後の角度（真上 0・後ろがプラス）と、中心からの距離。"""
-        rel = points - core_array
-        return np.degrees(np.arctan2(-rel[:, 1], rel[:, 2])), length(rel)
-
-    def band_phase(pitch):
-        """帯の中での位置（0 = 前のふち、1 = 後ろのふち）。"""
-        return np.mod((pitch - TANK_SHELL_FRONT_DEG) / TANK_BAND_DEG, 1.0)
-
-    def hexagon(points):
-        """上から見た六角形までの距離（中はマイナス）。角は左右を向く。"""
-        d = None
-        for corner in range(6):
-            angle = math.radians(30.0 + 60.0 * corner)
-            side = points[:, 0] * math.cos(angle) + points[:, 1] * math.sin(angle) - TANK_HEX_INRADIUS
-            d = side if d is None else np.maximum(d, side)
-        return d
-
-    def dome(points):
-        return sd_ellipsoid(points - np.asarray(TANK_SHELL_DOME_CENTER, dtype=FLOAT), TANK_SHELL_DOME_RADII)
-
-    # 怒った眉：目の上に、内側が下がった石の出っぱり
-    brows = []
-    for side in (1.0, -1.0):
-        point = trace_surface(body, core, (side * 0.32, 1.0, 0.40))
-        normal = surface_normal(body, point)
-        brows.append((point + normal * 0.02, surface_frame(normal, -side * 22.0)))
+    def shell_outer(points):
+        return sd_ellipsoid(points - shell_center, shell_radii)
 
     def horn_distance(points, side):
-        joints = [np.array(joint) * np.array((side, 1.0, 1.0)) for joint in TANK_HORN_JOINTS]
-        horn = sd_round_cone(points, joints[0], joints[1], TANK_HORN_RADII[0], TANK_HORN_RADII[1])
-        return smooth_union(horn, sd_round_cone(points, joints[1], joints[2], TANK_HORN_RADII[1], TANK_HORN_RADII[2]), 0.05)
+        start, end, radius_start, radius_end = TANK_HORN
+        return sd_round_cone(points, shape.head_center + mp.mirrored(start, side), shape.head_center + mp.mirrored(end, side),
+                             radius_start, radius_end)
 
-    def stone(points):
-        # 甲羅：ドームから体をくり抜いた殻。帯ごとにドームを段々に高くして、後ろのふちに段を作る
-        pitch, reach = shell_pitch(points)
-        d = np.maximum(dome(points) - TANK_BAND_STEP * band_phase(pitch), -body(points) - 0.03)
-        # 上から見て六角形に切り、ふちの高さより下と、顔の前を切り落とす
-        d = np.maximum(d, hexagon(points))
-        d = np.maximum(d, TANK_SHELL_RIM_HEIGHT - points[:, 2])
-        d = np.maximum(d, np.radians(TANK_SHELL_FRONT_DEG - pitch) * reach)
-        # 帯を左右3列の板に割る溝
-        d = np.maximum(d, -(np.abs(np.abs(points[:, 0]) - TANK_COLUMN_X) - TANK_GROOVE_HALF_WIDTH))
-        for center, frame in brows:
-            d = smooth_union(d, sd_box(to_local(points, center, frame), (0.19, 0.055, 0.06), 0.03), 0.02)
-        # 前へ張り出した2本の角
-        for side_sign in (1.0, -1.0):
-            d = smooth_union(d, horn_distance(points, side_sign), 0.04)
-        return d + noise.fbm(points * 1.0 + 7.0, 6.0, 2) * 0.012
+    def armor(points):
+        # 甲ら：殻を、胴の上半分・頭より後ろで切る。前後に板の帯を並べ、帯の境に溝を入れる
+        shell = np.maximum(shell_outer(points), -(shell_outer(points) + TANK_SHELL_THICKNESS))
+        shell = np.maximum(shell, shape.torso_center[2] - 0.02 - points[:, 2])
+        shell = np.maximum(shell, points[:, 1] - (shape.head_center[1] - 0.30))
+        band = np.abs(np.mod(points[:, 1] - shell_center[1], TANK_PLATE_LENGTH) - TANK_PLATE_LENGTH * 0.5)
+        shell = shell + TANK_PLATE_GROOVE * smoothstep(TANK_PLATE_LENGTH * 0.42, TANK_PLATE_LENGTH * 0.5, band)
+        # かぶとと角
+        d = np.minimum(shell, helmet_distance(points, shape))
+        for side in (1.0, -1.0):
+            d = smooth_union(d, horn_distance(points, side), 0.04)
+        return d + noise.fbm(points * 1.0 + 7.0, 6.0, 2) * 0.006
 
-    stone_obj = build_object("enemy_tank_stone", stone, (-1.75, -1.45, 0.0), (1.75, 1.45, 1.75), PART_VOXEL, STONE_TRIANGLES,
-                             smooth_iterations=0, sharp_angle_deg=40.0)
-    mesh = stone_obj.data
-    positions = get_positions(mesh)
-    normals = get_vertex_normals(mesh)
-    # 甲羅は赤茶。板の後ろのふち（段）と、甲羅のふちは明るくして、板の重なりと六角形の輪郭が読めるようにする
-    pitch, _ = shell_pitch(positions)
-    edge = np.maximum(smoothstep(0.62, 0.95, band_phase(pitch)),
-                      1.0 - smoothstep(TANK_SHELL_RIM_HEIGHT + 0.02, TANK_SHELL_RIM_HEIGHT + 0.10, positions[:, 2]))
-    shell_color = np.repeat(COLOR_ARMOR[None, :], len(positions), axis=0)
-    shell_color = mix(shell_color, COLOR_ARMOR_EDGE, np.maximum(edge, smoothstep(0.55, 0.95, normals[:, 2]) * 0.15))
-    shell_color *= (0.85 + noise.fbm(positions, 4.0, 2)[:, None] * 0.5)
-    # 角は骨のような明るい色（先は暗く）
-    horn_weight = np.zeros(len(positions), dtype=FLOAT)
-    for side_sign in (1.0, -1.0):
-        horn_weight = np.maximum(horn_weight, 1.0 - smoothstep(0.0, 0.05, horn_distance(positions, side_sign)))
-    horn_color = mix(np.repeat(COLOR_HORN[None, :], len(positions), axis=0), COLOR_HORN_TIP, smoothstep(0.95, 1.12, positions[:, 2]))
-    colors = shell_color * (1.0 - horn_weight[:, None]) + horn_color * horn_weight[:, None]
-    set_colors(mesh, colors * occlusion_shade(stone, mesh)[:, None])
+    def armor_colors(positions, normals):
+        color = iron_color(positions, normals, noise, COLOR_IRON, COLOR_IRON_EDGE)
+        # 甲らの帯の境（溝）と、殻のふちは暗く
+        band = np.abs(np.mod(positions[:, 1] - shell_center[1], TANK_PLATE_LENGTH) - TANK_PLATE_LENGTH * 0.5)
+        color = mix(color, COLOR_IRON_DARK, smoothstep(TANK_PLATE_LENGTH * 0.40, TANK_PLATE_LENGTH * 0.5, band) * 0.8)
+        # 甲らの下のふちと、かぶとのふちは明るい骨色の帯（緑の形の輪郭が読める）
+        shell_rim = smoothstep(0.07, 0.0, positions[:, 2] - shape.torso_center[2]) * smoothstep(0.03, 0.0, np.abs(shell_outer(positions)) - 0.05)
+        helmet_rim = smoothstep(0.03, 0.0, helmet_distance(positions, shape)) * smoothstep(0.06, 0.0, positions[:, 2] - (shape.head_center[2] + 0.15 + 0.15 * np.clip(
+            (positions[:, 1] - shape.head_center[1]) / (shape.head_radius + 0.07), -1.0, 1.0)))
+        color = mix(color, COLOR_RIM_BONE, np.maximum(shell_rim, helmet_rim))
+        horn = np.zeros(len(positions), dtype=FLOAT)
+        for side in (1.0, -1.0):
+            horn = np.maximum(horn, 1.0 - smoothstep(0.0, 0.03, horn_distance(positions, side)))
+        tip = smoothstep(shape.head_center[2] + 0.70, shape.head_center[2] + 0.88, positions[:, 2])
+        horn_color = COLOR_HORN[None, :] * (1.0 - tip[:, None]) + COLOR_HORN_TIP[None, :] * tip[:, None]
+        return color * (1.0 - horn[:, None]) + horn_color * horn[:, None]
 
-    # 背骨の線に沿って、甲羅から赤い水晶のトゲを生やす
+    armor_obj = prop_object("mouse_tank_armor", armor, (-1.45, -1.75, 0.2), (1.45, 1.4, 2.3), armor_colors)
+
+    # 背中のトゲ：甲らの背骨の線から、少し後ろへ傾けて生やす（予告の間だけ光る）
     spikes = []
-    for index, (pitch_deg, spike_length) in enumerate(TANK_SPIKES):
-        direction = np.array((0.0, -math.sin(math.radians(pitch_deg)), math.cos(math.radians(pitch_deg))))
-        point = trace_surface(dome, core, direction)
-        normal = surface_normal(dome, point)
-        base = point - normal * 0.04
-        axis = normalized(normal + np.array((0.0, -0.25, 0.6)))
-        spikes.append(crystal_geometry(base, axis, 0.13, spike_length * 0.55, spike_length * 0.45, 6, twist_deg=index * 17.0))
-    crystal_obj = build_crystals("enemy_tank_crystal", spikes)
+    for index, (along, spike_length) in enumerate(TANK_SPIKES):
+        origin = shell_center + vec(0.0, along, 0.0)
+        point = trace_surface(shell_outer, origin, (0.0, 0.0, 1.0))
+        normal = surface_normal(shell_outer, point)
+        axis = normalized(normal + np.array((0.0, -0.35, 0.4)))
+        spikes.append(crystal_geometry(point - normal * 0.04, axis, TANK_SPIKE_RADIUS, spike_length * 0.5, spike_length * 0.5, 6,
+                                       twist_deg=index * 17.0))
 
-    features = eye_pair(body, core, 0.32, 0.20, (0.13, 0.13, 0.06), angry=True, shine=0.28)
-    # 横長の口と、下の牙2本
-    features.append(face_feature(body, core, (0.0, 1.0, -0.05), (0.21, 0.04, 0.04), COLOR_MOUTH))
-    for side in (1.0, -1.0):
-        features.append(face_feature(body, core, (side * 0.13, 1.0, -0.02), (0.035, 0.06, 0.035), COLOR_FANG, depth=0.2))
-
-    parts = {"enemy_tank_body": jelly_body("enemy_tank_body", body), "enemy_tank_stone": stone_obj,
-             "enemy_tank_crystal": crystal_obj, "enemy_tank_face": build_face("enemy_tank_face", features)}
-    normalize_kind(parts, "enemy_tank_body", FOOTPRINT_HEIGHT)
+    parts = {"mouse_tank_body": mouse_body("mouse_tank_body", shape), "mouse_tank_face": mouse_face("mouse_tank_face", shape, angry=True),
+             "mouse_tank_armor": armor_obj, "mouse_tank_spikes": build_crystals("mouse_tank_spikes", spikes)}
+    place_on_ground(parts, "mouse_tank_body")
     return parts
 
 
-# ---------- ranged：頭の上に光る水晶を浮かべた、細長いスライム ----------
+# ---------- ranged：まほうつかいネズミ ----------
 
-# 砲口の位置（体の正面から前へ長く出す）
-RANGED_MUZZLE = (0.0, 1.62, 0.86)
-# 足元の横幅の半分。当たり判定の円（半径 1）より少し細くして、前後に長い形を強める（ひれを入れると 1 に近くなる）
-# （大きくすると頭上の水晶が HP のバー（地面から 半径×2+0.35）にかかる）
-RANGED_HALF_WIDTH = 0.86
+# 後ろ足で立つ細い体。中くらいの灰の毛（真っ黒・白っぽくはしない = 猫）。帽子とマントは苔色（紫・紺・水色にしない = 猫の色）
+# （大きさ 0.85・暗めの灰 (0.47) では、遊ぶカメラで小さく、床に沈んだ。帽子の先が体力の棒に少しかかるのは構わない（棒は減った敵にしか出ない））
+# （中くらいの灰 (0.60) も、舞台の石と同じ色の仲間で見分けがつかなかった → 明るい小麦色（ミルクティー）。白・クリームまでは明るくしない）
+RANGED_STYLE = mp.MouseStyle(fur=mp.display_color(0.76, 0.62, 0.46), back=mp.display_color(0.63, 0.50, 0.36),
+                             belly=mp.display_color(0.84, 0.72, 0.56), scale=1.0, plump=0.95, ear_scale=0.85, stance="stand")
+# 下の帽子・杖の長さは、大きさ 0.85 のときに決めた。大きさを変えても形が同じになるよう、この倍率を掛ける
+RANGED_SIZE = RANGED_STYLE.scale / 0.85
+# 帽子とマントは、苔色よりはっきりした葉の緑（ネズミ軍の緑の仲間）。帽子の帯は明るい骨色、杖は明るい木の色
+COLOR_MOSS = mp.display_color(0.16, 0.56, 0.20)
+COLOR_MOSS_DARK = mp.display_color(0.09, 0.34, 0.12)
+COLOR_HAT_BAND = mp.display_color(0.88, 0.80, 0.64)
+COLOR_WOOD = mp.display_color(0.72, 0.52, 0.30)
+# 帽子：つば（頭の中心からの高さ, 半径, 厚みの半分）と、とんがりの 2 本の棒（頭の中心から：付け根, 折れ目, 先と、太さ 3 つ）
+# （つば 0.40・とんがり 0.30 では帽子が小さく、先の折れも読めなかった。先は HP のバーにかからない高さまで）
+RANGED_BRIM = (0.34, 0.47, 0.035)
+RANGED_HAT_JOINTS = ((0.0, -0.03, 0.34), (0.0, -0.06, 0.74), (0.0, -0.38, 0.86))
+RANGED_HAT_RADII = (0.34, 0.13, 0.03)
+# マント：胴より少し大きい殻の後ろ半分を、肩から背中の中ほどまで
+RANGED_CAPE_GROW = 0.07
+RANGED_CAPE_THICKNESS = 0.04
+# 杖：右の手先を通って、前（+Y）・少し上へ突き出す（付け根, 先）。先に光る玉
+# （先を顔の高さ (1.20) にしたら、前から見て玉が顔にかぶったので、横へ・低く）
+RANGED_STAFF = ((0.24, 0.05, 0.58), (0.32, 1.02, 1.00))
+RANGED_STAFF_RADIUS = 0.045
+# （0.13 では、遊ぶカメラで構えの光が 2〜3 画素の点だった。0.18 でもまだ小さかったので、約 1.4 倍）
+RANGED_ORB_RADIUS = 0.25
 
 
 def build_ranged(seed):
     noise = Noise3D(seed)
+    shape = mp.MouseShape(seed, RANGED_STYLE)
+    head = shape.head_center
+    cape_radii = shape.torso_radii + RANGED_CAPE_GROW
+    k = RANGED_SIZE
+    staff_start = vec(*RANGED_STAFF[0]) * k
+    staff_end = vec(*RANGED_STAFF[1]) * k
 
-    @ground
-    def body(points):
-        # 前後に長い、細長いしずく。前へ長い砲身（弾を撃つ口）が突き出て、後ろには2本のひれがたなびく。
-        # 上から見ると「砲台」のように、狙っている向き（砲身の向き）が読める
-        d = sd_ellipsoid(points - vec(0.0, -0.08, 0.42), (0.80, 1.15, 0.52))
-        d = smooth_union(d, sd_round_cone(points, (0.0, 0.0, 0.55), (0.0, -0.06, 1.40), 0.55, 0.20), 0.30)
-        d = smooth_union(d, sd_sphere(points, (0.0, -0.12, 1.58), 0.09), 0.20)
-        d = smooth_union(d, sd_round_cone(points, (0.0, 0.40, 0.78), RANGED_MUZZLE, 0.25, 0.18), 0.16)
-        # 砲口のふくらみと、その奥の穴
-        d = smooth_union(d, sd_sphere(points, RANGED_MUZZLE, 0.23), 0.06)
-        d = smooth_subtract(d, sd_sphere(points, np.array(RANGED_MUZZLE) + np.array((0.0, 0.12, 0.0)), 0.14), 0.04)
-        for side in (1.0, -1.0):
-            d = smooth_union(d, sd_round_cone(points, (side * 0.42, -0.72, 0.30), (side * 0.82, -1.28, 0.16), 0.17, 0.05), 0.14)
-        return d + noise.fbm(points, 1.2, 2) * 0.03
+    def hat(points):
+        height, radius, half = (value * k for value in RANGED_BRIM)
+        brim = sd_ellipsoid(points - (head + vec(0.0, -0.02 * k, height)), (radius, radius, half))
+        joints = [head + vec(*joint) * k for joint in RANGED_HAT_JOINTS]
+        cone = mm.sd_chain(points, joints, [radius_value * k for radius_value in RANGED_HAT_RADII], 0.05 * k)
+        return smooth_union(brim, cone, 0.05)
 
-    eye = face_feature(body, (0.0, 0.0, 1.18), (0.0, 1.0, 0.18), (0.21, 0.21, 0.09), COLOR_EYE_WHITE, depth=0.3, iris=True)
-    features = [eye, shine_feature(eye, (0.32, 0.36, 0.72), 0.05), shine_feature(eye, (-0.22, -0.30, 0.80), 0.022)]
-    # 筒の口の奥は暗い（頂点色を暗くした、うめた玉）
-    features.append({"center": np.array(RANGED_MUZZLE, dtype=FLOAT) + np.array((0.0, 0.02, 0.0), dtype=FLOAT),
-                     "frame": surface_frame((0.0, 1.0, 0.0)), "radii": np.array((0.12, 0.12, 0.06), dtype=FLOAT),
-                     "color": COLOR_MOUTH, "cut": None, "iris": False})
+    def cape(points):
+        outer = sd_ellipsoid(points - shape.torso_center, cape_radii)
+        d = np.maximum(outer, -(outer + RANGED_CAPE_THICKNESS))
+        # 後ろ半分（少し横まで回り込む）・肩から下 0.55 まで。すそを波打たせる
+        d = np.maximum(d, points[:, 1] - (shape.torso_center[1] - 0.05))
+        hem = shape.torso_center[2] - 0.32 + 0.04 * np.sin(points[:, 0] * 18.0)
+        d = np.maximum(d, hem - points[:, 2])
+        return d
 
-    # 頭の先から少し離して浮かべる（すき間が見えると「浮いている」と分かる）
-    crystal_center = np.array((0.0, -0.06, 2.04))
-    crystal = crystal_geometry(crystal_center - np.array((0.0, 0.0, 0.10)), (0.0, 0.0, 1.0), 0.20, 0.16, 0.26, 6, bottom_tip=0.14)
-    halo = torus_geometry(crystal_center, normalized((0.0, -0.25, 1.0)), 0.36, 0.038, 28, 6)
-    shards = [crystal_geometry(crystal_center + np.array((0.36 * math.cos(a), 0.36 * math.sin(a), -0.02)), (0.0, 0.0, 1.0),
-                               0.035, 0.03, 0.06, 4, bottom_tip=0.05) for a in (0.3, 2.4, 4.5)]
+    def staff(points):
+        return sd_round_cone(points, staff_start, staff_end, RANGED_STAFF_RADIUS * k, RANGED_STAFF_RADIUS * 0.8 * k)
 
-    parts = {"enemy_ranged_body": jelly_body("enemy_ranged_body", body),
-             "enemy_ranged_face": build_face("enemy_ranged_face", features),
-             "enemy_ranged_crystal": build_crystals("enemy_ranged_crystal", [crystal, halo] + shards)}
-    # 横幅で合わせる（前後の長さで合わせると、砲身とひれのせいで体が小さくなりすぎる）
-    normalize_kind(parts, "enemy_ranged_body", FOOTPRINT_HEIGHT, by_width=True, target=RANGED_HALF_WIDTH)
+    def robe(points):
+        return np.minimum(hat(points), cape(points)) + noise.fbm(points + 4.0, 5.0, 2) * 0.004
+
+    def robe_colors(positions, normals):
+        color = np.repeat(COLOR_MOSS[None, :], len(positions), axis=0)
+        # マントの内側（下を向いた面）は濃い緑、帽子のつばの上の帯は明るい骨色
+        band = smoothstep(0.05, 0.0, np.abs(positions[:, 2] - (head[2] + (RANGED_BRIM[0] + 0.08) * k))) * smoothstep(0.02, 0.0, hat(positions))
+        color = mix(color, COLOR_MOSS_DARK, smoothstep(-0.2, -0.7, normals[:, 2]))
+        color = mix(color, COLOR_HAT_BAND, band)
+        return color * (0.9 + noise.fbm(positions, 4.0, 2)[:, None] * 0.2)
+
+    def staff_colors(positions, normals):
+        # 明るい木の色。木目の細かい明暗だけ
+        return np.repeat(COLOR_WOOD[None, :], len(positions), axis=0) * (0.9 + noise.fbm(positions * 3.0 + 2.0, 6.0, 2)[:, None] * 0.2)
+
+    robe_obj = prop_object("mouse_ranged_robe", robe, np.array((-0.9, -1.0, 0.3)) * k, np.array((0.9, 1.3, 2.45)) * k, robe_colors)
+    # 杖は、帽子・マントとは別の部品（動きの担当が、手で握っている所 RANGED_GRIP を中心に回して掲げるため。座標は体と同じ）
+    staff_obj = prop_object("mouse_ranged_staff", staff, np.minimum(staff_start, staff_end) - 0.1, np.maximum(staff_start, staff_end) + 0.1,
+                            staff_colors, triangles=600)
+    # 手で握っている所（杖の線の上で、右の手先にいちばん近い点）。GameView.h の RANGED_STAFF_GRIP に写す（エンジンの座標は (x, z, y)）
+    along = staff_end - staff_start
+    grip_t = float(np.clip((shape.paw[0] - staff_start) @ along / (along @ along), 0.0, 1.0))
+    print(f"[ranged] staff grip (blender) {np.round(staff_start + along * grip_t, 3)}")
+
+    # 杖の先の玉（構えの間だけ光る）：上下にとがった、面の平らな水晶の玉
+    orb_center = staff_end + normalized(staff_end - staff_start) * RANGED_ORB_RADIUS * 0.9
+    orb = crystal_geometry(orb_center - np.array((0.0, 0.0, RANGED_ORB_RADIUS * 0.45)), (0.0, 0.0, 1.0), RANGED_ORB_RADIUS,
+                           RANGED_ORB_RADIUS * 0.9, RANGED_ORB_RADIUS * 0.8, 6, bottom_tip=RANGED_ORB_RADIUS * 0.8)
+
+    parts = {"mouse_ranged_body": mouse_body("mouse_ranged_body", shape), "mouse_ranged_face": mouse_face("mouse_ranged_face", shape),
+             "mouse_ranged_robe": robe_obj, "mouse_ranged_staff": staff_obj, "mouse_ranged_orb": build_crystals("mouse_ranged_orb", [orb])}
+    place_on_ground(parts, "mouse_ranged_body")
     return parts
 
 
-# ---------- turret：石のつぼから生えた、動かないスライム ----------
+# ---------- turret：ばくだんネズミ ----------
 
-# 台座：四角い石の祭壇（砲座）。上から見て四角く、「ここから動かない設置物」と読めるようにする（丸いつぼは鉢植えに見えた）。
-# 下の段（中心の高さ, 半分の大きさ）と、45 度回した上の段、四すみの石柱（位置, 高さ）
-TURRET_BASE_TIER = (0.15, (0.95, 0.95, 0.15))
-TURRET_TOP_TIER = (0.40, (0.66, 0.66, 0.11))
-TURRET_PILLAR_OFFSET = 0.76
-TURRET_PILLAR_HEIGHT = 0.80
-TURRET_PILLAR_HALF = 0.12
-# 足元の横幅の半分（四角の辺まで）。角まではこの 1.4 倍になるので、当たり判定の円（1）より少し小さくする
-TURRET_HALF_WIDTH = 0.90
+# 持ち主の注文（2026-11-20）：「固定砲台は爆弾を持って投げてくるような感じがいい」。大砲はやめた。
+# 後ろ足で立ったネズミ（ちびネズミくらいの大きさ。顔がよく見える）が、頭の前上に丸い爆弾を両手で持ち上げている。
+# 浅い緑のヘルメット（目にかからない。耳は横から出る）。足元に爆弾の入った木箱（動かない理由が見て分かる）。石の台は無し（石 = 舞台の色）。
+# 毛は黄土色〜明るい茶（舞台の青灰の反対側の、暖かい色）
+TURRET_STYLE = mp.MouseStyle(fur=mp.display_color(0.70, 0.48, 0.26), back=mp.display_color(0.57, 0.37, 0.19),
+                             belly=mp.display_color(0.82, 0.62, 0.40), scale=1.0, plump=1.0, ear_scale=0.95, stance="lift",
+                             offset=(-0.12, 0.0, 0.0))
+# ネズミ軍の緑（ヘルメット）。ふちは明るい骨色
+COLOR_ARMY_GREEN = mp.display_color(0.14, 0.46, 0.22)
+COLOR_ARMY_GREEN_EDGE = mp.display_color(0.30, 0.64, 0.36)
+COLOR_BONE = mp.display_color(0.88, 0.80, 0.64)
+# 木箱（明るい木）と、板のすき間・ふちの濃い木
+COLOR_CRATE = mp.display_color(0.78, 0.56, 0.32)
+COLOR_CRATE_DARK = mp.display_color(0.50, 0.32, 0.17)
+# 爆弾：黒に近いが、床に沈まないよう少しだけ明るい青みのない黒。上の口金は暗い鉄、導火線は麻の色。光の点（つや）は白
+COLOR_BOMB = mp.display_color(0.12, 0.11, 0.12)
+COLOR_BOMB_CAP = mp.display_color(0.36, 0.34, 0.33)
+COLOR_FUSE = mp.display_color(0.80, 0.66, 0.42)
+COLOR_BOMB_SHINE = mp.display_color(0.92, 0.92, 0.92)
+# 手に持った爆弾（中心, 半径）。中心の高さ × 0.59 m（当たり判定の半径 0.50 × 1.18）が、GameView.h の TURRET_MUZZLE_HEIGHT（砲弾が出る高さ）
+TURRET_BOMB_CENTER = (-0.12, 0.40, 2.56)
+TURRET_BOMB_RADIUS = 0.40
+# 木箱（中心, 半分の大きさ）と、中からのぞく爆弾 3 つ（中心, 半径）
+TURRET_CRATE = ((0.60, -0.40, 0.22), (0.26, 0.24, 0.22))
+TURRET_CRATE_BOMBS = (((0.52, -0.46, 0.46), 0.13), ((0.70, -0.34, 0.45), 0.12), ((0.62, -0.52, 0.43), 0.11))
+TURRET_CRATE_WALL = 0.035
+
+
+def bomb_shape(center, radius):
+    """丸い爆弾（玉・上の口金・少し後ろへ曲がった導火線）の距離の式と、部品ごとの距離を返す関数。"""
+    center = np.asarray(center, dtype=FLOAT)
+    up = normalized((0.0, -0.25, 1.0))
+    cap_center = center + up * radius * 0.92
+    fuse_start = center + up * radius * 1.05
+    fuse_mid = fuse_start + vec(0.0, -0.06, 0.12) * (radius / 0.40)
+    fuse_end = fuse_mid + vec(0.0, -0.10, 0.06) * (radius / 0.40)
+
+    def ball(points):
+        return sd_sphere(points, center, radius)
+
+    def cap(points):
+        return sd_round_cone(points, cap_center - up * 0.03, cap_center + up * 0.07 * (radius / 0.40), radius * 0.30, radius * 0.28)
+
+    def fuse(points):
+        thick = 0.035 * (radius / 0.40)
+        return smooth_union(sd_round_cone(points, fuse_start, fuse_mid, thick, thick), sd_round_cone(points, fuse_mid, fuse_end, thick, thick * 0.8), 0.02)
+
+    def distance(points):
+        return np.minimum(np.minimum(ball(points), cap(points)), fuse(points))
+
+    return distance, ball, cap, fuse, fuse_end
 
 
 def build_turret(seed):
     noise = Noise3D(seed)
+    shape = mp.MouseShape(seed, TURRET_STYLE)
 
-    def pot(points):
-        # 下の段：四角い板。すみだけ少し面取りする
-        height, half = TURRET_BASE_TIER
-        d = sd_box(points - vec(0.0, 0.0, height), half, 0.03)
-        diamond = (np.abs(points[:, 0]) + np.abs(points[:, 1])) / math.sqrt(2.0) - half[0] * 1.30
-        d = np.maximum(d, diamond)
-        # 上の段：45 度回した四角（上から見ると、四角に菱形が重なった祭壇の形）
-        height, half = TURRET_TOP_TIER
-        turned = to_local(points, (0.0, 0.0, height), rotation(0.0, 0.0, 45.0))
-        d = np.minimum(d, sd_box(turned, half, 0.03))
-        # 四すみの石柱。先を四角錐にとがらせる
-        for sx in (1.0, -1.0):
-            for sy in (1.0, -1.0):
-                local = points - vec(sx * TURRET_PILLAR_OFFSET, sy * TURRET_PILLAR_OFFSET, 0.0)
-                pillar = sd_box(local - vec(0.0, 0.0, TURRET_PILLAR_HEIGHT * 0.5), (TURRET_PILLAR_HALF, TURRET_PILLAR_HALF, TURRET_PILLAR_HEIGHT * 0.5), 0.02)
-                tip = (np.abs(local[:, 0]) + np.abs(local[:, 1])) * 0.9 + local[:, 2] - TURRET_PILLAR_HEIGHT - 0.04
-                d = np.minimum(d, np.maximum(pillar, tip))
-        return d + noise.fbm(points + 3.0, 5.0, 2) * 0.016
+    # ---- 手に持った爆弾（別の部品。投げる瞬間に、ゲームの側が描くのをやめる） ----
+    bomb_distance, ball, cap, fuse, fuse_end = bomb_shape(TURRET_BOMB_CENTER, TURRET_BOMB_RADIUS)
 
-    def body(points):
-        # 祭壇の上に座った、ゼリーのかたまり。上の段に広がる平たいすそでつながる（たれるゼリーは牙に見えたのでやめた）
-        d = sd_ellipsoid(points - vec(0.0, 0.0, 1.00), (0.66, 0.66, 0.52))
-        d = smooth_union(d, sd_round_cone(points, (0.0, 0.0, 1.30), (0.0, -0.14, 1.66), 0.24, 0.06), 0.20)
-        d = smooth_union(d, sd_ellipsoid(points - vec(0.0, 0.0, 0.54), (0.60, 0.60, 0.09)), 0.12)
-        return d + noise.fbm(points, 1.2, 2) * 0.03
+    def bomb_colors(positions, normals):
+        parts = np.stack([ball(positions), cap(positions), fuse(positions)], axis=1)
+        owner = np.argmin(parts, axis=1)
+        color = np.repeat(COLOR_BOMB[None, :], len(positions), axis=0)
+        # 玉の左上前に、つやの白い点（黒い玉が、夜の床の上でも「丸い爆弾」と読める）
+        to_point = normalized((-0.45, 0.55, 0.70))
+        rel = positions - np.asarray(TURRET_BOMB_CENTER, dtype=FLOAT)
+        shine = smoothstep(0.90, 0.97, (rel @ to_point) / TURRET_BOMB_RADIUS)
+        color = mix(color, COLOR_BOMB_SHINE, shine * (owner == 0))
+        color[owner == 1] = COLOR_BOMB_CAP
+        color[owner == 2] = COLOR_FUSE
+        return color
 
-    pot_obj = build_object("enemy_turret_stone", pot, (-1.25, -1.25, -0.05), (1.25, 1.25, 1.0), PART_VOXEL, STONE_TRIANGLES,
-                           smooth_iterations=0, sharp_angle_deg=40.0)
-    mesh = pot_obj.data
-    positions = get_positions(mesh)
-    normals = get_vertex_normals(mesh)
-    grime = noise.fbm(positions, 3.5, 3)
-    # 冷たい灰色の石。上を向いた面は明るく（段の形が読める）、地面ぎわと汚れは暗く
-    pot_color = mix(np.repeat(COLOR_ALTAR[None, :], len(positions), axis=0), COLOR_ALTAR_DARK,
-                    smoothstep(0.0, 0.25, grime) + (1.0 - smoothstep(0.0, 0.12, positions[:, 2])) * 0.5)
-    pot_color = mix(pot_color, COLOR_ALTAR_EDGE, smoothstep(0.6, 0.95, normals[:, 2]) * 0.6)
-    set_colors(mesh, pot_color * occlusion_shade(pot, mesh)[:, None])
+    bomb_obj = prop_object("mouse_turret_bomb", bomb_distance, np.asarray(TURRET_BOMB_CENTER) - 0.6, np.asarray(TURRET_BOMB_CENTER) + 0.6,
+                           bomb_colors, triangles=900)
+    print(f"[turret] bomb center {TURRET_BOMB_CENTER}, fuse tip {np.round(fuse_end, 3)}")
 
-    center = (0.0, 0.0, 1.08)
-    features = eye_pair(body, center, 0.34, 0.16, (0.11, 0.14, 0.06))
-    # 口は、つぼのふちに隠れない高さに置く
-    features.append(face_feature(body, center, (0.0, 1.0, -0.06), (0.07, 0.06, 0.04), COLOR_MOUTH))
+    # ---- ヘルメット・木箱・箱の中の爆弾 ----
+    crate_center, crate_half = TURRET_CRATE
 
-    parts = {"enemy_turret_stone": pot_obj, "enemy_turret_body": jelly_body("enemy_turret_body", body),
-             "enemy_turret_face": build_face("enemy_turret_face", features)}
-    normalize_kind(parts, "enemy_turret_stone", 1.0, by_width=True, target=TURRET_HALF_WIDTH)
+    def helmet(points):
+        return helmet_distance(points, shape, rim_rise=0.22, thickness=0.05, grow=0.05, back_shift=0.12)
+
+    def crate(points):
+        box = sd_box(points - vec(*crate_center), crate_half, 0.03)
+        # 上を開けた箱：内側をくり抜く
+        inner = sd_box(points - (vec(*crate_center) + vec(0.0, 0.0, TURRET_CRATE_WALL * 2.0)),
+                       np.asarray(crate_half) - TURRET_CRATE_WALL, 0.02)
+        return np.maximum(box, -inner)
+
+    def crate_bombs(points):
+        d = np.full(len(points), 10.0, dtype=FLOAT)
+        for center, radius in TURRET_CRATE_BOMBS:
+            d = np.minimum(d, sd_sphere(points, center, radius))
+        return d
+
+    def gear(points):
+        d = np.minimum(np.minimum(helmet(points), crate(points)), crate_bombs(points))
+        return d + noise.fbm(points + 3.0, 5.0, 2) * 0.005
+
+    def gear_colors(positions, normals):
+        parts = np.stack([helmet(positions), crate(positions), crate_bombs(positions)], axis=1)
+        owner = np.argmin(parts, axis=1)
+        green = mix(np.repeat(COLOR_ARMY_GREEN[None, :], len(positions), axis=0), COLOR_ARMY_GREEN_EDGE,
+                    smoothstep(0.6, 0.95, normals[:, 2]) * 0.6)
+        # ヘルメットのふちは明るい骨色の帯
+        rim_height = shape.head_center[2] + 0.22 * 2.0 * 0.0
+        rim = smoothstep(0.05, 0.0, helmet(positions)) * smoothstep(0.06, 0.0, np.abs(
+            positions[:, 2] - (shape.head_center[2] + 0.22 + 0.22 * np.clip((positions[:, 1] - shape.head_center[1] + 0.12) / shape.head_radius, -1.0, 1.0)) - 0.02))
+        green = mix(green, COLOR_BONE, rim)
+        # 木箱：板の段（横の溝）と、ふちを濃く
+        board = np.abs(np.mod(positions[:, 2] + 0.02, 0.15) - 0.075)
+        wood = mix(np.repeat(COLOR_CRATE[None, :], len(positions), axis=0), COLOR_CRATE_DARK, smoothstep(0.055, 0.075, board) * 0.8)
+        bomb = np.repeat(COLOR_BOMB[None, :], len(positions), axis=0)
+        bomb = mix(bomb, COLOR_BOMB_SHINE, smoothstep(0.75, 0.95, normals[:, 2]) * 0.25)
+        color = green.copy()
+        color[owner == 1] = wood[owner == 1]
+        color[owner == 2] = bomb[owner == 2]
+        return color
+
+    gear_obj = prop_object("mouse_turret_gear", gear, (-1.0, -1.0, -0.05), (1.0, 1.0, 2.6), gear_colors, triangles=3000)
+
+    parts = {"mouse_turret_body": mouse_body("mouse_turret_body", shape), "mouse_turret_face": mouse_face("mouse_turret_face", shape),
+             "mouse_turret_gear": gear_obj, "mouse_turret_bomb": bomb_obj}
+    place_on_ground(parts, "mouse_turret_body")
     return parts
 
 
@@ -687,7 +854,8 @@ def main():
         for name, obj in parts.items():
             obj.data.calc_loop_triangles()
             total += len(obj.data.loop_triangles)
-            export_fbx(obj.data, mm.model_source_path(name))
+            # ネズミの体だけ、頂点色の a（毛の量）を残す
+            export_fbx(obj.data, mm.model_source_path(name), keep_alpha=name.startswith("mouse_"))
         print(f"[build] {kind}: {total} triangles in all, {time.time() - start:.1f} s")
         if preview:
             mm.render_preview(list(parts.values()), camera, "enemy_" + kind)

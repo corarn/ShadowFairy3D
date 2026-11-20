@@ -21,7 +21,7 @@ enum class CameraMode
 };
 
 // ゲームの状態（Game）を、描くものの一覧（RenderWorld）に直す。
-// 猫・スライム・リング・弾・予告円の見た目と、光の粒・一瞬の光・カメラの動きといった演出は、全部ここが決める。
+// 猫・敵（ネズミ）・リング・弾・予告円の見た目と、光の粒・一瞬の光・カメラの動きといった演出は、全部ここが決める。
 // Game は見た目を知らず、GameView はルールを変えない。この分け方のおかげで、見た目だけを安心して作り直せる。
 class GameView
 {
@@ -264,12 +264,13 @@ private:
 	Mesh m_catBody;
 	Mesh m_catEyes;
 
-	// 敵（スライムの一族）の部品。並び順は EnemyKind と同じ（Basic・Tank・Ranged・Turret）。
-	// どの部品も同じ座標で作ってあるので、同じ行列で重ねて置く。その種類にない部品（Basic の石など）は読み込まない
-	Mesh m_enemyBody[ENEMY_LOOK_COUNT];
-	Mesh m_enemyFace[ENEMY_LOOK_COUNT];
-	Mesh m_enemyStone[ENEMY_LOOK_COUNT];
-	Mesh m_enemyCrystal[ENEMY_LOOK_COUNT];
+	// 敵（ボスの手下のネズミ 4 種類）の部品。並び順は EnemyKind と同じ（Basic・Tank・Ranged・Turret）。
+	// どの部品も同じ座標で作ってあるので、同じ行列で重ねて置く。その種類にない部品（Basic の持ち物など）は読み込まない
+	Mesh m_enemyBody[ENEMY_LOOK_COUNT];		// 毛の体
+	Mesh m_enemyFace[ENEMY_LOOK_COUNT];		// 目・鼻・前歯
+	Mesh m_enemyProp[ENEMY_LOOK_COUNT];		// 身に着けた物
+	Mesh m_enemyHeld[ENEMY_LOOK_COUNT];		// 手に持つ物（まほうつかいの杖）
+	Mesh m_enemyGlow[ENEMY_LOOK_COUNT];		// 攻撃の合図で光る所
 
 	// 猫の部品。色を変える所（毛・羽・宝石）と変えない所（金・ピンク）でモデルを分けてあるので、
 	// 1P と 2P は同じモデルを、材質の色だけ変えて使い回せる
@@ -322,6 +323,42 @@ private:
 		float burstSec;
 	};
 	std::vector<KillSquash> m_killSquashes;
+
+	// ネズミの敵の走り方（見た目だけ）。敵 1 体ごとに、前のフレームの位置から速さを測り、はねる動きの進み具合を数える
+	struct EnemyGait
+	{
+		uint32_t id;			// 敵の番号（Enemy::GetId）
+		Vec2 lastPosition;
+		float runAmount;		// 0 = 止まっている、1 = その種類の決まった速さで走っている（なめらかにならした値）
+		float strideCycles;		// はねた回数（1 で 1 回はねる。走った距離に合わせて進む）
+		float bombReturnSec;	// ばくだんネズミ：投げた爆弾が着いてからの秒数（投げている間は 0。まだ投げていなければ NEVER_THROWN_SEC）
+		bool hasAttacked;		// 一度でも攻撃した（自分の予告・構えを見た）。まだなら、攻撃の後の余韻を出さない
+		bool hadOwnAoe;			// 前のフレームに、自分の足元の予告円が出ていた（消えた瞬間 = 攻撃が当たった瞬間）
+		float pressedAmount;	// まほうつかい：はさまれて撃てない割合（0～1。なめらかにならした値）
+	};
+	// 敵 1 体の、攻撃の動きの姿勢（見た目だけ。モデルの座標 = 足元の半径 1 の単位で、置く行列の前に掛ける）
+	struct EnemyAttackPose
+	{
+		DirectX::XMMATRIX body;	// 体全体（全部の部品に掛ける）
+		DirectX::XMMATRIX held;	// 手に持つ物（杖と玉）だけに、body より先に掛ける
+		DirectX::XMMATRIX bomb;	// 手の爆弾だけに、body より先に掛ける
+		float orbScale;			// 杖の玉の大きさの倍率
+		float chargeAmount;		// チャージの進み具合（0～1。玉のまわりの回る輪の濃さ）
+		bool isBombShown;		// 手の爆弾を描くか
+	};
+	// 攻撃の「ため → 攻撃 → 余韻」の姿勢を、ゲームの状態（予告の経過秒・次の攻撃までの残り秒）から計算する。
+	// 時計はゲームの時間（予告円・当たり判定と同じ時計）。ヒットストップ・スローの間は、予告円と一緒に止まる・遅くなる
+	EnemyAttackPose ComputeEnemyAttackPose(const Game& game, const Enemy& enemy) const;
+	// 足元の範囲攻撃が当たった瞬間（ちびがぶつかった・よろいが倒れ込んだ）の、足元の淡い砂ぼこり
+	void EmitAttackLanding(const Enemy& enemy);
+	// まほうつかいネズミのチャージで、杖の先の玉へ吸い込まれる光の粒
+	void EmitChargeMotes(const Game& game);
+	static constexpr float NEVER_THROWN_SEC = 1000.0f;
+	std::vector<EnemyGait> m_enemyGaits;
+	// 敵の位置の変わり方から、走っている割合と、はねる動きの進み具合を更新する（いなくなった敵の分は消す）
+	void UpdateEnemyGaits(const Game& game, float deltaSec);
+	// 番号 id の敵の走り方を探す。まだ無ければ nullptr
+	const EnemyGait* FindEnemyGait(uint32_t id) const;
 
 	// 前のフレームの自分の弾と、今のフレームの弾それぞれの撃ち手（game.GetBullets() と同じ並び。敵の弾は -1）
 	std::vector<BulletTrack> m_bulletTracks;
@@ -445,13 +482,6 @@ private:
 		float ageSec;
 	};
 	std::vector<FadingAoe> m_fadingAoes;
-	// 撃った砲台（場所）と、撃ってからの秒数。口の光と、少し沈んで戻る反動に使う
-	struct TurretShot
-	{
-		Vec2 origin;
-		float ageSec;
-	};
-	std::vector<TurretShot> m_turretShots;
 	// 予告円の出来事（出た・消えた）を見て、口の光・砲弾のはじけ・ほどける円を出す。最後に、今のフレームの予告を覚える
 	void UpdateAoeEffects(const Game& game, float deltaSec);
 	// 砲弾（山なりに飛ぶ赤橙の玉・短い尾・真下の影）を描く
@@ -461,13 +491,19 @@ private:
 	// 進み具合 progress（0～1）のときの砲弾の位置と、進む向き（長さ 1）
 	static DirectX::XMFLOAT3 ShellPosition(const Vec2& origin, const Vec2& center, float progress);
 	static DirectX::XMFLOAT3 ShellDirection(const Vec2& origin, const Vec2& center, float progress);
-	// 砲弾が出る口の高さ（m。置き物の敵の頭の上）。撃った瞬間の光もここに出す
-	static constexpr float TURRET_MUZZLE_HEIGHT = 1.25f;
+	// 爆弾（砲弾）が飛び出す高さ（m）。ばくだんネズミが頭の前上で持っている爆弾の中心の高さ（モデルの TURRET_BOMB_HOLD.y 2.56 × 半径 0.50 × 1.18 = 1.51）。
+	// 見た目だけの数字（山なりの式がこの高さから始まる）
+	static constexpr float TURRET_MUZZLE_HEIGHT = 1.51f;
 	// 山なりの高さ = 飛ぶ距離 × この割合（上限 SHELL_MAX_ARC m）。遠いほど高く上がる
 	static constexpr float SHELL_ARC_RATIO = 0.35f;
 	static constexpr float SHELL_MAX_ARC = 4.0f;
-	// 砲弾の鉄の玉の大きさ（半径 m。敵の弾 ENEMY_BULLET_SHELL_SIZE 0.29 の約 1.6 倍）と、鉄の金属っぽさ・ざらつき
-	static constexpr float SHELL_SIZE = 0.46f;
+	// 爆弾の玉の大きさ（半径 m）と、鉄の金属っぽさ・ざらつき
+	// （0.46 の大きな鉄の玉は、手に持った爆弾（半径 約 0.24 m）とつながらなかったので、少し大きいくらいに）
+	static constexpr float SHELL_SIZE = 0.30f;
+	// 爆弾の導火線の火花（玉の真上に出す、ちらつく橙の光。直径 m・明るさ・ちらつく速さ（ラジアン/秒））
+	static constexpr float SHELL_FUSE_SPARK_SIZE = 0.55f;
+	static constexpr float SHELL_FUSE_SPARK_GLOW = 1.6f;
+	static constexpr float SHELL_FUSE_FLICKER_SPEED = 37.0f;
 	static constexpr float SHELL_IRON_METALLIC = 0.8f;
 	static constexpr float SHELL_IRON_ROUGHNESS = 0.4f;
 	// 鉄の玉が自分で光る強さ（ふだんは、熾火のようにほんのり。着く直前は 1 まで上げる）と、ふちの橙の光の強さ
@@ -475,7 +511,7 @@ private:
 	static constexpr float SHELL_EMBER_GLOW = 0.0f;
 	static constexpr float SHELL_RIM_GLOW = 0.30f;
 	// まわりの橙の光（直径 m と強さ）。着く直前は、この割合だけ大きく・この強さだけ足して明るくする
-	static constexpr float SHELL_HALO_SIZE = 2.6f;
+	static constexpr float SHELL_HALO_SIZE = 1.8f;
 	static constexpr float SHELL_HALO_GLOW = 0.9f;
 	static constexpr float SHELL_LANDING_HALO_GROW = 0.5f;
 	static constexpr float SHELL_LANDING_HALO_GLOW = 0.45f;
@@ -501,12 +537,6 @@ private:
 	static constexpr float SHELL_SHADOW_STRETCH = 1.25f;
 	// うすい影の印（GlowAoe の animationPhase。Mesh.hlsl の BLOB_SHADOW_PHASE（-0.5）より小さい値）
 	static constexpr float SHELL_SHADOW_PHASE = -1.0f;
-	// 撃った瞬間の口の光（芯の大きさ・寿命）と、反動（沈む深さの割合・沈むまでの秒数・戻るまでの秒数）
-	static constexpr float MUZZLE_FLASH_SIZE = 1.6f;
-	static constexpr float MUZZLE_FLASH_LIFE_SEC = 0.12f;
-	static constexpr float TURRET_RECOIL_SQUASH = 0.16f;
-	static constexpr float TURRET_RECOIL_DOWN_SEC = 0.05f;
-	static constexpr float TURRET_RECOIL_BACK_SEC = 0.30f;
 	// 消された予告円が、ほどけて消えるまでの秒数。Mesh の GLOW_AOE に AOE_UNRAVEL_PARAM_BASE + 進み具合（0～1）を渡すと、ほどける絵になる
 	// 10 回目：0.15 秒・予告のいちばん明るい色（AOE_COLOR × 0.65。トーンマップで白っぽく飛んだ）で、倒した後に灰白の輪が残って見えた。
 	// 0.10 秒に短くし、色は元の赤をうすくしたもの（AOE_COLOR × AOE_UNRAVEL_BRIGHTNESS）にする。白は「当たった芯・倒れた瞬間」だけ
@@ -928,10 +958,9 @@ private:
 	static constexpr float SPAWN_MARK_LIFE_SEC = 0.5f;
 	// 輪の最初の半径（敵の半径の何倍か。2.6 → 3.4。小さいと気づかなかった）
 	static constexpr float SPAWN_MARK_RADIUS_RATIO = 3.4f;
-	// 出てくる敵の動き：出てくる動き（0～1）のうち、この割合までで地面から縦に伸び上がり、残りで小さく跳ねて着地する
+	// 出てくる敵の動き：出てくる動き（0～1）のうち、この割合までで地面から（全体が同じ割合で）ふくらみ、残りで小さく跳ねて着地する
 	static constexpr float SPAWN_RISE_FRACTION = 0.55f;
-	// 伸び上がるときに縦へ伸ばす割合・跳ねる高さ（m）・着地でつぶれる割合
-	static constexpr float SPAWN_STRETCH = 0.3f;
+	// 跳ねる高さ（m）・着地でつぶれる割合（ネズミは縦に伸ばさない。伸ばすと耳が長くなってウサギに見えた）
 	static constexpr float SPAWN_HOP_HEIGHT = 0.35f;
 	static constexpr float SPAWN_LAND_SQUASH = 0.18f;
 	static constexpr float SPAWN_MOTE_SATURATION = 0.35f;
@@ -1021,28 +1050,145 @@ private:
 	static constexpr float CAT_REPORT_BELOW = 0.25f;
 	static constexpr float CAT_REPORT_ABOVE = 0.45f;
 
-	// スライムの体の横幅（半径）を、当たり判定の半径の何倍で見せるか。少し大きめにすると、触れたときに納得しやすい
-	static constexpr float SLIME_WIDTH_RATIO = 1.18f;
-
-	// 敵の部品の見分け。材質の textureScale に入れてシェーダーへ渡す（Mesh.hlsl の SLIME_PART_～ と同じ値にすること）
-	static constexpr float SLIME_PART_FACE = 0.0f;
-	static constexpr float SLIME_PART_JELLY = 1.0f;
-	static constexpr float SLIME_PART_STONE = 2.0f;
-	static constexpr float SLIME_PART_CRYSTAL = 3.0f;
+	// 敵のモデル（足元の半径 1）を、当たり判定の半径の何倍で見せるか。少し大きめにすると、触れたときに納得しやすい
+	static constexpr float ENEMY_WIDTH_RATIO = 1.18f;
 
 	// 顔の光の点・虹彩を、少しだけ自分で光らせる強さ（夜の暗さでも目が見えるように）
 	static constexpr float ENEMY_FACE_GLOW = 0.25f;
 
-	// 弾を撃つ敵（暗い灰緑の体）だけ、輪郭の光（月明かりの青白）を強める倍率。夜の床に溶けないように
+	// --- ネズミの敵（13 回目） ---
+	// 毛並みの描き方の印（材質の textureScale）。Mesh.hlsl の BOSS_FUR_STYLE_THRESHOLD（1.5）以上なら、ボスと同じ毛（ShadeBossFur）で描く
+	static constexpr float ENEMY_FUR_STYLE = 2.0f;
+	// 毛と顔のざらつき（毛はボスと同じ。顔は少しつやを付けて、黒い目に光が入るように）
+	static constexpr float MOUSE_FUR_ROUGHNESS = 0.72f;
+	static constexpr float MOUSE_FACE_ROUGHNESS = 0.25f;
+	// 光る所（よろいのトゲ・杖の先の玉）のざらつき（少しつや）
+	static constexpr float MOUSE_GLOW_PART_ROUGHNESS = 0.25f;
+	// 持ち物の補助の光（自分の色 × この値で光らせる）。Plain の材質には夜の補助の光が無く、鉄が黒猫と同じ黒に見えたため
+	static constexpr float MOUSE_PROP_FILL = 0.30f;
+	// 走るときの はね：1 回はねる間に進む距離（m）・はねる高さ（体の横幅の半径に対する割合）・宙で伸びて着地でつぶれる割合・前のめりの角度（ラジアン。約 8 度）
+	static constexpr float MOUSE_HOP_LENGTH = 0.30f;
+	static constexpr float MOUSE_HOP_HEIGHT_RATIO = 0.16f;
+	static constexpr float MOUSE_HOP_STRETCH = 0.10f;
+	static constexpr float MOUSE_RUN_LEAN_RAD = 0.14f;
+	// 前のめりの回転の中心（モデルの前の位置。足元の半径 1 の単位。前足の先あたり）
+	static constexpr float MOUSE_LEAN_PIVOT = 0.70f;
+	// 止まっているときの呼吸：縦にふくらむ割合と、速さ（ラジアン/秒。約 2.2 秒に 1 回）
+	static constexpr float MOUSE_BREATH_SCALE = 0.03f;
+	static constexpr float MOUSE_BREATH_SPEED = 2.9f;
+	// 走っている割合をならす時間（秒）。押し合いで一瞬動いただけでは、はねないように
+	static constexpr float MOUSE_RUN_SMOOTH_SEC = 0.12f;
+	// 1 フレームでこれより大きく動いたら（出てきた・やり直した）、走ったとみなさない（m）
+	static constexpr float MOUSE_MAX_STEP = 1.0f;
+
+	// --- ネズミの攻撃の動き（13 回目。見た目だけ。距離・高さは足元の半径 1 のモデルの単位、角度はラジアン） ---
+	// ちびネズミの体当たり。ため（予告の間）：後ろへ引いて、前足を中心に前へ傾けて低く構える（おしりが上がり、頭が下がる）。後半ほど小刻みにふるえる
+	static constexpr float BASIC_CROUCH_BACK = 0.34f;
+	static constexpr float BASIC_CROUCH_PITCH_RAD = 0.38f;
+	static constexpr float BASIC_CROUCH_SQUASH = 0.14f;
+	static constexpr float BASIC_SHIVER_RAD = 0.07f;
+	static constexpr float BASIC_SHIVER_SPEED = 55.0f;	// ふるえの速さ（ラジアン/秒。約 9 回/秒）
+	// 攻撃：予告の最後の この秒数で、頭から飛び出す（予告円の半径 × BASIC_LUNGE_REACH まで。前後に伸びて、縦に縮む）。爆発の瞬間に届く
+	static constexpr float BASIC_LUNGE_SEC = 0.07f;
+	static constexpr float BASIC_LUNGE_REACH = 0.55f;
+	static constexpr float BASIC_LUNGE_PITCH_RAD = 0.22f;
+	static constexpr float BASIC_LUNGE_STRETCH = 0.28f;
+	// 余韻：ぶつかって縦につぶれ（BASIC_IMPACT_SEC で戻る）、BASIC_BOUNCE_SEC で後ろへはね返り（少し浮く）、小さく 1 回はねて、頭をぷるっと振る
+	static constexpr float BASIC_IMPACT_SEC = 0.12f;
+	static constexpr float BASIC_IMPACT_SQUASH = 0.30f;
+	static constexpr float BASIC_BOUNCE_START_SEC = 0.04f;
+	static constexpr float BASIC_BOUNCE_SEC = 0.15f;
+	static constexpr float BASIC_BOUNCE_HEIGHT = 0.30f;
+	static constexpr float BASIC_SMALL_HOP_SEC = 0.16f;
+	static constexpr float BASIC_SMALL_HOP_HEIGHT = 0.10f;
+	static constexpr float BASIC_SHAKE_SEC = 0.26f;
+	static constexpr float BASIC_SHAKE_RAD = 0.30f;
+	static constexpr float BASIC_SHAKE_TURNS = 2.0f;	// 頭を振る回数（左右 1 往復で 1）
+	// よろいネズミののしかかり。ため：後ろ足を中心に体を起こす（予告の TANK_REAR_FRACTION までに TANK_REAR_RAD まで。重そうにゆっくり）、
+	// 起こしきった所で止まって、ぐらっと後ろへ揺れる。攻撃：予告の最後の TANK_SLAM_SEC で前へ倒れ込み（少し行きすぎる）、爆発の瞬間に着く
+	static constexpr float TANK_REAR_FRACTION = 0.6f;
+	static constexpr float TANK_REAR_RAD = 0.96f;		// 約 55 度
+	static constexpr float TANK_TOP_SWAY_RAD = 0.10f;	// 起こしきった所で、後ろへ揺れる角度
+	static constexpr float TANK_GATHER_SQUASH = 0.08f;	// 起こし始めに、ぐっと沈む割合
+	static constexpr float TANK_SLAM_SEC = 0.10f;
+	static constexpr float TANK_SLAM_OVERSHOOT_RAD = 0.10f;
+	// 余韻：着いた瞬間に横 1 + TANK_IMPACT_WIDEN・縦 1 - TANK_IMPACT_SQUASH につぶれ、TANK_RECOVER_SEC かけて戻る（途中で 1 回だけ小さく浮く）
+	static constexpr float TANK_IMPACT_WIDEN = 0.30f;
+	static constexpr float TANK_IMPACT_SQUASH = 0.35f;
+	static constexpr float TANK_RECOVER_SEC = 0.36f;
+	static constexpr float TANK_RECOVER_HOP = 0.12f;
+	static constexpr float TANK_OVERSHOOT_RELAX_SEC = 0.15f;
+	// まほうつかいネズミの詠唱 → チャージ → 撃つ。詠唱：構えの RANGED_CHANT_LEAD_SEC 前から杖を少し上げ始め（RANGED_LEAD_RAISE まで）、構えの間に掲げきる（RANGED_RAISE_RAD。握る所で回す）。
+	// 体は唱えるリズムで上下に揺れる（進むほど速く。全部で RANGED_CHANT_TURNS 回）
+	static constexpr float RANGED_CHANT_LEAD_SEC = 0.45f;
+	static constexpr float RANGED_LEAD_RAISE = 0.35f;
+	static constexpr float RANGED_RAISE_RAD = 0.85f;
+	static constexpr float RANGED_BOB_HEIGHT = 0.05f;
+	static constexpr float RANGED_BOB_SWAY_RAD = 0.06f;
+	static constexpr float RANGED_CHANT_TURNS = 5.0f;
+	// チャージ：玉が 1 + RANGED_ORB_CHARGE_SCALE 倍まで大きくなる。玉のまわりの回る輪（半径 m・回る速さ ラジアン/秒・明るさ）と、吸い込まれる粒（1/60 秒ごとの最大の数・出す距離 m・大きさ m）
+	static constexpr float RANGED_ORB_CHARGE_SCALE = 0.5f;
+	static constexpr float RANGED_CHARGE_RING_RADIUS = 0.17f;
+	static constexpr float RANGED_CHARGE_RING_SPIN = 7.0f;
+	static constexpr float RANGED_CHARGE_RING_GLOW = 0.9f;
+	// 輪を出し始めるチャージの進み具合（輪は透けないので、暗い黒い輪に見えないよう、ある程度ためてから明るく出す）・吸い込まれる粒の明るさ（敵の弾の色に掛ける）
+	static constexpr float RANGED_CHARGE_RING_START = 0.15f;
+	static constexpr float RANGED_CHARGE_MOTE_GLOW = 0.6f;
+	static constexpr int RANGED_CHARGE_MOTE_COUNT = 2;
+	static constexpr float RANGED_CHARGE_MOTE_DISTANCE = 0.60f;
+	static constexpr float RANGED_CHARGE_MOTE_SIZE = 0.10f;
+	// 撃つ：RANGED_SWING_SEC で杖を前へ振り下ろし（掲げた所から RANGED_SWING_DOWN_RAD まで）、体は反動で後ろへのけぞり、玉は一瞬しぼむ。RANGED_RETURN_SEC で戻る
+	static constexpr float RANGED_SWING_SEC = 0.08f;
+	static constexpr float RANGED_SWING_DOWN_RAD = 0.45f;
+	static constexpr float RANGED_RECOIL_RAD = 0.16f;
+	static constexpr float RANGED_ORB_SHRINK = 0.4f;
+	static constexpr float RANGED_RETURN_SEC = 0.30f;
+	// はさまれて撃てない間：杖が下がり、体がしょんぼり前へ傾いて、少し縮む
+	static constexpr float RANGED_PRESSED_STAFF_RAD = 0.70f;
+	static constexpr float RANGED_PRESSED_LEAN_RAD = 0.22f;
+	static constexpr float RANGED_PRESSED_SQUASH = 0.05f;
+	// ばくだんネズミ：持ち上げる → よろよろ抱える → 振りかぶる → 投げる → つんのめる → 一息
+	// 持ち上げる：着いてから TURRET_PICKUP_SEC（次に振りかぶるまでの間が短ければ、それに合わせて短く）で、木箱の爆弾を頭の上へ。前半で沈み、後半で伸び上がる
+	static constexpr float TURRET_PICKUP_SEC = 0.40f;
+	static constexpr float TURRET_PICKUP_MIN_SEC = 0.15f;
+	static constexpr float TURRET_PICKUP_DIP = 0.12f;
+	static constexpr float TURRET_PICKUP_STRETCH = 0.06f;
+	static constexpr float TURRET_PICKUP_ARC = 0.45f;	// 持ち上げる爆弾の道の、ふくらみ（モデルの単位）
+	// 抱える：重くて左右によろよろ（角度・速さ）・ひざがぷるぷる（縦の伸び縮みの割合・速さ）
+	static constexpr float TURRET_HOLD_SWAY_RAD = 0.06f;
+	static constexpr float TURRET_HOLD_SWAY_SPEED = 3.4f;
+	static constexpr float TURRET_KNEE_SHAKE = 0.015f;
+	static constexpr float TURRET_KNEE_SPEED = 45.0f;
+	// 振りかぶる：投げる TURRET_WINDUP_SEC 前から、後ろへ反る。投げる TURRET_SWING_SEC 前から、全身で前へ振る
+	static constexpr float TURRET_WINDUP_SEC = 0.35f;
+	static constexpr float TURRET_SWING_SEC = 0.08f;
+	static constexpr float TURRET_WINDUP_BACK_RAD = 0.40f;
+	static constexpr float TURRET_THROW_FORWARD_RAD = 0.32f;
+	// 投げた直後：足が一瞬浮く（高さ・秒）、勢いあまって前へ倒れかけ（追加の角度）、手をばたばたさせて戻る（TURRET_STUMBLE_SEC）。そのあと一息（沈む）
+	static constexpr float TURRET_THROW_HOP = 0.14f;
+	static constexpr float TURRET_THROW_HOP_SEC = 0.16f;
+	static constexpr float TURRET_STUMBLE_SEC = 0.30f;
+	static constexpr float TURRET_STUMBLE_RAD = 0.18f;
+	static constexpr float TURRET_FLAIL_RAD = 0.10f;
+	static constexpr float TURRET_FLAIL_SPEED = 48.0f;
+	static constexpr float TURRET_SIGH_SEC = 0.20f;
+	static constexpr float TURRET_SIGH_SQUASH = 0.08f;
+	// 攻撃が当たった瞬間の砂ぼこり（床になじむ淡い灰茶。白・遊びの色にしない）：粒の数（ちび・よろい）・広がる速さ（m/秒）・寿命（秒）・大きさ（m）
+	static constexpr int BASIC_DUST_COUNT = 6;
+	static constexpr int TANK_DUST_COUNT = 16;
+	static constexpr float ATTACK_DUST_SPEED = 2.4f;
+	static constexpr float ATTACK_DUST_LIFE_SEC = 0.45f;
+	static constexpr float ATTACK_DUST_SIZE = 0.20f;
+	// まほうつかい：はさまれて撃てない割合を、なめらかにする時間（秒）
+	static constexpr float RANGED_PRESSED_SMOOTH_SEC = 0.12f;
+
+	// 弾を撃つ敵（まほうつかいネズミ。灰の毛）だけ、輪郭の光（月明かりの青白）を強める倍率。夜の床に溶けないように
 	static constexpr float RANGED_RIM_BOOST = 2.0f;
 
-	// 水晶が光る強さ（その敵の色に掛ける）
+	// 光る所（トゲ・杖の玉）が光る強さ（その敵の色に掛ける）
 	static constexpr float ENEMY_CRYSTAL_GLOW = 4.0f;
-	// 予告の間だけ光る水晶（よろいの敵のトゲ）の、予告が出た瞬間の光の割合（そこから攻撃の瞬間の 1 まで強くなる）
+	// 予告の間だけ光る所（よろいネズミのトゲ）の、予告が出た瞬間の光の割合（そこから攻撃の瞬間の 1 まで強くなる）
 	static constexpr float CAST_GLOW_MIN = 0.35f;
-
-	// 体の中の光る核の明るさ
-	static constexpr float ENEMY_CORE_BRIGHTNESS = 2.2f;
 
 	// 敵がダメージを受けた瞬間に白く光る強さ
 	static constexpr float HURT_FLASH_STRENGTH = 0.18f;
@@ -1148,9 +1294,6 @@ private:
 	static constexpr float STONE_DEBRIS_MAX_LIFE_SEC = 1.4f;
 	// （0.19 → 0.11。大きいと、ひとつひとつが弾や小さい敵に見えた）
 	static constexpr float JELLY_DEBRIS_SIZE = 0.11f;
-	// 敵のゼリーの体のつや（小さいほどつるつる）。置き物の敵だけ、照り返しで白い玉に見えないよう、つやを抑える
-	static constexpr float JELLY_ROUGHNESS = 0.12f;
-	static constexpr float TURRET_JELLY_ROUGHNESS = 0.45f;
 	// ゼリーのかたまりを自分で光らせる強さ（夜でも敵の色が読めるように。石の色は GameView.cpp の STONE_DEBRIS_COLOR）
 	// （1.4 だと、焦げ茶の敵のかたまりが「くすんだサーモン色の玉」に見え、敵の弾とまぎれた）
 	// （0.6 → 0.25。光るかたまりは、それ自体が弾に見えた）
