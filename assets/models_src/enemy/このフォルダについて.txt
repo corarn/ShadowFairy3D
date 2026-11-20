@@ -3,7 +3,7 @@
 
 ■ 中のフォルダ（英語の名前 = 何か）
   basic   ちびネズミ（ふつうの敵。Basic）
-  tank    よろいの敵（Tank）
+  tank    よろいネズミ（硬くて大きい敵。ゲームの中の名前は Tank）
   ranged  弾を撃つ敵（Ranged）
   turret  固定砲台（動かない敵。Turret）
 

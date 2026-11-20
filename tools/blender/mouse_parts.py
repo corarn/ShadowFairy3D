@@ -54,7 +54,7 @@ class MouseStyle:
     fur / back / belly … 体の色・背中の色（暗め）・おなかと口もとの色（明るめ。白・クリームにはしない）
     """
 
-    def __init__(self, fur, back, belly, scale=1.0, plump=1.0, ear_scale=1.0, stance="run"):
+    def __init__(self, fur, back, belly, scale=1.0, plump=1.0, ear_scale=1.0, stance="run", offset=(0.0, 0.0, 0.0)):
         self.fur = np.asarray(fur, dtype=FLOAT)
         self.back = np.asarray(back, dtype=FLOAT)
         self.belly = np.asarray(belly, dtype=FLOAT)
@@ -62,6 +62,8 @@ class MouseStyle:
         self.plump = plump
         self.ear_scale = ear_scale
         self.stance = stance
+        # 体全体を前後・上下にずらす量（たいほうネズミのように、台の上・大砲の後ろに置くとき。左右には ずらさない）
+        self.offset = np.asarray(offset, dtype=FLOAT)
 
 
 # 立ち方ごとの、体の部品の置き場所（大きさ 1・太り具合 1 のとき）。
@@ -125,7 +127,7 @@ class MouseShape:
         p = style.plump
 
         def point(xyz, widen=1.0):
-            return vec(xyz[0] * s * widen, xyz[1] * s, xyz[2] * s)
+            return vec(xyz[0] * s * widen, xyz[1] * s, xyz[2] * s) + style.offset
 
         center, radii = stance["torso"]
         self.torso_center = point(center)

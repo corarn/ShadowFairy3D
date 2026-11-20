@@ -47,9 +47,9 @@ MODEL_FOLDERS = (
     ("cat_", "cat"),                            # 猫（プレイヤーの 2 体）
     ("fusion_", "fused_cat"),                   # 合体した猫
     ("mouse_basic_", "enemy/basic"),            # ちびネズミ（Basic）。13 回目にスライムから作り替えた
-    ("enemy_tank_", "enemy/tank"),              # よろいの敵
-    ("enemy_ranged_", "enemy/ranged"),          # 弾を撃つ敵
-    ("enemy_turret_", "enemy/turret"),          # 固定砲台
+    ("mouse_tank_", "enemy/tank"),              # よろいネズミ（Tank）
+    ("mouse_ranged_", "enemy/ranged"),          # まほうつかいネズミ（Ranged）
+    ("mouse_turret_", "enemy/turret"),          # たいほうネズミ（Turret）
     ("rat_", "boss"),                           # ボス「おおネズミ王」
     ("cheese", "boss"),                         # ボスが投げるチーズ
     ("shard", "item"),                          # 合体のかけら

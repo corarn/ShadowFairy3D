@@ -1053,6 +1053,10 @@ private:
 	// 毛と顔のざらつき（毛はボスと同じ。顔は少しつやを付けて、黒い目に光が入るように）
 	static constexpr float MOUSE_FUR_ROUGHNESS = 0.72f;
 	static constexpr float MOUSE_FACE_ROUGHNESS = 0.25f;
+	// 光る所（よろいのトゲ・杖の先の玉）のざらつき（少しつや）
+	static constexpr float MOUSE_GLOW_PART_ROUGHNESS = 0.25f;
+	// 持ち物の補助の光（自分の色 × この値で光らせる）。Plain の材質には、スライムの石のような夜の補助の光が無く、鉄が黒猫と同じ黒に見えたため
+	static constexpr float MOUSE_PROP_FILL = 0.30f;
 	// 走るときの はね：1 回はねる間に進む距離（m）・はねる高さ（体の横幅の半径に対する割合）・宙で伸びて着地でつぶれる割合・前のめりの角度（ラジアン。約 8 度）
 	static constexpr float MOUSE_HOP_LENGTH = 0.30f;
 	static constexpr float MOUSE_HOP_HEIGHT_RATIO = 0.16f;
