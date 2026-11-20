@@ -332,7 +332,25 @@ private:
 		float runAmount;		// 0 = 止まっている、1 = その種類の決まった速さで走っている（なめらかにならした値）
 		float strideCycles;		// はねた回数（1 で 1 回はねる。走った距離に合わせて進む）
 		float bombReturnSec;	// ばくだんネズミ：投げた爆弾が着いてからの秒数（投げている間は 0。まだ投げていなければ NEVER_THROWN_SEC）
+		bool hasAttacked;		// 一度でも攻撃した（自分の予告・構えを見た）。まだなら、攻撃の後の余韻を出さない
+		bool hadOwnAoe;			// 前のフレームに、自分の足元の予告円が出ていた（消えた瞬間 = 攻撃が当たった瞬間）
+		float pressedAmount;	// まほうつかい：はさまれて撃てない割合（0～1。なめらかにならした値）
 	};
+	// 敵 1 体の、攻撃の動きの姿勢（見た目だけ。モデルの座標 = 足元の半径 1 の単位で、置く行列の前に掛ける）
+	struct EnemyAttackPose
+	{
+		DirectX::XMMATRIX body;	// 体全体（全部の部品に掛ける）
+		DirectX::XMMATRIX held;	// 手に持つ物（杖と玉）だけに、body より先に掛ける
+		DirectX::XMMATRIX bomb;	// 手の爆弾だけに、body より先に掛ける
+		float orbScale;			// 杖の玉の大きさの倍率
+		float chargeAmount;		// チャージの進み具合（0～1。玉のまわりの回る輪の濃さ）
+		bool isBombShown;		// 手の爆弾を描くか
+	};
+	// 攻撃の「ため → 攻撃 → 余韻」の姿勢を、ゲームの状態（予告の経過秒・次の攻撃までの残り秒）から計算する。
+	// 時計はゲームの時間（予告円・当たり判定と同じ時計）。ヒットストップ・スローの間は、予告円と一緒に止まる・遅くなる
+	EnemyAttackPose ComputeEnemyAttackPose(const Game& game, const Enemy& enemy) const;
+	// 足元の範囲攻撃が当たった瞬間（ちびがぶつかった・よろいが倒れ込んだ）の、足元の淡い砂ぼこり
+	void EmitAttackLanding(const Enemy& enemy);
 	static constexpr float NEVER_THROWN_SEC = 1000.0f;
 	// 手の爆弾が、着いてから出てくるまでの待ち（秒）・出てくる長さ（秒）・出てくるときに大きくなりすぎる割合
 	static constexpr float TURRET_BOMB_RETURN_DELAY_SEC = 0.20f;
@@ -1075,6 +1093,38 @@ private:
 	static constexpr float MOUSE_RUN_SMOOTH_SEC = 0.12f;
 	// 1 フレームでこれより大きく動いたら（出てきた・やり直した）、走ったとみなさない（m）
 	static constexpr float MOUSE_MAX_STEP = 1.0f;
+
+	// --- ネズミの攻撃の動き（13 回目。見た目だけ。距離・高さは足元の半径 1 のモデルの単位、角度はラジアン） ---
+	// ちびネズミの体当たり。ため（予告の間）：後ろへ引いて、前足を中心に前へ傾けて低く構える（おしりが上がり、頭が下がる）。後半ほど小刻みにふるえる
+	static constexpr float BASIC_CROUCH_BACK = 0.34f;
+	static constexpr float BASIC_CROUCH_PITCH_RAD = 0.38f;
+	static constexpr float BASIC_CROUCH_SQUASH = 0.14f;
+	static constexpr float BASIC_SHIVER_RAD = 0.07f;
+	static constexpr float BASIC_SHIVER_SPEED = 55.0f;	// ふるえの速さ（ラジアン/秒。約 9 回/秒）
+	// 攻撃：予告の最後の この秒数で、頭から飛び出す（予告円の半径 × BASIC_LUNGE_REACH まで。前後に伸びて、縦に縮む）。爆発の瞬間に届く
+	static constexpr float BASIC_LUNGE_SEC = 0.07f;
+	static constexpr float BASIC_LUNGE_REACH = 0.55f;
+	static constexpr float BASIC_LUNGE_PITCH_RAD = 0.22f;
+	static constexpr float BASIC_LUNGE_STRETCH = 0.28f;
+	// 余韻：ぶつかって縦につぶれ（BASIC_IMPACT_SEC で戻る）、BASIC_BOUNCE_SEC で後ろへはね返り（少し浮く）、小さく 1 回はねて、頭をぷるっと振る
+	static constexpr float BASIC_IMPACT_SEC = 0.12f;
+	static constexpr float BASIC_IMPACT_SQUASH = 0.30f;
+	static constexpr float BASIC_BOUNCE_START_SEC = 0.04f;
+	static constexpr float BASIC_BOUNCE_SEC = 0.15f;
+	static constexpr float BASIC_BOUNCE_HEIGHT = 0.30f;
+	static constexpr float BASIC_SMALL_HOP_SEC = 0.16f;
+	static constexpr float BASIC_SMALL_HOP_HEIGHT = 0.10f;
+	static constexpr float BASIC_SHAKE_SEC = 0.26f;
+	static constexpr float BASIC_SHAKE_RAD = 0.30f;
+	static constexpr float BASIC_SHAKE_TURNS = 2.0f;	// 頭を振る回数（左右 1 往復で 1）
+	// 攻撃が当たった瞬間の砂ぼこり（床になじむ淡い灰茶。白・遊びの色にしない）：粒の数（ちび・よろい）・広がる速さ（m/秒）・寿命（秒）・大きさ（m）
+	static constexpr int BASIC_DUST_COUNT = 6;
+	static constexpr int TANK_DUST_COUNT = 16;
+	static constexpr float ATTACK_DUST_SPEED = 2.4f;
+	static constexpr float ATTACK_DUST_LIFE_SEC = 0.45f;
+	static constexpr float ATTACK_DUST_SIZE = 0.20f;
+	// まほうつかい：はさまれて撃てない割合を、なめらかにする時間（秒）
+	static constexpr float RANGED_PRESSED_SMOOTH_SEC = 0.12f;
 
 	// 弾を撃つ敵（まほうつかいネズミ。灰の毛）だけ、輪郭の光（月明かりの青白）を強める倍率。夜の床に溶けないように
 	static constexpr float RANGED_RIM_BOOST = 2.0f;

@@ -173,6 +173,9 @@ namespace
 	// 敵の輪郭の光（月明かりの青白。紫・水色・赤・金にしない。猫の輪郭の光よりずっと弱く）。置き物の敵が石畳・手すりに溶けないように
 	const XMFLOAT3 ENEMY_RIM_COLOR(0.16f, 0.19f, 0.27f);
 
+	// 敵の攻撃が当たった瞬間の砂ぼこりの色（床の石になじむ、暗めの淡い灰茶。白・赤・金にしない）
+	const XMFLOAT3 ATTACK_DUST_COLOR(0.20f, 0.18f, 0.15f);
+
 	XMFLOAT3 ToWorld(const Vec2& position, float height)
 	{
 		return XMFLOAT3(position.x, height, position.y);
@@ -194,6 +197,49 @@ namespace
 	XMFLOAT3 LerpPoint(const XMFLOAT3& from, const XMFLOAT3& to, float t)
 	{
 		return XMFLOAT3(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t);
+	}
+
+	// 0→1 へ、最初は速く・最後がゆるやかに進むカーブ（飛び出す・振り下ろす動きの「一気に」）
+	float EaseOut(float t)
+	{
+		const float clamped = std::clamp(t, 0.0f, 1.0f);
+		return 1.0f - (1.0f - clamped) * (1.0f - clamped);
+	}
+
+	// 0→1 へ、最初はゆっくり・最後が速く進むカーブ（倒れ込む・落ちる動き）
+	float EaseIn(float t)
+	{
+		const float clamped = std::clamp(t, 0.0f, 1.0f);
+		return clamped * clamped;
+	}
+
+	// 敵の攻撃の動きの、体全体の姿勢（モデルの座標）。回す中心 pivot のまわりに、伸び縮み → 左右の傾き（Z）→ 前後の傾き（X。正で前へ倒れる）→ 首振り（Y）をして、
+	// 最後に offset だけずらす
+	struct BodyPose
+	{
+		XMFLOAT3 pivot = XMFLOAT3(0.0f, 0.0f, 0.0f);
+		XMFLOAT3 offset = XMFLOAT3(0.0f, 0.0f, 0.0f);
+		float pitchRad = 0.0f;
+		float rollRad = 0.0f;
+		float yawRad = 0.0f;
+		float scaleX = 1.0f;
+		float scaleY = 1.0f;
+		float scaleZ = 1.0f;
+	};
+
+	XMMATRIX ToMatrix(const BodyPose& pose)
+	{
+		return XMMatrixTranslation(-pose.pivot.x, -pose.pivot.y, -pose.pivot.z)
+			* XMMatrixScaling(pose.scaleX, pose.scaleY, pose.scaleZ)
+			* XMMatrixRotationZ(pose.rollRad) * XMMatrixRotationX(pose.pitchRad) * XMMatrixRotationY(pose.yawRad)
+			* XMMatrixTranslation(pose.pivot.x + pose.offset.x, pose.pivot.y + pose.offset.y, pose.pivot.z + pose.offset.z);
+	}
+
+	// 点 center のまわりに、X 軸で回してから大きさを掛ける行列（杖を握る所で回す・玉をふくらませる）
+	XMMATRIX AroundPoint(const XMFLOAT3& center, float pitchRad, float scale)
+	{
+		return XMMatrixTranslation(-center.x, -center.y, -center.z) * XMMatrixScaling(scale, scale, scale) * XMMatrixRotationX(pitchRad)
+			* XMMatrixTranslation(center.x, center.y, center.z);
 	}
 }
 
@@ -404,16 +450,31 @@ void GameView::UpdateEnemyGaits(const Game& game, float deltaSec)
 		}
 		if (gait == nullptr)
 		{
-			m_enemyGaits.push_back({ enemy.GetId(), enemy.GetPosition(), 0.0f, 0.0f, NEVER_THROWN_SEC });
+			m_enemyGaits.push_back({ enemy.GetId(), enemy.GetPosition(), 0.0f, 0.0f, NEVER_THROWN_SEC, false, false, 0.0f });
 			continue;
 		}
 		// ばくだんネズミ：自分の山なりの予告が出ている間は「投げて、飛んでいる最中」（手の爆弾は描かない）。消えたら、着いてからの秒数を数える
 		bool isBombFlying = false;
+		bool hasOwnAoe = false;
 		for (const AoeWarning& warning : game.GetAoeWarnings())
 		{
 			isBombFlying |= (warning.isLobbed && warning.ownerId == enemy.GetId());
+			hasOwnAoe |= (!warning.isLobbed && warning.ownerId == enemy.GetId());
 		}
 		gait->bombReturnSec = isBombFlying ? 0.0f : std::min(gait->bombReturnSec + deltaSec, NEVER_THROWN_SEC);
+		// 攻撃の動き：一度でも攻撃したか（余韻はその後だけ出す）・自分の足元の予告が消えた瞬間（攻撃が当たった瞬間の砂ぼこり）
+		gait->hasAttacked = gait->hasAttacked || isBombFlying || hasOwnAoe || (enemy.GetAimProgress() > 0.0f);
+		if (gait->hadOwnAoe && !hasOwnAoe && !enemy.IsDying())
+		{
+			EmitAttackLanding(enemy);
+		}
+		gait->hadOwnAoe = hasOwnAoe;
+		// はさまれて撃てない割合は、なめらかに追いかける（杖が下がって、しょんぼりするまでの間）
+		if (deltaSec > 0.0f)
+		{
+			const float pressedFollow = 1.0f - std::exp(-deltaSec / RANGED_PRESSED_SMOOTH_SEC);
+			gait->pressedAmount += ((enemy.IsPressed() ? 1.0f : 0.0f) - gait->pressedAmount) * pressedFollow;
+		}
 		const float step = Vec2::Distance(enemy.GetPosition(), gait->lastPosition);
 		gait->lastPosition = enemy.GetPosition();
 		// 止まっている間（ヒットストップなど、時間が進まないフレーム）は、走り方を変えない
@@ -440,6 +501,95 @@ const GameView::EnemyGait* GameView::FindEnemyGait(uint32_t id) const
 		}
 	}
 	return nullptr;
+}
+
+GameView::EnemyAttackPose GameView::ComputeEnemyAttackPose(const Game& game, const Enemy& enemy) const
+{
+	EnemyAttackPose result;
+	result.body = XMMatrixIdentity();
+	result.held = XMMatrixIdentity();
+	result.bomb = XMMatrixIdentity();
+	result.orbScale = 1.0f;
+	result.chargeAmount = 0.0f;
+	result.isBombShown = true;
+	// 倒れている間は、攻撃の姿勢をやめる（白く光ってはじける演出に任せる）
+	const EnemyGait* gait = FindEnemyGait(enemy.GetId());
+	if (enemy.IsDying() || gait == nullptr)
+	{
+		return result;
+	}
+
+	const EnemySpec& spec = enemy.GetSpec();
+	const float warningSec = game.GetAoeWarningSec();
+	// 最後に攻撃を出してからの秒数（ゲームの時間）。攻撃を出した瞬間に、残り秒が攻撃の間隔に戻るので、その差
+	const float sinceCastSec = spec.castIntervalSec - enemy.GetCastRemainingSec();
+	// 自分の足元の予告円が出ていれば、その経過秒（出ていなければ負）
+	float ownAoeSec = -1.0f;
+	for (const AoeWarning& warning : game.GetAoeWarnings())
+	{
+		if (!warning.isLobbed && warning.ownerId == enemy.GetId())
+		{
+			ownAoeSec = warning.elapsedSec;
+		}
+	}
+	const float bodyRadius = spec.radius * ENEMY_WIDTH_RATIO;
+	BodyPose pose;
+
+	if (enemy.GetKind() == EnemyKind::Basic)
+	{
+		// 体当たり：予告の間 ため（後ろへ引いて低く構え、ふるえる）→ 予告の最後の BASIC_LUNGE_SEC で頭から飛び出し、爆発の瞬間に届く
+		// → 余韻（ぶつかってつぶれ、はね返って、小さくはねて、頭を振る）
+		pose.pivot = XMFLOAT3(0.0f, 0.0f, MOUSE_LEAN_PIVOT);
+		const float reach = BASIC_LUNGE_REACH * spec.castRadius / bodyRadius;
+		if (ownAoeSec >= 0.0f)
+		{
+			const float windupSec = std::max(warningSec - BASIC_LUNGE_SEC, 0.01f);
+			const float windup = std::clamp(ownAoeSec / windupSec, 0.0f, 1.0f);
+			const float lunge = std::clamp((ownAoeSec - windupSec) / BASIC_LUNGE_SEC, 0.0f, 1.0f);
+			const float crouch = Ease(windup) * (1.0f - lunge);
+			pose.offset.z = -BASIC_CROUCH_BACK * crouch + reach * EaseOut(lunge);
+			pose.pitchRad = BASIC_CROUCH_PITCH_RAD * crouch + BASIC_LUNGE_PITCH_RAD * lunge;
+			pose.scaleY = 1.0f - BASIC_CROUCH_SQUASH * crouch - BASIC_CROUCH_SQUASH * lunge;
+			pose.scaleZ = 1.0f + BASIC_LUNGE_STRETCH * lunge;
+			// ふるえ：ためが進むほど大きく（2 乗）
+			const float shiver = std::sin(m_timeSec * BASIC_SHIVER_SPEED) * windup * windup * (1.0f - lunge);
+			pose.rollRad = BASIC_SHIVER_RAD * shiver;
+			pose.offset.x = BASIC_SHIVER_RAD * 0.5f * shiver;
+		}
+		else if (gait->hasAttacked)
+		{
+			const float afterSec = sinceCastSec - warningSec;
+			const float recoverSec = BASIC_BOUNCE_START_SEC + BASIC_BOUNCE_SEC + BASIC_SHAKE_SEC;
+			if (afterSec >= 0.0f && afterSec < recoverSec)
+			{
+				// ぶつかった：縦につぶれて横へ広がる（すぐ戻る）
+				const float impact = std::max(1.0f - afterSec / BASIC_IMPACT_SEC, 0.0f);
+				pose.scaleY = 1.0f - BASIC_IMPACT_SQUASH * impact;
+				pose.scaleX = 1.0f + BASIC_IMPACT_SQUASH * 0.6f * impact;
+				// はね返る：飛び出した所から元の場所へ、少し浮きながら戻る
+				const float bounce = std::clamp((afterSec - BASIC_BOUNCE_START_SEC) / BASIC_BOUNCE_SEC, 0.0f, 1.0f);
+				pose.offset.z = reach * (1.0f - Ease(bounce));
+				pose.pitchRad = BASIC_LUNGE_PITCH_RAD * (1.0f - Ease(bounce)) - BASIC_LUNGE_PITCH_RAD * 0.5f * std::sin(bounce * XM_PI);
+				pose.offset.y = BASIC_BOUNCE_HEIGHT * std::sin(bounce * XM_PI);
+				// 小さく 1 回はねて、頭をぷるっと振る（だんだん小さく）
+				const float settleStartSec = BASIC_BOUNCE_START_SEC + BASIC_BOUNCE_SEC;
+				const float hop = std::clamp((afterSec - settleStartSec) / BASIC_SMALL_HOP_SEC, 0.0f, 1.0f);
+				pose.offset.y += BASIC_SMALL_HOP_HEIGHT * std::sin(hop * XM_PI);
+				const float shake = std::clamp((afterSec - settleStartSec) / BASIC_SHAKE_SEC, 0.0f, 1.0f);
+				pose.yawRad = BASIC_SHAKE_RAD * std::sin(shake * XM_2PI * BASIC_SHAKE_TURNS) * (1.0f - shake);
+			}
+		}
+	}
+
+	result.body = ToMatrix(pose);
+	return result;
+}
+
+void GameView::EmitAttackLanding(const Enemy& enemy)
+{
+	const int count = (enemy.GetKind() == EnemyKind::Tank) ? TANK_DUST_COUNT : BASIC_DUST_COUNT;
+	const float radius = enemy.GetSpec().radius;
+	EmitGroundRing(enemy.GetPosition(), radius * 0.8f, ATTACK_DUST_SPEED * radius, ATTACK_DUST_COLOR, count, ATTACK_DUST_LIFE_SEC, ATTACK_DUST_SIZE);
 }
 
 void GameView::UpdateDebris(float deltaSec)
@@ -3061,7 +3211,9 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		const float gaitLean = MOUSE_RUN_LEAN_RAD * run;
 		// 前のめりは、前足（モデルの前 MOUSE_LEAN_PIVOT）を中心に倒す。体の真ん中で倒すと、前足が床にもぐる
 		const float leanPivot = bodyRadius * MOUSE_LEAN_PIVOT;
-		const XMMATRIX placement = XMMatrixScaling(bodyRadius * (1.0f + wobble) * recoilWide, bodyRadius * squash * spawnTall * gaitTall * (1.0f - wobble) * recoilTall,
+		// 攻撃の動き（ため → 攻撃 → 余韻）の姿勢を、モデルの座標で先に掛ける（当たり判定は動かない。飛び出しは予告円の中に収める）
+		const EnemyAttackPose attackPose = ComputeEnemyAttackPose(game, enemy);
+		const XMMATRIX placement = attackPose.body * XMMatrixScaling(bodyRadius * (1.0f + wobble) * recoilWide, bodyRadius * squash * spawnTall * gaitTall * (1.0f - wobble) * recoilTall,
 			bodyRadius * (1.0f + wobble) * recoilWide)
 			* XMMatrixTranslation(0.0f, 0.0f, -leanPivot) * XMMatrixRotationX(gaitLean) * XMMatrixTranslation(0.0f, 0.0f, leanPivot)
 			* XMMatrixRotationY(YawFromDirection(facing)) * XMMatrixTranslation(position.x, spawnHeight + gaitHop, position.y);
