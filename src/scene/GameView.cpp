@@ -76,8 +76,8 @@ namespace
 	const XMFLOAT3 EXP_ORB_GLOW(2.4f, 1.45f, 0.30f);
 	const XMFLOAT3 EXP_ORB_HALO_COLOR(2.2f, 1.3f, 0.30f);
 	const XMFLOAT3 EXP_ORB_TWINKLE_COLOR(4.5f, 2.9f, 0.8f);
-	// 回復の玉：桃色がかった白のハート。スライムの緑・置き物の敵の黄緑・攻撃の赤橙・猫の紫と水色・金のどれとも別の色と形にする
-	// （前は大きな黄緑の玉で、スライムの敵と紛れた）
+	// 回復の玉：桃色がかった白のハート。敵の毛の灰茶・攻撃の赤橙・猫の紫と水色・金のどれとも別の色と形にする
+	// （前は大きな黄緑の玉で、そのころの緑の敵（スライム）と紛れた）
 	const XMFLOAT3 HEAL_ORB_COLOR(2.3f, 1.25f, 1.45f);
 
 
@@ -116,59 +116,41 @@ namespace
 		{ XMFLOAT3(0.060f, 0.150f, -0.185f), 0.80f, 0.0f, 0.70f, 0.5f },
 	};
 
-	// 敵の種類ごとのモデルのファイル（tools/blender/make_enemies.py で作る）・体の中の光る核の場所・色。並び順は EnemyKind と同じ。
-	// ファイル名が nullptr の部品は、その種類にはない
+	// 敵（ボス「おおネズミ王」の手下のネズミ 4 種類）のモデルのファイル（tools/blender/make_enemies.py で作る）と色。並び順は EnemyKind と同じ。
+	// ファイル名が nullptr の部品は、その種類にはない。どの部品も同じ座標で作ってあるので、同じ行列で重ねて置けば組み上がる
 	struct EnemyLook
 	{
-		const wchar_t* bodyFile;
-		const wchar_t* faceFile;
-		const wchar_t* stoneFile;		// 石の部品（よろい・角・台座）
-		const wchar_t* crystalFile;		// 光る水晶
-		float coreHeight;				// 核の高さ（モデルの座標。足元の半径を 1 とした長さ）
-		float coreRadius;
-		XMFLOAT3 bodyColor;				// ゼリーの体の色（倒したときのしぶき・出てくるときの輪もこの色）
-		XMFLOAT3 crystalColor;			// 水晶の色（水晶のない種類は使わない）。castColor が黒なら、この色でいつも光る
-		float coreGlowScale;			// 体の中の核の明るさの倍率。焦げ茶の体の核は、強く光ると顔の真ん中が橙（攻撃の色）に見えるので弱める
-		XMFLOAT3 castColor;				// 黒でなければ、水晶はふだん光らず（crystalColor の石）、範囲攻撃の予告の間だけ、この色で光る
-		float stoneShade;				// 石の部品の明るさの倍率（台が石畳・手すりに溶けないよう、暗くする種類がある）
-		bool isMouse;					// true = ネズミ（毛並みの体・つやのある顔・走るはね）、false = まだスライム（ゼリーの体・ぷるぷる）
-		float propRoughness;			// ネズミの持ち物（stoneFile）のざらつきと金属っぽさ（鉄は少しつや）。スライムは使わない
+		const wchar_t* bodyFile;		// 毛の体（毛と肌の色は頂点の色。a は毛の量）
+		const wchar_t* faceFile;		// 目・鼻・前歯（色は頂点の色）
+		const wchar_t* propFile;		// 持ち物（かぶと・甲ら・帽子・杖・大砲・台。色は頂点の色）
+		const wchar_t* glowFile;		// 攻撃の合図で光る所（よろいのトゲ・杖の先の玉）
+		XMFLOAT3 furColor;				// 毛の色（倒したときのしぶき・出てくるときの輪の色。体そのものの色はモデルの頂点の色）
+		XMFLOAT3 glowColor;				// 光る所の、ふだんの色。castColor が黒なら、この色で少し光る（構えの間は赤 → 橙）
+		XMFLOAT3 castColor;				// 黒でなければ、光る所はふだん光らず（glowColor）、範囲攻撃の予告の間だけ、この色で光る
+		float propShade;				// 持ち物の明るさの倍率（台が石畳・手すりに溶けないよう、暗くする種類がある）
+		float propRoughness;			// 持ち物のざらつきと金属っぽさ（鉄は少しつや）
 		float propMetallic;
 	};
-	// 色の役割：赤・橙は敵の攻撃（予告と弾）だけ、金はリング・得点・強化だけ。だから体には使わない。
-	// 体は中間の明るさのくすんだ色にして、明るく彩度の高い予告の色と分ける。
-	// 赤い敵（Tank）は焦げ茶の体にし、赤は「攻撃の部品」の背中の水晶のトゲだけに残す。
-	// 置き物の敵（Turret）は、暗くくすんだ青緑（苔むした銅の色）にする。
-	// （生成り (0.70, 0.67, 0.56) とくすんだ琥珀 (0.48, 0.42, 0.30) は、夜の舞台で白い真珠に見え、白猫や「当たった瞬間の白」とまぎれた。
-	//  オリーブ (0.30, 0.26, 0.11) は、灯籠の暖かい光の下で金の玉（リングの色）に見えた。藤色 (0.34, 0.20, 0.30) は黒猫の紫・桃色に近かった）
-	// よろいの敵（Tank）の背中のトゲは、ふだんは光らない骨色にし、範囲攻撃の予告の間だけ赤橙に光らせる（橙 = 敵の攻撃。色に意味を持たせる）。
-	// 弾を撃つ敵（Ranged）は、白猫の水色と近かった青 (0.08, 0.28, 0.90) を、暗めの藍色にする（黒猫の紫にも寄せない）。
-	// 置き物の敵（Turret）の石の台は、石畳・手すりに溶けないよう 1 段暗くする
-	// 7 回目：直すたびに別の「遊びの色」へ寄ったので、体は緑～黄緑・灰の仲間だけにし、種類は形と明るさで見分ける。
-	//  置き物の敵（Turret）：暗い青緑 (0.09, 0.23, 0.22) は白猫の水色に近かった → 彩度のある苔色の黄緑（スライムの緑より暗い）。
-	//  弾を撃つ敵（Ranged）：藍色 (0.09, 0.11, 0.46) は黒猫の紫・夜の舞台に溶けた → 暗い灰緑の体。水晶（口）は、ふだんは光らない暗い色にする。
-	//  8 回目：撃つ前の「構え」（Enemy::GetAimProgress）の間だけ赤 → 橙に光らせ、はさまれて撃てない間（Enemy::IsPressed）は光を消す（AddEnemies）。
-	//  輪郭の光をこの敵だけ強めて、夜の床から浮かせる
-	//  8 回目の 3：弾を撃つ敵の体 (0.13, 0.15, 0.13) が暗い床に沈んで黒に見えたので、色味（灰緑）はそのままで明るさだけ約 1.5 倍にする
-	//  13 回目：敵を、ボス「おおネズミ王」の手下のネズミへ 1 種類ずつ作り替えている（w13_plan.md）。ネズミの種類（isMouse）は、
-	//  体の色をモデルの頂点の色で付け、bodyColor は、倒したときのしぶき・出てくるときの輪の色にだけ使う（毛の色に合わせる）。核は無い（0）
-	//  ちびネズミ（Basic）の毛：明るめの灰茶（make_enemies.py の BASIC_STYLE の fur (0.55, 0.46, 0.40) を、光の計算の値に直した色）
+	// 色の役割：赤・橙は敵の攻撃（予告と弾）だけ、金はリング・得点・強化だけ。紫・水色は猫。白・真っ黒も猫とまぎれる。だから体と持ち物には使わない。
+	// 13 回目：敵をスライムから、ボスと同じ一族のネズミに作り替えた（w13_plan.md）。毛は、ボスと同じ系統の灰茶〜茶。
+	// 毛の色 furColor は、make_enemies.py の各 STYLE の fur（画面で見せたい色）を、光の計算の値（リニア）に直した色。
+	// よろいネズミのトゲは、ふだんは光らない骨色にし、範囲攻撃の予告の間だけ赤橙に光らせる（橙 = 敵の攻撃。色に意味を持たせる）。
+	// まほうつかいネズミの杖の玉は、撃つ前の「構え」（Enemy::GetAimProgress）の間だけ赤 → 橙に光らせ、はさまれて撃てない間（Enemy::IsPressed）は光を消す（AddEnemies）
 	const EnemyLook ENEMY_LOOKS[] =
 	{
-		{ L"/enemy/basic/mouse_basic_body.gmdl", L"/enemy/basic/mouse_basic_face.gmdl", nullptr, nullptr, 0.0f, 0.0f,
-			XMFLOAT3(0.27f, 0.18f, 0.13f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, true, 0.6f, 0.0f },
-		//  よろいネズミ（Tank）：こげ茶の毛（BASIC と同じく、make_enemies.py の TANK_STYLE の fur を光の計算の値に直した色）。
-		//  鉄のかぶと・甲らは少しつや（metallic 0.15。0.35 では夜の舞台で黒猫と同じ黒に沈んだ）。背中のトゲは、ふだんは光らない骨の色で、範囲攻撃の予告の間だけ赤橙（castColor）
-		{ L"/enemy/tank/mouse_tank_body.gmdl", L"/enemy/tank/mouse_tank_face.gmdl", L"/enemy/tank/mouse_tank_armor.gmdl", L"/enemy/tank/mouse_tank_spikes.gmdl", 0.0f, 0.0f,
-			XMFLOAT3(0.15f, 0.075f, 0.04f), XMFLOAT3(0.85f, 0.78f, 0.62f), 0.35f, XMFLOAT3(0.95f, 0.16f, 0.05f), 1.0f, true, 0.5f, 0.15f },
-		//  まほうつかいネズミ（Ranged）：暗めの灰の毛。帽子・マント・杖は布と木（つやなし）。杖の先の玉は、ふだんは光らない暗い色で、
-		//  構えの間だけ赤 → 橙、はさまれている間は消して暗く（今の発射口と同じ決まり）
-		{ L"/enemy/ranged/mouse_ranged_body.gmdl", L"/enemy/ranged/mouse_ranged_face.gmdl", L"/enemy/ranged/mouse_ranged_robe.gmdl", L"/enemy/ranged/mouse_ranged_orb.gmdl", 0.0f, 0.0f,
-			XMFLOAT3(0.19f, 0.17f, 0.16f), XMFLOAT3(0.05f, 0.045f, 0.04f), 0.5f, XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, true, 0.85f, 0.0f },
-		//  たいほうネズミ（Turret）：薄い茶の毛。石の台・鉄の大砲・ネズミのヘルメットは 1 つの部品（頂点の色で石と鉄を塗り分け）。
-		//  光る所の部品は無い（撃つ瞬間の口の光は、今の仕組み。口は高さ TURRET_MUZZLE_HEIGHT・敵の真ん中の真上に作ってある）
-		{ L"/enemy/turret/mouse_turret_body.gmdl", L"/enemy/turret/mouse_turret_face.gmdl", L"/enemy/turret/mouse_turret_cannon.gmdl", nullptr, 0.0f, 0.0f,
-			XMFLOAT3(0.37f, 0.22f, 0.13f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, XMFLOAT3(0.0f, 0.0f, 0.0f), 0.7f, true, 0.55f, 0.15f },
+		//  ちびネズミ（Basic）：明るめの灰茶の毛。持ち物なし
+		{ L"/enemy/basic/mouse_basic_body.gmdl", L"/enemy/basic/mouse_basic_face.gmdl", nullptr, nullptr,
+			XMFLOAT3(0.27f, 0.18f, 0.13f), XMFLOAT3(0.0f, 0.0f, 0.0f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, 0.6f, 0.0f },
+		//  よろいネズミ（Tank）：こげ茶の毛。鉄のかぶと・甲らは少しつや（metallic 0.15。0.35 では夜の舞台で黒猫と同じ黒に沈んだ）
+		{ L"/enemy/tank/mouse_tank_body.gmdl", L"/enemy/tank/mouse_tank_face.gmdl", L"/enemy/tank/mouse_tank_armor.gmdl", L"/enemy/tank/mouse_tank_spikes.gmdl",
+			XMFLOAT3(0.15f, 0.075f, 0.04f), XMFLOAT3(0.85f, 0.78f, 0.62f), XMFLOAT3(0.95f, 0.16f, 0.05f), 1.0f, 0.5f, 0.15f },
+		//  まほうつかいネズミ（Ranged）：中くらいの灰の毛。帽子・マント・杖は布と木（つやなし）。杖の玉は、ふだんは暗い色
+		{ L"/enemy/ranged/mouse_ranged_body.gmdl", L"/enemy/ranged/mouse_ranged_face.gmdl", L"/enemy/ranged/mouse_ranged_robe.gmdl", L"/enemy/ranged/mouse_ranged_orb.gmdl",
+			XMFLOAT3(0.30f, 0.27f, 0.25f), XMFLOAT3(0.05f, 0.045f, 0.04f), XMFLOAT3(0.0f, 0.0f, 0.0f), 1.0f, 0.85f, 0.0f },
+		//  たいほうネズミ（Turret）：薄い茶の毛。石の台・木の台車と車輪・鉄の臼砲・ネズミのヘルメットは 1 つの部品（頂点の色で塗り分け）。
+		//  光る所の部品は無い（撃つ瞬間の口の光は AddShells の仕組み。口は高さ TURRET_MUZZLE_HEIGHT・敵の真ん中の真上に作ってある）
+		{ L"/enemy/turret/mouse_turret_body.gmdl", L"/enemy/turret/mouse_turret_face.gmdl", L"/enemy/turret/mouse_turret_cannon.gmdl", nullptr,
+			XMFLOAT3(0.37f, 0.22f, 0.13f), XMFLOAT3(0.0f, 0.0f, 0.0f), XMFLOAT3(0.0f, 0.0f, 0.0f), 0.85f, 0.55f, 0.15f },
 	};
 
 	// 敵の輪郭の光（月明かりの青白。紫・水色・赤・金にしない。猫の輪郭の光よりずっと弱く）。置き物の敵が石畳・手すりに溶けないように
@@ -209,13 +191,13 @@ bool GameView::Initialize(ID3D11Device* device, const std::wstring& modelDirecto
 		const EnemyLook& files = ENEMY_LOOKS[look];
 		isCreated &= ModelLoader::Load(device, modelDirectory + files.bodyFile, m_enemyBody[look]);
 		isCreated &= ModelLoader::Load(device, modelDirectory + files.faceFile, m_enemyFace[look]);
-		if (files.stoneFile != nullptr)
+		if (files.propFile != nullptr)
 		{
-			isCreated &= ModelLoader::Load(device, modelDirectory + files.stoneFile, m_enemyStone[look]);
+			isCreated &= ModelLoader::Load(device, modelDirectory + files.propFile, m_enemyProp[look]);
 		}
-		if (files.crystalFile != nullptr)
+		if (files.glowFile != nullptr)
 		{
-			isCreated &= ModelLoader::Load(device, modelDirectory + files.crystalFile, m_enemyCrystal[look]);
+			isCreated &= ModelLoader::Load(device, modelDirectory + files.glowFile, m_enemyGlow[look]);
 		}
 	}
 	isCreated &= ModelLoader::Load(device, modelDirectory + L"/cat/cat_skin.gmdl", m_catSkin);
@@ -387,7 +369,7 @@ void GameView::UpdateEnemyGaits(const Game& game, float deltaSec)
 
 	for (const Enemy& enemy : enemies)
 	{
-		if (enemy.GetKind() == EnemyKind::Boss || !ENEMY_LOOKS[static_cast<int>(enemy.GetKind())].isMouse)
+		if (enemy.GetKind() == EnemyKind::Boss)
 		{
 			continue;
 		}
@@ -598,7 +580,7 @@ void GameView::EmitDebris(const Vec2& center, float spread, const XMFLOAT3& colo
 		piece.pitchSpeed = m_random.NextRange(-DEBRIS_MAX_SPIN, DEBRIS_MAX_SPIN);
 		piece.size = (isJelly ? JELLY_DEBRIS_SIZE : STONE_DEBRIS_SIZE) * m_random.NextRange(0.6f, 1.4f);
 		piece.ageSec = 0.0f;
-		// ゼリーは空中ではじけて消える（短く）、石は地面に落ちて転がってから消える（長く）
+		// 毛のかたまり（ゼリーの破片と同じ作り）は空中ではじけて消える（短く）、石は地面に落ちて転がってから消える（長く）
 		piece.lifeSec = isJelly ? m_random.NextRange(JELLY_DEBRIS_MIN_LIFE_SEC, JELLY_DEBRIS_MAX_LIFE_SEC) : m_random.NextRange(STONE_DEBRIS_MIN_LIFE_SEC, STONE_DEBRIS_MAX_LIFE_SEC);
 		piece.color = color;
 		if (isJelly)
@@ -1388,7 +1370,7 @@ void GameView::HandleEvents(const Game& game)
 		{
 			// 倒した瞬間：体が白く光り、止まっている間は白いままふくらんで震える（ため。AddEnemies）。
 			// 止まりが明けた瞬間（ImpactEffects が決めた実際の止まりの残り）に、敵の色ではじけさせる。大の段は、破片・粒・輪を大きく多く
-			XMFLOAT3 bodyColor(0.10f, 0.70f, 0.14f);
+			XMFLOAT3 bodyColor = EnemyColor(EnemyKind::Basic);
 			for (const Enemy& enemy : game.GetEnemies())
 			{
 				if (enemy.IsDying() && Vec2::Distance(enemy.GetPosition(), event.position) < 0.01f)
@@ -2924,7 +2906,7 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 	for (size_t enemyIndex = 0; enemyIndex < enemies.size(); enemyIndex++)
 	{
 		const Enemy& enemy = enemies[enemyIndex];
-		// ボスはスライムではないので、BossView が描く
+		// ボスは BossView が描く
 		if (enemy.GetKind() == EnemyKind::Boss)
 		{
 			continue;
@@ -2940,7 +2922,8 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		const float spawnScale = rise;
 		const float spawnHeight = SPAWN_HOP_HEIGHT * std::sin(std::min(hopProgress / HOP_AIR_FRACTION, 1.0f) * XM_PI);
 		const float landProgress = std::clamp((hopProgress - HOP_AIR_FRACTION) / (1.0f - HOP_AIR_FRACTION), 0.0f, 1.0f);
-		const float spawnTall = (1.0f + SPAWN_STRETCH * std::sin(rise * XM_PI)) * (1.0f - SPAWN_LAND_SQUASH * std::sin(landProgress * XM_PI));
+		// ネズミは縦に伸ばさない（伸ばすと耳が長くなってウサギに見えた）。全体が同じ割合でふくらんで出て、跳ねて、着地で少しつぶれる
+		const float spawnTall = 1.0f - SPAWN_LAND_SQUASH * std::sin(landProgress * XM_PI);
 
 		// 倒されたら、まず 0.05 秒で縦 0.6 倍・横 1.4 倍までつぶれ（溜め）、そこで、はじけてすぐ消える（解放は EnemyBurst の破片と輪）
 		const float death = enemy.GetDeathProgress();
@@ -2993,16 +2976,12 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		}
 
 		const int look = static_cast<int>(enemy.GetKind());
-		const XMFLOAT3 bodyColor = EnemyColor(enemy.GetKind());
-
-		// どの部品にも同じ揺れ（animationPhase）と同じ白い光り方（effectParam）を付ける。
-		// ダメージを受けた直後だけ白く光る
+		// どの部品にも同じ白い光り方（effectParam）を付ける。ダメージを受けた直後だけ白く光る
 		// （残りを3乗して、最初の一瞬だけ強く・すぐ弱くなるようにする。弾は自動で当たり続けるので、
 		//   ゆっくり消すと敵がずっと白いままになって、種類を見分ける色が分からなくなる）
 		const float hurtRemaining = 1.0f - enemy.GetHurtProgress();
 		Material part;
-		part.kind = MaterialKind::Slime;
-		part.animationPhase = enemy.GetAnimationPhase();
+		part.kind = MaterialKind::Plain;
 		part.effectParam = hurtRemaining * hurtRemaining * hurtRemaining * HURT_FLASH_STRENGTH;
 		// 倒れた瞬間からはじけるまでは、体の色を残さず白く光らせる（Mesh.hlsl：KILL_FLASH_PARAM_BASE より大きい値は「白い光」と読む）
 		if (killWhite > 0.0f)
@@ -3026,7 +3005,7 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 
 		// モデルは足元の半径が 1 で、原点が接地面の中心、前が +Z。大きさを掛けて向きを変え、そのまま地面に置く。
 		// 部品は全部同じ座標で作ってあるので、同じ行列で重ねれば組み上がる
-		const float bodyRadius = size * SLIME_WIDTH_RATIO;
+		const float bodyRadius = size * ENEMY_WIDTH_RATIO;
 		// 置き物の敵が撃った直後の反動：0.05 秒で縦につぶれて少し横へ広がり、0.3 秒でなめらかに戻る
 		float recoil = 0.0f;
 		if (enemy.GetKind() == EnemyKind::Turret)
@@ -3043,22 +3022,15 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 		const float recoilTall = 1.0f - TURRET_RECOIL_SQUASH * recoil;
 		const float recoilWide = 1.0f + TURRET_RECOIL_SQUASH * 0.5f * recoil;
 		// ネズミの動き（見た目だけ）：走るときは、小さく はねながら前のめりになり、止まっているときは呼吸でふくらむ。
-		// 速さは UpdateEnemyGaits が位置の変わり方から測る（その種類の決まった速さで走っているとき 1）
-		const bool isMouse = ENEMY_LOOKS[look].isMouse;
-		float gaitHop = 0.0f;
-		float gaitTall = 1.0f;
-		float gaitLean = 0.0f;
-		if (isMouse)
-		{
-			const EnemyGait* gait = FindEnemyGait(enemy.GetId());
-			const float run = (gait != nullptr) ? gait->runAmount : 0.0f;
-			const float hopWave = (gait != nullptr) ? std::abs(std::sin(gait->strideCycles * XM_PI)) : 0.0f;
-			gaitHop = MOUSE_HOP_HEIGHT_RATIO * bodyRadius * run * hopWave;
-			// 宙にいる間は少し縦に伸び、着地でつぶれる。止まっている間は、ゆっくりの呼吸だけ
-			gaitTall = (1.0f + MOUSE_HOP_STRETCH * run * (hopWave - 0.5f))
-				* (1.0f + MOUSE_BREATH_SCALE * (1.0f - run) * std::sin(m_timeSec * MOUSE_BREATH_SPEED + enemy.GetAnimationPhase()));
-			gaitLean = MOUSE_RUN_LEAN_RAD * run;
-		}
+		// 速さは UpdateEnemyGaits が位置の変わり方から測る（その種類の決まった速さで走っているとき 1。置き物の敵はいつも 0）
+		const EnemyGait* gait = FindEnemyGait(enemy.GetId());
+		const float run = (gait != nullptr) ? gait->runAmount : 0.0f;
+		const float hopWave = (gait != nullptr) ? std::abs(std::sin(gait->strideCycles * XM_PI)) : 0.0f;
+		const float gaitHop = MOUSE_HOP_HEIGHT_RATIO * bodyRadius * run * hopWave;
+		// 宙にいる間は少し縦に伸び、着地でつぶれる。止まっている間は、ゆっくりの呼吸だけ
+		const float gaitTall = (1.0f + MOUSE_HOP_STRETCH * run * (hopWave - 0.5f))
+			* (1.0f + MOUSE_BREATH_SCALE * (1.0f - run) * std::sin(m_timeSec * MOUSE_BREATH_SPEED + enemy.GetAnimationPhase()));
+		const float gaitLean = MOUSE_RUN_LEAN_RAD * run;
 		// 前のめりは、前足（モデルの前 MOUSE_LEAN_PIVOT）を中心に倒す。体の真ん中で倒すと、前足が床にもぐる
 		const float leanPivot = bodyRadius * MOUSE_LEAN_PIVOT;
 		const XMMATRIX placement = XMMatrixScaling(bodyRadius * (1.0f + wobble) * recoilWide, bodyRadius * squash * spawnTall * gaitTall * (1.0f - wobble) * recoilTall,
@@ -3066,111 +3038,62 @@ void GameView::AddEnemies(const Game& game, RenderWorld& world) const
 			* XMMatrixTranslation(0.0f, 0.0f, -leanPivot) * XMMatrixRotationX(gaitLean) * XMMatrixTranslation(0.0f, 0.0f, leanPivot)
 			* XMMatrixRotationY(YawFromDirection(facing)) * XMMatrixTranslation(position.x, spawnHeight + gaitHop, position.y);
 
-		if (isMouse)
-		{
-			// ネズミの体：ボスと同じ毛並み（Mesh.hlsl の ShadeBossFur）。毛と肌の色はモデルの頂点の色に入っているので、材質の色は白。
-			// ゼリーの揺れ（Slime の AnimatePosition）はかけない
-			Material fur = part;
-			fur.kind = MaterialKind::Fur;
-			fur.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
-			fur.roughness = MOUSE_FUR_ROUGHNESS;
-			fur.textureScale = ENEMY_FUR_STYLE;
-			fur.animationPhase = 0.0f;
-			world.AddMesh(&m_enemyBody[look], placement, fur);
+		// 毛の体：ボスと同じ毛並み（Mesh.hlsl の ShadeBossFur）。毛と肌の色はモデルの頂点の色に入っているので、材質の色は白
+		Material fur = part;
+		fur.kind = MaterialKind::Fur;
+		fur.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+		fur.roughness = MOUSE_FUR_ROUGHNESS;
+		fur.textureScale = ENEMY_FUR_STYLE;
+		world.AddMesh(&m_enemyBody[look], placement, fur);
 
-			// 目・鼻・前歯。色は頂点の色。少しつやを付けて、目の光の点を少し自分で光らせる（夜でも目が読める）
-			Material face = part;
-			face.kind = MaterialKind::Plain;
-			face.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
-			face.roughness = MOUSE_FACE_ROUGHNESS;
-			face.textureScale = 1.0f;
-			face.animationPhase = 0.0f;
-			face.emissive = XMFLOAT3(ENEMY_FACE_GLOW, ENEMY_FACE_GLOW, ENEMY_FACE_GLOW);
-			world.AddMesh(&m_enemyFace[look], placement, face, false);
-		}
-		else
-		{
-			// ゼリーの体。emissive には、光る核の場所と明るさを入れる（Mesh.hlsl の ShadeSlimeJelly が読む）
-			Material jelly = part;
-			jelly.baseColor = bodyColor;
-			// 置き物の敵だけ、つやを抑える（つるつるだと、月明かりの照り返しで白い真珠・金の玉に見えた）
-			jelly.roughness = (enemy.GetKind() == EnemyKind::Turret) ? TURRET_JELLY_ROUGHNESS : JELLY_ROUGHNESS;
-			jelly.textureScale = SLIME_PART_JELLY;
-			jelly.emissive = XMFLOAT3(ENEMY_LOOKS[look].coreHeight, ENEMY_LOOKS[look].coreRadius, ENEMY_CORE_BRIGHTNESS * ENEMY_LOOKS[look].coreGlowScale);
-			world.AddMesh(&m_enemyBody[look], placement, jelly);
+		// 目・鼻・前歯。色は頂点の色。少しつやを付けて、目の光の点を少し自分で光らせる（夜でも目が読める）
+		Material face = part;
+		face.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
+		face.roughness = MOUSE_FACE_ROUGHNESS;
+		face.emissive = XMFLOAT3(ENEMY_FACE_GLOW, ENEMY_FACE_GLOW, ENEMY_FACE_GLOW);
+		world.AddMesh(&m_enemyFace[look], placement, face, false);
 
-			// 目・口。色は頂点の色に入っているので、材質は白
-			Material face = part;
-			face.baseColor = XMFLOAT3(1.0f, 1.0f, 1.0f);
-			face.roughness = 0.08f;
-			face.textureScale = SLIME_PART_FACE;
-			face.emissive = XMFLOAT3(ENEMY_FACE_GLOW, ENEMY_FACE_GLOW, ENEMY_FACE_GLOW);
-			world.AddMesh(&m_enemyFace[look], placement, face, false);
+		const EnemyLook& enemyLook = ENEMY_LOOKS[look];
+		// 持ち物（かぶと・甲ら・帽子・杖・大砲・台）。色は頂点の色。
+		// 夜の舞台で、月の当たらない側が黒くつぶれないよう、自分の色で少しだけ光らせる（Plain の材質には夜の補助の光が無いため）
+		if (m_enemyProp[look].IsValid())
+		{
+			Material prop = part;
+			prop.baseColor = XMFLOAT3(enemyLook.propShade, enemyLook.propShade, enemyLook.propShade);
+			prop.roughness = enemyLook.propRoughness;
+			prop.metallic = enemyLook.propMetallic;
+			prop.emissive = Scale(prop.baseColor, MOUSE_PROP_FILL);
+			world.AddMesh(&m_enemyProp[look], placement, prop);
 		}
 
-		// 石の部品（スライム：よろい・角・つぼ）／持ち物（ネズミ：かぶと・甲ら・帽子・杖・大砲・台）。色は頂点の色
-		// ネズミの持ち物は Plain で描く（Slime の材質は頂点がいつも揺れるので、揺れない毛の体からずれてしまう）
-		if (m_enemyStone[look].IsValid())
+		// 攻撃の合図で光る所（よろいのトゲ・杖の先の玉）。光は emissive（頂点の色の明るさが掛かるので、先ほど明るい）
+		if (m_enemyGlow[look].IsValid())
 		{
-			const EnemyLook& enemyLook = ENEMY_LOOKS[look];
-			Material stone = part;
-			stone.baseColor = XMFLOAT3(enemyLook.stoneShade, enemyLook.stoneShade, enemyLook.stoneShade);
-			stone.roughness = 0.82f;
-			stone.textureScale = SLIME_PART_STONE;
-			if (isMouse)
-			{
-				stone.kind = MaterialKind::Plain;
-				stone.textureScale = 1.0f;
-				stone.animationPhase = 0.0f;
-				stone.roughness = enemyLook.propRoughness;
-				stone.metallic = enemyLook.propMetallic;
-				// 夜の舞台で、月の当たらない側が黒くつぶれないよう、自分の色で少しだけ光らせる（スライムの石の ShadeSlimeStone の補助の光の代わり）
-				stone.emissive = XMFLOAT3(MOUSE_PROP_FILL * enemyLook.stoneShade, MOUSE_PROP_FILL * enemyLook.stoneShade, MOUSE_PROP_FILL * enemyLook.stoneShade);
-			}
-			world.AddMesh(&m_enemyStone[look], placement, stone);
-		}
-
-		// 水晶（スライム）／光る所（ネズミ：よろいのトゲ・杖の先の玉）。色は見た目の表で種類ごとに決める
-		if (m_enemyCrystal[look].IsValid())
-		{
-			const EnemyLook& enemyLook = ENEMY_LOOKS[look];
-			Material crystal = part;
-			crystal.baseColor = enemyLook.crystalColor;
-			crystal.roughness = 0.06f;
-			crystal.textureScale = SLIME_PART_CRYSTAL;
-			if (isMouse)
-			{
-				// 揺れない Plain。光は emissive（頂点の色の明るさが掛かるので、先ほど明るい）
-				crystal.kind = MaterialKind::Plain;
-				crystal.textureScale = 1.0f;
-				crystal.animationPhase = 0.0f;
-				crystal.roughness = MOUSE_GLOW_PART_ROUGHNESS;
-			}
+			Material glow = part;
+			glow.baseColor = enemyLook.glowColor;
+			glow.roughness = MOUSE_GLOW_PART_ROUGHNESS;
 			const bool glowsOnlyWhenCasting = (enemyLook.castColor.x + enemyLook.castColor.y + enemyLook.castColor.z) > 0.0f;
 			if (glowsOnlyWhenCasting)
 			{
-				// ふだんは光らない。この敵が持ち主の予告（ループの前で決めた）があれば、その進み具合だけ光らせる
+				// この敵が持ち主の予告（ループの前で決めた）があれば、その進み具合だけ光らせる。
+				// 予告の無い間は、夜に黒くつぶれないよう、骨の色で少しだけ光らせる（持ち物と同じ補助の光）
 				const float castProgress = castProgressOf[enemyIndex];
-				crystal.emissive = Scale(enemyLook.castColor, ENEMY_CRYSTAL_GLOW * (CAST_GLOW_MIN + (1.0f - CAST_GLOW_MIN) * castProgress) * ((castProgress > 0.0f) ? 1.0f : 0.0f));
-				// ネズミのトゲは、光っていない間も、夜に黒くつぶれないよう骨の色で少しだけ光らせる（持ち物と同じ補助の光）
-				if (isMouse && castProgress <= 0.0f)
-				{
-					crystal.emissive = Scale(enemyLook.crystalColor, MOUSE_PROP_FILL);
-				}
+				glow.emissive = (castProgress > 0.0f) ? Scale(enemyLook.castColor, ENEMY_CRYSTAL_GLOW * (CAST_GLOW_MIN + (1.0f - CAST_GLOW_MIN) * castProgress))
+					: Scale(enemyLook.glowColor, MOUSE_PROP_FILL);
 			}
 			else if (enemy.IsPressed())
 			{
-				// 2 体の線にはさまれて撃てない間は、発射口の光を消して、さらに暗くする（足元の金の輪と合わせて「封じた」と読ませる）
-				crystal.baseColor = Scale(enemyLook.crystalColor, 0.5f);
-				crystal.emissive = XMFLOAT3(0.0f, 0.0f, 0.0f);
+				// 2 体の線にはさまれて撃てない間は、玉の光を消して、さらに暗くする（足元の金の輪と合わせて「封じた」と読ませる）
+				glow.baseColor = Scale(enemyLook.glowColor, 0.5f);
+				glow.emissive = XMFLOAT3(0.0f, 0.0f, 0.0f);
 			}
 			else
 			{
 				// 構えの間は、進み具合に合わせて赤 → 橙に光らせる（撃つ直前がいちばん明るい。白にはしない）
 				const XMFLOAT3 aimColor = LerpPoint(ENEMY_BULLET_COLOR, ENEMY_BULLET_HOT_COLOR, aimProgress);
-				crystal.emissive = LerpPoint(Scale(enemyLook.crystalColor, ENEMY_CRYSTAL_GLOW), Scale(aimColor, ENEMY_CRYSTAL_GLOW * AIM_CRYSTAL_GLOW), aimProgress);
+				glow.emissive = LerpPoint(Scale(enemyLook.glowColor, ENEMY_CRYSTAL_GLOW), Scale(aimColor, ENEMY_CRYSTAL_GLOW * AIM_CRYSTAL_GLOW), aimProgress);
 			}
-			world.AddMesh(&m_enemyCrystal[look], placement, crystal, false);
+			world.AddMesh(&m_enemyGlow[look], placement, glow, false);
 		}
 	}
 }
@@ -3477,9 +3400,9 @@ XMMATRIX GameView::MakeBillboard(const XMFLOAT3& position, float width, float he
 
 XMFLOAT3 GameView::EnemyColor(EnemyKind kind)
 {
-	// 見た目の表にない種類（ボス）は、ふつうのスライムの色にする
+	// 見た目の表にない種類（ボス）は、ちびネズミの毛の色にする
 	const int look = static_cast<int>(kind);
-	return (look < ENEMY_LOOK_COUNT) ? ENEMY_LOOKS[look].bodyColor : ENEMY_LOOKS[0].bodyColor;
+	return (look < ENEMY_LOOK_COUNT) ? ENEMY_LOOKS[look].furColor : ENEMY_LOOKS[0].furColor;
 }
 
 XMFLOAT3 GameView::Scale(const XMFLOAT3& color, float scale)

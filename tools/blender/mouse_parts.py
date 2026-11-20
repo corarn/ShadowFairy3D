@@ -43,6 +43,9 @@ OCCLUSION_FLOOR = 0.55
 FUR_BUMP_DEPTH = 0.014
 FUR_BUMP_FREQUENCY = 2.6
 
+# 頭を体より明るくする割合（0 = 体と同じ、1 = おなかの色）
+HEAD_LIGHTEN = 0.35
+
 
 class MouseStyle:
     """1 種類のネズミの、形と色の引数。
@@ -62,7 +65,7 @@ class MouseStyle:
         self.plump = plump
         self.ear_scale = ear_scale
         self.stance = stance
-        # 体全体を前後・上下にずらす量（たいほうネズミのように、台の上・大砲の後ろに置くとき。左右には ずらさない）
+        # 体全体をずらす量（たいほうネズミのように、大砲の横に置くとき。左右の反転は、ずらした後のネズミの中心で行う）
         self.offset = np.asarray(offset, dtype=FLOAT)
 
 
@@ -86,7 +89,8 @@ STANCES = {
         "haunch": ((0.38, -0.58, 0.38), 0.31),
         "leg": ((0.40, -0.58, 0.28), (0.40, -0.52, 0.08), 0.15, 0.11),
         "foot": ((0.40, -0.44, 0.06), (0.13, 0.22, 0.06)),
-        "tail": [((0.0, -1.00, 0.40), 0.075), ((0.0, -1.40, 0.26), 0.065), ((0.10, -1.74, 0.28), 0.055),
+        # （しっぽの付け根を、おしりの表面のすぐ内側 (-1.00) にしたら、付け根に平たい出っぱりが出たので、おしりの中から生やす）
+        "tail": [((0.0, -0.78, 0.44), 0.075), ((0.0, -1.40, 0.26), 0.065), ((0.10, -1.74, 0.28), 0.055),
                  ((0.28, -1.98, 0.48), 0.045), ((0.36, -2.05, 0.74), 0.035)],
     },
     # 後ろ足で立つ姿（まほうつかい用。ステップ 3 で形を見て直す）
@@ -167,11 +171,16 @@ class MouseShape:
 
     # ---------- 部品ごとの距離 ----------
 
+    def mirror(self, point, side):
+        """右側（ネズミの中心から X がプラス）の点を、side が -1 なら左側へ映す。ネズミの中心（offset の X）を軸にする。"""
+        center_x = self.style.offset[0]
+        return vec(center_x + side * (point[0] - center_x), point[1], point[2])
+
     def ear_fields(self, points, side):
         """耳の距離。disc = 丸い円盤、dish = 皿のくぼみを作る球、radial = 耳の中心からの横の距離、depth = 穴の向きへの距離。
         （ボスの耳 make_rat.py の RatHeadShape.ear_fields と同じ作り）"""
         facing = normalized((side * self.ear_facing[0], self.ear_facing[1], self.ear_facing[2]))
-        offset = points - mirrored(self.ear_center, side)
+        offset = points - self.mirror(self.ear_center, side)
         depth = offset @ facing
         radial = np.sqrt(np.maximum(np.einsum("ij,ij->i", offset, offset) - depth * depth, 0.0))
         corner = 0.05 * self.style.scale
@@ -203,7 +212,7 @@ class MouseShape:
         d = np.full(len(points), 10.0, dtype=FLOAT)
         for side in (1.0, -1.0):
             for center, radii in (self.paw, self.foot):
-                d = np.minimum(d, sd_ellipsoid(points - mirrored(center, side), radii))
+                d = np.minimum(d, sd_ellipsoid(points - self.mirror(center, side), radii))
         return d
 
     def limbs_distance(self, points):
@@ -211,11 +220,11 @@ class MouseShape:
         d = np.full(len(points), 10.0, dtype=FLOAT)
         for side in (1.0, -1.0):
             start, end, radius_start, radius_end = self.arm
-            d = np.minimum(d, sd_round_cone(points, mirrored(start, side), mirrored(end, side), radius_start, radius_end))
+            d = np.minimum(d, sd_round_cone(points, self.mirror(start, side), self.mirror(end, side), radius_start, radius_end))
             start, end, radius_start, radius_end = self.leg
-            d = np.minimum(d, sd_round_cone(points, mirrored(start, side), mirrored(end, side), radius_start, radius_end))
+            d = np.minimum(d, sd_round_cone(points, self.mirror(start, side), self.mirror(end, side), radius_start, radius_end))
             center, radius = self.haunch
-            d = smooth_union(d, sd_sphere(points, mirrored(center, side), radius), 0.06 * self.style.scale)
+            d = smooth_union(d, sd_sphere(points, self.mirror(center, side), radius), 0.06 * self.style.scale)
         return d
 
     def smooth_distance(self, points):
@@ -228,7 +237,7 @@ class MouseShape:
         d = smooth_union(d, sd_round_cone(points, snout_start, snout_end, radius_start, radius_end), 0.14 * s)
         cheek_center, cheek_radius = self.cheek
         for side in (1.0, -1.0):
-            d = smooth_union(d, sd_sphere(points, mirrored(cheek_center, side), cheek_radius), 0.12 * s)
+            d = smooth_union(d, sd_sphere(points, self.mirror(cheek_center, side), cheek_radius), 0.12 * s)
         d = smooth_union(d, self.limbs_distance(points), 0.10 * s)
         d = smooth_union(d, self.paws_distance(points), 0.05 * s)
         d = smooth_union(d, self.tail_distance(points), 0.06 * s)
@@ -269,8 +278,10 @@ class MouseShape:
         cheek_center, cheek_radius = self.cheek
         for side in (1.0, -1.0):
             muzzle = np.maximum(muzzle, smoothstep(cheek_radius * 1.15, cheek_radius * 0.5,
-                                                   length(positions - mirrored(cheek_center, side))) * 0.8)
-        light = np.maximum(belly, muzzle)
+                                                   length(positions - self.mirror(cheek_center, side))) * 0.8)
+        # 頭は、ボスと同じように体より少しだけ明るく（おなかの色へ HEAD_LIGHTEN の割合だけ寄せる。やりすぎると白っぽくなる）
+        head = smoothstep(self.head_radius * 1.05, self.head_radius * 0.55, length(positions - self.head_center)) * HEAD_LIGHTEN
+        light = np.maximum(np.maximum(belly, muzzle), head)
         rgb = rgb * (1.0 - light[:, None]) + style.belly * light[:, None]
         rgb = rgb * (1.0 + 0.06 * self.noise.fbm(positions + 3.0, 4.2, 2))[:, None]
 

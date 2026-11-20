@@ -21,7 +21,7 @@ enum class CameraMode
 };
 
 // ゲームの状態（Game）を、描くものの一覧（RenderWorld）に直す。
-// 猫・スライム・リング・弾・予告円の見た目と、光の粒・一瞬の光・カメラの動きといった演出は、全部ここが決める。
+// 猫・敵（ネズミ）・リング・弾・予告円の見た目と、光の粒・一瞬の光・カメラの動きといった演出は、全部ここが決める。
 // Game は見た目を知らず、GameView はルールを変えない。この分け方のおかげで、見た目だけを安心して作り直せる。
 class GameView
 {
@@ -264,12 +264,12 @@ private:
 	Mesh m_catBody;
 	Mesh m_catEyes;
 
-	// 敵（スライムの一族）の部品。並び順は EnemyKind と同じ（Basic・Tank・Ranged・Turret）。
-	// どの部品も同じ座標で作ってあるので、同じ行列で重ねて置く。その種類にない部品（Basic の石など）は読み込まない
-	Mesh m_enemyBody[ENEMY_LOOK_COUNT];
-	Mesh m_enemyFace[ENEMY_LOOK_COUNT];
-	Mesh m_enemyStone[ENEMY_LOOK_COUNT];
-	Mesh m_enemyCrystal[ENEMY_LOOK_COUNT];
+	// 敵（ボスの手下のネズミ 4 種類）の部品。並び順は EnemyKind と同じ（Basic・Tank・Ranged・Turret）。
+	// どの部品も同じ座標で作ってあるので、同じ行列で重ねて置く。その種類にない部品（Basic の持ち物など）は読み込まない
+	Mesh m_enemyBody[ENEMY_LOOK_COUNT];		// 毛の体
+	Mesh m_enemyFace[ENEMY_LOOK_COUNT];		// 目・鼻・前歯
+	Mesh m_enemyProp[ENEMY_LOOK_COUNT];		// 持ち物
+	Mesh m_enemyGlow[ENEMY_LOOK_COUNT];		// 攻撃の合図で光る所
 
 	// 猫の部品。色を変える所（毛・羽・宝石）と変えない所（金・ピンク）でモデルを分けてあるので、
 	// 1P と 2P は同じモデルを、材質の色だけ変えて使い回せる
@@ -942,10 +942,9 @@ private:
 	static constexpr float SPAWN_MARK_LIFE_SEC = 0.5f;
 	// 輪の最初の半径（敵の半径の何倍か。2.6 → 3.4。小さいと気づかなかった）
 	static constexpr float SPAWN_MARK_RADIUS_RATIO = 3.4f;
-	// 出てくる敵の動き：出てくる動き（0～1）のうち、この割合までで地面から縦に伸び上がり、残りで小さく跳ねて着地する
+	// 出てくる敵の動き：出てくる動き（0～1）のうち、この割合までで地面から（全体が同じ割合で）ふくらみ、残りで小さく跳ねて着地する
 	static constexpr float SPAWN_RISE_FRACTION = 0.55f;
-	// 伸び上がるときに縦へ伸ばす割合・跳ねる高さ（m）・着地でつぶれる割合
-	static constexpr float SPAWN_STRETCH = 0.3f;
+	// 跳ねる高さ（m）・着地でつぶれる割合（ネズミは縦に伸ばさない。伸ばすと耳が長くなってウサギに見えた）
 	static constexpr float SPAWN_HOP_HEIGHT = 0.35f;
 	static constexpr float SPAWN_LAND_SQUASH = 0.18f;
 	static constexpr float SPAWN_MOTE_SATURATION = 0.35f;
@@ -1035,14 +1034,8 @@ private:
 	static constexpr float CAT_REPORT_BELOW = 0.25f;
 	static constexpr float CAT_REPORT_ABOVE = 0.45f;
 
-	// スライムの体の横幅（半径）を、当たり判定の半径の何倍で見せるか。少し大きめにすると、触れたときに納得しやすい
-	static constexpr float SLIME_WIDTH_RATIO = 1.18f;
-
-	// 敵の部品の見分け。材質の textureScale に入れてシェーダーへ渡す（Mesh.hlsl の SLIME_PART_～ と同じ値にすること）
-	static constexpr float SLIME_PART_FACE = 0.0f;
-	static constexpr float SLIME_PART_JELLY = 1.0f;
-	static constexpr float SLIME_PART_STONE = 2.0f;
-	static constexpr float SLIME_PART_CRYSTAL = 3.0f;
+	// 敵のモデル（足元の半径 1）を、当たり判定の半径の何倍で見せるか。少し大きめにすると、触れたときに納得しやすい
+	static constexpr float ENEMY_WIDTH_RATIO = 1.18f;
 
 	// 顔の光の点・虹彩を、少しだけ自分で光らせる強さ（夜の暗さでも目が見えるように）
 	static constexpr float ENEMY_FACE_GLOW = 0.25f;
@@ -1055,7 +1048,7 @@ private:
 	static constexpr float MOUSE_FACE_ROUGHNESS = 0.25f;
 	// 光る所（よろいのトゲ・杖の先の玉）のざらつき（少しつや）
 	static constexpr float MOUSE_GLOW_PART_ROUGHNESS = 0.25f;
-	// 持ち物の補助の光（自分の色 × この値で光らせる）。Plain の材質には、スライムの石のような夜の補助の光が無く、鉄が黒猫と同じ黒に見えたため
+	// 持ち物の補助の光（自分の色 × この値で光らせる）。Plain の材質には夜の補助の光が無く、鉄が黒猫と同じ黒に見えたため
 	static constexpr float MOUSE_PROP_FILL = 0.30f;
 	// 走るときの はね：1 回はねる間に進む距離（m）・はねる高さ（体の横幅の半径に対する割合）・宙で伸びて着地でつぶれる割合・前のめりの角度（ラジアン。約 8 度）
 	static constexpr float MOUSE_HOP_LENGTH = 0.30f;
@@ -1072,16 +1065,13 @@ private:
 	// 1 フレームでこれより大きく動いたら（出てきた・やり直した）、走ったとみなさない（m）
 	static constexpr float MOUSE_MAX_STEP = 1.0f;
 
-	// 弾を撃つ敵（暗い灰緑の体）だけ、輪郭の光（月明かりの青白）を強める倍率。夜の床に溶けないように
+	// 弾を撃つ敵（まほうつかいネズミ。灰の毛）だけ、輪郭の光（月明かりの青白）を強める倍率。夜の床に溶けないように
 	static constexpr float RANGED_RIM_BOOST = 2.0f;
 
-	// 水晶が光る強さ（その敵の色に掛ける）
+	// 光る所（トゲ・杖の玉）が光る強さ（その敵の色に掛ける）
 	static constexpr float ENEMY_CRYSTAL_GLOW = 4.0f;
-	// 予告の間だけ光る水晶（よろいの敵のトゲ）の、予告が出た瞬間の光の割合（そこから攻撃の瞬間の 1 まで強くなる）
+	// 予告の間だけ光る所（よろいネズミのトゲ）の、予告が出た瞬間の光の割合（そこから攻撃の瞬間の 1 まで強くなる）
 	static constexpr float CAST_GLOW_MIN = 0.35f;
-
-	// 体の中の光る核の明るさ
-	static constexpr float ENEMY_CORE_BRIGHTNESS = 2.2f;
 
 	// 敵がダメージを受けた瞬間に白く光る強さ
 	static constexpr float HURT_FLASH_STRENGTH = 0.18f;
@@ -1187,9 +1177,6 @@ private:
 	static constexpr float STONE_DEBRIS_MAX_LIFE_SEC = 1.4f;
 	// （0.19 → 0.11。大きいと、ひとつひとつが弾や小さい敵に見えた）
 	static constexpr float JELLY_DEBRIS_SIZE = 0.11f;
-	// 敵のゼリーの体のつや（小さいほどつるつる）。置き物の敵だけ、照り返しで白い玉に見えないよう、つやを抑える
-	static constexpr float JELLY_ROUGHNESS = 0.12f;
-	static constexpr float TURRET_JELLY_ROUGHNESS = 0.45f;
 	// ゼリーのかたまりを自分で光らせる強さ（夜でも敵の色が読めるように。石の色は GameView.cpp の STONE_DEBRIS_COLOR）
 	// （1.4 だと、焦げ茶の敵のかたまりが「くすんだサーモン色の玉」に見え、敵の弾とまぎれた）
 	// （0.6 → 0.25。光るかたまりは、それ自体が弾に見えた）

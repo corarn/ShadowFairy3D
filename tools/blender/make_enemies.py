@@ -363,7 +363,7 @@ def mouse_body(name, shape):
     s = shape.style.scale
     offset = shape.style.offset
     obj = build_object(name, shape.distance, np.array((-1.15 * s, -2.25 * s, -0.10 * s)) + offset,
-                       np.array((1.15 * s, 1.60 * s, 2.45 * s)) + offset, MOUSE_BODY_VOXEL, MOUSE_BODY_TRIANGLES, smooth_iterations=2)
+                       np.array((1.15 * s, 1.60 * s, 2.80 * s)) + offset, MOUSE_BODY_VOXEL, MOUSE_BODY_TRIANGLES, smooth_iterations=2)
     rgb, fur = shape.colors(obj.data)
     mm.set_colors(obj.data, rgb)
     rgba = np.empty(len(obj.data.vertices) * 4, dtype=FLOAT)
@@ -426,12 +426,13 @@ def iron_color(positions, normals, noise, base, edge):
     return color * (0.88 + noise.fbm(positions, 5.0, 2)[:, None] * 0.24)
 
 
-def helmet_distance(points, shape, rim_rise=0.15, thickness=0.06, grow=0.07):
+def helmet_distance(points, shape, rim_rise=0.15, thickness=0.06, grow=0.07, back_shift=0.0):
     """頭にかぶせる、まるい鉄のかぶと（頭より少し大きい球の上のほうの殻）。
 
     ふちは、前は目の上（頭の中心 + rim_rise × 2）、後ろは頭の中心の高さで切る。目を隠さないため。
+    back_shift > 0 なら、かぶと全体を後ろへずらす（浅く、後ろ頭にのせる形。たいほうネズミ）。
     """
-    center = shape.head_center
+    center = shape.head_center - vec(0.0, back_shift * shape.style.scale, 0.0)
     radius = shape.head_radius + grow * shape.style.scale
     shell = np.abs(length(points - center) - radius) - thickness * shape.style.scale * 0.5
     cut_height = center[2] + (rim_rise + rim_rise * np.clip((points[:, 1] - center[1]) / radius, -1.0, 1.0)) * shape.style.scale
@@ -552,10 +553,12 @@ def build_tank(seed):
 
 # ---------- ranged：まほうつかいネズミ ----------
 
-# 後ろ足で立つ細い体。暗めの灰の毛（真っ黒にはしない = 黒猫）。帽子とマントは苔色（紫・紺・水色にしない = 猫の色）
-# 大きさ 0.85：頭の上の HP のバー（地面から 半径 × 2 + 0.35 m）に帽子の先がかからない高さ
-RANGED_STYLE = mp.MouseStyle(fur=mp.display_color(0.47, 0.45, 0.44), back=mp.display_color(0.37, 0.35, 0.34),
-                             belly=mp.display_color(0.60, 0.57, 0.54), scale=0.85, plump=0.95, ear_scale=0.85, stance="stand")
+# 後ろ足で立つ細い体。中くらいの灰の毛（真っ黒・白っぽくはしない = 猫）。帽子とマントは苔色（紫・紺・水色にしない = 猫の色）
+# （大きさ 0.85・暗めの灰 (0.47) では、遊ぶカメラで小さく、床に沈んだ。帽子の先が体力の棒に少しかかるのは構わない（棒は減った敵にしか出ない））
+RANGED_STYLE = mp.MouseStyle(fur=mp.display_color(0.60, 0.58, 0.56), back=mp.display_color(0.48, 0.46, 0.45),
+                             belly=mp.display_color(0.70, 0.67, 0.63), scale=1.0, plump=0.95, ear_scale=0.85, stance="stand")
+# 下の帽子・杖の長さは、大きさ 0.85 のときに決めた。大きさを変えても形が同じになるよう、この倍率を掛ける
+RANGED_SIZE = RANGED_STYLE.scale / 0.85
 COLOR_MOSS = mp.display_color(0.33, 0.46, 0.24)
 COLOR_MOSS_DARK = mp.display_color(0.20, 0.29, 0.15)
 COLOR_WOOD = mp.display_color(0.40, 0.28, 0.19)
@@ -571,8 +574,8 @@ RANGED_CAPE_THICKNESS = 0.04
 # （先を顔の高さ (1.20) にしたら、前から見て玉が顔にかぶったので、横へ・低く）
 RANGED_STAFF = ((0.24, 0.05, 0.58), (0.32, 1.02, 1.00))
 RANGED_STAFF_RADIUS = 0.045
-# （0.13 では、遊ぶカメラで構えの光が 2〜3 画素の点だった）
-RANGED_ORB_RADIUS = 0.18
+# （0.13 では、遊ぶカメラで構えの光が 2〜3 画素の点だった。0.18 でもまだ小さかったので、約 1.4 倍）
+RANGED_ORB_RADIUS = 0.25
 
 
 def build_ranged(seed):
@@ -580,14 +583,15 @@ def build_ranged(seed):
     shape = mp.MouseShape(seed, RANGED_STYLE)
     head = shape.head_center
     cape_radii = shape.torso_radii + RANGED_CAPE_GROW
-    staff_start = vec(*RANGED_STAFF[0])
-    staff_end = vec(*RANGED_STAFF[1])
+    k = RANGED_SIZE
+    staff_start = vec(*RANGED_STAFF[0]) * k
+    staff_end = vec(*RANGED_STAFF[1]) * k
 
     def hat(points):
-        height, radius, half = RANGED_BRIM
-        brim = sd_ellipsoid(points - (head + vec(0.0, -0.02, height)), (radius, radius, half))
-        joints = [head + vec(*joint) for joint in RANGED_HAT_JOINTS]
-        cone = mm.sd_chain(points, joints, RANGED_HAT_RADII, 0.05)
+        height, radius, half = (value * k for value in RANGED_BRIM)
+        brim = sd_ellipsoid(points - (head + vec(0.0, -0.02 * k, height)), (radius, radius, half))
+        joints = [head + vec(*joint) * k for joint in RANGED_HAT_JOINTS]
+        cone = mm.sd_chain(points, joints, [radius_value * k for radius_value in RANGED_HAT_RADII], 0.05 * k)
         return smooth_union(brim, cone, 0.05)
 
     def cape(points):
@@ -600,7 +604,7 @@ def build_ranged(seed):
         return d
 
     def staff(points):
-        return sd_round_cone(points, staff_start, staff_end, RANGED_STAFF_RADIUS, RANGED_STAFF_RADIUS * 0.8)
+        return sd_round_cone(points, staff_start, staff_end, RANGED_STAFF_RADIUS * k, RANGED_STAFF_RADIUS * 0.8 * k)
 
     def robe(points):
         return np.minimum(np.minimum(hat(points), cape(points)), staff(points)) + noise.fbm(points + 4.0, 5.0, 2) * 0.004
@@ -608,13 +612,13 @@ def build_ranged(seed):
     def robe_colors(positions, normals):
         color = np.repeat(COLOR_MOSS[None, :], len(positions), axis=0)
         # 帽子のつばの上の帯と、マントの内側（下を向いた面）は濃い苔色
-        band = smoothstep(0.05, 0.0, np.abs(positions[:, 2] - (head[2] + RANGED_BRIM[0] + 0.08)))
+        band = smoothstep(0.05, 0.0, np.abs(positions[:, 2] - (head[2] + (RANGED_BRIM[0] + 0.08) * k)))
         color = mix(color, COLOR_MOSS_DARK, np.maximum(band, smoothstep(-0.2, -0.7, normals[:, 2])))
         color = color * (0.9 + noise.fbm(positions, 4.0, 2)[:, None] * 0.2)
         wood = 1.0 - smoothstep(0.0, 0.02, staff(positions))
         return color * (1.0 - wood[:, None]) + COLOR_WOOD[None, :] * wood[:, None]
 
-    robe_obj = prop_object("mouse_ranged_robe", robe, (-0.9, -1.0, 0.3), (0.9, 1.3, 2.45), robe_colors)
+    robe_obj = prop_object("mouse_ranged_robe", robe, np.array((-0.9, -1.0, 0.3)) * k, np.array((0.9, 1.3, 2.45)) * k, robe_colors)
 
     # 杖の先の玉（構えの間だけ光る）：上下にとがった、面の平らな水晶の玉
     orb_center = staff_end + normalized(staff_end - staff_start) * RANGED_ORB_RADIUS * 0.9
@@ -629,87 +633,126 @@ def build_ranged(seed):
 
 # ---------- turret：たいほうネズミ ----------
 
-# 石の台に、上を向いた太い大砲。その後ろ（-Y）で、鉄の丸いヘルメットのネズミが砲にしがみつく。薄い茶の毛
+# 主役はネズミ：木の台車にのった太く短い臼砲の横（右）に、ちびネズミくらいの大きさの薄い茶のネズミが立って、砲に手をかける。
+# 前（猫の側）からも、斜め上からも、顔と耳が見える。浅い鉄のヘルメットを後ろ頭にのせる（目にかからない）。
+# （前の作り：ネズミ 0.62 倍を砲の後ろに隠し、黒い大砲を真ん中に立てたら「黒い置き物・チェスの駒」に見えた）
+TURRET_MOUSE_SIDE = 0.86
 TURRET_STYLE = mp.MouseStyle(fur=mp.display_color(0.64, 0.51, 0.39), back=mp.display_color(0.52, 0.40, 0.31),
-                             belly=mp.display_color(0.76, 0.64, 0.52), scale=0.62, plump=1.0, ear_scale=1.0, stance="stand",
-                             offset=(0.0, -0.84, 0.66))
-COLOR_STONE = mp.display_color(0.50, 0.49, 0.52)
-COLOR_STONE_DARK = mp.display_color(0.32, 0.31, 0.34)
-COLOR_CANNON = mp.display_color(0.36, 0.35, 0.36)
-COLOR_CANNON_EDGE = mp.display_color(0.62, 0.61, 0.60)
-# 足元の横幅の半分（四角の台の辺まで）。角までは 1.4 倍なので、当たり判定の円（1）より少し小さくする
-TURRET_HALF_WIDTH = 0.88
-TURRET_BASE_HEIGHT = 0.50
-TURRET_TOP_TIER = (0.58, 0.66, 0.09)
-# 大砲：砲尾の玉（中心, 半径）と、砲身（付け根, 先, 太さ 2 つ）。砲の口の真ん中は、敵の真ん中の真上・高さ TURRET_MUZZLE_Z。
+                             belly=mp.display_color(0.76, 0.64, 0.52), scale=1.0, plump=1.0, ear_scale=1.0, stance="stand",
+                             offset=(TURRET_MOUSE_SIDE, -0.05, 0.0))
+COLOR_STONE = mp.display_color(0.42, 0.41, 0.44)
+COLOR_STONE_DARK = mp.display_color(0.28, 0.27, 0.30)
+# 鉄はよろいネズミのかぶとと同じくらいの灰（黒にしない）。口のふちは明るい太い輪（金・真ちゅうにはしない = 金はリングの色）
+COLOR_CANNON = mp.display_color(0.49, 0.48, 0.46)
+COLOR_CANNON_EDGE = mp.display_color(0.80, 0.79, 0.76)
+COLOR_MUZZLE_LIP = mp.display_color(0.86, 0.85, 0.82)
+COLOR_BORE = mp.display_color(0.05, 0.04, 0.04)
+COLOR_CARRIAGE = mp.display_color(0.50, 0.34, 0.22)
+COLOR_CARRIAGE_DARK = mp.display_color(0.34, 0.22, 0.14)
+# 石の台：低い 1 段（足元の半径 1 に収まる四角）
+TURRET_BASE_HALF = 0.62
+TURRET_BASE_HEIGHT = 0.16
+# 砲の口の真ん中は、敵の真ん中の真上・モデルの高さ TURRET_MUZZLE_Z。
 # ゲームでは、当たり判定の半径 0.50 × 1.18 = 0.59 m 倍で置くので、口の高さ 1.25 m（GameView.h の TURRET_MUZZLE_HEIGHT）÷ 0.59 = 2.12
 TURRET_MUZZLE_Z = 2.12
-# 砲身は少し前へ傾ける（砲尾が後ろ、口が真ん中の真上）。たが・口の広がりで「大砲」と読ませる
-# （まっすぐ立てて、たがを太くしたら、でこぼこの柱・落花生に見えた）
-# （砲身を 0.38 → 0.27 の太さにしたら、砲尾と同じ太さで、ソーセージに見えた。砲尾より はっきり細くする）
-TURRET_BREECH = ((0.0, -0.16, 1.00), 0.50)
-TURRET_BARREL = ((0.0, -0.12, 1.20), (0.0, 0.0, TURRET_MUZZLE_Z - 0.10), 0.27, 0.21)
-TURRET_MUZZLE_FLARE = 0.32
-TURRET_HOOPS = (0.30, 0.65)
-TURRET_BORE_RADIUS = 0.17
-# 砲尾を載せる台（中心, 半分の大きさ）
-TURRET_CRADLE = ((0.0, -0.12, 0.76), (0.46, 0.50, 0.12))
-# 砲尾の両横の軸（台に載せる耳）
-TURRET_TRUNNION = (0.58, 0.11)
+# 臼砲：前へ 25 度傾けた、太く短いバケツ形（口ほど太い）。長さ・砲尾と口の太さ・口の輪の太さ・穴の太さと深さ
+TURRET_TILT_DEG = 25.0
+TURRET_BARREL_LENGTH = 0.78
+TURRET_BREECH_RADIUS = 0.34
+TURRET_MOUTH_RADIUS = 0.40
+TURRET_LIP_TUBE = 0.075
+TURRET_BORE_RADIUS = 0.30
+TURRET_BORE_DEPTH = 0.50
+# 木の台車：厚い板 2 枚（横の位置・前後の中心・半分の厚み）と、小さな車輪 2 つ（横の位置・前後・半径・半分の厚み）
+TURRET_CHEEK_X = 0.42
+TURRET_CHEEK_HALF = (0.10, 0.42, 0.62)
+TURRET_WHEEL = (0.57, 0.12, 0.25, 0.06)
 
 
 def build_turret(seed):
     noise = Noise3D(seed)
     shape = mp.MouseShape(seed, TURRET_STYLE)
+    tilt = math.radians(TURRET_TILT_DEG)
+    axis = np.array((0.0, math.sin(tilt), math.cos(tilt)), dtype=FLOAT)
+    mouth = vec(0.0, 0.0, TURRET_MUZZLE_Z)
+    breech = mouth - axis * TURRET_BARREL_LENGTH
+    cheek_center_z = TURRET_BASE_HEIGHT + TURRET_CHEEK_HALF[2]
 
     def base(points):
-        d = sd_box(points - vec(0.0, 0.0, TURRET_BASE_HEIGHT * 0.5), (TURRET_HALF_WIDTH, TURRET_HALF_WIDTH, TURRET_BASE_HEIGHT * 0.5), 0.06)
-        height, half, thick = TURRET_TOP_TIER
-        return np.minimum(d, sd_box(points - vec(0.0, 0.0, height), (half, half, thick), 0.04))
+        return sd_box(points - vec(0.0, 0.0, TURRET_BASE_HEIGHT * 0.5), (TURRET_BASE_HALF, TURRET_BASE_HALF, TURRET_BASE_HEIGHT * 0.5), 0.04)
+
+    def lip(points):
+        # 口のふちの太い輪（砲身の向きに垂直な輪）
+        rel = points - (mouth - axis * TURRET_LIP_TUBE * 0.6)
+        along = rel @ axis
+        radial = np.sqrt(np.maximum(np.einsum("ij,ij->i", rel, rel) - along * along, 0.0))
+        return np.sqrt((radial - TURRET_MOUTH_RADIUS) ** 2 + along ** 2) - TURRET_LIP_TUBE
+
+    def bore(points):
+        return sd_round_cone(points, mouth - axis * TURRET_BORE_DEPTH, mouth + axis * 0.4, TURRET_BORE_RADIUS, TURRET_BORE_RADIUS)
 
     def barrel(points):
-        center, radius = TURRET_BREECH
-        d = sd_sphere(points, center, radius)
-        start, end, radius_start, radius_end = TURRET_BARREL
-        start = np.asarray(start, dtype=FLOAT)
-        end = np.asarray(end, dtype=FLOAT)
-        axis = normalized(end - start)
-        d = smooth_union(d, sd_round_cone(points, start, end, radius_start, radius_end), 0.12)
-        # 口の広がり（砲身の先から、少し太くなって終わる）
-        mouth = vec(0.0, 0.0, TURRET_MUZZLE_Z)
-        d = smooth_union(d, sd_round_cone(points, end - axis * 0.04, mouth + axis * 0.02, radius_end + 0.02, TURRET_MUZZLE_FLARE), 0.03)
-        # 細いたが 2 本（砲身の途中。砲身より少しだけ太い）
-        for along in TURRET_HOOPS:
-            middle = start + (end - start) * along
-            hoop_radius = radius_start + (radius_end - radius_start) * along + 0.035
-            d = smooth_union(d, sd_round_cone(points, middle - axis * 0.035, middle + axis * 0.035, hoop_radius, hoop_radius), 0.01)
-        # 砲尾を載せる鉄の台
-        cradle_center, cradle_half = TURRET_CRADLE
-        d = np.minimum(d, sd_box(points - vec(*cradle_center), cradle_half, 0.05))
-        # 砲尾の両横の軸
-        side, axle_radius = TURRET_TRUNNION
-        d = np.minimum(d, sd_round_cone(points, np.asarray(center) + vec(-side, 0.0, 0.0), np.asarray(center) + vec(side, 0.0, 0.0),
-                                        axle_radius, axle_radius))
-        # 口の穴（砲身と同じ向きに掘る）
-        bore = sd_round_cone(points, mouth - axis * 0.5, mouth + axis * 0.4, TURRET_BORE_RADIUS, TURRET_BORE_RADIUS)
-        return smooth_subtract(d, bore, 0.02)
+        d = sd_sphere(points, breech, TURRET_BREECH_RADIUS)
+        d = smooth_union(d, sd_round_cone(points, breech, mouth - axis * 0.08, TURRET_BREECH_RADIUS, TURRET_MOUTH_RADIUS - 0.02), 0.06)
+        d = smooth_union(d, lip(points), 0.02)
+        # 砲尾の両横の軸（台車の板にのせる）
+        d = np.minimum(d, sd_round_cone(points, breech + vec(-TURRET_CHEEK_X, 0.0, 0.0), breech + vec(TURRET_CHEEK_X, 0.0, 0.0), 0.08, 0.08))
+        return smooth_subtract(d, bore(points), 0.02)
+
+    def carriage(points):
+        d = np.full(len(points), 10.0, dtype=FLOAT)
+        for side in (1.0, -1.0):
+            plank = sd_box(points - vec(side * TURRET_CHEEK_X, breech[1] + 0.02, cheek_center_z), TURRET_CHEEK_HALF, 0.03)
+            # 板の上の後ろを斜めに落とす（台車らしい形）
+            plank = np.maximum(plank, (points[:, 2] - (breech[2] + 0.10)) * 0.8 - (points[:, 1] - breech[1]) * 0.6)
+            d = np.minimum(d, plank)
+        return d
+
+    def wheels(points):
+        d = np.full(len(points), 10.0, dtype=FLOAT)
+        side_x, along, radius, half = TURRET_WHEEL
+        for side in (1.0, -1.0):
+            # 横向きの円盤（軸は X）。角を少し丸める
+            rel = points - vec(side * side_x, along, TURRET_BASE_HEIGHT + radius)
+            radial = np.sqrt(rel[:, 1] ** 2 + rel[:, 2] ** 2) - (radius - 0.02)
+            across = np.abs(rel[:, 0]) - (half - 0.02)
+            disc = np.sqrt(np.maximum(radial, 0.0) ** 2 + np.maximum(across, 0.0) ** 2) + np.minimum(np.maximum(radial, across), 0.0) - 0.02
+            d = np.minimum(d, disc)
+        return d
+
+    def helmet(points):
+        return helmet_distance(points, shape, rim_rise=0.22, thickness=0.05, grow=0.05, back_shift=0.14)
 
     def cannon(points):
         d = np.minimum(base(points), barrel(points))
-        d = np.minimum(d, helmet_distance(points, shape, rim_rise=0.12))
-        return d + noise.fbm(points + 3.0, 5.0, 2) * 0.008
+        d = np.minimum(d, np.minimum(carriage(points), wheels(points)))
+        d = np.minimum(d, helmet(points))
+        return d + noise.fbm(points + 3.0, 5.0, 2) * 0.006
 
     def cannon_colors(positions, normals):
+        parts = np.stack([base(positions), barrel(positions), carriage(positions), wheels(positions), helmet(positions)], axis=1)
+        owner = np.argmin(parts, axis=1)
         stone = mix(np.repeat(COLOR_STONE[None, :], len(positions), axis=0), COLOR_STONE_DARK,
-                    smoothstep(0.0, 0.3, noise.fbm(positions, 3.5, 3)) * 0.7 + (1.0 - smoothstep(0.0, 0.12, positions[:, 2])) * 0.4)
+                    smoothstep(0.0, 0.3, noise.fbm(positions, 3.5, 3)) * 0.7)
         iron = iron_color(positions, normals, noise, COLOR_CANNON, COLOR_CANNON_EDGE)
-        # 口の奥は暗い
-        bore = 1.0 - smoothstep(TURRET_BORE_RADIUS + 0.01, TURRET_BORE_RADIUS + 0.05, np.sqrt(positions[:, 0] ** 2 + positions[:, 1] ** 2))
-        iron = mix(iron, COLOR_IRON_DARK * 0.3, bore * smoothstep(TURRET_MUZZLE_Z - 0.4, TURRET_MUZZLE_Z - 0.1, positions[:, 2]))
-        is_stone = 1.0 - smoothstep(-0.01, 0.02, base(positions) - np.minimum(barrel(positions), helmet_distance(positions, shape, rim_rise=0.12)))
-        return stone * is_stone[:, None] + iron * (1.0 - is_stone[:, None])
+        # 口のふちの明るい輪と、口の中の暗さ
+        iron = mix(iron, COLOR_MUZZLE_LIP, smoothstep(0.03, 0.0, lip(positions)))
+        iron = mix(iron, COLOR_BORE, smoothstep(0.03, 0.0, bore(positions) - 0.005) * smoothstep(0.02, 0.06, -lip(positions)))
+        # 木の板：木目（縦の筋）と、板のふちを暗く
+        grain = noise.fbm(positions * np.array((1.0, 6.0, 1.0)) + 9.0, 3.0, 2)
+        wood = mix(np.repeat(COLOR_CARRIAGE[None, :], len(positions), axis=0), COLOR_CARRIAGE_DARK, smoothstep(0.35, 0.7, grain))
+        # 車輪：こげ茶の木に、外まわりだけ鉄の輪
+        wheel_reach = np.sqrt((positions[:, 1] - TURRET_WHEEL[1]) ** 2 + (positions[:, 2] - TURRET_BASE_HEIGHT - TURRET_WHEEL[2]) ** 2)
+        wheel = mix(np.repeat(COLOR_CARRIAGE_DARK[None, :], len(positions), axis=0), COLOR_CANNON,
+                    smoothstep(TURRET_WHEEL[2] - 0.06, TURRET_WHEEL[2] - 0.03, wheel_reach))
+        helmet_color = iron_color(positions, normals, noise, COLOR_CANNON, COLOR_CANNON_EDGE)
+        choices = [stone, iron, wood, wheel, helmet_color]
+        color = np.zeros_like(stone)
+        for index, choice in enumerate(choices):
+            color[owner == index] = choice[owner == index]
+        return color
 
-    cannon_obj = prop_object("mouse_turret_cannon", cannon, (-1.0, -1.0, -0.05), (1.0, 1.0, 2.35), cannon_colors, triangles=3200)
+    cannon_obj = prop_object("mouse_turret_cannon", cannon, (-1.0, -1.1, -0.05), (1.6, 1.0, 2.6), cannon_colors, triangles=4000)
 
     parts = {"mouse_turret_body": mouse_body("mouse_turret_body", shape), "mouse_turret_face": mouse_face("mouse_turret_face", shape),
              "mouse_turret_cannon": cannon_obj}
